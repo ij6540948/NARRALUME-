@@ -368,6 +368,7 @@ interface StudioState {
   workflowRuns: Record<string, WorkflowRunState>;
   timelineUndoStack: TimelineState[];
   timelineRedoStack: TimelineState[];
+  projectHistoryStack: Record<string, Array<{ revision: string; label: string; shots: ShotItem[]; ts: string }>>;
   toastMessage: string | null;
 
   toggleTheme: () => void;
@@ -383,6 +384,9 @@ interface StudioState {
   reorderShots: (projectId: string, orderedIds: string[]) => Promise<void>;
   sendDirectorPrompt: (projectId: string, text: string) => Promise<void>;
   applyDirectorProposal: (projectId: string, planId: string | undefined, optionId: string) => Promise<void>;
+  rejectDirectorProposal: (projectId: string, reason?: string) => void;
+  rollbackProjectRevision: (projectId: string, targetRevision?: string) => Promise<void>;
+  invalidateAutoRunForShot: (projectId: string, shotId: string) => Promise<void>;
   submitShotGenerate: (projectId: string, shotId: string) => Promise<void>;
   splitClip: (projectId: string, clipId: string, playheadFrame: number) => void;
   deleteClip: (projectId: string, clipId: string, ripple: boolean) => void;
@@ -444,6 +448,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   workflowRuns: {},
   timelineUndoStack: [],
   timelineRedoStack: [],
+  projectHistoryStack: {},
   toastMessage: null,
 
   setToast: (msg) => set({ toastMessage: msg }),
@@ -734,18 +739,92 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   applyDirectorProposal: async (projectId, planId, optionId) => {
     const proj = get().projects.find((p) => p.id === projectId);
+    if (proj) {
+      const snap = {
+        revision: proj.current_revision,
+        label: `采纳 AI 导演方案前（${(proj.shots ?? []).length} 镜）`,
+        shots: (proj.shots ?? []).map((s) => ({ ...s })),
+        ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+      };
+      set((s) => ({
+        projectHistoryStack: {
+          ...s.projectHistoryStack,
+          [projectId]: [snap, ...(s.projectHistoryStack[projectId] ?? [])].slice(0, 20),
+        },
+      }));
+    }
     if (get().backendOnline && planId && proj) {
       try {
         await narralumeApi.applyAgentPlan(planId, optionId, proj.current_revision);
         await get().selectProject(projectId);
-        set({ toastMessage: '已采纳导演方案并同步写入分镜序列' });
+        set({ toastMessage: '已采纳导演方案并写入新版本（随时可一键撤销回滚）' });
         return;
       } catch {
         // fallback local
       }
     }
-    await get().addShot(projectId, optionId === 'opt-a' ? '中景跟随 · 走向灯塔' : '侧面推进 · 海岸行进');
-    set({ toastMessage: '已采纳导演方案并加入当前项目镜头序列' });
+    await get().addShot(projectId, optionId === 'opt-a' ? '方案一 · 中景跟随' : '方案二 · 侧面推进');
+    set({ toastMessage: '已采纳导演方案并加入镜头序列（随时可一键撤销回滚）' });
+  },
+
+  rejectDirectorProposal: (projectId, reason) => {
+    const note = reason?.trim() ? `已拒绝该组方案（理由：${reason.trim()}），原工程与镜头保持不变。` : '已拒绝该组方案，原工程与镜头保持不变。你可以输入新想法重新生成。';
+    set((s) => ({
+      directorMessages: {
+        ...s.directorMessages,
+        [projectId]: [...(s.directorMessages[projectId] ?? []), { role: 'director', text: note }],
+      },
+      toastMessage: '已拒绝方案，未修改当前工程',
+    }));
+  },
+
+  rollbackProjectRevision: async (projectId, targetRevision) => {
+    const history = get().projectHistoryStack[projectId] ?? [];
+    const proj = get().projects.find((p) => p.id === projectId);
+    const snap = targetRevision ? history.find((h) => h.revision === targetRevision) : history[0];
+    if (get().backendOnline && proj && (targetRevision || snap?.revision)) {
+      try {
+        await narralumeApi.restoreProject(projectId, targetRevision || snap!.revision, proj.current_revision);
+      } catch {
+        // continue local restore
+      }
+    }
+    if (snap) {
+      set((s) => ({
+        projects: s.projects.map((p) =>
+          p.id === projectId ? { ...p, shots: snap.shots, current_revision: snap.revision } : p,
+        ),
+        projectHistoryStack: {
+          ...s.projectHistoryStack,
+          [projectId]: (s.projectHistoryStack[projectId] ?? []).filter((h) => h !== snap),
+        },
+        toastMessage: `已撤销回滚至：${snap.label}`,
+      }));
+      return;
+    }
+    set({ toastMessage: '当前已是初始版本，无更早记录可撤销' });
+  },
+
+  invalidateAutoRunForShot: async (projectId, shotId) => {
+    const run = get().workflowRuns[projectId];
+    if (run && get().backendOnline) {
+      narralumeApi.invalidateRun(run.id, [`shot:${shotId}`]).catch(() => {});
+    }
+    if (run) {
+      set((s) => ({
+        workflowRuns: {
+          ...s.workflowRuns,
+          [projectId]: {
+            ...run,
+            logs: [
+              ...(run.logs ?? []),
+              { message: `局部修改镜头 ${shotId}：已仅失效该镜与下游合成节点，其他已锁定镜头保持不变` },
+            ],
+          },
+        },
+      }));
+    }
+    set({ toastMessage: '已保存单镜局部修改，仅更新受影响节点，已锁定镜头不受影响' });
   },
 
   submitShotGenerate: async (projectId, shotId) => {

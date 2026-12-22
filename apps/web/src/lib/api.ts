@@ -41,6 +41,20 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  listRevisions: (projectId: string) =>
+    apiFetch<{ items: Array<{ id: string; parent_id: string | null; command: string; digest: string; created_at: string }> }>(
+      `/api/v1/projects/${projectId}/revisions`,
+    ),
+  restoreProject: (projectId: string, targetRevision: string, expectedRevision?: string) =>
+    apiFetch<{ id: string; command: string }>(`/api/v1/projects/${projectId}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ target_revision: targetRevision, expected_revision: expectedRevision }),
+    }),
+  invalidateRun: (runId: string, changedInputs: string[]) =>
+    apiFetch<{ run_id: string; affected_nodes: string[] }>(`/api/v1/runs/${runId}/invalidate`, {
+      method: 'POST',
+      body: JSON.stringify({ changed_inputs: changedInputs }),
+    }),
   getTimeline: (projectId: string) => apiFetch<TimelineState>(`/api/v1/projects/${projectId}/timeline`),
   timelineCommand: (
     projectId: string,

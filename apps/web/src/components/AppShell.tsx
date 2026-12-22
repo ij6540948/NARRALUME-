@@ -4,6 +4,7 @@ import {
   Bell,
   Clapperboard,
   FolderOpen,
+  History,
   Home,
   Layers,
   LayoutGrid,
@@ -13,8 +14,10 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Undo2,
   Upload,
   User,
+  X,
 } from 'lucide-react';
 
 import { BrandLogo } from './BrandLogo';
@@ -52,12 +55,16 @@ export const AppShell: React.FC<AppShellProps> = ({
     activeMode,
     setActiveMode,
     exportTimelineOtio,
+    projectHistoryStack,
+    rollbackProjectRevision,
     toastMessage,
     setToast,
   } = useStudioStore();
+  const [historyOpen, setHistoryOpen] = React.useState(false);
 
   const currentProjectId = params.projectId || activeProjectId || projects[0]?.id || 'coast-light';
   const currentProject = projects.find((p) => p.id === currentProjectId) || projects[0];
+  const historyItems = projectHistoryStack[currentProjectId] ?? [];
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -208,14 +215,25 @@ export const AppShell: React.FC<AppShellProps> = ({
           {/* Right Action Controls */}
           <div className="flex shrink-0 items-center gap-2.5">
             {isStudioRoute && currentProject && (
-              <button
-                type="button"
-                onClick={() => exportTimelineOtio(currentProject.id)}
-                className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>导出</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(!historyOpen)}
+                  title="查看版本历史与一键回滚"
+                  aria-label="版本历史"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <History className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportTimelineOtio(currentProject.id)}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>导出</span>
+                </button>
+              </>
             )}
 
             <button
@@ -254,6 +272,49 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Main Content Viewport */}
         <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           {children}
+          {historyOpen && currentProject && (
+            <aside className="fixed bottom-4 right-4 top-[68px] z-40 flex w-[320px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl">
+              <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                  <History className="h-4 w-4 text-[var(--accent)]" />
+                  <span>项目版本历史</span>
+                </div>
+                <button type="button" onClick={() => setHistoryOpen(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex-1 space-y-2 overflow-y-auto text-[12.5px]">
+                <div className="rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] p-3">
+                  <div className="font-medium text-[var(--text)]">当前版本</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                    {currentProject.title} · 共 {(currentProject.shots ?? []).length} 镜
+                  </div>
+                </div>
+                {historyItems.length === 0 ? (
+                  <p className="py-4 text-center text-[12px] text-[var(--muted)]">
+                    采纳 AI 导演方案或编辑分镜后，历史检查点将自动记录在此，支持随时一键回滚。
+                  </p>
+                ) : (
+                  historyItems.map((h, i) => (
+                    <div key={`${h.revision}-${i}`} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-[var(--text)]">{h.label}</div>
+                        <div className="timecode text-[11px] text-[var(--muted-dim)]">{h.ts}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => rollbackProjectRevision(currentProject.id, h.revision)}
+                        className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11.5px] text-[var(--accent)] hover:border-[var(--accent)]"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                        <span>恢复</span>
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </aside>
+          )}
           {toastMessage && (
             <div
               role="status"

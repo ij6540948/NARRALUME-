@@ -137,5 +137,75 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18)', () => {
       });
     }
   });
+
+  test('AI 辅助可视化人机协同: 方案差异对比预览、采纳、拒绝与一键撤销回滚', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto(`${BASE_URL}/assisted`, { waitUntil: 'networkidle' });
+
+    const shotCountBadge = page.locator('main aside').first().locator('span.timecode').first();
+    const initialCountText = (await shotCountBadge.innerText()).trim();
+    const initialCount = Number(initialCountText);
+    expect(initialCount).toBeGreaterThanOrEqual(1);
+
+    // 1. 打开改前/改后可视化差异对比弹窗并确认采纳
+    await page.getByTestId('ai-diff-preview-btn').click();
+    await expect(page.locator('body')).toContainText('改前 / 改后可视化差异预览');
+    await page.getByTestId('ai-diff-confirm-apply').click();
+    await expect(shotCountBadge).toHaveText(String(initialCount + 1));
+
+    // 2. 一键撤销回滚恢复到采纳前镜头数
+    const rollbackBtn = page.getByTestId('ai-rollback-btn');
+    await expect(rollbackBtn).toBeEnabled();
+    await rollbackBtn.click();
+    await expect(shotCountBadge).toHaveText(String(initialCount));
+
+    // 3. 拒绝当前提案时不修改镜头序列并清晰反馈
+    await page.getByTestId('ai-reject-proposal-btn').click();
+    await expect(page.locator('body')).toContainText('已拒绝该组方案');
+    await expect(shotCountBadge).toHaveText(String(initialCount));
+
+    // 4. 零横向溢出与零技术参数红线
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(overflow).toBeFalsy();
+  });
+
+  test('自动成片全程可视化与随时人工介入: 接管暂停、单镜锁定、局部修改、阶段检视与继续', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto(`${BASE_URL}/auto`, { waitUntil: 'networkidle' });
+
+    // 1. 一键人工接管暂停流水线
+    await page.getByTestId('auto-takeover-btn').click();
+    await expect(page.locator('h1')).toContainText('已暂停 · 人工接管中');
+
+    // 2. 锁定第 1 个满意镜头（受保护不被局部重跑覆盖）
+    const lockShot0 = page.getByTestId('auto-lock-shot-0');
+    await lockShot0.click();
+    await expect(lockShot0).toContainText('已锁');
+    await expect(page.locator('body')).toContainText('已锁定 1');
+
+    // 3. 单镜局部修改并仅失效受影响节点
+    await page.getByTestId('auto-edit-shot-1').click();
+    const editInput = page.getByTestId('auto-shot-edit-input');
+    await expect(editInput).toBeVisible();
+    await editInput.fill('中景海岸慢推：女孩披着锈棕连帽大衣望向远方灯塔微光');
+    await page.getByTestId('auto-shot-edit-save').click();
+    await expect(editInput).toBeHidden();
+
+    // 4. 点击阶段卡片展开阶段检视与人工审批抽屉
+    await page.getByTestId('auto-stage-storyboard').click();
+    await expect(page.locator('body')).toContainText('阶段检视与人工介入 · 分镜设计');
+
+    // 5. 恢复流水线继续执行（无算力机时诚实回到等待算力机上线）
+    await page.getByTestId('auto-start-pause-btn').click();
+    await expect(page.locator('h1')).not.toContainText('已暂停 · 人工接管中');
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(overflow).toBeFalsy();
+  });
 });
+
 
