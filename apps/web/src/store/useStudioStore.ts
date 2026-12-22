@@ -388,6 +388,9 @@ interface StudioState {
   deleteClip: (projectId: string, clipId: string, ripple: boolean) => void;
   updateColorConfig: (projectId: string, patch: Partial<ColorConfig>) => void;
   toggleTrackFlag: (projectId: string, trackId: string, flag: 'muted' | 'locked') => void;
+  appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; label: string; duration_frames: number; preview_url?: string }) => void;
+  updateSubtitleClip: (projectId: string, clipId: string, text: string) => void;
+  updateScriptOutline: (projectId: string, logline: string, outline: Array<{ scene_id: string; title: string; summary: string }>) => Promise<void>;
   undoTimeline: (projectId: string) => void;
   redoTimeline: (projectId: string) => void;
   startAutoRun: (projectId: string) => Promise<void>;
@@ -838,6 +841,74 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
       ),
     }));
+  },
+
+  appendClipToTrack: (projectId, trackId, clipMeta) => {
+    const proj = get().projects.find((p) => p.id === projectId);
+    if (!proj?.timeline_data) return;
+    const prevTl = proj.timeline_data;
+    const nextTracks = prevTl.tracks.map((t) => {
+      if (t.id !== trackId || t.locked) return t;
+      const tail = t.clips.reduce((mx, c) => Math.max(mx, c.timeline_start_frame + c.timeline_duration_frames), 0);
+      return {
+        ...t,
+        clips: [
+          ...t.clips,
+          {
+            id: `clip-${trackId}-${Date.now().toString(36)}`,
+            asset_id: clipMeta.asset_id,
+            label: clipMeta.label,
+            timeline_start_frame: tail,
+            timeline_duration_frames: clipMeta.duration_frames,
+            source_pts: 0,
+            effects: [],
+            transitions: [],
+            keyframes: [],
+            preview_url: clipMeta.preview_url,
+          },
+        ],
+      };
+    });
+    const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
+    set((s) => ({
+      timelineUndoStack: [...s.timelineUndoStack.slice(-24), prevTl],
+      timelineRedoStack: [],
+      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
+      toastMessage: `已拖入素材「${clipMeta.label}」至 ${trackId} 轨道`,
+    }));
+    if (get().backendOnline) {
+      narralumeApi
+        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } })
+        .catch(() => {});
+    }
+  },
+
+  updateSubtitleClip: (projectId, clipId, text) => {
+    const proj = get().projects.find((p) => p.id === projectId);
+    if (!proj?.timeline_data) return;
+    const nextTracks = proj.timeline_data.tracks.map((t) =>
+      t.kind !== 'subtitle'
+        ? t
+        : { ...t, clips: t.clips.map((c) => (c.id === clipId ? { ...c, label: text, text } : c)) },
+    );
+    set((s) => ({
+      projects: s.projects.map((p) =>
+        p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
+      ),
+    }));
+  },
+
+  updateScriptOutline: async (projectId, logline, outline) => {
+    const proj = get().projects.find((p) => p.id === projectId);
+    set((s) => ({
+      projects: s.projects.map((p) => (p.id === projectId ? { ...p, script_data: { logline, outline } } : p)),
+      toastMessage: '已保存多场次剧本大纲',
+    }));
+    if (get().backendOnline && proj) {
+      narralumeApi
+        .projectCommand(projectId, { expected_revision: proj.current_revision, command: 'update_script', payload: { logline, outline } })
+        .catch(() => {});
+    }
   },
 
   undoTimeline: (projectId) => {

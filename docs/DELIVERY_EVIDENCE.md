@@ -24,11 +24,12 @@
 
 ## 2. 诚实硬件与未实测边界（遵循 R21 / R24）
 - **已验证通过（DEV_TESTED）**：
-  - `gates/anti_reinvent_gate.py --mode full`（含原方案 584 需求、85 源复用门禁、`spec/MANIFEST.sha256`、`route_guard` 27 项测试）
+  - `gates/anti_reinvent_gate.py --mode full`（含原方案 584 需求、85 源复用门禁、`spec/MANIFEST.sha256`、`route_guard` 27 项测试、全部 12 个适配层 ≤ 300 行）
   - 原基线全部 9 套规范验证套件
-  - `services/controller` 86 契约 + PyAV/FFmpeg 实测探针 + OTIO 导出 + `route_guard` 硬隔离 + LangGraph + 爆款工厂 pytest 全部通过
-  - `services/worker` 50 系 vs 3050 硬隔离 pytest 全部通过
-  - `apps/web` TypeScript 严检 + Vite 生产打包 + Playwright 商业红线与 6 屏 / 4 分辨率零溢出截图验证
+  - `docs/FEATURE_584_MATRIX.json`：584 项需求（516 原基线 + 68 V3 增补，含 12 项条件项）逐条机器映射至真实源码路径并由 pytest 校验路径存在
+  - `services/controller` 86 契约 + Alembic `0001_initial_narralume` 迁移 + PyAV/FFmpeg 实测探针 + OTIO 导出 + `route_guard` 硬隔离 + LangGraph + 爆款工厂 pytest 全部通过
+  - `services/worker` 50 系 vs 3050 硬隔离 + Temporal 生产任务队列（`narralume-video-50xx` / `narralume-aux-3050`）pytest 全部通过
+  - `apps/web` TypeScript 严检 + Vite 生产打包 + Playwright 商业红线与 6 屏 / 4 分辨率零溢出截图验证（含引导 5 步全交互、专业多轨 Pragmatic DnD 拖拽入轨 / 24fps 播放 / 快捷键 / Radix 导出弹窗、4 标签页爆款创意工厂、单订阅 `handoff_envelope.v1`）
 - **待现场实机验证（WAITING_HARDWARE / NOT_REVIEWED）**：
   - 6×16GB RTX 50 系（1×5080、4×5070 Ti、1×5060 Ti）+ RTX 3050 8GB 10GbE 实机推理吞吐、8 小时长稳与真实权重盲评，待安装 GitHub Actions 自动打出的 `Narralume-Controller-Setup.exe` 与 `Narralume-Worker-Setup.exe` 后在现场算力机完成实测。
   - 无显卡节点在线时，系统如实展示 `WAITING_DEVICE / 等待算力机上线`，绝不伪造视频或进度百分比。

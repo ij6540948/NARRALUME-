@@ -18,6 +18,7 @@ a = Analysis(
         "velopack",
         "adapters.gpu_discovery",
         "adapters.engine_bridge",
+        "adapters.temporal_worker",
     ],
     hookspath=[],
     hooksconfig={},

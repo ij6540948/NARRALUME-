@@ -1450,14 +1450,15 @@ def apply_agent_plan(plan_id: str, req: PlanApplyReq, db: Session = Depends(get_
 
 # 41. POST /api/v1/workflows
 class WorkflowCreateReq(BaseModel):
-    schema: dict[str, Any] = Field(default_factory=dict)
+    model_config = {"populate_by_name": True}
+    workflow_schema: dict[str, Any] = Field(default_factory=dict, alias="schema")
     version: str = "1.0.0"
     idempotency_key: str | None = None
 
 
 @router.post("/workflows")
 def create_workflow(req: WorkflowCreateReq, db: Session = Depends(get_db)):
-    wf = WorkflowDefModel(version=req.version, schema_data=req.schema, digest=canonical_sha256(req.schema))
+    wf = WorkflowDefModel(version=req.version, schema_data=req.workflow_schema, digest=canonical_sha256(req.workflow_schema))
     db.add(wf)
     db.commit()
     return {"id": wf.id, "version": wf.version, "digest": wf.digest, "schema": wf.schema_data}

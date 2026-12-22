@@ -45,8 +45,8 @@ def probe_media(path: Path) -> dict[str, Any]:
                     fps = stream.average_rate
                     entry.update(
                         {
-                            "width": stream.width,
-                            "height": stream.height,
+                            "width": stream.codec_context.width,
+                            "height": stream.codec_context.height,
                             "fps": f"{fps.numerator}/{fps.denominator}" if fps else "24/1",
                             "frames": stream.frames,
                         }
@@ -55,8 +55,8 @@ def probe_media(path: Path) -> dict[str, Any]:
                 elif stream.type == "audio":
                     entry.update(
                         {
-                            "sample_rate": stream.rate,
-                            "channels": stream.channels,
+                            "sample_rate": stream.codec_context.sample_rate,
+                            "channels": stream.codec_context.channels,
                         }
                     )
                     info["audio"] = entry

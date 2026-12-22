@@ -102,6 +102,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="NARRALUME Lightweight GPU/Aux Worker")
     ap.add_argument("--controller-url", default=os.getenv("NARRALUME_CONTROLLER_URL", "http://127.0.0.1:8000"))
     ap.add_argument("--worker-id", default=None)
+    ap.add_argument("--temporal-address", default=os.getenv("TEMPORAL_ADDRESS", ""))
     ap.add_argument("--probe-only", action="store_true", help="Print detected GPU/pool profile and exit")
     ap.add_argument("--interval", type=float, default=5.0)
     args = ap.parse_args()
@@ -109,6 +110,14 @@ def main() -> None:
     hw = probe_local_hardware()
     print(json.dumps({"narralume_worker_hardware": hw}, ensure_ascii=False, indent=2))
     if args.probe_only:
+        return
+
+    if args.temporal_address:
+        import asyncio
+        from adapters.temporal_worker import run_temporal_worker
+
+        print(f"[WORKER] Connecting to Temporal @ {args.temporal_address} on queue {hw['task_queue']}")
+        asyncio.run(run_temporal_worker(args.temporal_address))
         return
 
     agent = NarralumeWorkerAgent(args.controller_url, worker_id=args.worker_id)

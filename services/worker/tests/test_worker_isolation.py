@@ -46,3 +46,11 @@ def test_probe_local_hardware_returns_valid_profile():
     hw = probe_local_hardware()
     assert hw["pool"] in {"video", "aux_cuda", "cpu"}
     assert hw["ram_bytes"] > 0
+
+
+def test_temporal_worker_adapter_exports():
+    from adapters.temporal_worker import NarralumeProductionWorkflow, execute_isolated_job
+
+    assert NarralumeProductionWorkflow is not None
+    assert callable(execute_isolated_job)
+

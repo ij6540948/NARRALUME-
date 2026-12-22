@@ -214,3 +214,29 @@ def test_director_cognition_and_viral_factory_e2e(client: TestClient):
     assert "feedback_id" in fb
     fb_get = client.get(f"/api/v3/production/runs/{prun['run_id']}/feedback").json()
     assert len(fb_get["observations"]) == 1
+
+
+def test_alembic_migration_and_584_feature_matrix(tmp_path: Path):
+    from alembic import command
+    from alembic.config import Config
+
+    mig_db = tmp_path / "alembic_verify.db"
+    os.environ["NARRALUME_DB_URL"] = f"sqlite:///{mig_db.as_posix()}"
+    from narralume_controller import config as ctrl_cfg
+
+    ctrl_cfg.settings = ctrl_cfg.ControllerSettings()
+    alembic_cfg = Config(str(REPO_ROOT / "services/controller/alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "services/controller/alembic"))
+    command.upgrade(alembic_cfg, "head")
+    assert mig_db.is_file() and mig_db.stat().st_size > 0
+
+    matrix = json.loads((REPO_ROOT / "docs/FEATURE_584_MATRIX.json").read_text(encoding="utf-8"))
+    assert matrix["total_features"] == 584
+    assert matrix["baseline_count"] == 516
+    assert matrix["overlay_count"] == 68
+    assert matrix["conditional_count"] == 12
+    for row in matrix["features"]:
+        assert row["implementation_paths"], f"Missing implementation paths for {row['id']}"
+        for rel in row["implementation_paths"]:
+            assert (REPO_ROOT / rel).exists(), f"Nonexistent path {rel} for {row['id']}"
+
