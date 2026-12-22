@@ -1,0 +1,248 @@
+{
+  "version": "3.0",
+  "base_path": "/api",
+  "endpoints": [
+    {
+      "owner": "X01",
+      "method": "GET",
+      "path": "/v3/cluster/pools",
+      "input": "none",
+      "output": "pool_id, device_uuid, device_role, capabilities, qualification, resource_budget, hold_reason",
+      "errors": "503",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X01",
+      "method": "POST",
+      "path": "/v3/cluster/qualifications",
+      "input": "device_uuid, task_type, model_lock, evidence_hash, metrics",
+      "output": "qualification_id, enabled, expiry",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X01",
+      "method": "POST",
+      "path": "/v3/cluster/policies/preview",
+      "input": "policy_revision, change, estimated_workload",
+      "output": "impact, violations, required_approval",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X01",
+      "method": "POST",
+      "path": "/v3/cluster/policies/apply",
+      "input": "preview_id, operator_approval, expected_revision",
+      "output": "new_revision, queued_or_denied",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X02",
+      "method": "GET",
+      "path": "/v3/providers",
+      "input": "none",
+      "output": "active_provider_or_null, eligibility, capabilities, quota_observed, modes",
+      "errors": "503",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X02",
+      "method": "POST",
+      "path": "/v3/providers/connect",
+      "input": "provider_id, official_flow_id, consent_scope",
+      "output": "connection_id, pending_or_ready, expires_at",
+      "errors": "403,409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X02",
+      "method": "POST",
+      "path": "/v3/providers/switch",
+      "input": "target_provider_or_null, drain_or_cancel, expected_revision",
+      "output": "switch_state, pending_jobs, active_provider",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X02",
+      "method": "POST",
+      "path": "/v3/providers/disconnect",
+      "input": "connection_id, drain_or_cancel",
+      "output": "state, revocation_status",
+      "errors": "409",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X02",
+      "method": "POST",
+      "path": "/v3/cognition/tasks",
+      "input": "project_id, role, input_asset_ids, context_version, schema_id, consent_id, deadline",
+      "output": "task_id, state, route_reason, handoff_id?",
+      "errors": "403,409,422,429",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X02",
+      "method": "GET",
+      "path": "/v3/cognition/tasks/{task_id}",
+      "input": "none",
+      "output": "state, route, receipts, quota, validated_result_id?, reason",
+      "errors": "404",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X02",
+      "method": "POST",
+      "path": "/v3/cognition/tasks/{task_id}/handoff",
+      "input": "action=export_or_import, artifact_id?, expected_schema",
+      "output": "handoff_bundle_id_or_validated_result, errors",
+      "errors": "403,409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X03",
+      "method": "POST",
+      "path": "/v3/trends/imports",
+      "input": "source_id, import_asset_or_authorized_query, market, time_range",
+      "output": "import_id, status, counts, coverage, errors",
+      "errors": "403,422,429",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X03",
+      "method": "GET",
+      "path": "/v3/trends/candidates",
+      "input": "platform, market, language, cohort, date_range, sort, cursor",
+      "output": "items, metrics, provenance, sample_count, missingness, next_cursor",
+      "errors": "422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X03",
+      "method": "POST",
+      "path": "/v3/trends/snapshots",
+      "input": "candidate_id, observed_at, metrics, source_receipt",
+      "output": "snapshot_id, quality_flags",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X03",
+      "method": "GET",
+      "path": "/v3/trends/cohorts",
+      "input": "filters, binning, metric",
+      "output": "ranked_groups, denominator, confidence, data_as_of",
+      "errors": "422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X04",
+      "method": "POST",
+      "path": "/v3/references",
+      "input": "project_id, source_asset_id_or_metadata, permission, source_snapshot_id?",
+      "output": "reference_id, immutable_source_hash",
+      "errors": "403,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X04",
+      "method": "POST",
+      "path": "/v3/references/{reference_id}/analyze",
+      "input": "requested_tracks, engine_policy, consent_id?",
+      "output": "run_id, staged_results",
+      "errors": "403,409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X04",
+      "method": "GET",
+      "path": "/v3/references/{reference_id}/analysis",
+      "input": "revision?",
+      "output": "shots, words, ocr, audio, semantics, confidence, evidence_ranges",
+      "errors": "404",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X04",
+      "method": "POST",
+      "path": "/v3/recipes",
+      "input": "project_id, reference_analysis_ids, editable_features, revision",
+      "output": "recipe_id, revision, provenance",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X05",
+      "method": "POST",
+      "path": "/v3/recipes/{recipe_id}/adapt",
+      "input": "target_market, language, audience, goal, mode, constraints, consent_id",
+      "output": "adaptation_id, run_id, alternatives, QA_state",
+      "errors": "403,409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X05",
+      "method": "POST",
+      "path": "/v3/adaptations/{adaptation_id}/approve",
+      "input": "revision, approval_scope, exclusions, budget",
+      "output": "approved_revision, workflow_draft_id",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X06",
+      "method": "POST",
+      "path": "/v3/production/preview",
+      "input": "workflow_draft_id, variant_factors, quantity, budget",
+      "output": "plan_id, cost_estimate, reuse, queue_forecast, required_approvals",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X06",
+      "method": "POST",
+      "path": "/v3/production/runs",
+      "input": "plan_id, expected_revision, approval_id",
+      "output": "run_id, job_ids, event_cursor",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X06",
+      "method": "POST",
+      "path": "/v3/production/runs/{run_id}/feedback",
+      "input": "publication_id, artifact_id, actual_metric_snapshot, source",
+      "output": "feedback_id, flags, matched_variant",
+      "errors": "409,422",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    },
+    {
+      "owner": "X06",
+      "method": "GET",
+      "path": "/v3/production/runs/{run_id}/quality",
+      "input": "none",
+      "output": "technical_checks, semantic_checks, failed_shots, artifacts, unreadable_reason",
+      "errors": "404",
+      "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+    }
+  ],
+  "common": {
+    "state": [
+      "QUEUED",
+      "RUNNING",
+      "WAITING_PROVIDER",
+      "WAITING_DEVICE",
+      "WAITING_MANUAL",
+      "WAITING_APPROVAL",
+      "BLOCKED",
+      "FAILED",
+      "CANCELED",
+      "SUCCEEDED"
+    ],
+    "time": "rational source timebase + PTS; UTC for observations",
+    "error": "code,message,retryable,blocked_reason,trace_id",
+    "artifact": "immutable asset ID, sha256, type, provenance; no local path leakage"
+  }
+}

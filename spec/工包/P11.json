@@ -1,0 +1,3892 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P11",
+    "stage": "S2",
+    "name": "项目/资产/版本操作",
+    "depends_on": [
+      "P03",
+      "P10"
+    ],
+    "paths": [
+      "apps/web/src/projects/",
+      "apps/web/src/assets/",
+      "apps/web/src/history/",
+      "services/controller/projects/"
+    ],
+    "primary_sources": [
+      "CORE",
+      "DND",
+      "STATE",
+      "OPENCLIP",
+      "FAISS"
+    ],
+    "objective": "工程管理、资产网格、拖放、搜索、标签、收藏、人物场景库、版本历史、导入导出。",
+    "gate": "真实库CRUD、拖拽、重开和跨工程复用；不允许假数据",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P11",
+    "status": "pending",
+    "features": [
+      "A01-02",
+      "A01-03",
+      "A01-04",
+      "A01-05",
+      "A01-07",
+      "A02-01",
+      "A02-02",
+      "A02-03",
+      "A02-04",
+      "A02-05",
+      "A02-06",
+      "A02-07",
+      "A02-08",
+      "A02-10",
+      "A03-01",
+      "A03-02",
+      "A03-03",
+      "A03-04",
+      "A03-05",
+      "A03-06",
+      "A03-07",
+      "A03-08",
+      "A03-09",
+      "A03-10",
+      "A03-11",
+      "A15-01",
+      "A15-02",
+      "A15-03",
+      "A15-04",
+      "A15-05",
+      "A15-06",
+      "A15-07",
+      "A15-08",
+      "A15-09",
+      "A15-10",
+      "A29-03",
+      "A29-04"
+    ],
+    "reuse_first": [],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P03",
+    "P10"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A01-02",
+      "module": "A01",
+      "name": "图片与视频混合展示",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "WEB",
+        "UI",
+        "STATE",
+        "DND"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "原创网页工作台；使用React、Radix、TanStack Query；所有媒体预览读取唯一资产ID",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "同一结果区显示图片和可播放视频及状态",
+      "test_id": "test_a01_02",
+      "test_command": "python tools/run_gate.py P11 --feature A01-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A01-03",
+      "module": "A01",
+      "name": "网格、列表视图",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "WEB",
+        "UI",
+        "STATE",
+        "DND"
+      ],
+      "reference_candidates": [
+        "OD",
+        "JL"
+      ],
+      "implementation": "原创网页工作台；使用React、Radix、TanStack Query；所有媒体预览读取唯一资产ID",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "切换视图后筛选及选择不丢失",
+      "test_id": "test_a01_03",
+      "test_command": "python tools/run_gate.py P11 --feature A01-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A01-04",
+      "module": "A01",
+      "name": "素材拖拽",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "WEB",
+        "UI",
+        "STATE",
+        "DND"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "原创网页工作台；使用React、Radix、TanStack Query；所有媒体预览读取唯一资产ID",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "库中素材可拖入分镜、预览和时间线",
+      "test_id": "test_a01_04",
+      "test_command": "python tools/run_gate.py P11 --feature A01-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A01-05",
+      "module": "A01",
+      "name": "图片视频全屏预览",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "WEB",
+        "UI",
+        "STATE",
+        "DND"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "原创网页工作台；使用React、Radix、TanStack Query；所有媒体预览读取唯一资产ID",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "全屏播放并退出返回原选择",
+      "test_id": "test_a01_05",
+      "test_command": "python tools/run_gate.py P11 --feature A01-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A01-07",
+      "module": "A01",
+      "name": "多选批量操作",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "WEB",
+        "UI",
+        "STATE",
+        "DND"
+      ],
+      "reference_candidates": [
+        "OD",
+        "CR"
+      ],
+      "implementation": "原创网页工作台；使用React、Radix、TanStack Query；所有媒体预览读取唯一资产ID",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "批量标记、移动、删除可撤销",
+      "test_id": "test_a01_07",
+      "test_command": "python tools/run_gate.py P11 --feature A01-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-01",
+      "module": "A02",
+      "name": "项目增删重命名",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "创建、改名、删除确认及重启恢复",
+      "test_id": "test_a02_01",
+      "test_command": "python tools/run_gate.py P11 --feature A02-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-02",
+      "module": "A02",
+      "name": "项目复制",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "生成独立 ID；原工程不被修改",
+      "test_id": "test_a02_02",
+      "test_command": "python tools/run_gate.py P11 --feature A02-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-03",
+      "module": "A02",
+      "name": "项目自动保存",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "WG",
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "中断写入后恢复到最近一致快照",
+      "test_id": "test_a02_03",
+      "test_command": "python tools/run_gate.py P11 --feature A02-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-04",
+      "module": "A02",
+      "name": "项目封面",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "IV",
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "选素材或自动缩略图，封面可更新",
+      "test_id": "test_a02_04",
+      "test_command": "python tools/run_gate.py P11 --feature A02-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-05",
+      "module": "A02",
+      "name": "项目搜索分类",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "JL"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "按名、日期及类别筛选",
+      "test_id": "test_a02_05",
+      "test_command": "python tools/run_gate.py P11 --feature A02-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-06",
+      "module": "A02",
+      "name": "项目独立素材库",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "工程仅显示其引用与本地资产",
+      "test_id": "test_a02_06",
+      "test_command": "python tools/run_gate.py P11 --feature A02-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-07",
+      "module": "A02",
+      "name": "跨项目素材复用",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "JL",
+        "WG"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "同一内容地址可被两项目引用",
+      "test_id": "test_a02_07",
+      "test_command": "python tools/run_gate.py P11 --feature A02-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-08",
+      "module": "A02",
+      "name": "项目导入导出",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "打包清单、媒体、版本；离线恢复成功",
+      "test_id": "test_a02_08",
+      "test_command": "python tools/run_gate.py P11 --feature A02-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A02-10",
+      "module": "A02",
+      "name": "项目级创作指令",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "WG",
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "生成及 Agent 调用读取本项目默认规则",
+      "test_id": "test_a02_10",
+      "test_command": "python tools/run_gate.py P11 --feature A02-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-01",
+      "module": "A03",
+      "name": "图片导入",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "PNG/JPEG/WebP 导入并校验元数据",
+      "test_id": "test_a03_01",
+      "test_command": "python tools/run_gate.py P11 --feature A03-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-02",
+      "module": "A03",
+      "name": "视频导入",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "MP4/MOV 导入并提取时长帧率",
+      "test_id": "test_a03_02",
+      "test_command": "python tools/run_gate.py P11 --feature A03-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-03",
+      "module": "A03",
+      "name": "音频导入",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "WAV/MP3 导入并生成波形",
+      "test_id": "test_a03_03",
+      "test_command": "python tools/run_gate.py P11 --feature A03-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-04",
+      "module": "A03",
+      "name": "自动缩略图",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "视频关键帧和图片缩略图缓存可重建",
+      "test_id": "test_a03_04",
+      "test_command": "python tools/run_gate.py P11 --feature A03-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-05",
+      "module": "A03",
+      "name": "名称及标签",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "JL",
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "重命名不改变引用 ID；支持多个标签",
+      "test_id": "test_a03_05",
+      "test_command": "python tools/run_gate.py P11 --feature A03-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-06",
+      "module": "A03",
+      "name": "分类和集合",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "JL",
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "同一资产可入多集合",
+      "test_id": "test_a03_06",
+      "test_command": "python tools/run_gate.py P11 --feature A03-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-07",
+      "module": "A03",
+      "name": "素材搜索",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "JL",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "按名称、标签、类型定位资产",
+      "test_id": "test_a03_07",
+      "test_command": "python tools/run_gate.py P11 --feature A03-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-08",
+      "module": "A03",
+      "name": "@素材引用",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "JL"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "提示词引用解析到确定资产版本",
+      "test_id": "test_a03_08",
+      "test_command": "python tools/run_gate.py P11 --feature A03-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-09",
+      "module": "A03",
+      "name": "多张参考图",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CR",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "按角色/风格/场景角色传递，容量超限提示",
+      "test_id": "test_a03_09",
+      "test_command": "python tools/run_gate.py P11 --feature A03-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-10",
+      "module": "A03",
+      "name": "视频参考",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CR",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "选择片段并携带时间范围",
+      "test_id": "test_a03_10",
+      "test_command": "python tools/run_gate.py P11 --feature A03-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A03-11",
+      "module": "A03",
+      "name": "风格预设库",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "同一风格包在生成任务重复调用",
+      "test_id": "test_a03_11",
+      "test_command": "python tools/run_gate.py P11 --feature A03-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-01",
+      "module": "A15",
+      "name": "图片生成历史",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "每张图可回溯输入和模型",
+      "test_id": "test_a15_01",
+      "test_command": "python tools/run_gate.py P11 --feature A15-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-02",
+      "module": "A15",
+      "name": "视频生成历史",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "每段视频记录 Job 与结果",
+      "test_id": "test_a15_02",
+      "test_command": "python tools/run_gate.py P11 --feature A15-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-03",
+      "module": "A15",
+      "name": "原始提示词记录",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "CORE"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "原始和改写提示词分别存储",
+      "test_id": "test_a15_03",
+      "test_command": "python tools/run_gate.py P11 --feature A15-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-04",
+      "module": "A15",
+      "name": "模型参数记录",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CF",
+        "WG"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "模型哈希、workflow hash、seed及设置保留",
+      "test_id": "test_a15_04",
+      "test_command": "python tools/run_gate.py P11 --feature A15-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-05",
+      "module": "A15",
+      "name": "参考素材关联",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "记录引用到精确版本和 SHA",
+      "test_id": "test_a15_05",
+      "test_command": "python tools/run_gate.py P11 --feature A15-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-06",
+      "module": "A15",
+      "name": "编辑版本堆栈",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "WG"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "每次编辑生成独立 revision",
+      "test_id": "test_a15_06",
+      "test_command": "python tools/run_gate.py P11 --feature A15-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-07",
+      "module": "A15",
+      "name": "历史恢复",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "WG",
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "恢复旧版本而不销毁后来的结果",
+      "test_id": "test_a15_07",
+      "test_command": "python tools/run_gate.py P11 --feature A15-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-08",
+      "module": "A15",
+      "name": "历史版本另存",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "IV"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "选旧结果资产化并复用",
+      "test_id": "test_a15_08",
+      "test_command": "python tools/run_gate.py P11 --feature A15-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-09",
+      "module": "A15",
+      "name": "版本对比",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "WG",
+        "OD"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "画面并排及变更清单",
+      "test_id": "test_a15_09",
+      "test_command": "python tools/run_gate.py P11 --feature A15-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A15-10",
+      "module": "A15",
+      "name": "历史任务重执行",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P11",
+      "primary_sources": [
+        "CORE",
+        "BACK",
+        "DB",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CF",
+        "WG"
+      ],
+      "implementation": "以Controller REST及revision事务实现；媒体用FFmpeg探测/代理；禁止重复工程真源",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "使用保留配置或显式缺失资源提示",
+      "test_id": "test_a15_10",
+      "test_command": "python tools/run_gate.py P11 --feature A15-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A29-03",
+      "module": "A29",
+      "name": "大图库分页/虚拟滚动",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P11",
+      "primary_sources": [
+        "WEB",
+        "STATE"
+      ],
+      "reference_candidates": [],
+      "implementation": "工程管理、资产网格、拖放、搜索、标签、收藏、人物场景库、版本历史、导入导出。；具体落实本功能的验收断言",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "10000个素材记录首屏≤2秒目标，虚拟化无10k DOM节点，记录基准机",
+      "test_id": "test_a29_03",
+      "test_command": "python tools/run_gate.py P11 --feature A29-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A29-04",
+      "module": "A29",
+      "name": "搜索索引及组合筛选",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P11",
+      "primary_sources": [
+        "DB",
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "工程管理、资产网格、拖放、搜索、标签、收藏、人物场景库、版本历史、导入导出。；具体落实本功能的验收断言",
+      "paths": [
+        "apps/web/src/projects/",
+        "apps/web/src/assets/",
+        "apps/web/src/history/",
+        "services/controller/projects/"
+      ],
+      "acceptance": "名称/标签/来源/类型/角色/时间组合查询，结果与数据库一致",
+      "test_id": "test_a29_04",
+      "test_command": "python tools/run_gate.py P11 --feature A29-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    }
+  ],
+  "contracts": [
+    {
+      "id": "GET /projects",
+      "contract": {
+        "method": "GET",
+        "path": "/projects",
+        "input": "cursor,query,filters",
+        "output": "ProjectPage",
+        "owner": "P11"
+      }
+    },
+    {
+      "id": "POST /projects",
+      "contract": {
+        "method": "POST",
+        "path": "/projects",
+        "input": "title,settings,idempotency_key",
+        "output": "Project",
+        "owner": "P11"
+      }
+    },
+    {
+      "id": "GET /projects/{}/revisions",
+      "contract": {
+        "method": "GET",
+        "path": "/projects/{project_id}/revisions",
+        "input": "cursor",
+        "output": "RevisionPage",
+        "owner": "P11"
+      }
+    },
+    {
+      "id": "POST /projects/{}/restore",
+      "contract": {
+        "method": "POST",
+        "path": "/projects/{project_id}/restore",
+        "input": "expected_revision,target_revision,idempotency_key",
+        "output": "Revision",
+        "owner": "P11"
+      }
+    },
+    {
+      "id": "GET /assets",
+      "contract": {
+        "method": "GET",
+        "path": "/assets",
+        "input": "project_id,cursor,filters,query",
+        "output": "AssetPage",
+        "owner": "P11"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "BACK",
+      "name": "FastAPI + Pydantic",
+      "url": "https://github.com/fastapi/fastapi",
+      "detail_url": "https://github.com/pydantic/pydantic",
+      "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "合同自定义；每次变更更新schema",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "DB",
+      "name": "SQLAlchemy + Alembic",
+      "url": "https://github.com/sqlalchemy/sqlalchemy",
+      "detail_url": "https://github.com/sqlalchemy/alembic",
+      "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "SQLite文件不放SMB；DB写入只在controller",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "DND",
+      "name": "Atlassian Pragmatic Drag and Drop (升级替代 dnd-kit)",
+      "url": "https://github.com/atlassian/pragmatic-drag-and-drop",
+      "detail_url": "https://github.com/atlassian/pragmatic-drag-and-drop",
+      "entry": "packages/core + packages/hitbox；跨资产库/分镜/时间线生产级拖拽（~12.8k+★，Apache-2.0，2026持续活跃）",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "升级替代文档仓已归档的 clauderic/dnd-kit",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "FAISS",
+      "name": "FAISS",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "url": "https://github.com/facebookresearch/faiss",
+      "detail_url": "https://github.com/facebookresearch/faiss",
+      "entry": "高性能稠密向量相似度检索与聚类库（~42k★，MIT，2026 活跃）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "SQLite 模式下作为单机向量索引权威；切换 PostgreSQL 后统一改用 PGVECTOR 不双权威",
+      "extraction_rule": "用于跨项目素材、镜头与配方多模态检索"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "OPENCLIP",
+      "name": "OpenCLIP",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "url": "https://github.com/mlfoundations/open_clip",
+      "detail_url": "https://github.com/mlfoundations/open_clip",
+      "entry": "开源视觉-文本多模态嵌入模型框架（~14.3k★，MIT，2026 活跃）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "与 Sentence Transformers 分工负责视觉与文本模态",
+      "extraction_rule": "用于视觉素材检索、相似镜头去重与视觉特征提取"
+    },
+    {
+      "id": "STATE",
+      "name": "TanStack Query / Zustand",
+      "url": "https://github.com/TanStack/query",
+      "detail_url": "https://github.com/pmndrs/zustand",
+      "entry": "@tanstack/react-query；Zustand transient UI state",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "服务端是项目唯一真源；UI缓存不是工程",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "UI",
+      "name": "Radix primitives / shadcn UI",
+      "url": "https://github.com/radix-ui/primitives",
+      "detail_url": "https://github.com/shadcn-ui/ui",
+      "entry": "dialog、tooltip、popover、dropdown menu、tabs via npm package; shadcn仅组件源码",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "不得复制 Google Flow 界面",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "WEB",
+      "name": "React / Vite + TypeScript",
+      "url": "https://github.com/vitejs/vite",
+      "detail_url": "https://github.com/facebook/react",
+      "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A01-02",
+      "name": "图片与视频混合展示",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "同一结果区显示图片和可播放视频及状态",
+      "original_test": "test_a01_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A01-03",
+      "name": "网格、列表视图",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "切换视图后筛选及选择不丢失",
+      "original_test": "test_a01_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A01-04",
+      "name": "素材拖拽",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "库中素材可拖入分镜、预览和时间线",
+      "original_test": "test_a01_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A01-05",
+      "name": "图片视频全屏预览",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "全屏播放并退出返回原选择",
+      "original_test": "test_a01_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A01-07",
+      "name": "多选批量操作",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "批量标记、移动、删除可撤销",
+      "original_test": "test_a01_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-01",
+      "name": "项目增删重命名",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "创建、改名、删除确认及重启恢复",
+      "original_test": "test_a02_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-02",
+      "name": "项目复制",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "生成独立 ID；原工程不被修改",
+      "original_test": "test_a02_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-03",
+      "name": "项目自动保存",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "中断写入后恢复到最近一致快照",
+      "original_test": "test_a02_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-04",
+      "name": "项目封面",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "选素材或自动缩略图，封面可更新",
+      "original_test": "test_a02_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-05",
+      "name": "项目搜索分类",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "按名、日期及类别筛选",
+      "original_test": "test_a02_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-06",
+      "name": "项目独立素材库",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "工程仅显示其引用与本地资产",
+      "original_test": "test_a02_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-07",
+      "name": "跨项目素材复用",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "同一内容地址可被两项目引用",
+      "original_test": "test_a02_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-08",
+      "name": "项目导入导出",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "打包清单、媒体、版本；离线恢复成功",
+      "original_test": "test_a02_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A02-10",
+      "name": "项目级创作指令",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "生成及 Agent 调用读取本项目默认规则",
+      "original_test": "test_a02_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-01",
+      "name": "图片导入",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "PNG/JPEG/WebP 导入并校验元数据",
+      "original_test": "test_a03_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-02",
+      "name": "视频导入",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "MP4/MOV 导入并提取时长帧率",
+      "original_test": "test_a03_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-03",
+      "name": "音频导入",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "WAV/MP3 导入并生成波形",
+      "original_test": "test_a03_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-04",
+      "name": "自动缩略图",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "视频关键帧和图片缩略图缓存可重建",
+      "original_test": "test_a03_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-05",
+      "name": "名称及标签",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "重命名不改变引用 ID；支持多个标签",
+      "original_test": "test_a03_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-06",
+      "name": "分类和集合",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "同一资产可入多集合",
+      "original_test": "test_a03_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-07",
+      "name": "素材搜索",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "按名称、标签、类型定位资产",
+      "original_test": "test_a03_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-08",
+      "name": "@素材引用",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "提示词引用解析到确定资产版本",
+      "original_test": "test_a03_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-09",
+      "name": "多张参考图",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "按角色/风格/场景角色传递，容量超限提示",
+      "original_test": "test_a03_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-10",
+      "name": "视频参考",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "选择片段并携带时间范围",
+      "original_test": "test_a03_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A03-11",
+      "name": "风格预设库",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "同一风格包在生成任务重复调用",
+      "original_test": "test_a03_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-01",
+      "name": "图片生成历史",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "每张图可回溯输入和模型",
+      "original_test": "test_a15_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-02",
+      "name": "视频生成历史",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "每段视频记录 Job 与结果",
+      "original_test": "test_a15_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-03",
+      "name": "原始提示词记录",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "原始和改写提示词分别存储",
+      "original_test": "test_a15_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-04",
+      "name": "模型参数记录",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "模型哈希、workflow hash、seed及设置保留",
+      "original_test": "test_a15_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-05",
+      "name": "参考素材关联",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "记录引用到精确版本和 SHA",
+      "original_test": "test_a15_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-06",
+      "name": "编辑版本堆栈",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "每次编辑生成独立 revision",
+      "original_test": "test_a15_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-07",
+      "name": "历史恢复",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "恢复旧版本而不销毁后来的结果",
+      "original_test": "test_a15_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-08",
+      "name": "历史版本另存",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "选旧结果资产化并复用",
+      "original_test": "test_a15_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-09",
+      "name": "版本对比",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "画面并排及变更清单",
+      "original_test": "test_a15_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A15-10",
+      "name": "历史任务重执行",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "使用保留配置或显式缺失资源提示",
+      "original_test": "test_a15_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A29-03",
+      "name": "大图库分页/虚拟滚动",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "10000个素材记录首屏≤2秒目标，虚拟化无10k DOM节点，记录基准机",
+      "original_test": "test_a29_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A29-04",
+      "name": "搜索索引及组合筛选",
+      "scope": "required",
+      "original_packet": "P11",
+      "original_status": "pending",
+      "overlay_packets": "X03;X07",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "名称/标签/来源/类型/角色/时间组合查询，结果与数据库一致",
+      "original_test": "test_a29_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A01-02",
+    "A01-03",
+    "A01-04",
+    "A01-05",
+    "A01-07",
+    "A02-01",
+    "A02-02",
+    "A02-03",
+    "A02-04",
+    "A02-05",
+    "A02-06",
+    "A02-07",
+    "A02-08",
+    "A02-10",
+    "A03-01",
+    "A03-02",
+    "A03-03",
+    "A03-04",
+    "A03-05",
+    "A03-06",
+    "A03-07",
+    "A03-08",
+    "A03-09",
+    "A03-10",
+    "A03-11",
+    "A15-01",
+    "A15-02",
+    "A15-03",
+    "A15-04",
+    "A15-05",
+    "A15-06",
+    "A15-07",
+    "A15-08",
+    "A15-09",
+    "A15-10",
+    "A29-03",
+    "A29-04"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D09: OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★) | D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+    "complete_decisions": [
+      {
+        "id": "D09",
+        "packets": [
+          "P03",
+          "P11",
+          "P26",
+          "X04",
+          "X06"
+        ],
+        "primary": "OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★)",
+        "conditional": "启用 PostgreSQL 时统一切换 pgvector (~24k★)，不双索引权威",
+        "action": "图文分模态精确检索，音频配合 ASR/特征检索，支持跨项目与跨集资产一键复用",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原跨项目资产、版本、搜索及复用",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D16",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P32",
+          "P33",
+          "X07",
+          "P34",
+          "P36"
+        ],
+        "primary": "React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+        "conditional": "无（已淘汰归档 dnd-kit 文档与未就绪 OpenCut）",
+        "action": "严格落实叙光 6 张原创视觉图与矿物黑/霜瓷白双主题，四入口三模式共享同一 Series/Project 真源，含逐帧双片同步对比复刻工作台",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原全部专业操作、真实UI、最终交付",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+          "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+          "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+          "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+          "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+          "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先复用完整导演Skill、粗剪、角色/连续镜头、编辑动作与质量方法；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "VL",
+        "name": "Velorn",
+        "original_record": {
+          "id": "VL",
+          "name": "Velorn",
+          "url": "https://github.com/VelornLabs/velorn",
+          "detail_url": "",
+          "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+          "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+          "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先比较实际timeline组件/commands/preview，核耦合与可拆分；React Flow不是NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "条件编辑命令/业务组件备选，非整套安装，不依赖React Flow推定可移植"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CR",
+        "name": "ComfyReel",
+        "original_record": {
+          "id": "CR",
+          "name": "ComfyReel",
+          "url": "https://github.com/jtydhr88/ComfyReel",
+          "detail_url": "https://comfyreel.org/",
+          "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+          "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+          "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "D/C",
+        "decision": "优先画布/mask/3D/生成专用编辑，完整NLE未证实；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业画布/3D预演/生成控制首选提取，非全功能NLE"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+          "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+          "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+          "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "复用原生执行、节点模板/缓存/状态；核实际worker健康及固定版本事故；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "JL",
+        "name": "Jellyfish",
+        "original_record": {
+          "id": "JL",
+          "name": "Jellyfish",
+          "url": "https://github.com/Forget-C/Jellyfish",
+          "detail_url": "",
+          "entry": "共享素材库、Canvas MCP、助手审核；服务模块待定位",
+          "evidence": "参考跨工程资产与创作协作",
+          "caveat": "默认 Docker、外部 API 依赖需剥离验证",
+          "role": "reference_only",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "仅独有跨工程素材/协作能力的复用，不增加素材真源；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg / ffprobe",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+          "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+          "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+          "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WEB",
+        "name": "React / Vite + TypeScript",
+        "original_record": {
+          "id": "WEB",
+          "name": "React / Vite + TypeScript",
+          "url": "https://github.com/vitejs/vite",
+          "detail_url": "https://github.com/facebook/react",
+          "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "原创前端栈，非剪辑内核；§2/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原商业前端栈，不重建，不当专业NLE本体"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "UI",
+        "name": "Radix primitives / shadcn UI",
+        "original_record": {
+          "id": "UI",
+          "name": "Radix primitives / shadcn UI",
+          "url": "https://github.com/radix-ui/primitives",
+          "detail_url": "https://github.com/shadcn-ui/ui",
+          "entry": "dialog、tooltip、popover、dropdown menu、tabs via npm package; shadcn仅组件源码",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "不得复制 Google Flow 界面",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "现有Radix/shadcn可用组件，不复制同类壳；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "STATE",
+        "name": "TanStack Query / Zustand",
+        "original_record": {
+          "id": "STATE",
+          "name": "TanStack Query / Zustand",
+          "url": "https://github.com/TanStack/query",
+          "detail_url": "https://github.com/pmndrs/zustand",
+          "entry": "@tanstack/react-query；Zustand transient UI state",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "服务端是项目唯一真源；UI缓存不是工程",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "查询缓存与客户端状态分责，业务权威在服务端；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "DND",
+        "name": "dnd-kit",
+        "original_record": {
+          "id": "DND",
+          "name": "dnd-kit",
+          "url": "https://github.com/clauderic/dnd-kit",
+          "detail_url": "",
+          "entry": "React sortable / drag sensors；键盘与指针",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "核查当前包API",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "拖放人机交互，不替代编辑命令；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "BACK",
+        "name": "FastAPI + Pydantic",
+        "original_record": {
+          "id": "BACK",
+          "name": "FastAPI + Pydantic",
+          "url": "https://github.com/fastapi/fastapi",
+          "detail_url": "https://github.com/pydantic/pydantic",
+          "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "合同自定义；每次变更更新schema",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "API与schema保持，不当工作流执行器；§3/4",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "DB",
+        "name": "SQLAlchemy + Alembic",
+        "original_record": {
+          "id": "DB",
+          "name": "SQLAlchemy + Alembic",
+          "url": "https://github.com/sqlalchemy/sqlalchemy",
+          "detail_url": "https://github.com/sqlalchemy/alembic",
+          "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "SQLite文件不放SMB；DB写入只在controller",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "领域数据ORM与迁移，比较实际SQLite/PG而非凭偏好；§4",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "doc": "https://github.com/hollisorg/iv-studio/releases",
+          "decision": "原候选保留",
+          "entry": "skill和本地MCP/时间线接口、连续镜头、角色及局部编辑能力；1.2.8发布说明有H3人物替换",
+          "qualification": "验证真实MCP调用/适配、Windows/具体模型资格、角色与锁定；不复制界面、不双项目库",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "完整导演与编辑工作流，真实连续性/粗剪，不仅MCP；§2/5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "decision": "原候选保留",
+          "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+          "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "D/C",
+        "decision": "本地H3及真实工作流/导演能力复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "doc": "https://github.com/Comfy-Org/ComfyUI",
+          "decision": "原核心保留",
+          "entry": "现有节点、workflow、queue/worker适配",
+          "qualification": "原模型与工作流锁定真实文件产物/异常/取消；不重新发明引擎",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "核心执行，复用专业节点；引擎健康对账；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "FF",
+        "name": "FFmpeg",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "doc": "https://ffmpeg.org/documentation.html",
+          "decision": "原核心",
+          "entry": "媒体标准化、客观探测及渲染",
+          "qualification": "输入异常、可解码成片、同步/时码/质量",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "F/K",
+        "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "P11",
+      "name": "项目/资产/版本操作",
+      "depends_on": [
+        "P03",
+        "P10"
+      ],
+      "original_feature_ids": [
+        "A01-02",
+        "A01-03",
+        "A01-04",
+        "A01-05",
+        "A01-07",
+        "A02-01",
+        "A02-02",
+        "A02-03",
+        "A02-04",
+        "A02-05",
+        "A02-06",
+        "A02-07",
+        "A02-08",
+        "A02-10",
+        "A03-01",
+        "A03-02",
+        "A03-03",
+        "A03-04",
+        "A03-05",
+        "A03-06",
+        "A03-07",
+        "A03-08",
+        "A03-09",
+        "A03-10",
+        "A03-11",
+        "A15-01",
+        "A15-02",
+        "A15-03",
+        "A15-04",
+        "A15-05",
+        "A15-06",
+        "A15-07",
+        "A15-08",
+        "A15-09",
+        "A15-10",
+        "A29-03",
+        "A29-04"
+      ],
+      "original_contracts": [
+        {
+          "id": "GET /projects",
+          "contract": {
+            "method": "GET",
+            "path": "/projects",
+            "input": "cursor,query,filters",
+            "output": "ProjectPage",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "POST /projects",
+          "contract": {
+            "method": "POST",
+            "path": "/projects",
+            "input": "title,settings,idempotency_key",
+            "output": "Project",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "GET /projects/{}/revisions",
+          "contract": {
+            "method": "GET",
+            "path": "/projects/{project_id}/revisions",
+            "input": "cursor",
+            "output": "RevisionPage",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "POST /projects/{}/restore",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/restore",
+            "input": "expected_revision,target_revision,idempotency_key",
+            "output": "Revision",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "GET /assets",
+          "contract": {
+            "method": "GET",
+            "path": "/assets",
+            "input": "project_id,cursor,filters,query",
+            "output": "AssetPage",
+            "owner": "P11"
+          }
+        }
+      ],
+      "original_feature_plan_records": [
+        {
+          "id": "A01-02",
+          "scope": "required",
+          "acceptance": "同一结果区显示图片和可播放视频及状态",
+          "test_id": "test_a01_02"
+        },
+        {
+          "id": "A01-03",
+          "scope": "required",
+          "acceptance": "切换视图后筛选及选择不丢失",
+          "test_id": "test_a01_03"
+        },
+        {
+          "id": "A01-04",
+          "scope": "required",
+          "acceptance": "库中素材可拖入分镜、预览和时间线",
+          "test_id": "test_a01_04"
+        },
+        {
+          "id": "A01-05",
+          "scope": "required",
+          "acceptance": "全屏播放并退出返回原选择",
+          "test_id": "test_a01_05"
+        },
+        {
+          "id": "A01-07",
+          "scope": "required",
+          "acceptance": "批量标记、移动、删除可撤销",
+          "test_id": "test_a01_07"
+        },
+        {
+          "id": "A02-01",
+          "scope": "required",
+          "acceptance": "创建、改名、删除确认及重启恢复",
+          "test_id": "test_a02_01"
+        },
+        {
+          "id": "A02-02",
+          "scope": "required",
+          "acceptance": "生成独立 ID；原工程不被修改",
+          "test_id": "test_a02_02"
+        },
+        {
+          "id": "A02-03",
+          "scope": "required",
+          "acceptance": "中断写入后恢复到最近一致快照",
+          "test_id": "test_a02_03"
+        },
+        {
+          "id": "A02-04",
+          "scope": "required",
+          "acceptance": "选素材或自动缩略图，封面可更新",
+          "test_id": "test_a02_04"
+        },
+        {
+          "id": "A02-05",
+          "scope": "required",
+          "acceptance": "按名、日期及类别筛选",
+          "test_id": "test_a02_05"
+        },
+        {
+          "id": "A02-06",
+          "scope": "required",
+          "acceptance": "工程仅显示其引用与本地资产",
+          "test_id": "test_a02_06"
+        },
+        {
+          "id": "A02-07",
+          "scope": "required",
+          "acceptance": "同一内容地址可被两项目引用",
+          "test_id": "test_a02_07"
+        },
+        {
+          "id": "A02-08",
+          "scope": "required",
+          "acceptance": "打包清单、媒体、版本；离线恢复成功",
+          "test_id": "test_a02_08"
+        },
+        {
+          "id": "A02-10",
+          "scope": "required",
+          "acceptance": "生成及 Agent 调用读取本项目默认规则",
+          "test_id": "test_a02_10"
+        },
+        {
+          "id": "A03-01",
+          "scope": "required",
+          "acceptance": "PNG/JPEG/WebP 导入并校验元数据",
+          "test_id": "test_a03_01"
+        },
+        {
+          "id": "A03-02",
+          "scope": "required",
+          "acceptance": "MP4/MOV 导入并提取时长帧率",
+          "test_id": "test_a03_02"
+        },
+        {
+          "id": "A03-03",
+          "scope": "required",
+          "acceptance": "WAV/MP3 导入并生成波形",
+          "test_id": "test_a03_03"
+        },
+        {
+          "id": "A03-04",
+          "scope": "required",
+          "acceptance": "视频关键帧和图片缩略图缓存可重建",
+          "test_id": "test_a03_04"
+        },
+        {
+          "id": "A03-05",
+          "scope": "required",
+          "acceptance": "重命名不改变引用 ID；支持多个标签",
+          "test_id": "test_a03_05"
+        },
+        {
+          "id": "A03-06",
+          "scope": "required",
+          "acceptance": "同一资产可入多集合",
+          "test_id": "test_a03_06"
+        },
+        {
+          "id": "A03-07",
+          "scope": "required",
+          "acceptance": "按名称、标签、类型定位资产",
+          "test_id": "test_a03_07"
+        },
+        {
+          "id": "A03-08",
+          "scope": "required",
+          "acceptance": "提示词引用解析到确定资产版本",
+          "test_id": "test_a03_08"
+        },
+        {
+          "id": "A03-09",
+          "scope": "required",
+          "acceptance": "按角色/风格/场景角色传递，容量超限提示",
+          "test_id": "test_a03_09"
+        },
+        {
+          "id": "A03-10",
+          "scope": "required",
+          "acceptance": "选择片段并携带时间范围",
+          "test_id": "test_a03_10"
+        },
+        {
+          "id": "A03-11",
+          "scope": "required",
+          "acceptance": "同一风格包在生成任务重复调用",
+          "test_id": "test_a03_11"
+        },
+        {
+          "id": "A15-01",
+          "scope": "required",
+          "acceptance": "每张图可回溯输入和模型",
+          "test_id": "test_a15_01"
+        },
+        {
+          "id": "A15-02",
+          "scope": "required",
+          "acceptance": "每段视频记录 Job 与结果",
+          "test_id": "test_a15_02"
+        },
+        {
+          "id": "A15-03",
+          "scope": "required",
+          "acceptance": "原始和改写提示词分别存储",
+          "test_id": "test_a15_03"
+        },
+        {
+          "id": "A15-04",
+          "scope": "required",
+          "acceptance": "模型哈希、workflow hash、seed及设置保留",
+          "test_id": "test_a15_04"
+        },
+        {
+          "id": "A15-05",
+          "scope": "required",
+          "acceptance": "记录引用到精确版本和 SHA",
+          "test_id": "test_a15_05"
+        },
+        {
+          "id": "A15-06",
+          "scope": "required",
+          "acceptance": "每次编辑生成独立 revision",
+          "test_id": "test_a15_06"
+        },
+        {
+          "id": "A15-07",
+          "scope": "required",
+          "acceptance": "恢复旧版本而不销毁后来的结果",
+          "test_id": "test_a15_07"
+        },
+        {
+          "id": "A15-08",
+          "scope": "required",
+          "acceptance": "选旧结果资产化并复用",
+          "test_id": "test_a15_08"
+        },
+        {
+          "id": "A15-09",
+          "scope": "required",
+          "acceptance": "画面并排及变更清单",
+          "test_id": "test_a15_09"
+        },
+        {
+          "id": "A15-10",
+          "scope": "required",
+          "acceptance": "使用保留配置或显式缺失资源提示",
+          "test_id": "test_a15_10"
+        },
+        {
+          "id": "A29-03",
+          "scope": "required",
+          "acceptance": "10000个素材记录首屏≤2秒目标，虚拟化无10k DOM节点，记录基准机",
+          "test_id": "test_a29_03"
+        },
+        {
+          "id": "A29-04",
+          "scope": "required",
+          "acceptance": "名称/标签/来源/类型/角色/时间组合查询，结果与数据库一致",
+          "test_id": "test_a29_04"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "CORE",
+        "DND",
+        "STATE",
+        "OPENCLIP",
+        "FAISS"
+      ],
+      "feature_primary_sources": [
+        "BACK",
+        "CORE",
+        "DB",
+        "DND",
+        "FF",
+        "STATE",
+        "UI",
+        "WEB"
+      ],
+      "reuse_first": [],
+      "original_reference_candidates": [
+        "CF",
+        "CORE",
+        "CR",
+        "IV",
+        "JL",
+        "OD",
+        "VL",
+        "WG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [],
+      "technical_sections": "2,8",
+      "decision": "D09: OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★) | D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "5.4",
+        "title": "连续剧、系列作品及长期创作记忆",
+        "decisions": [
+          "D08",
+          "D09"
+        ],
+        "disposition": "补强跨集正典/伏笔，原工程按需检索",
+        "packets": [
+          "P03",
+          "P11",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "X02",
+          "X04",
+          "X05",
+          "X06"
+        ]
+      },
+      {
+        "section": "5.7",
+        "title": "智能资产检索与跨项目复用",
+        "decisions": [
+          "D09"
+        ],
+        "disposition": "单检索权威、权限/hash/语义/质量",
+        "packets": [
+          "P03",
+          "P11",
+          "P26",
+          "X04",
+          "X06"
+        ]
+      },
+      {
+        "section": "5.8",
+        "title": "自然语言全工程控制",
+        "decisions": [
+          "D04",
+          "D14",
+          "D16"
+        ],
+        "disposition": "实际命令、影响范围、预览和撤销",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X02",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "8.3",
+        "title": "专业知识与工具按需加载",
+        "decisions": [
+          "D09",
+          "D14"
+        ],
+        "disposition": "上下文/工具按需，不新增全局钩子",
+        "packets": [
+          "P03",
+          "P11",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X02",
+          "X04",
+          "X05",
+          "X06"
+        ]
+      },
+      {
+        "section": "9.2",
+        "title": "专业审片、版本比较及协作",
+        "decisions": [
+          "D04",
+          "D12",
+          "D16"
+        ],
+        "disposition": "版本、真实对照和锁定/接管",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.3",
+        "title": "真实生产链路贯通",
+        "decisions": [
+          "D05",
+          "D12",
+          "D16"
+        ],
+        "disposition": "真实全链贯通，不拿静态或单测替代",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十",
+        "title": "成熟市场产品及优秀开源实现对照",
+        "decisions": [
+          "D04",
+          "D05",
+          "D07",
+          "D15",
+          "D16"
+        ],
+        "disposition": "成熟产品功能基准，不复制专有UI或假称同等能力",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.4",
+        "title": "避免工具自身成为生产负担",
+        "decisions": [
+          "D01",
+          "D03",
+          "D09",
+          "D14"
+        ],
+        "disposition": "降低额外工具与资源开销",
+        "packets": [
+          "P00",
+          "P01",
+          "P03",
+          "P05",
+          "P06",
+          "P07",
+          "P11",
+          "P12",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X02",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.2",
+        "title": "完整继承原方案全部有效要求",
+        "decisions": [
+          "D01",
+          "D12",
+          "D16"
+        ],
+        "disposition": "原规范完整、真实能力不弱化",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.3",
+        "title": "保留统一验收机制",
+        "decisions": [
+          "D12",
+          "D16"
+        ],
+        "disposition": "统一原验收、无新门禁",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十四",
+        "title": "最终交付与自行复审",
+        "decisions": [
+          "D01",
+          "D15",
+          "D16"
+        ],
+        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十五",
+        "title": "最终建设目标",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D12",
+          "D15",
+          "D16"
+        ],
+        "disposition": "质量、稳定、效率与真实业务收益",
+        "packets": [
+          "P08",
+          "P09",
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A01-02",
+        "name": "图片与视频混合展示",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "同一结果区显示图片和可播放视频及状态",
+        "original_test": "test_a01_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A01-03",
+        "name": "网格、列表视图",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "切换视图后筛选及选择不丢失",
+        "original_test": "test_a01_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A01-04",
+        "name": "素材拖拽",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "库中素材可拖入分镜、预览和时间线",
+        "original_test": "test_a01_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A01-05",
+        "name": "图片视频全屏预览",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "全屏播放并退出返回原选择",
+        "original_test": "test_a01_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A01-07",
+        "name": "多选批量操作",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "批量标记、移动、删除可撤销",
+        "original_test": "test_a01_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-01",
+        "name": "项目增删重命名",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "创建、改名、删除确认及重启恢复",
+        "original_test": "test_a02_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-02",
+        "name": "项目复制",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "生成独立 ID；原工程不被修改",
+        "original_test": "test_a02_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-03",
+        "name": "项目自动保存",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "中断写入后恢复到最近一致快照",
+        "original_test": "test_a02_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-04",
+        "name": "项目封面",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "选素材或自动缩略图，封面可更新",
+        "original_test": "test_a02_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-05",
+        "name": "项目搜索分类",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按名、日期及类别筛选",
+        "original_test": "test_a02_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-06",
+        "name": "项目独立素材库",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "工程仅显示其引用与本地资产",
+        "original_test": "test_a02_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-07",
+        "name": "跨项目素材复用",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "同一内容地址可被两项目引用",
+        "original_test": "test_a02_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-08",
+        "name": "项目导入导出",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "打包清单、媒体、版本；离线恢复成功",
+        "original_test": "test_a02_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A02-10",
+        "name": "项目级创作指令",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "生成及 Agent 调用读取本项目默认规则",
+        "original_test": "test_a02_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-01",
+        "name": "图片导入",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "PNG/JPEG/WebP 导入并校验元数据",
+        "original_test": "test_a03_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-02",
+        "name": "视频导入",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "MP4/MOV 导入并提取时长帧率",
+        "original_test": "test_a03_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-03",
+        "name": "音频导入",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "WAV/MP3 导入并生成波形",
+        "original_test": "test_a03_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-04",
+        "name": "自动缩略图",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "视频关键帧和图片缩略图缓存可重建",
+        "original_test": "test_a03_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-05",
+        "name": "名称及标签",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "重命名不改变引用 ID；支持多个标签",
+        "original_test": "test_a03_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-06",
+        "name": "分类和集合",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "同一资产可入多集合",
+        "original_test": "test_a03_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-07",
+        "name": "素材搜索",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按名称、标签、类型定位资产",
+        "original_test": "test_a03_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-08",
+        "name": "@素材引用",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "提示词引用解析到确定资产版本",
+        "original_test": "test_a03_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-09",
+        "name": "多张参考图",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按角色/风格/场景角色传递，容量超限提示",
+        "original_test": "test_a03_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-10",
+        "name": "视频参考",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "选择片段并携带时间范围",
+        "original_test": "test_a03_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A03-11",
+        "name": "风格预设库",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "同一风格包在生成任务重复调用",
+        "original_test": "test_a03_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-01",
+        "name": "图片生成历史",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每张图可回溯输入和模型",
+        "original_test": "test_a15_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-02",
+        "name": "视频生成历史",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每段视频记录 Job 与结果",
+        "original_test": "test_a15_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-03",
+        "name": "原始提示词记录",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "原始和改写提示词分别存储",
+        "original_test": "test_a15_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-04",
+        "name": "模型参数记录",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "模型哈希、workflow hash、seed及设置保留",
+        "original_test": "test_a15_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-05",
+        "name": "参考素材关联",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "记录引用到精确版本和 SHA",
+        "original_test": "test_a15_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-06",
+        "name": "编辑版本堆栈",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每次编辑生成独立 revision",
+        "original_test": "test_a15_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-07",
+        "name": "历史恢复",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "恢复旧版本而不销毁后来的结果",
+        "original_test": "test_a15_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-08",
+        "name": "历史版本另存",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "选旧结果资产化并复用",
+        "original_test": "test_a15_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-09",
+        "name": "版本对比",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "画面并排及变更清单",
+        "original_test": "test_a15_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A15-10",
+        "name": "历史任务重执行",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "使用保留配置或显式缺失资源提示",
+        "original_test": "test_a15_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A29-03",
+        "name": "大图库分页/虚拟滚动",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "10000个素材记录首屏≤2秒目标，虚拟化无10k DOM节点，记录基准机",
+        "original_test": "test_a29_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A29-04",
+        "name": "搜索索引及组合筛选",
+        "scope": "required",
+        "original_packet": "P11",
+        "original_status": "pending",
+        "overlay_packets": "X03;X07",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "名称/标签/来源/类型/角色/时间组合查询，结果与数据库一致",
+        "original_test": "test_a29_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [
+      {
+        "method": "GET",
+        "path": "/projects",
+        "owner": "P11",
+        "overlay_packets": "X03;X07",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/projects",
+        "owner": "P11",
+        "overlay_packets": "X03;X07",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "GET",
+        "path": "/projects/{project_id}/revisions",
+        "owner": "P11",
+        "overlay_packets": "X03;X07",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/{project_id}/restore",
+        "owner": "P11",
+        "overlay_packets": "X03;X07",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "GET",
+        "path": "/assets",
+        "owner": "P11",
+        "overlay_packets": "X03;X07",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      }
+    ],
+    "packets": [
+      {
+        "id": "P11",
+        "name": "项目/资产/版本操作",
+        "overlay_packets": "X03;X07",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

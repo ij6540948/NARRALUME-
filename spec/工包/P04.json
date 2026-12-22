@@ -1,0 +1,581 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P04",
+    "stage": "S1",
+    "name": "控制面和身份安全",
+    "depends_on": [
+      "P02",
+      "P03"
+    ],
+    "paths": [
+      "services/controller/auth/",
+      "services/controller/events/",
+      "services/controller/api/"
+    ],
+    "primary_sources": [
+      "BACK",
+      "CORE",
+      "DB"
+    ],
+    "objective": "Controller唯一API；局域网认证、事件流、受限访问、请求日志及密钥。",
+    "gate": "未授权拒绝、过期token、事件重连、并发revision冲突",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P04",
+    "status": "pending",
+    "features": [
+      "A22-05",
+      "A26-07",
+      "A26-08"
+    ],
+    "reuse_first": [],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P02",
+    "P03"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A22-05",
+      "module": "A22",
+      "name": "worker认证",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P04",
+      "primary_sources": [
+        "CORE",
+        "MON",
+        "BACK",
+        "DB"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "controller唯一写数据库；outbound worker heartbeat/lease、数据hash；独立单GPU运行",
+      "paths": [
+        "services/controller/auth/",
+        "services/controller/events/",
+        "services/controller/api/"
+      ],
+      "acceptance": "配对令牌或相互认证；未授权机器不能注册或提交",
+      "test_id": "test_a22_05",
+      "test_command": "python tools/run_gate.py P04 --feature A22-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A26-07",
+      "module": "A26",
+      "name": "会话、CSRF与局域网授权",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P04",
+      "primary_sources": [
+        "BACK",
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "Controller唯一API；局域网认证、事件流、受限访问、请求日志及密钥。；具体落实本功能的验收断言",
+      "paths": [
+        "services/controller/auth/",
+        "services/controller/events/",
+        "services/controller/api/"
+      ],
+      "acceptance": "未授权、跨站、过期会话拒绝；本地默认证书或配对token",
+      "test_id": "test_a26_07",
+      "test_command": "python tools/run_gate.py P04 --feature A26-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A26-08",
+      "module": "A26",
+      "name": "密钥凭据的系统保护",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P04",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "Controller唯一API；局域网认证、事件流、受限访问、请求日志及密钥。；具体落实本功能的验收断言",
+      "paths": [
+        "services/controller/auth/",
+        "services/controller/events/",
+        "services/controller/api/"
+      ],
+      "acceptance": "token不进入日志、git、工程导出；Windows受限目录/凭据管理",
+      "test_id": "test_a26_08",
+      "test_command": "python tools/run_gate.py P04 --feature A26-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    }
+  ],
+  "contracts": [
+    {
+      "id": "GET /health",
+      "contract": {
+        "method": "GET",
+        "path": "/health",
+        "input": "none",
+        "output": "health + schema_version + offline_mode",
+        "owner": "P04"
+      }
+    },
+    {
+      "id": "POST /pairing/redeem",
+      "contract": {
+        "method": "POST",
+        "path": "/pairing/redeem",
+        "input": "pairing_code,worker_public_id,nonce",
+        "output": "worker_token,controller_fingerprint",
+        "owner": "P04"
+      }
+    },
+    {
+      "id": "GET /events",
+      "contract": {
+        "method": "GET",
+        "path": "/events",
+        "input": "cursor,last_event_id",
+        "output": "SSE event stream",
+        "owner": "P04"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "BACK",
+      "name": "FastAPI + Pydantic",
+      "url": "https://github.com/fastapi/fastapi",
+      "detail_url": "https://github.com/pydantic/pydantic",
+      "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "合同自定义；每次变更更新schema",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "DB",
+      "name": "SQLAlchemy + Alembic",
+      "url": "https://github.com/sqlalchemy/sqlalchemy",
+      "detail_url": "https://github.com/sqlalchemy/alembic",
+      "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "SQLite文件不放SMB；DB写入只在controller",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "MON",
+      "name": "psutil & NVIDIA NVML",
+      "url": "https://github.com/giampaolo/psutil",
+      "detail_url": "https://developer.nvidia.com/management-library-nvml",
+      "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "无NVML的节点标unknown；不编造数据",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A22-05",
+      "name": "worker认证",
+      "scope": "required",
+      "original_packet": "P04",
+      "original_status": "pending",
+      "overlay_packets": "X00",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "配对令牌或相互认证；未授权机器不能注册或提交",
+      "original_test": "test_a22_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A26-07",
+      "name": "会话、CSRF与局域网授权",
+      "scope": "required",
+      "original_packet": "P04",
+      "original_status": "pending",
+      "overlay_packets": "X00",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "未授权、跨站、过期会话拒绝；本地默认证书或配对token",
+      "original_test": "test_a26_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A26-08",
+      "name": "密钥凭据的系统保护",
+      "scope": "required",
+      "original_packet": "P04",
+      "original_status": "pending",
+      "overlay_packets": "X00",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "token不进入日志、git、工程导出；Windows受限目录/凭据管理",
+      "original_test": "test_a26_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A22-05",
+    "A26-07",
+    "A26-08"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D02: SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL）",
+    "complete_decisions": [
+      {
+        "id": "D02",
+        "packets": [
+          "P02",
+          "P03",
+          "P04",
+          "P05",
+          "X03",
+          "X08"
+        ],
+        "primary": "SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL）",
+        "conditional": "多机对象扩容选 rustfs/rustfs (~37.4k★ Apache-2.0，替代已归档 MinIO)；PG 时择 pgvector (~24k★)",
+        "action": "单领域真源；支持 Series→Episode→Scene→Shot→Take 多集短剧一等公民数据模型",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "并发、恢复、历史、迁移无损",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "BACK",
+        "name": "FastAPI + Pydantic",
+        "original_record": {
+          "id": "BACK",
+          "name": "FastAPI + Pydantic",
+          "url": "https://github.com/fastapi/fastapi",
+          "detail_url": "https://github.com/pydantic/pydantic",
+          "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "合同自定义；每次变更更新schema",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "API与schema保持，不当工作流执行器；§3/4",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "DB",
+        "name": "SQLAlchemy + Alembic",
+        "original_record": {
+          "id": "DB",
+          "name": "SQLAlchemy + Alembic",
+          "url": "https://github.com/sqlalchemy/sqlalchemy",
+          "detail_url": "https://github.com/sqlalchemy/alembic",
+          "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "SQLite文件不放SMB；DB写入只在controller",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "领域数据ORM与迁移，比较实际SQLite/PG而非凭偏好；§4",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MON",
+        "name": "psutil & NVIDIA NVML",
+        "original_record": {
+          "id": "MON",
+          "name": "psutil & NVIDIA NVML",
+          "url": "https://github.com/giampaolo/psutil",
+          "detail_url": "https://developer.nvidia.com/management-library-nvml",
+          "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "无NVML的节点标unknown；不编造数据",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "实际进程/NVML探测辅助资源策略，不等于租约引擎；§3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "P04",
+      "name": "控制面和身份安全",
+      "depends_on": [
+        "P02",
+        "P03"
+      ],
+      "original_feature_ids": [
+        "A22-05",
+        "A26-07",
+        "A26-08"
+      ],
+      "original_contracts": [
+        {
+          "id": "GET /health",
+          "contract": {
+            "method": "GET",
+            "path": "/health",
+            "input": "none",
+            "output": "health + schema_version + offline_mode",
+            "owner": "P04"
+          }
+        },
+        {
+          "id": "POST /pairing/redeem",
+          "contract": {
+            "method": "POST",
+            "path": "/pairing/redeem",
+            "input": "pairing_code,worker_public_id,nonce",
+            "output": "worker_token,controller_fingerprint",
+            "owner": "P04"
+          }
+        },
+        {
+          "id": "GET /events",
+          "contract": {
+            "method": "GET",
+            "path": "/events",
+            "input": "cursor,last_event_id",
+            "output": "SSE event stream",
+            "owner": "P04"
+          }
+        }
+      ],
+      "original_feature_plan_records": [
+        {
+          "id": "A22-05",
+          "scope": "required",
+          "acceptance": "配对令牌或相互认证；未授权机器不能注册或提交",
+          "test_id": "test_a22_05"
+        },
+        {
+          "id": "A26-07",
+          "scope": "required",
+          "acceptance": "未授权、跨站、过期会话拒绝；本地默认证书或配对token",
+          "test_id": "test_a26_07"
+        },
+        {
+          "id": "A26-08",
+          "scope": "required",
+          "acceptance": "token不进入日志、git、工程导出；Windows受限目录/凭据管理",
+          "test_id": "test_a26_08"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "BACK",
+        "CORE",
+        "DB"
+      ],
+      "feature_primary_sources": [
+        "BACK",
+        "CORE",
+        "DB",
+        "MON"
+      ],
+      "reuse_first": [],
+      "original_reference_candidates": [
+        "CORE"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [],
+      "technical_sections": "3,4",
+      "decision": "D02: SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL）",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "4.2",
+        "title": "数据库及已有基础设施",
+        "decisions": [
+          "D02"
+        ],
+        "disposition": "保持或有收益才迁移",
+        "packets": [
+          "P02",
+          "P03",
+          "P04",
+          "P05",
+          "X03",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A22-05",
+        "name": "worker认证",
+        "scope": "required",
+        "original_packet": "P04",
+        "original_status": "pending",
+        "overlay_packets": "X00",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "配对令牌或相互认证；未授权机器不能注册或提交",
+        "original_test": "test_a22_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-07",
+        "name": "会话、CSRF与局域网授权",
+        "scope": "required",
+        "original_packet": "P04",
+        "original_status": "pending",
+        "overlay_packets": "X00",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "未授权、跨站、过期会话拒绝；本地默认证书或配对token",
+        "original_test": "test_a26_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-08",
+        "name": "密钥凭据的系统保护",
+        "scope": "required",
+        "original_packet": "P04",
+        "original_status": "pending",
+        "overlay_packets": "X00",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "token不进入日志、git、工程导出；Windows受限目录/凭据管理",
+        "original_test": "test_a26_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [
+      {
+        "method": "GET",
+        "path": "/health",
+        "owner": "P04",
+        "overlay_packets": "X00",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/pairing/redeem",
+        "owner": "P04",
+        "overlay_packets": "X00",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "GET",
+        "path": "/events",
+        "owner": "P04",
+        "overlay_packets": "X00",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      }
+    ],
+    "packets": [
+      {
+        "id": "P04",
+        "name": "控制面和身份安全",
+        "overlay_packets": "X00",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

@@ -1,0 +1,2733 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P15",
+    "stage": "S3",
+    "name": "图片编辑/结构/修复",
+    "depends_on": [
+      "P14"
+    ],
+    "paths": [
+      "services/worker/capabilities/image_edit/",
+      "workflows/image_edit/",
+      "apps/web/src/editor/image/"
+    ],
+    "primary_sources": [
+      "CF",
+      "WFT",
+      "IMG",
+      "UP",
+      "OPENCV",
+      "CANVAS",
+      "THREE"
+    ],
+    "objective": "局部重绘/删替/扩展/结构姿态/背景/风格/超分、批量和对话编辑工具。",
+    "gate": "编辑区域与保护区域对比；输出版本可回退；所有编辑类型实测",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P15",
+    "status": "pending",
+    "features": [
+      "A05-01",
+      "A05-07",
+      "A05-08",
+      "A05-09",
+      "A05-10",
+      "A05-11",
+      "A05-12",
+      "A05-13",
+      "A05-14",
+      "A05-15",
+      "A05-16",
+      "A05-17",
+      "A05-18",
+      "A05-19",
+      "A05-20",
+      "A05-21",
+      "A05-22",
+      "A05-23",
+      "A05-24",
+      "A28-04"
+    ],
+    "reuse_first": [
+      "CANVAS",
+      "THREE"
+    ],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P14"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A05-01",
+      "module": "A05",
+      "name": "自然语言编辑",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "OD"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "输入修改说明生成独立版本，保留原图",
+      "test_id": "test_a05_01",
+      "test_command": "python tools/run_gate.py P15 --feature A05-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-07",
+      "module": "A05",
+      "name": "局部重绘",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "公开测试图中掩码内变化；外部差异可量测",
+      "test_id": "test_a05_07",
+      "test_command": "python tools/run_gate.py P15 --feature A05-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-08",
+      "module": "A05",
+      "name": "添加物体",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "目标位置添加指定对象并检查融合",
+      "test_id": "test_a05_08",
+      "test_command": "python tools/run_gate.py P15 --feature A05-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-09",
+      "module": "A05",
+      "name": "删除物体",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "移除目标后视觉检查无明显残影",
+      "test_id": "test_a05_09",
+      "test_command": "python tools/run_gate.py P15 --feature A05-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-10",
+      "module": "A05",
+      "name": "替换物体",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "参考对象替换并保留非目标区域",
+      "test_id": "test_a05_10",
+      "test_command": "python tools/run_gate.py P15 --feature A05-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-11",
+      "module": "A05",
+      "name": "背景移除",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "输出有 alpha 的 PNG，可在两底色检验边缘",
+      "test_id": "test_a05_11",
+      "test_command": "python tools/run_gate.py P15 --feature A05-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-12",
+      "module": "A05",
+      "name": "背景替换",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "保留主体并替换背景",
+      "test_id": "test_a05_12",
+      "test_command": "python tools/run_gate.py P15 --feature A05-12",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-13",
+      "module": "A05",
+      "name": "服装修改",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "有授权参考图，编辑前后人物身份可辨",
+      "test_id": "test_a05_13",
+      "test_command": "python tools/run_gate.py P15 --feature A05-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-14",
+      "module": "A05",
+      "name": "人物姿势修改",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "IMG",
+        "CF",
+        "WFT",
+        "OPENCV"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Qwen Union Control或同能力获胜模板，pose/depth/reference显式输入",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "参考姿势生效，身份经对比检查",
+      "test_id": "test_a05_14",
+      "test_command": "python tools/run_gate.py P15 --feature A05-14",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-15",
+      "module": "A05",
+      "name": "人物表情修改",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "IMG",
+        "CF",
+        "WFT",
+        "OPENCV"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Qwen Union Control或同能力获胜模板，pose/depth/reference显式输入",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "修改表情并检查身份及局部瑕疵",
+      "test_id": "test_a05_15",
+      "test_command": "python tools/run_gate.py P15 --feature A05-15",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-16",
+      "module": "A05",
+      "name": "光照及色彩修改",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "指定光向/色调可辨；原图保留",
+      "test_id": "test_a05_16",
+      "test_command": "python tools/run_gate.py P15 --feature A05-16",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-17",
+      "module": "A05",
+      "name": "图片风格转换",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "风格变化且主体内容仍符合指令",
+      "test_id": "test_a05_17",
+      "test_command": "python tools/run_gate.py P15 --feature A05-17",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-18",
+      "module": "A05",
+      "name": "图片裁剪",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CANVAS",
+        "CORE",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "CR"
+      ],
+      "implementation": "非破坏裁切/前后对比/版本；保留源图，浏览器与渲染坐标一致",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "按尺寸裁剪并存几何参数",
+      "test_id": "test_a05_18",
+      "test_command": "python tools/run_gate.py P15 --feature A05-18",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-19",
+      "module": "A05",
+      "name": "图片扩展",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "CR",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "扩展到目标比例且交界处无硬边",
+      "test_id": "test_a05_19",
+      "test_command": "python tools/run_gate.py P15 --feature A05-19",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-20",
+      "module": "A05",
+      "name": "图片放大",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "UP",
+        "CF",
+        "SEEDVR2"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "原生图像超分工作流优先；Real-ESRGAN对照与fallback，记录实际输出尺寸",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "输出像素达到目标，人工检查细节伪影",
+      "test_id": "test_a05_20",
+      "test_command": "python tools/run_gate.py P15 --feature A05-20",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-21",
+      "module": "A05",
+      "name": "多图片批量编辑",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "WG",
+        "CF"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "每张有独立进度、结果和失败记录",
+      "test_id": "test_a05_21",
+      "test_command": "python tools/run_gate.py P15 --feature A05-21",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-22",
+      "module": "A05",
+      "name": "连续对话式编辑",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SEG"
+      ],
+      "reference_candidates": [
+        "OD",
+        "CR"
+      ],
+      "implementation": "Edit/Fill/Outpaint模板，明确mask或reference和原图；未保护区域做稳定性测试",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "第二次指令以选定版本为基准",
+      "test_id": "test_a05_22",
+      "test_command": "python tools/run_gate.py P15 --feature A05-22",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-23",
+      "module": "A05",
+      "name": "编辑前后对比",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CANVAS",
+        "CORE",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "CR"
+      ],
+      "implementation": "非破坏裁切/前后对比/版本；保留源图，浏览器与渲染坐标一致",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "同屏缩放和滑杆对比",
+      "test_id": "test_a05_23",
+      "test_command": "python tools/run_gate.py P15 --feature A05-23",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A05-24",
+      "module": "A05",
+      "name": "保留原图和版本",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P15",
+      "primary_sources": [
+        "CANVAS",
+        "CORE",
+        "FF"
+      ],
+      "reference_candidates": [
+        "OD",
+        "CORE"
+      ],
+      "implementation": "非破坏裁切/前后对比/版本；保留源图，浏览器与渲染坐标一致",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "不覆盖源文件；可恢复任意已存版本",
+      "test_id": "test_a05_24",
+      "test_command": "python tools/run_gate.py P15 --feature A05-24",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    },
+    {
+      "id": "A28-04",
+      "module": "A28",
+      "name": "遮罩保护区强制合成",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P15",
+      "primary_sources": [
+        "CF",
+        "CANVAS",
+        "FF"
+      ],
+      "reference_candidates": [],
+      "implementation": "局部重绘/删替/扩展/结构姿态/背景/风格/超分、批量和对话编辑工具。；具体落实本功能的验收断言",
+      "paths": [
+        "services/worker/capabilities/image_edit/",
+        "workflows/image_edit/",
+        "apps/web/src/editor/image/"
+      ],
+      "acceptance": "用户选保留区可原像素合成；边缘过渡独立参数且原资产不变",
+      "test_id": "test_a28_04",
+      "test_command": "python tools/run_gate.py P15 --feature A28-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ]
+    }
+  ],
+  "contracts": [],
+  "sources": [
+    {
+      "id": "CANVAS",
+      "name": "React Konva",
+      "url": "https://github.com/konvajs/react-konva",
+      "detail_url": "https://github.com/konvajs/konva",
+      "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "画面预览仅代理；导出采用确定性渲染",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CF",
+      "name": "ComfyUI",
+      "url": "https://github.com/Comfy-Org/ComfyUI",
+      "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+      "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+      "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+      "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "IMG",
+      "name": "Qwen-Image / image edit workflows",
+      "url": "https://github.com/QwenLM/Qwen-Image",
+      "detail_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/image/qwen/qwen-image.mdx",
+      "entry": "使用官方Comfy生成/编辑/Union Control模板与权重；原生工作流优先",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "新一代模型优先比较而非强行使用旧版",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "OPENCV",
+      "name": "OpenCV",
+      "url": "https://github.com/opencv/opencv",
+      "detail_url": "",
+      "entry": "optical flow、tracking、mask transform、image ops",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "算法辅助，不把光流当生成模型",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "SEEDVR2",
+      "name": "ComfyUI-SeedVR2 VideoUpscaler",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "url": "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler",
+      "detail_url": "https://github.com/IceClear/SeedVR2",
+      "entry": "基于 ICLR 2026 Apache-2.0 SeedVR2 3B/7B 的一步扩散时序一致视频/图像超分（~3k+★，支持 BlockSwap/Tiling/FP8/GGUF）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "3B/7B 需 8–14GB+ 显存，归属 6×16GB 50 系主力池（如 5060 Ti 机动位），严禁下放 8GB 3050",
+      "extraction_rule": "替代停更的 Real-ESRGAN 承担视频时序增强与 1080p/4K 提清"
+    },
+    {
+      "id": "SEG",
+      "name": "Meta SAM 3 / SAM 2 分割跟踪",
+      "url": "https://github.com/facebookresearch/sam3",
+      "detail_url": "https://github.com/facebookresearch/sam2",
+      "entry": "facebookresearch/sam3（~12.6k★，2026 开放词表图文/视频分割跟踪）兼容 sam2（~15k+★）及 ComfyUI 原生分割工作流",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "在 16GB 50 系主力池按需加载",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "THREE",
+      "name": "React Three Fiber",
+      "url": "https://github.com/pmndrs/react-three-fiber",
+      "detail_url": "https://github.com/mrdoob/three.js",
+      "entry": "Canvas/PerspectiveCamera；轨迹、3D previz；配对 React 版本",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "3D预演不是视频生成能精确遵循任意轨迹的保证",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "UP",
+      "name": "SeedVR2 视频/图像超分 (升级替代停更 Real-ESRGAN)",
+      "url": "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler",
+      "detail_url": "https://github.com/IceClear/SeedVR2",
+      "entry": "ComfyUI 原生/SeedVR2 3B INT8/FP8 一步扩散时序超分 + ComfyUI 内置超分权重加载器（~3k+★，Apache-2.0）",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "已彻底淘汰多年未维护的 xinntao/Real-ESRGAN；需在 16GB 50 系主力池运行，避免 8GB 辅助卡 OOM",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "WFT",
+      "name": "ComfyUI workflow_templates",
+      "url": "https://github.com/Comfy-Org/workflow_templates",
+      "detail_url": "https://github.com/Comfy-Org/docs",
+      "entry": "templates/*.json；官方模型工作流；API格式由已锁版本导出并校验",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "UI workflow不能直接当/prompt API JSON；需要编译或真实API export",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A05-01",
+      "name": "自然语言编辑",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "输入修改说明生成独立版本，保留原图",
+      "original_test": "test_a05_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-07",
+      "name": "局部重绘",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "公开测试图中掩码内变化；外部差异可量测",
+      "original_test": "test_a05_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-08",
+      "name": "添加物体",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "目标位置添加指定对象并检查融合",
+      "original_test": "test_a05_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-09",
+      "name": "删除物体",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "移除目标后视觉检查无明显残影",
+      "original_test": "test_a05_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-10",
+      "name": "替换物体",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "参考对象替换并保留非目标区域",
+      "original_test": "test_a05_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-11",
+      "name": "背景移除",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "输出有 alpha 的 PNG，可在两底色检验边缘",
+      "original_test": "test_a05_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-12",
+      "name": "背景替换",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "保留主体并替换背景",
+      "original_test": "test_a05_12",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-13",
+      "name": "服装修改",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "有授权参考图，编辑前后人物身份可辨",
+      "original_test": "test_a05_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-14",
+      "name": "人物姿势修改",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "参考姿势生效，身份经对比检查",
+      "original_test": "test_a05_14",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-15",
+      "name": "人物表情修改",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "修改表情并检查身份及局部瑕疵",
+      "original_test": "test_a05_15",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-16",
+      "name": "光照及色彩修改",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "指定光向/色调可辨；原图保留",
+      "original_test": "test_a05_16",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-17",
+      "name": "图片风格转换",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "风格变化且主体内容仍符合指令",
+      "original_test": "test_a05_17",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-18",
+      "name": "图片裁剪",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "按尺寸裁剪并存几何参数",
+      "original_test": "test_a05_18",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-19",
+      "name": "图片扩展",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "扩展到目标比例且交界处无硬边",
+      "original_test": "test_a05_19",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-20",
+      "name": "图片放大",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "输出像素达到目标，人工检查细节伪影",
+      "original_test": "test_a05_20",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-21",
+      "name": "多图片批量编辑",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "每张有独立进度、结果和失败记录",
+      "original_test": "test_a05_21",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-22",
+      "name": "连续对话式编辑",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "第二次指令以选定版本为基准",
+      "original_test": "test_a05_22",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-23",
+      "name": "编辑前后对比",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "同屏缩放和滑杆对比",
+      "original_test": "test_a05_23",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-24",
+      "name": "保留原图和版本",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "不覆盖源文件；可恢复任意已存版本",
+      "original_test": "test_a05_24",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A28-04",
+      "name": "遮罩保护区强制合成",
+      "scope": "required",
+      "original_packet": "P15",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "用户选保留区可原像素合成；边缘过渡独立参数且原资产不变",
+      "original_test": "test_a28_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A05-01",
+    "A05-07",
+    "A05-08",
+    "A05-09",
+    "A05-10",
+    "A05-11",
+    "A05-12",
+    "A05-13",
+    "A05-14",
+    "A05-15",
+    "A05-16",
+    "A05-17",
+    "A05-18",
+    "A05-19",
+    "A05-20",
+    "A05-21",
+    "A05-22",
+    "A05-23",
+    "A05-24",
+    "A28-04"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★) | D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+    "complete_decisions": [
+      {
+        "id": "D06",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P32",
+          "X01"
+        ],
+        "primary": "ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
+        "conditional": "无",
+        "action": "6×16GB 50系主力池优先 Blackwell 原生 NVFP4/W6A8/FP8 + LightX2V/FastH3 蒸馏加速；商业主力视频模型锁定 Wan 2.2 (Apache-2.0) + LTX-2.3/2.5 + HunyuanVideo 1.5；MiniMax H3 标红为美/欧/英/韩受限可选对照；严禁裸 pip install sageattention 与全局 --use-sage-attention",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "现有工作流真正调用、质量、显存、合格产量",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D07",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P27"
+        ],
+        "primary": "React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+        "conditional": "精确几何深度/姿态控制图按需调用 Blender 无头 CLI（已淘汰低星 GPLv3 ComfyReel ~270★）",
+        "action": "2D无限画布/遮罩与3D机位预演直连同一资产ID，需要严格几何控制时由Blender无头输出控制图进ComfyUI",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原相机、走位、控制图、复杂镜头真实生成",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+          "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+          "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CR",
+        "name": "ComfyReel",
+        "original_record": {
+          "id": "CR",
+          "name": "ComfyReel",
+          "url": "https://github.com/jtydhr88/ComfyReel",
+          "detail_url": "https://comfyreel.org/",
+          "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+          "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+          "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "D/C",
+        "decision": "优先画布/mask/3D/生成专用编辑，完整NLE未证实；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业画布/3D预演/生成控制首选提取，非全功能NLE"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+          "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+          "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+          "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "复用原生执行、节点模板/缓存/状态；核实际worker健康及固定版本事故；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg / ffprobe",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+          "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+          "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+          "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "SEG",
+        "name": "SAM3.1 workflow",
+        "original_record": {
+          "id": "SEG",
+          "name": "SAM3.1 workflow",
+          "url": "https://huggingface.co/Comfy-Org/sam3.1",
+          "detail_url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_video_segment_sam3.json",
+          "entry": "官方图片/视频工作流；文本、点、矩形mask与跟踪",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "核对真实工作流、节点兼容及显存；使用Comfy原生支持",
+          "role": "runtime_specialist",
+          "acquisition": "model_documentation",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "保留原SAM工作流，不推断模型文件大小为峰值；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CANVAS",
+        "name": "React Konva",
+        "original_record": {
+          "id": "CANVAS",
+          "name": "React Konva",
+          "url": "https://github.com/konvajs/react-konva",
+          "detail_url": "https://github.com/konvajs/konva",
+          "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "画面预览仅代理；导出采用确定性渲染",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "图像/绘制控制，配合上游专业逻辑；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WFT",
+        "name": "ComfyUI workflow_templates",
+        "original_record": {
+          "id": "WFT",
+          "name": "ComfyUI workflow_templates",
+          "url": "https://github.com/Comfy-Org/workflow_templates",
+          "detail_url": "https://github.com/Comfy-Org/docs",
+          "entry": "templates/*.json；官方模型工作流；API格式由已锁版本导出并校验",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "UI workflow不能直接当/prompt API JSON；需要编译或真实API export",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "完整Comfy模板/节点组合优先，锁节点和权重；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "IMG",
+        "name": "Qwen-Image / image edit workflows",
+        "original_record": {
+          "id": "IMG",
+          "name": "Qwen-Image / image edit workflows",
+          "url": "https://github.com/QwenLM/Qwen-Image",
+          "detail_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/image/qwen/qwen-image.mdx",
+          "entry": "使用官方Comfy生成/编辑/Union Control模板与权重；原生工作流优先",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "新一代模型优先比较而非强行使用旧版",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "图片生成/编辑按质量与实际控制字段选；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "UP",
+        "name": "Real-ESRGAN",
+        "original_record": {
+          "id": "UP",
+          "name": "Real-ESRGAN",
+          "url": "https://github.com/xinntao/Real-ESRGAN",
+          "detail_url": "https://github.com/xinntao/Real-ESRGAN/blob/master/inference_realesrgan.py",
+          "entry": "inference_realesrgan.py；Windows ncnn Vulkan executable",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "图像增强可能闪烁；视频需时间一致性基准，优先原生视频超分对照",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "原超分专业组件，不代替生成质量；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "合适静帧/快速专用；视频时序优先原生SeedVR2候选并真实验证"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "OPENCV",
+        "name": "OpenCV",
+        "original_record": {
+          "id": "OPENCV",
+          "name": "OpenCV",
+          "url": "https://github.com/opencv/opencv",
+          "detail_url": "",
+          "entry": "optical flow、tracking、mask transform、image ops",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "算法辅助，不把光流当生成模型",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K/C",
+        "decision": "客观媒体/图像测量，与REA分析模块复用查重；§6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "decision": "原候选保留",
+          "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+          "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "D/C",
+        "decision": "本地H3及真实工作流/导演能力复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "doc": "https://github.com/Comfy-Org/ComfyUI",
+          "decision": "原核心保留",
+          "entry": "现有节点、workflow、queue/worker适配",
+          "qualification": "原模型与工作流锁定真实文件产物/异常/取消；不重新发明引擎",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "核心执行，复用专业节点；引擎健康对账；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "FF",
+        "name": "FFmpeg",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "doc": "https://ffmpeg.org/documentation.html",
+          "decision": "原核心",
+          "entry": "媒体标准化、客观探测及渲染",
+          "qualification": "输入异常、可解码成片、同步/时码/质量",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "F/K",
+        "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      }
+    ],
+    "model_matrix": [
+      {
+        "id": "IMG-EDIT",
+        "capability": "图像编辑/结构",
+        "sources": [
+          "CF",
+          "WFT",
+          "IMG",
+          "SAGEATTN"
+        ],
+        "candidate": "Qwen-Image Edit / FLUX Kontext NVFP4/FP8；官方 Union Control",
+        "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/image/qwen/qwen-image.mdx",
+        "selection_gate": "兼容原生/量化先验证；mask与姿态depth参数必须真实存在",
+        "inputs": "inpaint/outpaint、背景、姿势",
+        "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+        "packet": "P15",
+        "status": "not_benchmarked"
+      }
+    ],
+    "original_trace_record": {
+      "packet": "P15",
+      "name": "图片编辑/结构/修复",
+      "depends_on": [
+        "P14"
+      ],
+      "original_feature_ids": [
+        "A05-01",
+        "A05-07",
+        "A05-08",
+        "A05-09",
+        "A05-10",
+        "A05-11",
+        "A05-12",
+        "A05-13",
+        "A05-14",
+        "A05-15",
+        "A05-16",
+        "A05-17",
+        "A05-18",
+        "A05-19",
+        "A05-20",
+        "A05-21",
+        "A05-22",
+        "A05-23",
+        "A05-24",
+        "A28-04"
+      ],
+      "original_contracts": [],
+      "original_feature_plan_records": [
+        {
+          "id": "A05-01",
+          "scope": "required",
+          "acceptance": "输入修改说明生成独立版本，保留原图",
+          "test_id": "test_a05_01"
+        },
+        {
+          "id": "A05-07",
+          "scope": "required",
+          "acceptance": "公开测试图中掩码内变化；外部差异可量测",
+          "test_id": "test_a05_07"
+        },
+        {
+          "id": "A05-08",
+          "scope": "required",
+          "acceptance": "目标位置添加指定对象并检查融合",
+          "test_id": "test_a05_08"
+        },
+        {
+          "id": "A05-09",
+          "scope": "required",
+          "acceptance": "移除目标后视觉检查无明显残影",
+          "test_id": "test_a05_09"
+        },
+        {
+          "id": "A05-10",
+          "scope": "required",
+          "acceptance": "参考对象替换并保留非目标区域",
+          "test_id": "test_a05_10"
+        },
+        {
+          "id": "A05-11",
+          "scope": "required",
+          "acceptance": "输出有 alpha 的 PNG，可在两底色检验边缘",
+          "test_id": "test_a05_11"
+        },
+        {
+          "id": "A05-12",
+          "scope": "required",
+          "acceptance": "保留主体并替换背景",
+          "test_id": "test_a05_12"
+        },
+        {
+          "id": "A05-13",
+          "scope": "required",
+          "acceptance": "有授权参考图，编辑前后人物身份可辨",
+          "test_id": "test_a05_13"
+        },
+        {
+          "id": "A05-14",
+          "scope": "required",
+          "acceptance": "参考姿势生效，身份经对比检查",
+          "test_id": "test_a05_14"
+        },
+        {
+          "id": "A05-15",
+          "scope": "required",
+          "acceptance": "修改表情并检查身份及局部瑕疵",
+          "test_id": "test_a05_15"
+        },
+        {
+          "id": "A05-16",
+          "scope": "required",
+          "acceptance": "指定光向/色调可辨；原图保留",
+          "test_id": "test_a05_16"
+        },
+        {
+          "id": "A05-17",
+          "scope": "required",
+          "acceptance": "风格变化且主体内容仍符合指令",
+          "test_id": "test_a05_17"
+        },
+        {
+          "id": "A05-18",
+          "scope": "required",
+          "acceptance": "按尺寸裁剪并存几何参数",
+          "test_id": "test_a05_18"
+        },
+        {
+          "id": "A05-19",
+          "scope": "required",
+          "acceptance": "扩展到目标比例且交界处无硬边",
+          "test_id": "test_a05_19"
+        },
+        {
+          "id": "A05-20",
+          "scope": "required",
+          "acceptance": "输出像素达到目标，人工检查细节伪影",
+          "test_id": "test_a05_20"
+        },
+        {
+          "id": "A05-21",
+          "scope": "required",
+          "acceptance": "每张有独立进度、结果和失败记录",
+          "test_id": "test_a05_21"
+        },
+        {
+          "id": "A05-22",
+          "scope": "required",
+          "acceptance": "第二次指令以选定版本为基准",
+          "test_id": "test_a05_22"
+        },
+        {
+          "id": "A05-23",
+          "scope": "required",
+          "acceptance": "同屏缩放和滑杆对比",
+          "test_id": "test_a05_23"
+        },
+        {
+          "id": "A05-24",
+          "scope": "required",
+          "acceptance": "不覆盖源文件；可恢复任意已存版本",
+          "test_id": "test_a05_24"
+        },
+        {
+          "id": "A28-04",
+          "scope": "required",
+          "acceptance": "用户选保留区可原像素合成；边缘过渡独立参数且原资产不变",
+          "test_id": "test_a28_04"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "UP",
+        "OPENCV",
+        "CANVAS",
+        "THREE"
+      ],
+      "feature_primary_sources": [
+        "CANVAS",
+        "CF",
+        "CORE",
+        "FF",
+        "IMG",
+        "OPENCV",
+        "SEG",
+        "UP",
+        "WFT"
+      ],
+      "reuse_first": [
+        "CANVAS",
+        "THREE"
+      ],
+      "original_reference_candidates": [
+        "CF",
+        "CORE",
+        "CR",
+        "OD",
+        "WG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [
+        "IMG-EDIT"
+      ],
+      "technical_sections": "5,8",
+      "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★) | D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "3.1",
+        "title": "以实际专业能力和生产收益为准",
+        "decisions": [
+          "D01",
+          "D04",
+          "D06",
+          "D15"
+        ],
+        "disposition": "同任务质量、速度、稳定性，不盲升",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.3",
+        "title": "优先完整复用成熟专业能力",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D08",
+          "D12"
+        ],
+        "disposition": "完整专业实现、Skill及工作流优先",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "4.4",
+        "title": "Velorn及前端专业组件复用",
+        "decisions": [
+          "D04",
+          "D07"
+        ],
+        "disposition": "Velorn真实组件复用，节点图与时间线分离",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P33",
+          "X04",
+          "X07"
+        ]
+      },
+      {
+        "section": "4.5",
+        "title": "IV Studio、OpenDirector及其他专业影视项目",
+        "decisions": [
+          "D05",
+          "D06"
+        ],
+        "disposition": "直接复用完整导演流程、CLI和本地工作流",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "5.1",
+        "title": "草稿、预演到正式成片的渐进式生产",
+        "decisions": [
+          "D05",
+          "D07",
+          "D15"
+        ],
+        "disposition": "沿原镜头预演、粗剪到成片，按成本决定",
+        "packets": [
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.2",
+        "title": "跨镜头、跨场景统一精准编辑",
+        "decisions": [
+          "D04",
+          "D06",
+          "D12",
+          "D15"
+        ],
+        "disposition": "按原依赖影响范围局改，保护锁定素材",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.3",
+        "title": "专业虚拟演员与表演控制",
+        "decisions": [
+          "D05",
+          "D06",
+          "D11"
+        ],
+        "disposition": "一致性、姿态、表演、授权声音；不默认训练",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "5.6",
+        "title": "3D虚拟片场、动态分镜及摄影预演",
+        "decisions": [
+          "D07"
+        ],
+        "disposition": "既有3D预演和真实控制图按需",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P27"
+        ]
+      },
+      {
+        "section": "6.1",
+        "title": "模型与工作流智能选优",
+        "decisions": [
+          "D06",
+          "D15"
+        ],
+        "disposition": "原模型矩阵按真实任务质量和效率",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.2",
+        "title": "专业工作流自动匹配与复用",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用验证模板、配方、适用范围",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.3",
+        "title": "生成前预审与资源预测",
+        "decisions": [
+          "D06",
+          "D15"
+        ],
+        "disposition": "预审、已有资产和资源预测，不另训模型",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.5",
+        "title": "失败原因诊断与精准返工",
+        "decisions": [
+          "D03",
+          "D06",
+          "D15"
+        ],
+        "disposition": "诊断真实原因及局部返工",
+        "packets": [
+          "P05",
+          "P06",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.6",
+        "title": "生成过程可追溯与可复现",
+        "decisions": [
+          "D01",
+          "D06",
+          "D15"
+        ],
+        "disposition": "实际锁、种子、版本、环境；不保证逐像素确定",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.8",
+        "title": "分布式GPU及整体生产资源优化",
+        "decisions": [
+          "D01",
+          "D03",
+          "D06"
+        ],
+        "disposition": "真实在线节点、驻留、亲和/缓存与主力保护",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.2",
+        "title": "AI自动构建与复用专用创作工具",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用可执行创作配方",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "十",
+        "title": "成熟市场产品及优秀开源实现对照",
+        "decisions": [
+          "D04",
+          "D05",
+          "D07",
+          "D15",
+          "D16"
+        ],
+        "disposition": "成熟产品功能基准，不复制专有UI或假称同等能力",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.2",
+        "title": "研究深度与证据要求",
+        "decisions": [
+          "D01",
+          "D06",
+          "D12"
+        ],
+        "disposition": "证据强度、真实入口/固定版本",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "十五",
+        "title": "最终建设目标",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D12",
+          "D15",
+          "D16"
+        ],
+        "disposition": "质量、稳定、效率与真实业务收益",
+        "packets": [
+          "P08",
+          "P09",
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A05-01",
+        "name": "自然语言编辑",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "输入修改说明生成独立版本，保留原图",
+        "original_test": "test_a05_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-07",
+        "name": "局部重绘",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "公开测试图中掩码内变化；外部差异可量测",
+        "original_test": "test_a05_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-08",
+        "name": "添加物体",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "目标位置添加指定对象并检查融合",
+        "original_test": "test_a05_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-09",
+        "name": "删除物体",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "移除目标后视觉检查无明显残影",
+        "original_test": "test_a05_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-10",
+        "name": "替换物体",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "参考对象替换并保留非目标区域",
+        "original_test": "test_a05_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-11",
+        "name": "背景移除",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "输出有 alpha 的 PNG，可在两底色检验边缘",
+        "original_test": "test_a05_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-12",
+        "name": "背景替换",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "保留主体并替换背景",
+        "original_test": "test_a05_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-13",
+        "name": "服装修改",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "有授权参考图，编辑前后人物身份可辨",
+        "original_test": "test_a05_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-14",
+        "name": "人物姿势修改",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "参考姿势生效，身份经对比检查",
+        "original_test": "test_a05_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-15",
+        "name": "人物表情修改",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "修改表情并检查身份及局部瑕疵",
+        "original_test": "test_a05_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-16",
+        "name": "光照及色彩修改",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "指定光向/色调可辨；原图保留",
+        "original_test": "test_a05_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-17",
+        "name": "图片风格转换",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "风格变化且主体内容仍符合指令",
+        "original_test": "test_a05_17",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-18",
+        "name": "图片裁剪",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按尺寸裁剪并存几何参数",
+        "original_test": "test_a05_18",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-19",
+        "name": "图片扩展",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "扩展到目标比例且交界处无硬边",
+        "original_test": "test_a05_19",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-20",
+        "name": "图片放大",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "输出像素达到目标，人工检查细节伪影",
+        "original_test": "test_a05_20",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-21",
+        "name": "多图片批量编辑",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每张有独立进度、结果和失败记录",
+        "original_test": "test_a05_21",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-22",
+        "name": "连续对话式编辑",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "第二次指令以选定版本为基准",
+        "original_test": "test_a05_22",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-23",
+        "name": "编辑前后对比",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "同屏缩放和滑杆对比",
+        "original_test": "test_a05_23",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-24",
+        "name": "保留原图和版本",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "不覆盖源文件；可恢复任意已存版本",
+        "original_test": "test_a05_24",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A28-04",
+        "name": "遮罩保护区强制合成",
+        "scope": "required",
+        "original_packet": "P15",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "用户选保留区可原像素合成；边缘过渡独立参数且原资产不变",
+        "original_test": "test_a28_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [],
+    "packets": [
+      {
+        "id": "P15",
+        "name": "图片编辑/结构/修复",
+        "overlay_packets": "X08",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

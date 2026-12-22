@@ -1,0 +1,975 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P36",
+    "stage": "S7",
+    "name": "自审闭环最终发布",
+    "depends_on": [
+      "P35"
+    ],
+    "paths": [
+      "release/",
+      "audit/final/"
+    ],
+    "primary_sources": [
+      "CORE",
+      "PYTEST",
+      "PW"
+    ],
+    "objective": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。",
+    "gate": "严格全部必选P0-P2通过，条件能力按条件矩阵验收；无未决阻塞；签发release manifest",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P36",
+    "status": "pending",
+    "features": [
+      "A27-16",
+      "A30-09",
+      "A30-10",
+      "A30-11",
+      "A30-12",
+      "A30-13",
+      "A30-14"
+    ],
+    "reuse_first": [],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P35",
+    "X08"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A27-16",
+      "module": "A27",
+      "name": "源码选型变更触发重验",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P36",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。；具体落实本功能的验收断言",
+      "paths": [
+        "release/",
+        "audit/final/"
+      ],
+      "acceptance": "source lock改变只重验相关能力及下游；证据不沿用旧版本",
+      "test_id": "test_a27_16",
+      "test_command": "python tools/run_gate.py P36 --feature A27-16",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-09",
+      "module": "A30",
+      "name": "功能级源码和实现映射审计",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P36",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。；具体落实本功能的验收断言",
+      "paths": [
+        "release/",
+        "audit/final/"
+      ],
+      "acceptance": "所有required feature有文件/函数、锁、真实测试证据，无孤儿功能",
+      "test_id": "test_a30_09",
+      "test_command": "python tools/run_gate.py P36 --feature A30-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-10",
+      "module": "A30",
+      "name": "无假可用按钮及无孤立入口",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P36",
+      "primary_sources": [
+        "PW",
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。；具体落实本功能的验收断言",
+      "paths": [
+        "release/",
+        "audit/final/"
+      ],
+      "acceptance": "扫描路由及控件，所有按钮连接真实action或可解释条件禁用",
+      "test_id": "test_a30_10",
+      "test_command": "python tools/run_gate.py P36 --feature A30-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-11",
+      "module": "A30",
+      "name": "最终发行清单和签名哈希",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P36",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。；具体落实本功能的验收断言",
+      "paths": [
+        "release/",
+        "audit/final/"
+      ],
+      "acceptance": "构建版本、源SHA、依赖、模型、文件hash、测试报告、安装产物齐全",
+      "test_id": "test_a30_11",
+      "test_command": "python tools/run_gate.py P36 --feature A30-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-12",
+      "module": "A30",
+      "name": "功能缺漏反向追踪",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P36",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。；具体落实本功能的验收断言",
+      "paths": [
+        "release/",
+        "audit/final/"
+      ],
+      "acceptance": "从用户流程逐步追到API、job、adapter、artifact、revision，再反查每一项缺失",
+      "test_id": "test_a30_12",
+      "test_command": "python tools/run_gate.py P36 --feature A30-12",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-13",
+      "module": "A30",
+      "name": "延期项和条件项核对",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P36",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。；具体落实本功能的验收断言",
+      "paths": [
+        "release/",
+        "audit/final/"
+      ],
+      "acceptance": "必选项零pending/blocked；条件项证据或受控的not_applicable；不得以P2为借口跳过",
+      "test_id": "test_a30_13",
+      "test_command": "python tools/run_gate.py P36 --feature A30-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-14",
+      "module": "A30",
+      "name": "闭环终审/重修下游",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P36",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "依赖/源/功能/证据/质量/隐私/硬件复核；每项未通过返回拥有工包重修，重跑下游。；具体落实本功能的验收断言",
+      "paths": [
+        "release/",
+        "audit/final/"
+      ],
+      "acceptance": "发布前运行verify-release；失败回退拥有者并重跑依赖；只交付真实合格状态",
+      "test_id": "test_a30_14",
+      "test_command": "python tools/run_gate.py P36 --feature A30-14",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    }
+  ],
+  "contracts": [],
+  "sources": [
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "PW",
+      "name": "Playwright",
+      "url": "https://github.com/microsoft/playwright",
+      "detail_url": "",
+      "entry": "@playwright/test；screenshots、browser tests、trace",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "实际Windows和Chrome/Edge测试",
+      "role": "build_test",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "PYTEST",
+      "name": "pytest",
+      "url": "https://github.com/pytest-dev/pytest",
+      "detail_url": "",
+      "entry": "pytest -m unit/contract/integration/hardware/offline；JUnit XML",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "禁止把mock通过当真机通过",
+      "role": "build_test",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A27-16",
+      "name": "源码选型变更触发重验",
+      "scope": "required",
+      "original_packet": "P36",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "source lock改变只重验相关能力及下游；证据不沿用旧版本",
+      "original_test": "test_a27_16",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-09",
+      "name": "功能级源码和实现映射审计",
+      "scope": "required",
+      "original_packet": "P36",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "所有required feature有文件/函数、锁、真实测试证据，无孤儿功能",
+      "original_test": "test_a30_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-10",
+      "name": "无假可用按钮及无孤立入口",
+      "scope": "required",
+      "original_packet": "P36",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "扫描路由及控件，所有按钮连接真实action或可解释条件禁用",
+      "original_test": "test_a30_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-11",
+      "name": "最终发行清单和签名哈希",
+      "scope": "required",
+      "original_packet": "P36",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "构建版本、源SHA、依赖、模型、文件hash、测试报告、安装产物齐全",
+      "original_test": "test_a30_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-12",
+      "name": "功能缺漏反向追踪",
+      "scope": "required",
+      "original_packet": "P36",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "从用户流程逐步追到API、job、adapter、artifact、revision，再反查每一项缺失",
+      "original_test": "test_a30_12",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-13",
+      "name": "延期项和条件项核对",
+      "scope": "required",
+      "original_packet": "P36",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "必选项零pending/blocked；条件项证据或受控的not_applicable；不得以P2为借口跳过",
+      "original_test": "test_a30_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-14",
+      "name": "闭环终审/重修下游",
+      "scope": "required",
+      "original_packet": "P36",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "X08-06",
+      "action": "合并原门禁、复用门禁和增补门禁，失败重开修复。",
+      "original_acceptance": "发布前运行verify-release；失败回退拥有者并重跑依赖；只交付真实合格状态",
+      "original_test": "test_a30_14",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A27-16",
+    "A30-09",
+    "A30-10",
+    "A30-11",
+    "A30-12",
+    "A30-13",
+    "A30-14"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+    "complete_decisions": [
+      {
+        "id": "D16",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P32",
+          "P33",
+          "X07",
+          "P34",
+          "P36"
+        ],
+        "primary": "React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+        "conditional": "无（已淘汰归档 dnd-kit 文档与未就绪 OpenCut）",
+        "action": "严格落实叙光 6 张原创视觉图与矿物黑/霜瓷白双主题，四入口三模式共享同一 Series/Project 真源，含逐帧双片同步对比复刻工作台",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原全部专业操作、真实UI、最终交付",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "PW",
+        "name": "Playwright",
+        "original_record": {
+          "id": "PW",
+          "name": "Playwright",
+          "url": "https://github.com/microsoft/playwright",
+          "detail_url": "",
+          "entry": "@playwright/test；screenshots、browser tests、trace",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "实际Windows和Chrome/Edge测试",
+          "role": "build_test",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "真实浏览器回归，原工具，非模拟平台验收；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "PYTEST",
+        "name": "pytest",
+        "original_record": {
+          "id": "PYTEST",
+          "name": "pytest",
+          "url": "https://github.com/pytest-dev/pytest",
+          "detail_url": "",
+          "entry": "pytest -m unit/contract/integration/hardware/offline；JUnit XML",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "禁止把mock通过当真机通过",
+          "role": "build_test",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "原测试框架，复用证据，无新门禁；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "P36",
+      "name": "自审闭环最终发布",
+      "depends_on": [
+        "P35",
+        "X08"
+      ],
+      "original_feature_ids": [
+        "A27-16",
+        "A30-09",
+        "A30-10",
+        "A30-11",
+        "A30-12",
+        "A30-13",
+        "A30-14"
+      ],
+      "original_contracts": [],
+      "original_feature_plan_records": [
+        {
+          "id": "A27-16",
+          "scope": "required",
+          "acceptance": "source lock改变只重验相关能力及下游；证据不沿用旧版本",
+          "test_id": "test_a27_16"
+        },
+        {
+          "id": "A30-09",
+          "scope": "required",
+          "acceptance": "所有required feature有文件/函数、锁、真实测试证据，无孤儿功能",
+          "test_id": "test_a30_09"
+        },
+        {
+          "id": "A30-10",
+          "scope": "required",
+          "acceptance": "扫描路由及控件，所有按钮连接真实action或可解释条件禁用",
+          "test_id": "test_a30_10"
+        },
+        {
+          "id": "A30-11",
+          "scope": "required",
+          "acceptance": "构建版本、源SHA、依赖、模型、文件hash、测试报告、安装产物齐全",
+          "test_id": "test_a30_11"
+        },
+        {
+          "id": "A30-12",
+          "scope": "required",
+          "acceptance": "从用户流程逐步追到API、job、adapter、artifact、revision，再反查每一项缺失",
+          "test_id": "test_a30_12"
+        },
+        {
+          "id": "A30-13",
+          "scope": "required",
+          "acceptance": "必选项零pending/blocked；条件项证据或受控的not_applicable；不得以P2为借口跳过",
+          "test_id": "test_a30_13"
+        },
+        {
+          "id": "A30-14",
+          "scope": "required",
+          "acceptance": "发布前运行verify-release；失败回退拥有者并重跑依赖；只交付真实合格状态",
+          "test_id": "test_a30_14"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "CORE",
+        "PYTEST",
+        "PW"
+      ],
+      "feature_primary_sources": [
+        "CORE",
+        "PW"
+      ],
+      "reuse_first": [],
+      "original_reference_candidates": [],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [],
+      "technical_sections": "8",
+      "decision": "D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "5.8",
+        "title": "自然语言全工程控制",
+        "decisions": [
+          "D04",
+          "D14",
+          "D16"
+        ],
+        "disposition": "实际命令、影响范围、预览和撤销",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X02",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "9.2",
+        "title": "专业审片、版本比较及协作",
+        "decisions": [
+          "D04",
+          "D12",
+          "D16"
+        ],
+        "disposition": "版本、真实对照和锁定/接管",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.3",
+        "title": "真实生产链路贯通",
+        "decisions": [
+          "D05",
+          "D12",
+          "D16"
+        ],
+        "disposition": "真实全链贯通，不拿静态或单测替代",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十",
+        "title": "成熟市场产品及优秀开源实现对照",
+        "decisions": [
+          "D04",
+          "D05",
+          "D07",
+          "D15",
+          "D16"
+        ],
+        "disposition": "成熟产品功能基准，不复制专有UI或假称同等能力",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.2",
+        "title": "完整继承原方案全部有效要求",
+        "decisions": [
+          "D01",
+          "D12",
+          "D16"
+        ],
+        "disposition": "原规范完整、真实能力不弱化",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.3",
+        "title": "保留统一验收机制",
+        "decisions": [
+          "D12",
+          "D16"
+        ],
+        "disposition": "统一原验收、无新门禁",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十四",
+        "title": "最终交付与自行复审",
+        "decisions": [
+          "D01",
+          "D15",
+          "D16"
+        ],
+        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十五",
+        "title": "最终建设目标",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D12",
+          "D15",
+          "D16"
+        ],
+        "disposition": "质量、稳定、效率与真实业务收益",
+        "packets": [
+          "P08",
+          "P09",
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A27-16",
+        "name": "源码选型变更触发重验",
+        "scope": "required",
+        "original_packet": "P36",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "source lock改变只重验相关能力及下游；证据不沿用旧版本",
+        "original_test": "test_a27_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-09",
+        "name": "功能级源码和实现映射审计",
+        "scope": "required",
+        "original_packet": "P36",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "所有required feature有文件/函数、锁、真实测试证据，无孤儿功能",
+        "original_test": "test_a30_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-10",
+        "name": "无假可用按钮及无孤立入口",
+        "scope": "required",
+        "original_packet": "P36",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "扫描路由及控件，所有按钮连接真实action或可解释条件禁用",
+        "original_test": "test_a30_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-11",
+        "name": "最终发行清单和签名哈希",
+        "scope": "required",
+        "original_packet": "P36",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "构建版本、源SHA、依赖、模型、文件hash、测试报告、安装产物齐全",
+        "original_test": "test_a30_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-12",
+        "name": "功能缺漏反向追踪",
+        "scope": "required",
+        "original_packet": "P36",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "从用户流程逐步追到API、job、adapter、artifact、revision，再反查每一项缺失",
+        "original_test": "test_a30_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-13",
+        "name": "延期项和条件项核对",
+        "scope": "required",
+        "original_packet": "P36",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "必选项零pending/blocked；条件项证据或受控的not_applicable；不得以P2为借口跳过",
+        "original_test": "test_a30_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-14",
+        "name": "闭环终审/重修下游",
+        "scope": "required",
+        "original_packet": "P36",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "X08-06",
+        "action": "合并原门禁、复用门禁和增补门禁，失败重开修复。",
+        "original_acceptance": "发布前运行verify-release；失败回退拥有者并重跑依赖；只交付真实合格状态",
+        "original_test": "test_a30_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [],
+    "packets": [
+      {
+        "id": "P36",
+        "name": "自审闭环最终发布",
+        "overlay_packets": "X08",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

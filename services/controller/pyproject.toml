@@ -1,0 +1,55 @@
+[project]
+name = "narralume-controller"
+version = "1.0.0"
+description = "NARRALUME 叙光主控端服务：86 条契约、多集短剧真源、耐久调度、AI 导演、爆款拆解与无头导出"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.34.0",
+  "pydantic>=2.11.0",
+  "pydantic-settings>=2.9.0",
+  "sqlalchemy>=2.0.40",
+  "alembic>=1.15.0",
+  "psycopg[binary]>=3.2.0",
+  "temporalio>=1.11.0",
+  "prefect>=3.3.0",
+  "langgraph>=0.4.0",
+  "litellm>=1.70.0",
+  "mcp>=1.8.0",
+  "opentimelineio>=0.17.0",
+  "av>=14.3.0",
+  "scenedetect[opencv]>=0.6.6",
+  "scikit-learn>=1.6.1",
+  "psutil>=7.0.0",
+  "httpx>=0.28.1",
+  "websockets>=15.0.1",
+  "python-multipart>=0.0.20",
+  "jsonschema>=4.23.0",
+  "librosa>=0.11.0",
+  "huggingface-hub>=0.31.0",
+]
+
+[project.optional-dependencies]
+vector = [
+  "faiss-cpu>=1.10.0",
+  "pgvector>=0.4.1",
+  "sentence-transformers>=4.1.0",
+  "open-clip-torch>=2.32.0",
+]
+collector = [
+  "scrapy>=2.12.0",
+  "yt-dlp>=2025.4.30",
+]
+packaging = [
+  "pyinstaller>=6.13.0",
+  "velopack>=0.0.1053",
+]
+dev = [
+  "pytest>=8.3.5",
+  "pytest-asyncio>=0.26.0",
+  "ruff>=0.11.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

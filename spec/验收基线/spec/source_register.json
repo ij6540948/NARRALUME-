@@ -1,0 +1,351 @@
+[
+  {
+    "id": "HYPIT",
+    "name": "Hypit",
+    "url": "https://github.com/hypit-ai/hypit",
+    "documentation": "https://github.com/hypit-ai/hypit/blob/main/docs/quickstart.md",
+    "entry": "README; docs/guide/skill.md; .svml/.svs/.svrun; executable, local recipe compiler, captions, reuse, variants",
+    "qualification": "首选源码审查及本地真实示例。禁用推荐的托管服务，桥接原资产/时间线；文档不证明Windows全部流程。",
+    "packets": [
+      "X04",
+      "X05",
+      "X06"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
+    "role": "词级锚定可执行配方与批量变体引擎（~33k+★；自用/单租户免费，对外多租户SaaS需商授）"
+  },
+  {
+    "id": "REA",
+    "name": "REA-Video (VIDEO.md)",
+    "url": "https://github.com/JuneYaooo/rea-video",
+    "documentation": "https://github.com/alyunzhangu/viral-replica-workbench",
+    "entry": "rea_video CLI / VIDEO.md 输出与验证器",
+    "qualification": "小型社区分支，默认外部模型与更新风险，备选研究；只复用经核查独有成熟部分。",
+    "packets": [
+      "X04",
+      "X05",
+      "X06"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
+    "role": "逐镜逆向拆解首选（~18.9k★，Apache-2.0；替代早期低星 viral-replica-workbench）"
+  },
+  {
+    "id": "SCENE",
+    "name": "PySceneDetect",
+    "url": "https://github.com/Breakthrough/PySceneDetect",
+    "documentation": "https://www.scenedetect.com/docs/",
+    "entry": "scenedetect.detect, ContentDetector, AdaptiveDetector, ThresholdDetector",
+    "qualification": "切镜与过渡真实检测，VFR时间码映射另测。",
+    "packets": [
+      "X04"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
+    "role": "主镜头边界检测（PySceneDetect v0.7.4，~5.9k★ 2026-12 活跃）"
+  },
+  {
+    "id": "WHISPER",
+    "name": "faster-whisper",
+    "url": "https://github.com/SYSTRAN/faster-whisper",
+    "documentation": "https://github.com/SYSTRAN/faster-whisper/blob/master/README.md",
+    "entry": "WhisperModel, transcribe; compute_type int8/float16; CTranslate2",
+    "qualification": "3050/CPU分别验证，不能按上游速度宣传保证。",
+    "packets": [
+      "X01",
+      "X04"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "WHISPERX",
+    "name": "WhisperX",
+    "url": "https://github.com/m-bain/whisperX",
+    "documentation": "https://github.com/m-bain/whisperX",
+    "entry": "word alignment and diarization modules",
+    "qualification": "语言/说话人模型实际权限、显存需求及误差单独测。",
+    "packets": [
+      "X04"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "OCR",
+    "name": "PaddleOCR",
+    "url": "https://github.com/PaddlePaddle/PaddleOCR",
+    "documentation": "https://www.paddleocr.ai/",
+    "entry": "OCR pipeline, model export/runtime docs",
+    "qualification": "中文/韩文/英文字轨；ONNX/WinML仅候选、算子可用性实测。",
+    "packets": [
+      "X01",
+      "X04"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "TRANSNET",
+    "name": "TransNetV2",
+    "url": "https://github.com/soCzech/TransNetV2",
+    "documentation": "https://github.com/soCzech/TransNetV2",
+    "entry": "inference module, shot boundary model",
+    "qualification": "【已降为仅难例备选】原 TensorFlow 仓长期静态维护，生产默认统一使用 2026-12 活跃的 PySceneDetect v0.7.4 (~5.9k★)；如确需深度切镜仅在独立隔离环境评估 PyTorch 移植版，不默认安装旧 TF 依赖。",
+    "packets": [
+      "X04"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "LIBROSA",
+    "name": "librosa",
+    "url": "https://github.com/librosa/librosa",
+    "documentation": "https://librosa.org/doc/latest/",
+    "entry": "beat and onset; audio features",
+    "qualification": "CPU节奏指标；不能确定音乐版权或原曲。",
+    "packets": [
+      "X04"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "EMBED",
+    "name": "Sentence Transformers",
+    "url": "https://github.com/huggingface/sentence-transformers",
+    "documentation": "https://sbert.net/",
+    "entry": "SentenceTransformer.encode, multilingual embeddings",
+    "qualification": "按语言样本测试；CPU或辅助卡，模型锁定。",
+    "packets": [
+      "X03",
+      "X04"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
+    "role": "多语文本向量嵌入（~19.1k★，搭配 OpenCLIP ~14.3k★）"
+  },
+  {
+    "id": "SKLEARN",
+    "name": "scikit-learn",
+    "url": "https://github.com/scikit-learn/scikit-learn",
+    "documentation": "https://scikit-learn.org/stable/modules/clustering.html",
+    "entry": "clustering and preprocessing",
+    "qualification": "风格题材群聚类；样本人工核查。",
+    "packets": [
+      "X03"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "LLAMA",
+    "name": "llama.cpp",
+    "url": "https://github.com/ggml-org/llama.cpp",
+    "documentation": "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+    "entry": "GGML_VULKAN Windows builds; llama-server",
+    "qualification": "RX6700/RX6600 Vulkan候选，逐任务可用性实测。",
+    "packets": [
+      "X01",
+      "X02"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "WINML",
+    "name": "Microsoft Windows ML",
+    "url": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+    "documentation": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+    "entry": "ONNX Runtime EP selection, Windows ML",
+    "qualification": "合格可移植模型；硬件/算子/驱动能力须实测。",
+    "packets": [
+      "X01"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "AMD",
+    "name": "AMD ROCm Windows support",
+    "url": "https://rocm.docs.amd.com/",
+    "documentation": "https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html",
+    "entry": "Windows system requirements and GPU list",
+    "qualification": "不将RX6700/RX6600当官方已支持ROCm。",
+    "packets": [
+      "X01"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "YTDLP",
+    "name": "yt-dlp",
+    "url": "https://github.com/yt-dlp/yt-dlp",
+    "documentation": "https://github.com/yt-dlp/yt-dlp#supported-sites",
+    "entry": "authorized media import",
+    "qualification": "只限有权限的媒体，不是趋势数据接口，站点会变化。",
+    "packets": [
+      "X03"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "TIKTOK",
+    "name": "TikTok Creative Center",
+    "url": "https://ads.tiktok.com/business/creativecenter/",
+    "documentation": "https://ads.tiktok.com/resources/help/article/how-to-use-trends",
+    "entry": "Trends and market/time filters",
+    "qualification": "网页/用户导入；权限与指标覆盖范围，不能假称全量API。",
+    "packets": [
+      "X03"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "YOUTUBE",
+    "name": "YouTube Data API",
+    "url": "https://developers.google.com/youtube/v3/",
+    "documentation": "https://developers.google.com/youtube/v3/docs/videos/list",
+    "entry": "videos.list/search.list official query, quota",
+    "qualification": "官方免费额度且用户批准才可选；regionCode并非受众所在地；mostPopular实际分类范围受官方变化。",
+    "packets": [
+      "X03"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "YTSEARCH",
+    "name": "YouTube search docs",
+    "url": "https://developers.google.com/youtube/v3/docs/search/list",
+    "documentation": "https://developers.google.com/youtube/v3/docs/search/list",
+    "entry": "regionCode, relevanceLanguage",
+    "qualification": "region是可用性/relevanceLanguage软偏好，不是受众/语言精确过滤。",
+    "packets": [
+      "X03"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "GOOGLE",
+    "name": "Google AI Ultra / Gemini",
+    "url": "https://support.google.com/googleone/",
+    "documentation": "https://discuss.ai.google.dev/t/requesting-connect-with-gemini-oauth-pilot-access-for-miao/213251",
+    "entry": "官方试点公告与回复、Gemini app",
+    "qualification": "试点至2027-01-09，限获准编码agent/个人Ultra；不假定叙光可程序接入或用于任意媒体任务。",
+    "packets": [
+      "X02"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "OPENAI",
+    "name": "OpenAI ChatGPT/Codex",
+    "url": "https://developers.openai.com/codex/",
+    "documentation": "https://developers.openai.com/codex/app-server/",
+    "entry": "official app server and sign-in options",
+    "qualification": "连接资格及用途真实账号检查；不能保证一般应用订阅调用。",
+    "packets": [
+      "X02"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "COMMERCIAL",
+    "name": "商业创意工具对照",
+    "url": "https://www.volcengine.com/product/kickart",
+    "documentation": "https://help.creatify.ai/en/articles/15049358-ad-clone",
+    "entry": "feature comparison only",
+    "qualification": "产品需求研究参考；非可复用源码，不能复制专有界面。",
+    "packets": [
+      "X03",
+      "X04",
+      "X05",
+      "X07"
+    ],
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+  },
+  {
+    "id": "TRENDRADAR",
+    "name": "TrendRadar",
+    "url": "https://github.com/sansan0/TrendRadar",
+    "role": "公开热点聚合与趋势发现（~64.6k★）",
+    "entry": "TrendRadar MCP/聚合接口",
+    "packets": [
+      "X03"
+    ]
+  },
+  {
+    "id": "RSSHUB",
+    "name": "RSSHub",
+    "url": "https://github.com/DIYgod/RSSHub",
+    "role": "公开 RSS 发现路由（~47.7k★）",
+    "entry": "RSSHub 路由服务",
+    "packets": [
+      "X03"
+    ]
+  },
+  {
+    "id": "SCRAPY",
+    "name": "Scrapy",
+    "url": "https://github.com/scrapy/scrapy",
+    "role": "合法公开采集兜底框架（~66k★）",
+    "entry": "Scrapy Spider",
+    "packets": [
+      "X03"
+    ]
+  },
+  {
+    "id": "OPENREEL",
+    "name": "OpenReel Video (packages/core)",
+    "url": "https://github.com/Augani/openreel-video",
+    "role": "Web多轨NLE核心（~6.8k★ MIT）",
+    "entry": "packages/core",
+    "packets": [
+      "X07"
+    ]
+  },
+  {
+    "id": "MEDIABUNNY",
+    "name": "Mediabunny",
+    "url": "https://github.com/Vanilagy/mediabunny",
+    "role": "帧级WebCodecs同步审片底座（~7.7k★）",
+    "entry": "mediabunny TS SDK",
+    "packets": [
+      "X04",
+      "X07"
+    ]
+  },
+  {
+    "id": "REMOTION",
+    "name": "Remotion",
+    "url": "https://github.com/remotion-dev/remotion",
+    "role": "React程序动画/动效字幕引擎（~78k★）",
+    "entry": "remotion render",
+    "packets": [
+      "X06"
+    ]
+  },
+  {
+    "id": "TEMPORAL",
+    "name": "Temporal",
+    "url": "https://github.com/temporalio/temporal",
+    "role": "中央耐久编排（~25.2k★ MIT）",
+    "entry": "temporalio/sdk-python",
+    "packets": [
+      "X01",
+      "X06",
+      "X08"
+    ]
+  },
+  {
+    "id": "LANGGRAPH",
+    "name": "LangGraph",
+    "url": "https://github.com/langchain-ai/langgraph",
+    "role": "有状态AI导演编排（~46.5k★ MIT）",
+    "entry": "langgraph StateGraph",
+    "packets": [
+      "X02",
+      "X05"
+    ]
+  },
+  {
+    "id": "LITELLM",
+    "name": "LiteLLM",
+    "url": "https://github.com/BerriAI/litellm",
+    "role": "单订阅/本地LLM网关（~65.5k★ MIT）",
+    "entry": "litellm proxy/SDK",
+    "packets": [
+      "X02"
+    ]
+  }
+]

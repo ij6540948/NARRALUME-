@@ -1,0 +1,410 @@
+{
+  "version": "3.3-locked-6x50xx-aux3050",
+  "principle": "主力六张16GB 50系显卡承担全部视频生成及重度视觉关键帧/超分任务（如5060 Ti机动），严格拒绝ASR/OCR/Agent/音频/代理/采集等杂活；RTX 3050 8GB与辅助机专职轻量辅助任务，绝不承担任何视频生成。",
+  "device_pools": [
+    {
+      "id": "video",
+      "devices": [
+        "RTX 5060 Ti 16GB",
+        "RTX 5070 Ti 16GB ×4",
+        "RTX 5080 16GB"
+      ],
+      "allow": [
+        "video.generate",
+        "video.extend",
+        "video.retake",
+        "video.condition",
+        "video.required_keyframe",
+        "video.required_enhance",
+        "image.generate",
+        "image.keyframe",
+        "enhance.video"
+      ],
+      "deny": [
+        "agent.*",
+        "vision.analyze",
+        "asr.*",
+        "ocr.*",
+        "trend.*",
+        "audio.*",
+        "render.final",
+        "media.proxy",
+        "embedding.*",
+        "upload.*"
+      ],
+      "exception": "video.required_keyframe / video.required_enhance / video.condition 可按审批策略调度；image.generate / image.keyframe / enhance.video 优先路由至主力池机动卡（如 5060 Ti 16GB）避免 3050 8GB OOM，非视觉杂活仍绝对禁止。"
+    },
+    {
+      "id": "aux_cuda",
+      "devices": [
+        "RTX 3050 8GB"
+      ],
+      "allow": [
+        "asr.*",
+        "ocr.*",
+        "vision.light",
+        "audio.*",
+        "image.light",
+        "render.final",
+        "media.proxy",
+        "embedding.*",
+        "media.ingest",
+        "scene.detect",
+        "vision.deep",
+        "market.interpret",
+        "script.adapt",
+        "director.plan",
+        "agent.plan",
+        "agent.review",
+        "image.generate",
+        "image.keyframe",
+        "enhance.video",
+        "color.grade",
+        "quality.technical",
+        "quality.semantic",
+        "llm.light"
+      ],
+      "condition": "RTX 3050 8GB 纯做轻量辅助（ASR/OCR/TTS/ACE-Step/切镜/代理/降噪分离/轻视觉），严禁承担任何视频生成任务。"
+    },
+    {
+      "id": "aux_amd",
+      "devices": [
+        "RX6700 10GB",
+        "RX6600 8GB"
+      ],
+      "allow": [
+        "embedding.*",
+        "llm.light",
+        "ocr.*",
+        "vision.light",
+        "image.light",
+        "media.proxy",
+        "render.final",
+        "media.ingest",
+        "asr.transcribe",
+        "asr.diarize",
+        "vision.deep",
+        "market.interpret",
+        "script.adapt",
+        "director.plan",
+        "agent.plan",
+        "agent.review",
+        "image.generate",
+        "image.keyframe",
+        "audio.tts",
+        "audio.lip",
+        "audio.sfx",
+        "audio.music",
+        "audio.mix",
+        "enhance.video",
+        "color.grade",
+        "quality.technical",
+        "quality.semantic"
+      ],
+      "condition": "Windows Vulkan/WinML/CPU及媒体编码实际准入；非默认ROCm"
+    },
+    {
+      "id": "cpu",
+      "devices": [
+        "Dell 3910 候选",
+        "HP OmniBook X 候选",
+        "其他辅助机CPU"
+      ],
+      "allow": [
+        "trend.*",
+        "media.*",
+        "orchestration.*",
+        "render.final",
+        "embedding.light",
+        "ocr.light",
+        "asr.light",
+        "scene.detect",
+        "asr.transcribe",
+        "asr.diarize",
+        "ocr.extract",
+        "audio.tts",
+        "audio.lip",
+        "audio.sfx",
+        "audio.music",
+        "audio.mix",
+        "enhance.video",
+        "color.grade",
+        "quality.technical",
+        "llm.light"
+      ],
+      "condition": "CPU/RAM/盘/网络及质量/时延合格，不绑固定设备"
+    },
+    {
+      "id": "external",
+      "devices": [
+        "唯一激活且获准的订阅账号"
+      ],
+      "allow": [
+        "agent.*",
+        "vision.deep",
+        "script.adapt",
+        "director.plan",
+        "market.interpret",
+        "quality.semantic",
+        "asr.transcribe",
+        "asr.diarize",
+        "ocr.extract"
+      ],
+      "condition": "实际授权与任务范围、项目同意、有剩余额度；否则人工交接/等待"
+    }
+  ],
+  "task_routes": [
+    [
+      "trend.collect",
+      "cpu",
+      "manual",
+      "官方/授权/可选低预算合规数据API（如TikHub/Apify），不靠LLM编造"
+    ],
+    [
+      "trend.normalize",
+      "cpu",
+      "manual",
+      "确定性数据库统计"
+    ],
+    [
+      "media.ingest/proxy",
+      "aux_cuda,aux_amd,cpu",
+      "wait",
+      "不得使用主力GPU"
+    ],
+    [
+      "scene.detect",
+      "cpu,aux_cuda",
+      "manual",
+      "PySceneDetect v0.7.4为主；难例人工复核"
+    ],
+    [
+      "asr/ocr/diarization",
+      "aux_cuda,aux_amd,cpu",
+      "external,manual,wait",
+      "3050/辅助机优先（faster-whisper/WhisperX/PaddleOCR/pyannote）"
+    ],
+    [
+      "vision.deep/market.interpret/script.adapt/director.plan",
+      "external",
+      "qualified_aux,manual,wait",
+      "外部单订阅经LiteLLM网关默认；本地仅真实专项通过"
+    ],
+    [
+      "image/keyframe",
+      "video",
+      "qualified_aux,wait",
+      "主力16GB 50系池（优先5060 Ti 16GB跑NVFP4 Qwen-Image/FLUX ~8s/张），不压爆3050 8GB"
+    ],
+    [
+      "video.generate/extend/retake",
+      "video",
+      "wait",
+      "6×16GB 50系主力池（优先NVFP4/W6A8/FP8+蒸馏+SageAttention），3050绝不碰视频生成"
+    ],
+    [
+      "audio/tts/lip/sfx/music",
+      "aux_cuda,aux_amd,cpu",
+      "video.condition,manual,wait",
+      "ACE-Step(<4GB)/Qwen3-TTS/Demucs/RoFormer在3050流畅跑；高显存口型/音效超限时可按审批走机动卡"
+    ],
+    [
+      "enhance/color/export",
+      "video,qualified_aux,cpu",
+      "wait",
+      "SeedVR2 3B视频超分走16GB 50系主力池；普通调色与MLT/FFmpeg最终导出走辅助机/CPU"
+    ],
+    [
+      "quality.technical",
+      "cpu,qualified_aux",
+      "wait",
+      "确定性ffprobe检测，不占主力卡"
+    ],
+    [
+      "quality.semantic",
+      "external",
+      "qualified_aux,manual,wait",
+      "同订阅第二角色复核，不假称独立模型"
+    ]
+  ],
+  "rules": [
+    "按物理GPU UUID排他；服务健康+能力资格+预算+模型驻留校验后发租约",
+    "CPU、RAM、IO、网络限流；辅助冲击生产则暂停/隔离",
+    "每项能力锁模型与测试报告；无资格即队列BLOCKED",
+    "禁止自动降分辨率/帧数/采样/模型等级/质量控制",
+    "不得把独立16GB显存累加为单模型96GB",
+    "订阅账户最多一个活跃；不增加付费API；无合法程序入口只能人工交接",
+    "状态机可重启持久化，人工批准具有范围和过期时间",
+    "concrete_task_routes 为可执行准入唯一任务类别表；旧task_routes为需求展示。未登记任务拒绝；扩充须同步冻结策略与实际能力测试，manual/wait为状态不是设备池。",
+    "video.required_*及video.condition为显式单任务限时审批，主力设备配置受独立调度保护；任务类型不能由模型任意自报。"
+  ],
+  "concrete_task_routes": {
+    "trend.collect": [
+      "cpu"
+    ],
+    "trend.normalize": [
+      "cpu"
+    ],
+    "trend.rank": [
+      "cpu"
+    ],
+    "media.ingest": [
+      "cpu",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "media.proxy": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "scene.detect": [
+      "cpu",
+      "aux_cuda"
+    ],
+    "asr.transcribe": [
+      "aux_cuda",
+      "cpu",
+      "aux_amd",
+      "external"
+    ],
+    "asr.diarize": [
+      "aux_cuda",
+      "cpu",
+      "aux_amd",
+      "external"
+    ],
+    "ocr.extract": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu",
+      "external"
+    ],
+    "vision.light": [
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "vision.deep": [
+      "external",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "market.interpret": [
+      "external",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "script.adapt": [
+      "external",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "director.plan": [
+      "external",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "agent.plan": [
+      "external",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "agent.review": [
+      "external",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "embedding.light": [
+      "aux_amd",
+      "aux_cuda",
+      "cpu"
+    ],
+    "image.generate": [
+      "video",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "image.keyframe": [
+      "video",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "video.generate": [
+      "video"
+    ],
+    "video.extend": [
+      "video"
+    ],
+    "video.retake": [
+      "video"
+    ],
+    "video.condition": [
+      "video"
+    ],
+    "video.required_keyframe": [
+      "video"
+    ],
+    "video.required_enhance": [
+      "video"
+    ],
+    "audio.tts": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "audio.lip": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "audio.sfx": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "audio.music": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "audio.mix": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "enhance.video": [
+      "video",
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "color.grade": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "render.final": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "quality.technical": [
+      "cpu",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "quality.semantic": [
+      "external",
+      "aux_cuda",
+      "aux_amd"
+    ],
+    "orchestration.control": [
+      "cpu"
+    ],
+    "llm.light": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ]
+  }
+}

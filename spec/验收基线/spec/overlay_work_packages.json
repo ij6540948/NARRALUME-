@@ -1,0 +1,300 @@
+[
+  {
+    "id": "X00",
+    "name": "基线锁定、源码复用、兼容迁移",
+    "depends_on": [],
+    "original_packets": [
+      "P00",
+      "P01",
+      "P02",
+      "P04",
+      "P35"
+    ],
+    "primary_sources": [
+      "CORE",
+      "BACK",
+      "DB",
+      "UV",
+      "PYTEST"
+    ],
+    "features": [
+      "X00-01",
+      "X00-02",
+      "X00-03",
+      "X00-04",
+      "X00-05"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01",
+    "name": "资源隔离与异构调度",
+    "depends_on": [
+      "X00"
+    ],
+    "original_packets": [
+      "P05",
+      "P06",
+      "P07",
+      "P09",
+      "O01"
+    ],
+    "primary_sources": [
+      "MON",
+      "WG",
+      "CF",
+      "LLM",
+      "FF"
+    ],
+    "features": [
+      "X01-01",
+      "X01-02",
+      "X01-03",
+      "X01-04",
+      "X01-05",
+      "X01-06",
+      "X01-07",
+      "X01-08"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02",
+    "name": "单订阅智能中枢",
+    "depends_on": [
+      "X00",
+      "X01"
+    ],
+    "original_packets": [
+      "P26",
+      "P28",
+      "P29"
+    ],
+    "primary_sources": [
+      "LLM",
+      "VISION",
+      "MCP",
+      "BACK"
+    ],
+    "features": [
+      "X02-01",
+      "X02-02",
+      "X02-03",
+      "X02-04",
+      "X02-05",
+      "X02-06",
+      "X02-07",
+      "X02-08",
+      "X02-09"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03",
+    "name": "爆款雷达与跨市场数据层",
+    "depends_on": [
+      "X00",
+      "X02"
+    ],
+    "original_packets": [
+      "P03",
+      "P11",
+      "P27",
+      "P29",
+      "P30"
+    ],
+    "primary_sources": [
+      "PYAV",
+      "FF",
+      "DB"
+    ],
+    "features": [
+      "X03-01",
+      "X03-02",
+      "X03-03",
+      "X03-04",
+      "X03-05",
+      "X03-06",
+      "X03-07",
+      "X03-08"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04",
+    "name": "参考视频逆向分析与可编辑配方",
+    "depends_on": [
+      "X01",
+      "X02",
+      "X03"
+    ],
+    "original_packets": [
+      "P03",
+      "P20",
+      "P22",
+      "P23",
+      "P24",
+      "P26",
+      "P27"
+    ],
+    "primary_sources": [
+      "FF",
+      "PYAV",
+      "OPENCV",
+      "ASR",
+      "VISION"
+    ],
+    "features": [
+      "X04-01",
+      "X04-02",
+      "X04-03",
+      "X04-04",
+      "X04-05",
+      "X04-06",
+      "X04-07",
+      "X04-08",
+      "X04-09"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05",
+    "name": "原创改编、地域本土化与导演",
+    "depends_on": [
+      "X02",
+      "X03",
+      "X04"
+    ],
+    "original_packets": [
+      "P19",
+      "P27",
+      "P28",
+      "P31"
+    ],
+    "primary_sources": [
+      "CORE",
+      "VISION",
+      "LLM"
+    ],
+    "features": [
+      "X05-01",
+      "X05-02",
+      "X05-03",
+      "X05-04",
+      "X05-05",
+      "X05-06",
+      "X05-07"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06",
+    "name": "批量生产、后期与反馈",
+    "depends_on": [
+      "X01",
+      "X04",
+      "X05"
+    ],
+    "original_packets": [
+      "P13",
+      "P16",
+      "P17",
+      "P20",
+      "P21",
+      "P22",
+      "P23",
+      "P25",
+      "P30",
+      "P31"
+    ],
+    "primary_sources": [
+      "CF",
+      "WG",
+      "FF",
+      "OTIO",
+      "MLT"
+    ],
+    "features": [
+      "X06-01",
+      "X06-02",
+      "X06-03",
+      "X06-04",
+      "X06-05",
+      "X06-06",
+      "X06-07",
+      "X06-08",
+      "X06-09"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07",
+    "name": "叙光商业级体验",
+    "depends_on": [
+      "X00",
+      "X03",
+      "X04",
+      "X05",
+      "X06"
+    ],
+    "original_packets": [
+      "P10",
+      "P11",
+      "P12",
+      "P28",
+      "P33"
+    ],
+    "primary_sources": [
+      "WEB",
+      "UI",
+      "STATE",
+      "CANVAS",
+      "DND",
+      "PW"
+    ],
+    "features": [
+      "X07-01",
+      "X07-02",
+      "X07-03",
+      "X07-04",
+      "X07-05",
+      "X07-06",
+      "X07-07"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X08",
+    "name": "性能、质量与发布终审",
+    "depends_on": [
+      "X01",
+      "X02",
+      "X03",
+      "X04",
+      "X05",
+      "X06",
+      "X07"
+    ],
+    "original_packets": [
+      "P34",
+      "P35",
+      "P36",
+      "O01"
+    ],
+    "primary_sources": [
+      "PYTEST",
+      "PW",
+      "MON",
+      "FF"
+    ],
+    "features": [
+      "X08-01",
+      "X08-02",
+      "X08-03",
+      "X08-04",
+      "X08-05",
+      "X08-06"
+    ],
+    "status": "pending"
+  }
+]

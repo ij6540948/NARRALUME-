@@ -1,0 +1,25 @@
+# Dependencies & Build Outputs
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+dist/
+build/
+Releases/
+test-results/
+playwright-report/
+
+# Upstream vendor checkouts (pulled & SHA-locked automatically by scripts/setup_vendor_repos.*)
+vendor/
+
+# Local runtime state & secrets
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.log
+.DS_Store
+Thumbs.db

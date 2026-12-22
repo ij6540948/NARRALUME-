@@ -1,0 +1,89 @@
+{
+  "scope": "additive lifecycle obligations; original 25 and 49 remain; no claim implemented",
+  "contracts": [
+    {
+      "method": "GET",
+      "path": "/v3/trends/imports/{id}",
+      "owner": "X03",
+      "contract": "import status; accepted/rejected rows; provenance",
+      "errors": "404"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/trends/imports/{id}/commit",
+      "owner": "X03",
+      "contract": "approved mapping revision; idempotency; invalid lines reported",
+      "errors": "409,422"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/trends/candidates/{id}/disposition",
+      "owner": "X03",
+      "contract": "save/exclude/merge; revision; provenance retained",
+      "errors": "409,422"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/references/{id}/analysis/commands",
+      "owner": "X04",
+      "contract": "split/merge/retime; expected_revision; audit receipt",
+      "errors": "409,422"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/recipes/{id}",
+      "owner": "X04",
+      "contract": "Recipe by revision; immutable source refs",
+      "errors": "404"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/recipes/{id}/commands",
+      "owner": "X04",
+      "contract": "edit recipe with expected_revision and permissions",
+      "errors": "409,422"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/adaptations/{id}",
+      "owner": "X05",
+      "contract": "brief, script, approved revision, status",
+      "errors": "404"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/adaptations/{id}/commands",
+      "owner": "X05",
+      "contract": "edit script/shot plan; revision; invalidate dependent nodes",
+      "errors": "409,422"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/production/runs/{id}/commands",
+      "owner": "X06",
+      "contract": "pause/resume/cancel/retry/lock-shot; revision; budget",
+      "errors": "409,422"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/production/runs/{id}/artifacts",
+      "owner": "X06",
+      "contract": "asset IDs, hash, output specs, quality state, timeline ID",
+      "errors": "404"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/production/runs/{id}/review",
+      "owner": "X06",
+      "contract": "QualityFinding; actual artifact; approval scope; reviewer",
+      "errors": "403,409,422"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/production/runs/{id}/feedback",
+      "owner": "X06",
+      "contract": "verified observations and variant cohort; unknown fields null",
+      "errors": "404"
+    }
+  ]
+}

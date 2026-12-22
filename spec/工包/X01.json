@@ -1,0 +1,3261 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "X01",
+    "name": "资源隔离与异构调度",
+    "depends_on": [
+      "X00"
+    ],
+    "original_packets": [
+      "P05",
+      "P06",
+      "P07",
+      "P09",
+      "O01"
+    ],
+    "primary_sources": [
+      "MON",
+      "WG",
+      "CF",
+      "LLM",
+      "FF"
+    ],
+    "features": [
+      "X01-01",
+      "X01-02",
+      "X01-03",
+      "X01-04",
+      "X01-05",
+      "X01-06",
+      "X01-07",
+      "X01-08"
+    ],
+    "status": "pending"
+  },
+  "formal_acceptance_dependencies": [
+    "P06",
+    "P07",
+    "P09",
+    "X00"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "X01-01",
+      "packet": "X01",
+      "name": "六台主力卡硬保护",
+      "acceptance": "5060Ti、4×5070Ti、5080默认只承接经过准入的视频生成相关作业；拒绝杂活和LLM/VLM",
+      "scope": "required",
+      "test_id": "test_x01_01",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "X01-02",
+      "packet": "X01",
+      "name": "辅助机独立任务池",
+      "acceptance": "3050/RX6700/RX6600绑定独立角色并按实测能力接单，不向生产卡溢出",
+      "scope": "required",
+      "test_id": "test_x01_02",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "X01-03",
+      "packet": "X01",
+      "name": "无质量降级路由",
+      "acceptance": "任务按质量资格、设备、模型驻留、deadline与资源预算分配；无合格设备则等待/人工",
+      "scope": "required",
+      "test_id": "test_x01_03",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "X01-04",
+      "packet": "X01",
+      "name": "模型驻留及批处理",
+      "acceptance": "按模型与工作流聚类；禁止辅助任务驱逐视频模型；批边界调整必须记录且经验证",
+      "scope": "required",
+      "test_id": "test_x01_04",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "X01-05",
+      "packet": "X01",
+      "name": "资源租约与背压",
+      "acceptance": "GPU UUID排他租约、RAM/CPU/IO/网络预算、fencing token、续租及幂等提交",
+      "scope": "required",
+      "test_id": "test_x01_05",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "X01-06",
+      "packet": "X01",
+      "name": "存储与网络",
+      "acceptance": "每节点本地hash缓存、原子对象提交、限速预取、代理媒体，10GbE实际并发基准",
+      "scope": "required",
+      "test_id": "test_x01_06",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "X01-07",
+      "packet": "X01",
+      "name": "异构准入",
+      "acceptance": "AMD Vulkan/WinML及3050真实任务验证；每种能力独立通过，失败自动禁用",
+      "scope": "required",
+      "test_id": "test_x01_07",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "X01-08",
+      "packet": "X01",
+      "name": "资源可视化",
+      "acceptance": "显示主力和辅助独立使用、缓存、等待理由、实际吞吐、限流状态，不暴露技术复杂度",
+      "scope": "required",
+      "test_id": "test_x01_08",
+      "evidence": [
+        "source_lock",
+        "implementation_paths",
+        "test_log",
+        "artifact_or_observed_trace",
+        "negative_test_log"
+      ],
+      "status": "pending"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "GET /v3/cluster/pools",
+      "contract": {
+        "owner": "X01",
+        "method": "GET",
+        "path": "/v3/cluster/pools",
+        "input": "none",
+        "output": "pool_id, device_uuid, device_role, capabilities, qualification, resource_budget, hold_reason",
+        "errors": "503",
+        "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+      }
+    },
+    {
+      "id": "POST /v3/cluster/qualifications",
+      "contract": {
+        "owner": "X01",
+        "method": "POST",
+        "path": "/v3/cluster/qualifications",
+        "input": "device_uuid, task_type, model_lock, evidence_hash, metrics",
+        "output": "qualification_id, enabled, expiry",
+        "errors": "409,422",
+        "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+      }
+    },
+    {
+      "id": "POST /v3/cluster/policies/preview",
+      "contract": {
+        "owner": "X01",
+        "method": "POST",
+        "path": "/v3/cluster/policies/preview",
+        "input": "policy_revision, change, estimated_workload",
+        "output": "impact, violations, required_approval",
+        "errors": "409,422",
+        "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+      }
+    },
+    {
+      "id": "POST /v3/cluster/policies/apply",
+      "contract": {
+        "owner": "X01",
+        "method": "POST",
+        "path": "/v3/cluster/policies/apply",
+        "input": "preview_id, operator_approval, expected_revision",
+        "output": "new_revision, queued_or_denied",
+        "errors": "409,422",
+        "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "AMD",
+      "name": "AMD ROCm Windows support",
+      "url": "https://rocm.docs.amd.com/",
+      "documentation": "https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html",
+      "entry": "Windows system requirements and GPU list",
+      "qualification": "不将RX6700/RX6600当官方已支持ROCm。",
+      "packets": [
+        "X01"
+      ],
+      "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+    },
+    {
+      "id": "BACK",
+      "name": "FastAPI + Pydantic",
+      "url": "https://github.com/fastapi/fastapi",
+      "detail_url": "https://github.com/pydantic/pydantic",
+      "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "合同自定义；每次变更更新schema",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CF",
+      "name": "ComfyUI",
+      "url": "https://github.com/Comfy-Org/ComfyUI",
+      "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+      "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+      "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+      "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "DB",
+      "name": "SQLAlchemy + Alembic",
+      "url": "https://github.com/sqlalchemy/sqlalchemy",
+      "detail_url": "https://github.com/sqlalchemy/alembic",
+      "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "SQLite文件不放SMB；DB写入只在controller",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "HUB",
+      "name": "huggingface_hub",
+      "url": "https://github.com/huggingface/huggingface_hub",
+      "detail_url": "https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/_snapshot_download.py",
+      "entry": "hf_hub_download/snapshot_download(revision=commit,local_files_only=True)",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "仅拉白名单文件，校验SHA；不自动trust_remote_code",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "LLM",
+      "name": "llama.cpp",
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "detail_url": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md",
+      "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "MON",
+      "name": "psutil & NVIDIA NVML",
+      "url": "https://github.com/giampaolo/psutil",
+      "detail_url": "https://developer.nvidia.com/management-library-nvml",
+      "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "无NVML的节点标unknown；不编造数据",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "OCR",
+      "name": "PaddleOCR",
+      "url": "https://github.com/PaddlePaddle/PaddleOCR",
+      "documentation": "https://www.paddleocr.ai/",
+      "entry": "OCR pipeline, model export/runtime docs",
+      "qualification": "中文/韩文/英文字轨；ONNX/WinML仅候选、算子可用性实测。",
+      "packets": [
+        "X01",
+        "X04"
+      ],
+      "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+    },
+    {
+      "id": "STATE",
+      "name": "TanStack Query / Zustand",
+      "url": "https://github.com/TanStack/query",
+      "detail_url": "https://github.com/pmndrs/zustand",
+      "entry": "@tanstack/react-query；Zustand transient UI state",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "服务端是项目唯一真源；UI缓存不是工程",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "TEMPORAL",
+      "name": "Temporal Durable Execution",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "url": "https://github.com/temporalio/temporal",
+      "detail_url": "https://github.com/temporalio/sdk-python",
+      "entry": "中央耐久 DAG 编排、重试/超时/心跳/取消与按 GPU 池分 Task Queue 派发（~25.2k★，MIT）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "生产服务端须在主控机经 Docker/WSL2 + PostgreSQL 部署，严禁拿 start-dev 当生产；各 Windows GPU 节点跑原生 Python Worker；外部 GPU 进程清理仍由 NVML+fencing 闭环",
+      "extraction_rule": "唯一中央持久执行主权，配合业务控制面状态投影，不双主"
+    },
+    {
+      "id": "WEB",
+      "name": "React / Vite + TypeScript",
+      "url": "https://github.com/vitejs/vite",
+      "detail_url": "https://github.com/facebook/react",
+      "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "WHISPER",
+      "name": "faster-whisper",
+      "url": "https://github.com/SYSTRAN/faster-whisper",
+      "documentation": "https://github.com/SYSTRAN/faster-whisper/blob/master/README.md",
+      "entry": "WhisperModel, transcribe; compute_type int8/float16; CTranslate2",
+      "qualification": "3050/CPU分别验证，不能按上游速度宣传保证。",
+      "packets": [
+        "X01",
+        "X04"
+      ],
+      "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+    },
+    {
+      "id": "WINML",
+      "name": "Microsoft Windows ML",
+      "url": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+      "documentation": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+      "entry": "ONNX Runtime EP selection, Windows ML",
+      "qualification": "合格可移植模型；硬件/算子/驱动能力须实测。",
+      "packets": [
+        "X01"
+      ],
+      "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+    }
+  ],
+  "overlay_trace": [
+    {
+      "id": "X01-01",
+      "owner": "X01",
+      "acceptance": "5060Ti、4×5070Ti、5080默认只承接经过准入的视频生成相关作业；拒绝杂活和LLM/VLM",
+      "test_id": "test_x01_01",
+      "source_ids": [
+        "MON",
+        "WG",
+        "CF",
+        "TEMPORAL"
+      ],
+      "source_entry": "worker lease; NVML; WanGP/ComfyUI execution",
+      "contract_ids": [
+        "GET /v3/cluster/pools",
+        "POST /v3/cluster/policies/preview",
+        "POST /v3/cluster/policies/apply",
+        "POST /workers/{}/lease",
+        "GET /events"
+      ],
+      "non_api_evidence": false,
+      "real_test": "reject auxiliary work even if main GPU idle; prove no main leases",
+      "runtime": "PENDING"
+    },
+    {
+      "id": "X01-02",
+      "owner": "X01",
+      "acceptance": "3050/RX6700/RX6600绑定独立角色并按实测能力接单，不向生产卡溢出",
+      "test_id": "test_x01_02",
+      "source_ids": [
+        "MON",
+        "LLM",
+        "WHISPER",
+        "OCR",
+        "TEMPORAL"
+      ],
+      "source_entry": "worker capability and model qualification; llama.cpp Vulkan",
+      "contract_ids": [
+        "GET /v3/cluster/pools",
+        "POST /v3/cluster/qualifications",
+        "POST /workers/register",
+        "POST /workers/{}/lease"
+      ],
+      "non_api_evidence": false,
+      "real_test": "3050/6700/6600 each approved task and measured latency/quality",
+      "runtime": "PENDING"
+    },
+    {
+      "id": "X01-03",
+      "owner": "X01",
+      "acceptance": "任务按质量资格、设备、模型驻留、deadline与资源预算分配；无合格设备则等待/人工",
+      "test_id": "test_x01_03",
+      "source_ids": [
+        "MON",
+        "CF",
+        "WG",
+        "TEMPORAL"
+      ],
+      "source_entry": "existing queue and runtime qualification",
+      "contract_ids": [
+        "POST /v3/cluster/qualifications",
+        "POST /v3/cluster/policies/preview",
+        "POST /v3/cluster/policies/apply",
+        "POST /jobs"
+      ],
+      "non_api_evidence": false,
+      "real_test": "unqualified model rejects, no weak fallback, no silent resolution change",
+      "runtime": "PENDING"
+    },
+    {
+      "id": "X01-04",
+      "owner": "X01",
+      "acceptance": "按模型与工作流聚类；禁止辅助任务驱逐视频模型；批边界调整必须记录且经验证",
+      "test_id": "test_x01_04",
+      "source_ids": [
+        "WG",
+        "CF",
+        "TEMPORAL"
+      ],
+      "source_entry": "WanGP resident models/offload; ComfyUI workflows",
+      "contract_ids": [
+        "POST /v3/cluster/qualifications",
+        "GET /models",
+        "POST /workers/{}/lease"
+      ],
+      "non_api_evidence": false,
+      "real_test": "warm vs cold logs, no auxiliary evictions, separate node caches",
+      "runtime": "PENDING"
+    },
+    {
+      "id": "X01-05",
+      "owner": "X01",
+      "acceptance": "GPU UUID排他租约、RAM/CPU/IO/网络预算、fencing token、续租及幂等提交",
+      "test_id": "test_x01_05",
+      "source_ids": [
+        "BACK",
+        "DB",
+        "MON",
+        "TEMPORAL"
+      ],
+      "source_entry": "existing controller lease; database transaction",
+      "contract_ids": [
+        "GET /v3/cluster/pools",
+        "POST /workers/{}/lease",
+        "POST /workers/{}/jobs/{}/commit",
+        "GET /events"
+      ],
+      "non_api_evidence": false,
+      "real_test": "race leases and expired fencing tokens; RAM/IO budget pressure",
+      "runtime": "PENDING"
+    },
+    {
+      "id": "X01-06",
+      "owner": "X01",
+      "acceptance": "每节点本地hash缓存、原子对象提交、限速预取、代理媒体，10GbE实际并发基准",
+      "test_id": "test_x01_06",
+      "source_ids": [
+        "HUB",
+        "DB",
+        "TEMPORAL"
+      ],
+      "source_entry": "huggingface_hub pinned files; existing asset storage",
+      "contract_ids": [
+        "PUT /assets/uploads/{}/chunks/{}",
+        "POST /assets/uploads/{}/commit",
+        "GET /assets/{}/content",
+        "POST /workers/{}/lease"
+      ],
+      "non_api_evidence": false,
+      "real_test": "verify hashes; corrupt/truncated/resume; 10GbE parallel load",
+      "runtime": "PENDING"
+    },
+    {
+      "id": "X01-07",
+      "owner": "X01",
+      "acceptance": "AMD Vulkan/WinML及3050真实任务验证；每种能力独立通过，失败自动禁用",
+      "test_id": "test_x01_07",
+      "source_ids": [
+        "LLM",
+        "WINML",
+        "AMD",
+        "WHISPER",
+        "TEMPORAL"
+      ],
+      "source_entry": "llama.cpp docs/build.md Vulkan; Windows ML EP; real benchmark",
+      "contract_ids": [
+        "POST /v3/cluster/qualifications",
+        "GET /capabilities",
+        "POST /workers/register"
+      ],
+      "non_api_evidence": false,
+      "real_test": "actual Windows device per model and quality gate; reject incompatible",
+      "runtime": "PENDING"
+    },
+    {
+      "id": "X01-08",
+      "owner": "X01",
+      "acceptance": "显示主力和辅助独立使用、缓存、等待理由、实际吞吐、限流状态，不暴露技术复杂度",
+      "test_id": "test_x01_08",
+      "source_ids": [
+        "WEB",
+        "STATE",
+        "MON",
+        "TEMPORAL"
+      ],
+      "source_entry": "TanStack Query; existing state/events",
+      "contract_ids": [
+        "GET /v3/cluster/pools",
+        "GET /cluster",
+        "GET /projects/{}/shots"
+      ],
+      "non_api_evidence": false,
+      "real_test": "pool/queue/stale metrics; no fake status; browser interaction",
+      "runtime": "PENDING"
+    }
+  ],
+  "original_adjustments": [],
+  "related_original_feature_ids": [
+    "A17-01",
+    "A17-02",
+    "A17-03",
+    "A17-04",
+    "A17-05",
+    "A17-06",
+    "A17-07",
+    "A17-08",
+    "A17-09",
+    "A17-10",
+    "A17-11",
+    "A17-12",
+    "A17-13",
+    "A17-14",
+    "A17-15",
+    "A17-16",
+    "A17-17",
+    "A17-18",
+    "A17-19",
+    "A17-20",
+    "A18-01",
+    "A18-02",
+    "A18-03",
+    "A18-04",
+    "A18-05",
+    "A18-06",
+    "A18-07",
+    "A18-08",
+    "A18-09",
+    "A18-10",
+    "A18-11",
+    "A18-12",
+    "A18-13",
+    "A18-14",
+    "A18-15",
+    "A18-16",
+    "A19-03",
+    "A19-06",
+    "A19-07",
+    "A19-10",
+    "A19-12",
+    "A19-14",
+    "A22-01",
+    "A22-02",
+    "A22-06",
+    "A22-07",
+    "A22-08",
+    "A22-09",
+    "A22-10",
+    "A22-12",
+    "A22-13",
+    "A22-14",
+    "A22-15",
+    "A22-16",
+    "A22-17",
+    "A22-18",
+    "A22-19",
+    "A22-20",
+    "A22-21",
+    "A22-22",
+    "A23-08",
+    "A26-09",
+    "A26-10",
+    "A26-11",
+    "A26-12",
+    "A26-13",
+    "A26-14",
+    "A26-15",
+    "A27-01",
+    "A27-05",
+    "A27-06"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D03: Temporal (~25.2k★ MIT，主控机经 Docker/WSL2 + PostgreSQL 运行生产服务端；各 Windows GPU 节点跑原生 Python Worker) | D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
+    "complete_decisions": [
+      {
+        "id": "D03",
+        "packets": [
+          "P05",
+          "P06",
+          "P12",
+          "P30",
+          "P31",
+          "X01",
+          "X06",
+          "X08"
+        ],
+        "primary": "Temporal (~25.2k★ MIT，主控机经 Docker/WSL2 + PostgreSQL 运行生产服务端；各 Windows GPU 节点跑原生 Python Worker)",
+        "conditional": "主控机禁止 Docker/WSL2 时切纯原生 Windows Prefect 3 (~24.4k★ Apache-2.0)",
+        "action": "严禁拿 temporal start-dev 当生产；按物理GPU分Task Queue派发，配合 NVML 进程树清理与 fencing 彻底杜绝 GPU 僵尸任务",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原真实故障、旧任务、GPU健康、恢复和8h",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D06",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P32",
+          "X01"
+        ],
+        "primary": "ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
+        "conditional": "无",
+        "action": "6×16GB 50系主力池优先 Blackwell 原生 NVFP4/W6A8/FP8 + LightX2V/FastH3 蒸馏加速；商业主力视频模型锁定 Wan 2.2 (Apache-2.0) + LTX-2.3/2.5 + HunyuanVideo 1.5；MiniMax H3 标红为美/欧/英/韩受限可选对照；严禁裸 pip install sageattention 与全局 --use-sage-attention",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "现有工作流真正调用、质量、显存、合格产量",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+          "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+          "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+          "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+          "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+          "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先复用完整导演Skill、粗剪、角色/连续镜头、编辑动作与质量方法；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+          "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+          "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+          "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "复用原生执行、节点模板/缓存/状态；核实际worker健康及固定版本事故；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg / ffprobe",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+          "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+          "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+          "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "LLM",
+        "name": "llama.cpp",
+        "original_record": {
+          "id": "LLM",
+          "name": "llama.cpp",
+          "url": "https://github.com/ggml-org/llama.cpp",
+          "detail_url": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md",
+          "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K/C",
+        "decision": "原本地推理候选，辅助任务合格才常驻，不抢生产GPU；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "复用原llama.cpp本地补位，按现有能力/外接授权策略使用"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WEB",
+        "name": "React / Vite + TypeScript",
+        "original_record": {
+          "id": "WEB",
+          "name": "React / Vite + TypeScript",
+          "url": "https://github.com/vitejs/vite",
+          "detail_url": "https://github.com/facebook/react",
+          "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "原创前端栈，非剪辑内核；§2/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原商业前端栈，不重建，不当专业NLE本体"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "STATE",
+        "name": "TanStack Query / Zustand",
+        "original_record": {
+          "id": "STATE",
+          "name": "TanStack Query / Zustand",
+          "url": "https://github.com/TanStack/query",
+          "detail_url": "https://github.com/pmndrs/zustand",
+          "entry": "@tanstack/react-query；Zustand transient UI state",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "服务端是项目唯一真源；UI缓存不是工程",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "查询缓存与客户端状态分责，业务权威在服务端；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "BACK",
+        "name": "FastAPI + Pydantic",
+        "original_record": {
+          "id": "BACK",
+          "name": "FastAPI + Pydantic",
+          "url": "https://github.com/fastapi/fastapi",
+          "detail_url": "https://github.com/pydantic/pydantic",
+          "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "合同自定义；每次变更更新schema",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "API与schema保持，不当工作流执行器；§3/4",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "DB",
+        "name": "SQLAlchemy + Alembic",
+        "original_record": {
+          "id": "DB",
+          "name": "SQLAlchemy + Alembic",
+          "url": "https://github.com/sqlalchemy/sqlalchemy",
+          "detail_url": "https://github.com/sqlalchemy/alembic",
+          "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "SQLite文件不放SMB；DB写入只在controller",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "领域数据ORM与迁移，比较实际SQLite/PG而非凭偏好；§4",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "HUB",
+        "name": "huggingface_hub",
+        "original_record": {
+          "id": "HUB",
+          "name": "huggingface_hub",
+          "url": "https://github.com/huggingface/huggingface_hub",
+          "detail_url": "https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/_snapshot_download.py",
+          "entry": "hf_hub_download/snapshot_download(revision=commit,local_files_only=True)",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "仅拉白名单文件，校验SHA；不自动trust_remote_code",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "下载/缓存/锁版本，避免各工具重复下载；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MON",
+        "name": "psutil & NVIDIA NVML",
+        "original_record": {
+          "id": "MON",
+          "name": "psutil & NVIDIA NVML",
+          "url": "https://github.com/giampaolo/psutil",
+          "detail_url": "https://developer.nvidia.com/management-library-nvml",
+          "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "无NVML的节点标unknown；不编造数据",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "实际进程/NVML探测辅助资源策略，不等于租约引擎；§3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4专项",
+        "id": "HYPIT",
+        "name": "Hypit",
+        "original_record": {
+          "id": "HYPIT",
+          "name": "Hypit",
+          "url": "https://github.com/hypit-ai/hypit",
+          "documentation": "https://github.com/hypit-ai/hypit/blob/main/docs/quickstart.md",
+          "entry": "README; docs/guide/skill.md; .svml/.svs/.svrun; executable, local recipe compiler, captions, reuse, variants",
+          "qualification": "首选源码审查及本地真实示例。禁用推荐的托管服务，桥接原资产/时间线；文档不证明Windows全部流程。",
+          "packets": [
+            "X04",
+            "X05",
+            "X06"
+          ],
+          "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+        },
+        "original_path": "spec/source_register.json",
+        "classification": "S/D",
+        "decision": "配方、timeline、混合生产及局部失效优先；运行时子权威不竞争中央；§3/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专项首选；本地runtime、显式产物复用，不另建中央派单"
+      },
+      {
+        "namespace": "V4专项",
+        "id": "WHISPER",
+        "name": "faster-whisper",
+        "original_record": {
+          "id": "WHISPER",
+          "name": "faster-whisper",
+          "url": "https://github.com/SYSTRAN/faster-whisper",
+          "documentation": "https://github.com/SYSTRAN/faster-whisper/blob/master/README.md",
+          "entry": "WhisperModel, transcribe; compute_type int8/float16; CTranslate2",
+          "qualification": "3050/CPU分别验证，不能按上游速度宣传保证。",
+          "packets": [
+            "X01",
+            "X04"
+          ],
+          "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+        },
+        "original_path": "spec/source_register.json",
+        "classification": "C",
+        "decision": "与基础ASR同源，统一转录并测辅助机吞吐；§5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "真实转录首选、与原ASR同一版本"
+      },
+      {
+        "namespace": "V4专项",
+        "id": "OCR",
+        "name": "PaddleOCR",
+        "original_record": {
+          "id": "OCR",
+          "name": "PaddleOCR",
+          "url": "https://github.com/PaddlePaddle/PaddleOCR",
+          "documentation": "https://www.paddleocr.ai/",
+          "entry": "OCR pipeline, model export/runtime docs",
+          "qualification": "中文/韩文/英文字轨；ONNX/WinML仅候选、算子可用性实测。",
+          "packets": [
+            "X01",
+            "X04"
+          ],
+          "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+        },
+        "original_path": "spec/source_register.json",
+        "classification": "C",
+        "decision": "中英韩与RapidOCR同语料，独有准确/资源收益；§6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "语言和准确性优先PaddleOCR或已验证RapidOCR，不默认重复装"
+      },
+      {
+        "namespace": "V4专项",
+        "id": "LLAMA",
+        "name": "llama.cpp",
+        "original_record": {
+          "id": "LLAMA",
+          "name": "llama.cpp",
+          "url": "https://github.com/ggml-org/llama.cpp",
+          "documentation": "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+          "entry": "GGML_VULKAN Windows builds; llama-server",
+          "qualification": "RX6700/RX6600 Vulkan候选，逐任务可用性实测。",
+          "packets": [
+            "X01",
+            "X02"
+          ],
+          "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+        },
+        "original_path": "spec/source_register.json",
+        "classification": "C",
+        "decision": "与基础LLM同上游，统一实际部署锁，辅助策略；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "复用原llama.cpp本地补位，按现有能力/外接授权策略使用"
+      },
+      {
+        "namespace": "V4专项",
+        "id": "WINML",
+        "name": "Microsoft Windows ML",
+        "original_record": {
+          "id": "WINML",
+          "name": "Microsoft Windows ML",
+          "url": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+          "documentation": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+          "entry": "ONNX Runtime EP selection, Windows ML",
+          "qualification": "合格可移植模型；硬件/算子/驱动能力须实测。",
+          "packets": [
+            "X01"
+          ],
+          "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+        },
+        "original_path": "spec/source_register.json",
+        "classification": "C",
+        "decision": "原Windows ML候选，实际算子/设备后端准入；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "条件适配；不是默认运行时"
+      },
+      {
+        "namespace": "V4专项",
+        "id": "AMD",
+        "name": "AMD ROCm Windows support",
+        "original_record": {
+          "id": "AMD",
+          "name": "AMD ROCm Windows support",
+          "url": "https://rocm.docs.amd.com/",
+          "documentation": "https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html",
+          "entry": "Windows system requirements and GPU list",
+          "qualification": "不将RX6700/RX6600当官方已支持ROCm。",
+          "packets": [
+            "X01"
+          ],
+          "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+        },
+        "original_path": "spec/source_register.json",
+        "classification": "C",
+        "decision": "原AMD实际兼容路径，不能宣称RDNA2支持所有ROCm；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "兼容性官方资料，不是必装组件"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "HYPIT",
+        "name": "Hypit",
+        "original_record": {
+          "id": "HYPIT",
+          "name": "Hypit",
+          "url": "https://github.com/hypit-ai/hypit",
+          "doc": "https://github.com/hypit-ai/hypit/blob/main/docs/quickstart/run.md",
+          "decision": "原候选保留",
+          "entry": "Author/Recipe/Run、build、get、Studio；已有结果选择&局部修订，不能假定本地模型全支持",
+          "qualification": "同一可编辑样例，真实结果复用、局部变更、失败恢复；与Capsule比较，单一主编排",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "可执行配方/变体/程序制作/缓存/局部修订；原真实任务，单主执行；§6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专项首选；本地runtime、显式产物复用，不另建中央派单"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "doc": "https://github.com/hollisorg/iv-studio/releases",
+          "decision": "原候选保留",
+          "entry": "skill和本地MCP/时间线接口、连续镜头、角色及局部编辑能力；1.2.8发布说明有H3人物替换",
+          "qualification": "验证真实MCP调用/适配、Windows/具体模型资格、角色与锁定；不复制界面、不双项目库",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "完整导演与编辑工作流，真实连续性/粗剪，不仅MCP；§2/5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "decision": "原候选保留",
+          "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+          "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "D/C",
+        "decision": "本地H3及真实工作流/导演能力复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "doc": "https://github.com/Comfy-Org/ComfyUI",
+          "decision": "原核心保留",
+          "entry": "现有节点、workflow、queue/worker适配",
+          "qualification": "原模型与工作流锁定真实文件产物/异常/取消；不重新发明引擎",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "核心执行，复用专业节点；引擎健康对账；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "REMOTION",
+        "name": "Remotion",
+        "original_record": {
+          "id": "REMOTION",
+          "name": "Remotion",
+          "url": "https://github.com/remotion-dev/remotion",
+          "doc": "https://github.com/remotion-dev/remotion",
+          "decision": "程序动画候选",
+          "entry": "React程序化视频；核对使用授权，非通用NLE",
+          "qualification": "同质量字幕/图表/动画合成、本地实际编码，与已有Hypit/FFmpeg比较",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "C",
+        "decision": "程序动画专业用途，和Hypit/FFmpeg同质量比较、非NLE；§6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "程序动画条件复用，优先现有Hypit集成；审查商用许可证条件"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OCR",
+        "name": "PaddleOCR",
+        "original_record": {
+          "id": "OCR",
+          "name": "PaddleOCR",
+          "url": "https://github.com/PaddlePaddle/PaddleOCR",
+          "doc": "https://github.com/PaddlePaddle/PaddleOCR",
+          "decision": "原候选",
+          "entry": "多语言文字和时间轨",
+          "qualification": "同RapidOCR真实字幕、混字/坏帧",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "C",
+        "decision": "PaddleOCR与RapidOCR真实字幕质量；§6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "语言和准确性优先PaddleOCR或已验证RapidOCR，不默认重复装"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "FF",
+        "name": "FFmpeg",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "doc": "https://ffmpeg.org/documentation.html",
+          "decision": "原核心",
+          "entry": "媒体标准化、客观探测及渲染",
+          "qualification": "输入异常、可解码成片、同步/时码/质量",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "F/K",
+        "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "X01",
+      "name": "资源隔离与异构调度",
+      "depends_on": [
+        "P06",
+        "P07",
+        "P09",
+        "X00"
+      ],
+      "original_feature_ids": [
+        "X01-01",
+        "X01-02",
+        "X01-03",
+        "X01-04",
+        "X01-05",
+        "X01-06",
+        "X01-07",
+        "X01-08"
+      ],
+      "original_contracts": [
+        {
+          "id": "GET /v3/cluster/pools",
+          "contract": {
+            "owner": "X01",
+            "method": "GET",
+            "path": "/v3/cluster/pools",
+            "input": "none",
+            "output": "pool_id, device_uuid, device_role, capabilities, qualification, resource_budget, hold_reason",
+            "errors": "503",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cluster/qualifications",
+          "contract": {
+            "owner": "X01",
+            "method": "POST",
+            "path": "/v3/cluster/qualifications",
+            "input": "device_uuid, task_type, model_lock, evidence_hash, metrics",
+            "output": "qualification_id, enabled, expiry",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cluster/policies/preview",
+          "contract": {
+            "owner": "X01",
+            "method": "POST",
+            "path": "/v3/cluster/policies/preview",
+            "input": "policy_revision, change, estimated_workload",
+            "output": "impact, violations, required_approval",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cluster/policies/apply",
+          "contract": {
+            "owner": "X01",
+            "method": "POST",
+            "path": "/v3/cluster/policies/apply",
+            "input": "preview_id, operator_approval, expected_revision",
+            "output": "new_revision, queued_or_denied",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        }
+      ],
+      "original_feature_plan_records": [
+        {
+          "id": "X01-01",
+          "scope": "required",
+          "acceptance": "5060Ti、4×5070Ti、5080默认只承接经过准入的视频生成相关作业；拒绝杂活和LLM/VLM",
+          "test_id": "test_x01_01"
+        },
+        {
+          "id": "X01-02",
+          "scope": "required",
+          "acceptance": "3050/RX6700/RX6600绑定独立角色并按实测能力接单，不向生产卡溢出",
+          "test_id": "test_x01_02"
+        },
+        {
+          "id": "X01-03",
+          "scope": "required",
+          "acceptance": "任务按质量资格、设备、模型驻留、deadline与资源预算分配；无合格设备则等待/人工",
+          "test_id": "test_x01_03"
+        },
+        {
+          "id": "X01-04",
+          "scope": "required",
+          "acceptance": "按模型与工作流聚类；禁止辅助任务驱逐视频模型；批边界调整必须记录且经验证",
+          "test_id": "test_x01_04"
+        },
+        {
+          "id": "X01-05",
+          "scope": "required",
+          "acceptance": "GPU UUID排他租约、RAM/CPU/IO/网络预算、fencing token、续租及幂等提交",
+          "test_id": "test_x01_05"
+        },
+        {
+          "id": "X01-06",
+          "scope": "required",
+          "acceptance": "每节点本地hash缓存、原子对象提交、限速预取、代理媒体，10GbE实际并发基准",
+          "test_id": "test_x01_06"
+        },
+        {
+          "id": "X01-07",
+          "scope": "required",
+          "acceptance": "AMD Vulkan/WinML及3050真实任务验证；每种能力独立通过，失败自动禁用",
+          "test_id": "test_x01_07"
+        },
+        {
+          "id": "X01-08",
+          "scope": "required",
+          "acceptance": "显示主力和辅助独立使用、缓存、等待理由、实际吞吐、限流状态，不暴露技术复杂度",
+          "test_id": "test_x01_08"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "MON",
+        "WG",
+        "CF",
+        "LLM",
+        "FF"
+      ],
+      "feature_primary_sources": [],
+      "reuse_first": [],
+      "original_reference_candidates": [],
+      "overlay_source_register": [
+        "WHISPER",
+        "OCR",
+        "LLAMA",
+        "WINML",
+        "AMD"
+      ],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [
+        "B41-13",
+        "B41-21"
+      ],
+      "model_matrix_ids": [],
+      "technical_sections": "3,5",
+      "decision": "D03: Temporal (~25.2k★ MIT，主控机经 Docker/WSL2 + PostgreSQL 运行生产服务端；各 Windows GPU 节点跑原生 Python Worker) | D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "3.1",
+        "title": "以实际专业能力和生产收益为准",
+        "decisions": [
+          "D01",
+          "D04",
+          "D06",
+          "D15"
+        ],
+        "disposition": "同任务质量、速度、稳定性，不盲升",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.3",
+        "title": "优先完整复用成熟专业能力",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D08",
+          "D12"
+        ],
+        "disposition": "完整专业实现、Skill及工作流优先",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.4",
+        "title": "准确识别重复建设",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D12"
+        ],
+        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "4.1",
+        "title": "中央调度及分布式执行",
+        "decisions": [
+          "D03"
+        ],
+        "disposition": "明确中央唯一主权与旧任务释放",
+        "packets": [
+          "P05",
+          "P06",
+          "P12",
+          "P30",
+          "P31",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "4.5",
+        "title": "IV Studio、OpenDirector及其他专业影视项目",
+        "decisions": [
+          "D05",
+          "D06"
+        ],
+        "disposition": "直接复用完整导演流程、CLI和本地工作流",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "4.6",
+        "title": "AI编排及专业引擎执行边界",
+        "decisions": [
+          "D03",
+          "D14"
+        ],
+        "disposition": "中央执行与AI局部编排隔离",
+        "packets": [
+          "P05",
+          "P06",
+          "P12",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.2",
+        "title": "跨镜头、跨场景统一精准编辑",
+        "decisions": [
+          "D04",
+          "D06",
+          "D12",
+          "D15"
+        ],
+        "disposition": "按原依赖影响范围局改，保护锁定素材",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.3",
+        "title": "专业虚拟演员与表演控制",
+        "decisions": [
+          "D05",
+          "D06",
+          "D11"
+        ],
+        "disposition": "一致性、姿态、表演、授权声音；不默认训练",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "6.1",
+        "title": "模型与工作流智能选优",
+        "decisions": [
+          "D06",
+          "D15"
+        ],
+        "disposition": "原模型矩阵按真实任务质量和效率",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.2",
+        "title": "专业工作流自动匹配与复用",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用验证模板、配方、适用范围",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.3",
+        "title": "生成前预审与资源预测",
+        "decisions": [
+          "D06",
+          "D15"
+        ],
+        "disposition": "预审、已有资产和资源预测，不另训模型",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.5",
+        "title": "失败原因诊断与精准返工",
+        "decisions": [
+          "D03",
+          "D06",
+          "D15"
+        ],
+        "disposition": "诊断真实原因及局部返工",
+        "packets": [
+          "P05",
+          "P06",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.6",
+        "title": "生成过程可追溯与可复现",
+        "decisions": [
+          "D01",
+          "D06",
+          "D15"
+        ],
+        "disposition": "实际锁、种子、版本、环境；不保证逐像素确定",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.8",
+        "title": "分布式GPU及整体生产资源优化",
+        "decisions": [
+          "D01",
+          "D03",
+          "D06"
+        ],
+        "disposition": "真实在线节点、驻留、亲和/缓存与主力保护",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.2",
+        "title": "AI自动构建与复用专用创作工具",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用可执行创作配方",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.2",
+        "title": "研究深度与证据要求",
+        "decisions": [
+          "D01",
+          "D06",
+          "D12"
+        ],
+        "disposition": "证据强度、真实入口/固定版本",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.4",
+        "title": "避免工具自身成为生产负担",
+        "decisions": [
+          "D01",
+          "D03",
+          "D09",
+          "D14"
+        ],
+        "disposition": "降低额外工具与资源开销",
+        "packets": [
+          "P00",
+          "P01",
+          "P03",
+          "P05",
+          "P06",
+          "P07",
+          "P11",
+          "P12",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X02",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "十二",
+        "title": "独立判断与纠偏边界",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D15"
+        ],
+        "disposition": "正确保留、确认缺陷最小修复、条件候选明确",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.1",
+        "title": "不推翻正确施工成果",
+        "decisions": [
+          "D01",
+          "D03"
+        ],
+        "disposition": "恢复现有进度、不删正确成果",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P30",
+          "P31",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "十五",
+        "title": "最终建设目标",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D12",
+          "D15",
+          "D16"
+        ],
+        "disposition": "质量、稳定、效率与真实业务收益",
+        "packets": [
+          "P08",
+          "P09",
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": [
+      {
+        "id": "B41-13",
+        "title": "混合生产工具路由",
+        "owner": "X06",
+        "base_features": [
+          "X01-03",
+          "X01-04",
+          "X06-03",
+          "X06-04",
+          "X06-05"
+        ],
+        "base_contracts": [
+          "POST /v3/production/preview",
+          "POST /v3/production/runs",
+          "GET /v3/cluster/pools"
+        ],
+        "cross_packet_dependencies": [
+          "X01"
+        ],
+        "source_candidates": [
+          "CF",
+          "WG",
+          "SAGEATTN",
+          "LANGGRAPH",
+          "OPENREEL",
+          "FF",
+          "REMOTION",
+          "HYPIT"
+        ],
+        "requirement": "相同目标质量下按镜头/层选合格资产、程序合成或视频模型",
+        "positive": "授权混合样片真实生成/程序渲染/成片同质量对照",
+        "negative": "非视频任务不进主力，不可用模型不假降级",
+        "evidence": [
+          "actual code path and symbol",
+          "source lock/candidate commit",
+          "real positive/negative logs with clause ID",
+          "artifact or observed evidence; external blocker explicit"
+        ],
+        "status": "PENDING",
+        "note": "subcheck strengthens original features, not separate packet or new release contract"
+      },
+      {
+        "id": "B41-21",
+        "title": "真实硬件及产量成本",
+        "owner": "X08",
+        "base_features": [
+          "X01-01",
+          "X01-02",
+          "X01-03",
+          "X01-04",
+          "X01-05",
+          "X01-06",
+          "X01-07",
+          "X01-08",
+          "X08-01",
+          "X08-02",
+          "X08-03"
+        ],
+        "base_contracts": [
+          "GET /v3/cluster/pools",
+          "POST /v3/cluster/qualifications",
+          "POST /v3/production/runs",
+          "GET /v3/production/runs/{run_id}/quality"
+        ],
+        "cross_packet_dependencies": [
+          "X01"
+        ],
+        "source_candidates": [
+          "CF",
+          "WG",
+          "SAGEATTN",
+          "LANGGRAPH",
+          "OPENREEL",
+          "FF"
+        ],
+        "requirement": "六主力视频任务隔离、质量非劣、配对吞吐、首过率/P95/8小时等原门",
+        "positive": "实际同负载/六机及辅助压力、真实产物与配对日志",
+        "negative": "误派杂活/显存挤占/弱质量/不可达明确失败或阻塞",
+        "evidence": [
+          "actual code path and symbol",
+          "source lock/candidate commit",
+          "real positive/negative logs with clause ID",
+          "artifact or observed evidence; external blocker explicit"
+        ],
+        "status": "PENDING",
+        "note": "subcheck strengthens original features, not separate packet or new release contract"
+      }
+    ]
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A17-01",
+        "name": "统一模型管理",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按能力、硬件、版本列出已装和缺失模型",
+        "original_test": "test_a17_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-02",
+        "name": "自动下载",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "任务仅下载所需组件，有进度与取消",
+        "original_test": "test_a17_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-03",
+        "name": "断点续传",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "下载中断后从已完成字节继续",
+        "original_test": "test_a17_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-04",
+        "name": "完整性校验",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "SHA-256 未通过不得加载",
+        "original_test": "test_a17_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-05",
+        "name": "GGUF量化",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "至少一种兼容量化 H3 或文本编码器实际运行",
+        "original_test": "test_a17_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-06",
+        "name": "FP8量化",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "在50系列指定工作流完成采样并记录质量",
+        "original_test": "test_a17_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-07",
+        "name": "INT4/INT8量化",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "至少一组可运行量化候选按质量/显存评估",
+        "original_test": "test_a17_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-08",
+        "name": "NVFP4量化",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "Blackwell 支持路径实测，不支持安全回退",
+        "original_test": "test_a17_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-09",
+        "name": "蒸馏模型",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "原版与蒸馏模型同条件输出比较",
+        "original_test": "test_a17_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-10",
+        "name": "加速LoRA",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "固定 seed 测试采样步数、时间与质量",
+        "original_test": "test_a17_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-11",
+        "name": "动态加载卸载",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-04",
+        "action": "仅视频批边界切换；辅助任务不得驱逐模型。",
+        "original_acceptance": "连续切换图片/视频/语音不 OOM",
+        "original_test": "test_a17_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-12",
+        "name": "组件共享",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-04",
+        "action": "共享组件须验证确实节省显存及不冲突。",
+        "original_acceptance": "相同哈希编码器和VAE不重复下载",
+        "original_test": "test_a17_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-13",
+        "name": "模型缓存",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-04",
+        "action": "节点级模型热缓存及实际命中统计。",
+        "original_acceptance": "缓存命中、淘汰、磁盘配额可记录",
+        "original_test": "test_a17_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-14",
+        "name": "CPU Offload",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-07",
+        "action": "CPU offload须评估RAM/IO与实际吞吐、质量。",
+        "original_acceptance": "16GB工作节点有受控内存回退，并记录速度",
+        "original_test": "test_a17_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-15",
+        "name": "Block Swap",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-07",
+        "action": "block swap按型号和模型实测，不凭显存大小自动启用。",
+        "original_acceptance": "兼容实现启用后峰值显存比较",
+        "original_test": "test_a17_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-16",
+        "name": "注意力计算优化",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按 GPU/驱动检测；A/B 画质速度测试",
+        "original_test": "test_a17_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-17",
+        "name": "自动硬件匹配",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-03",
+        "action": "按任务与模型质量资格、设备容量和预算路由。",
+        "original_acceptance": "选择版本和参数；超限提示而非盲跑",
+        "original_test": "test_a17_17",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-18",
+        "name": "多GPU支持",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-01",
+        "action": "六台独立工作者，不合并为96GB单显存；禁止杂活占据。",
+        "original_acceptance": "六个独立节点并发，不承诺跨机显存合并",
+        "original_test": "test_a17_18",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-19",
+        "name": "模型更新回退",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "旧 manifest 和权重保留，失败自动回退",
+        "original_test": "test_a17_19",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A17-20",
+        "name": "自定义模型及LoRA",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "校验权重及格式并隔离失败组件",
+        "original_test": "test_a17_20",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-01",
+        "name": "统一队列",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "单界面显示所有机器任务及状态",
+        "original_test": "test_a18_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-02",
+        "name": "任务优先级",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "交互短任务可排在后台批任务之前",
+        "original_test": "test_a18_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-03",
+        "name": "任务取消",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "可取消排队/运行任务；资源释放状态明确",
+        "original_test": "test_a18_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-04",
+        "name": "暂停恢复",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "任务级暂停；不支持采样级的从头重跑提示",
+        "original_test": "test_a18_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-05",
+        "name": "实时进度",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按实际阶段/步数报告，未知为未知",
+        "original_test": "test_a18_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-06",
+        "name": "生成预览",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "有兼容预览时显示，避免高成本阻塞",
+        "original_test": "test_a18_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-07",
+        "name": "GPU显存监控",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每机采集峰值/空闲，超时显示离线",
+        "original_test": "test_a18_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-08",
+        "name": "温度功耗监控",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每机采集显卡遥测，过热策略可配置",
+        "original_test": "test_a18_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-09",
+        "name": "CPU内存磁盘监控",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "节点资源指标和磁盘低空间提示",
+        "original_test": "test_a18_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-10",
+        "name": "OOM自动处理",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "恢复任务、释放缓存、仅按策略降配",
+        "original_test": "test_a18_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-11",
+        "name": "模型间资源调度",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-05",
+        "action": "资源池、独占GPU租约、背压、无合格设备不溢出。",
+        "original_acceptance": "同 GPU 不同时加载超预算任务",
+        "original_test": "test_a18_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-12",
+        "name": "失败自动重试",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "临时错误限次重试，永久错误不循环",
+        "original_test": "test_a18_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-13",
+        "name": "崩溃后恢复",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "杀掉 worker 后收回租约并继续未完成任务",
+        "original_test": "test_a18_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-14",
+        "name": "无人值守批任务",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "60分钟批任务可运行并留失败日志",
+        "original_test": "test_a18_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-15",
+        "name": "生成耗时统计",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X08;X01",
+        "explicit_overlay_feature": "X08-01",
+        "action": "区分生成时间、排队、切换、传输、成片合格吞吐。",
+        "original_acceptance": "队列、模型加载、推理、编码分开采集",
+        "original_test": "test_a18_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A18-16",
+        "name": "性能测试历史",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X08;X01",
+        "explicit_overlay_feature": "X08-01",
+        "action": "存储固定工作负载配对基准、重复测量和版本。",
+        "original_acceptance": "同模型样本记录显卡、量化、时间和峰值显存",
+        "original_test": "test_a18_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-03",
+        "name": "独立运行环境",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "不污染已有 Python/Node 环境",
+        "original_test": "test_a19_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-06",
+        "name": "自动选量化版本",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "按 manifest 与硬件能力选候选；人可覆盖",
+        "original_test": "test_a19_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-07",
+        "name": "按需下载组件",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "只下载所选 capability 及共享依赖",
+        "original_test": "test_a19_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-10",
+        "name": "完全离线模式",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "断公网、保内网，所有核心生成链路成功",
+        "original_test": "test_a19_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-12",
+        "name": "模型目录自定义",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "跨盘移动后不重下模型",
+        "original_test": "test_a19_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-14",
+        "name": "冲突检测修复",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "检测端口、配置和依赖异常；非破坏修复",
+        "original_test": "test_a19_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-01",
+        "name": "集群拓扑发现",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "六个节点唯一 ID、设备型号、健康状态准确",
+        "original_test": "test_a22_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-02",
+        "name": "10GbE网络基准",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "iperf3记录双向吞吐和延迟；不把10Gbps视作10GB/s",
+        "original_test": "test_a22_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-06",
+        "name": "单GPU租约",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-05",
+        "action": "物理GPU UUID排他租约与fencing。",
+        "original_acceptance": "每个16GB卡只运行符合预算任务，过期自动归还",
+        "original_test": "test_a22_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-07",
+        "name": "硬件能力注册",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "5060Ti×1、5070Ti×4、5080×1 实际探测",
+        "original_test": "test_a22_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-08",
+        "name": "任务路由",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-03",
+        "action": "角色白名单、能力牌照、质量/时延/预算准入。",
+        "original_acceptance": "按显存、引擎支持、模型缓存、预计耗时选节点",
+        "original_test": "test_a22_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-09",
+        "name": "六节点批量并发",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X08;X01",
+        "explicit_overlay_feature": "X08-03",
+        "action": "所有六主力机真实并发视频推理。",
+        "original_acceptance": "至少6个独立作业同时运行并汇总输出",
+        "original_test": "test_a22_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-10",
+        "name": "异构任务组合",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-02",
+        "action": "杂活只走独立辅助池及CPU，不能回流主力GPU。",
+        "original_acceptance": "图片、视频、语音、检查、导出各能力可路由",
+        "original_test": "test_a22_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-12",
+        "name": "断线与恢复",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "断网一台后租约回收；恢复节点不得重复提交成果",
+        "original_test": "test_a22_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-13",
+        "name": "控制端重启恢复",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "数据库队列重开并重新对账六worker状态",
+        "original_test": "test_a22_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-14",
+        "name": "任务预算和温控",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "功耗、温度、RAM/磁盘资源超过配置触发限流",
+        "original_test": "test_a22_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-15",
+        "name": "集群监控",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每机显存、队列、日志、磁盘、温度横向对比",
+        "original_test": "test_a22_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-16",
+        "name": "并行稿件质量对齐",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "锁模型哈希、工作流、seed策略、编码设置",
+        "original_test": "test_a22_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-17",
+        "name": "空闲节点节能",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "长时间闲置按策略卸载模型或睡眠",
+        "original_test": "test_a22_17",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-18",
+        "name": "可选3050 8GB节点",
+        "scope": "conditional",
+        "original_packet": "O01",
+        "original_status": "pending",
+        "overlay_packets": "X01;X08",
+        "explicit_overlay_feature": "X01-07",
+        "action": "3050专职杂活，ASR/OCR/VLM逐能力实测。",
+        "original_acceptance": "仅实测合格轻型工作；默认不加入主队列",
+        "original_test": "test_a22_18",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-19",
+        "name": "可选RX6700 10GB节点",
+        "scope": "conditional",
+        "original_packet": "O01",
+        "original_status": "pending",
+        "overlay_packets": "X01;X08",
+        "explicit_overlay_feature": "X01-07",
+        "action": "RX6700走Windows Vulkan/WinML实测，非默认ROCm。",
+        "original_acceptance": "核实Windows AMD后端；通过测试再启用",
+        "original_test": "test_a22_19",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-20",
+        "name": "可选RX6600 8GB节点",
+        "scope": "conditional",
+        "original_packet": "O01",
+        "original_status": "pending",
+        "overlay_packets": "X01;X08",
+        "explicit_overlay_feature": "X01-07",
+        "action": "RX6600走Windows Vulkan/WinML实测，失败不启用。",
+        "original_acceptance": "仅兼容轻型任务；默认不启",
+        "original_test": "test_a22_20",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-21",
+        "name": "可选Dell 3910",
+        "scope": "conditional",
+        "original_packet": "O01",
+        "original_status": "pending",
+        "overlay_packets": "X01;X08",
+        "explicit_overlay_feature": "X01-07",
+        "action": "Dell控制面/存储须核实CPU/RAM/盘和网速后才启用。",
+        "original_acceptance": "先核实CPU/RAM/SSD，适配控制/转码/备份才上",
+        "original_test": "test_a22_21",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A22-22",
+        "name": "可选HP OmniBook X",
+        "scope": "conditional",
+        "original_packet": "O01",
+        "original_status": "pending",
+        "overlay_packets": "X01;X08",
+        "explicit_overlay_feature": "X01-07",
+        "action": "HP管理/轻量任务，NPU能力不凭规格默认启用。",
+        "original_acceptance": "32GB RAM/1TB，作为便携控制台或轻型任务，性能实测",
+        "original_test": "test_a22_22",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-08",
+        "name": "离线模型包",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "X01-07",
+        "action": "离线包优先辅助机能力准入；主力只视频工序。",
+        "original_acceptance": "在线首次校验下载，离线可部署至其他节点",
+        "original_test": "test_a23_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-09",
+        "name": "租约 fencing 和过期写入拒绝",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "旧attempt迟到不可覆盖新attempt的输出或状态",
+        "original_test": "test_a26_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-10",
+        "name": "取消、重试、输出提交竞态",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "重复cancel/commit请求结果幂等，无重复资产引用",
+        "original_test": "test_a26_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-11",
+        "name": "不可自动重做的人工作业",
+        "scope": "required",
+        "original_packet": "P05",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "人工审批、订阅导入等不重复执行；幂等事件另需凭证",
+        "original_test": "test_a26_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-12",
+        "name": "节点版本与能力兼容矩阵",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "不兼容模型/worker/schema版本不会获分配",
+        "original_test": "test_a26_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-13",
+        "name": "子进程进程树清理",
+        "scope": "required",
+        "original_packet": "P06",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "取消或崩溃后Windows进程树退出，NVML显存回落",
+        "original_test": "test_a26_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-14",
+        "name": "模型文件信任与校验",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "未登记pickle/remote code不执行；白名单路径及sha校验失败拒绝",
+        "original_test": "test_a26_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-15",
+        "name": "软件/模型可回滚版本集",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "回滚软件+workflow+权重完整版本，旧工程仍可打开",
+        "original_test": "test_a26_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A27-01",
+        "name": "模型manifest及依赖清单",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "checkpoint/encoder/VAE/LoRA版本与文件sha、backend关联完整",
+        "original_test": "test_a27_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A27-05",
+        "name": "WanGP API状态适配",
+        "scope": "required",
+        "original_packet": "P09",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "真实session job id、cancel、result和controller id映射，重启同步",
+        "original_test": "test_a27_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A27-06",
+        "name": "量化文件格式/loader互认",
+        "scope": "required",
+        "original_packet": "P07",
+        "original_status": "pending",
+        "overlay_packets": "X01",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "不同GGUF/NVFP4/W6A8只走兼容backend；拒绝错配并报告",
+        "original_test": "test_a27_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [
+      {
+        "method": "GET",
+        "path": "/capabilities",
+        "owner": "P07",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "GET",
+        "path": "/models",
+        "owner": "P07",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/models/import",
+        "owner": "P07",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/models/download",
+        "owner": "P07",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/workers/register",
+        "owner": "P06",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/workers/{worker_id}/heartbeat",
+        "owner": "P06",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/workers/{worker_id}/lease",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/jobs",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "GET",
+        "path": "/jobs/{job_id}",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "GET",
+        "path": "/jobs",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/jobs/{job_id}/cancel",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/jobs/{job_id}/retry",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/workers/{worker_id}/jobs/{job_id}/events",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      },
+      {
+        "method": "POST",
+        "path": "/workers/{worker_id}/jobs/{job_id}/commit",
+        "owner": "P05",
+        "overlay_packets": "X01",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      }
+    ],
+    "packets": [
+      {
+        "id": "P05",
+        "name": "作业租约和持久队列",
+        "overlay_packets": "X01",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      },
+      {
+        "id": "P06",
+        "name": "Windows worker和硬件路由",
+        "overlay_packets": "X01",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      },
+      {
+        "id": "P07",
+        "name": "离线模型包与引擎管理",
+        "overlay_packets": "X01",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      },
+      {
+        "id": "P09",
+        "name": "WanGP适配",
+        "overlay_packets": "X01",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      },
+      {
+        "id": "O01",
+        "name": "可选设备收益验证",
+        "overlay_packets": "X01;X08",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

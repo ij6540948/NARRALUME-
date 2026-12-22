@@ -1,0 +1,1354 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P29",
+    "stage": "S5",
+    "name": "第三方订阅与可选外部素材",
+    "depends_on": [
+      "P04",
+      "P11",
+      "P26"
+    ],
+    "paths": [
+      "services/controller/providers/",
+      "apps/web/src/providers/"
+    ],
+    "primary_sources": [
+      "CORE",
+      "MCP",
+      "MAP",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "objective": "仅官方允许的订阅客户端/手工交接；导入、来源记录、无API付费；本地地图数据。",
+    "gate": "断开Google及全部外网仍可成片，账号不存cookie；外部入口可隐藏",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P29",
+    "status": "pending",
+    "features": [
+      "A14-21",
+      "A14-22",
+      "A23-01",
+      "A23-02",
+      "A23-03",
+      "A23-04",
+      "A23-05",
+      "A23-06",
+      "A23-07",
+      "A23-09"
+    ],
+    "reuse_first": [
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P04",
+    "P11",
+    "P26"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A14-21",
+      "module": "A14",
+      "name": "可选联网检索",
+      "priority": "P1",
+      "scope": "conditional",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "MAP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "用户明确启用才检索；本地素材/GeoJSON，在断网状态清晰显示不可用",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "默认关闭；来源可追溯且无强制联网",
+      "test_id": "test_a14_21",
+      "test_command": "python tools/run_gate.py P29 --feature A14-21",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A14-22",
+      "module": "A14",
+      "name": "可选地图和场景参考",
+      "priority": "P1",
+      "scope": "conditional",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "MAP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "用户明确启用才检索；本地素材/GeoJSON，在断网状态清晰显示不可用",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "可导入授权资料，地理引用非必需",
+      "test_id": "test_a14_22",
+      "test_command": "python tools/run_gate.py P29 --feature A14-22",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-01",
+      "module": "A23",
+      "name": "默认本地模式",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "断开公网后完整60秒生产仍可执行",
+      "test_id": "test_a23_01",
+      "test_command": "python tools/run_gate.py P29 --feature A23-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-02",
+      "module": "A23",
+      "name": "第三方订阅可选入口",
+      "priority": "P0",
+      "scope": "conditional",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "有官方授权客户端/CLI时选择接入；否则走手动网页交接",
+      "test_id": "test_a23_02",
+      "test_command": "python tools/run_gate.py P29 --feature A23-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-03",
+      "module": "A23",
+      "name": "Google Flow参考素材往返",
+      "priority": "P0",
+      "scope": "conditional",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "用户通过订阅网页生成并合法导出，再导入本地工程",
+      "test_id": "test_a23_03",
+      "test_command": "python tools/run_gate.py P29 --feature A23-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-04",
+      "module": "A23",
+      "name": "不依赖第三方API",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "没有Key、会员过期或外网断连时核心流水线成功",
+      "test_id": "test_a23_04",
+      "test_command": "python tools/run_gate.py P29 --feature A23-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-05",
+      "module": "A23",
+      "name": "外部内容权限确认",
+      "priority": "P0",
+      "scope": "conditional",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "上传素材前明确外部服务及输入；拒绝则保持本地",
+      "test_id": "test_a23_05",
+      "test_command": "python tools/run_gate.py P29 --feature A23-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-06",
+      "module": "A23",
+      "name": "提供商能力发现",
+      "priority": "P0",
+      "scope": "conditional",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "仅启用服务官方支持的运行方式，不模拟私有接口/绕过计费",
+      "test_id": "test_a23_06",
+      "test_command": "python tools/run_gate.py P29 --feature A23-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-07",
+      "module": "A23",
+      "name": "模型与订阅降级",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "外部任务失败后转本地候选或用户确认，不自动花钱",
+      "test_id": "test_a23_07",
+      "test_command": "python tools/run_gate.py P29 --feature A23-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A23-09",
+      "module": "A23",
+      "name": "外部结果溯源",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P29",
+      "primary_sources": [
+        "CORE",
+        "HUB",
+        "MCP",
+        "LANGGRAPH",
+        "LITELLM"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "默认离线；官方允许订阅接入或导入导出；禁止抓cookie、逆向私有API与账户自动化违规",
+      "paths": [
+        "services/controller/providers/",
+        "apps/web/src/providers/"
+      ],
+      "acceptance": "导入素材标注提供商、来源、时间和人工审批",
+      "test_id": "test_a23_09",
+      "test_command": "python tools/run_gate.py P29 --feature A23-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    }
+  ],
+  "contracts": [
+    {
+      "id": "POST /providers/import",
+      "contract": {
+        "method": "POST",
+        "path": "/providers/import",
+        "input": "provider_name,local_asset_ids,source_url?,consent,idempotency_key",
+        "output": "Asset refs",
+        "owner": "P29"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "HUB",
+      "name": "huggingface_hub",
+      "url": "https://github.com/huggingface/huggingface_hub",
+      "detail_url": "https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/_snapshot_download.py",
+      "entry": "hf_hub_download/snapshot_download(revision=commit,local_files_only=True)",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "仅拉白名单文件，校验SHA；不自动trust_remote_code",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "LANGGRAPH",
+      "name": "LangGraph",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "url": "https://github.com/langchain-ai/langgraph",
+      "detail_url": "https://github.com/langchain-ai/langgraph",
+      "entry": "有状态多步 AI 导演图编排、持久化 Checkpoint、人机审批中断（HITL）与多轮修订（~46.5k★，MIT）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "作为 AI 导演与认知子流程编排，受中央 Temporal 作业与权限契约管控，不另建 GPU 派单权威",
+      "extraction_rule": "升级替代低星导演壳（IV Studio / OpenDirector）的 Agent 编排层"
+    },
+    {
+      "id": "LITELLM",
+      "name": "LiteLLM",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "url": "https://github.com/BerriAI/litellm",
+      "detail_url": "https://github.com/BerriAI/litellm",
+      "entry": "统一外部单订阅与本地 llama.cpp 模型调用网关、结构化输出、预算限额与脱敏审计日志（~65.5k★，MIT）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "仅接入用户明确授权的单一活跃订阅入口或本地 llama-server，严禁擅开额外付费生成 API",
+      "extraction_rule": "作为 X02 认知网关统一适配与预算治理底座"
+    },
+    {
+      "id": "MAP",
+      "name": "MapLibre GL JS",
+      "url": "https://github.com/maplibre/maplibre-gl-js",
+      "detail_url": "",
+      "entry": "地图可选离线导入GeoJSON/本地tiles及自有style",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "默认不联网、地图素材用户导入；无瓦片就显示本地地图数据或明确不可用",
+      "role": "conditional_feature",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "MCP",
+      "name": "Model Context Protocol Python SDK",
+      "url": "https://github.com/modelcontextprotocol/python-sdk",
+      "detail_url": "",
+      "entry": "本地stdio / streamable HTTP；typed tools",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "不接受远端未经授权的工具/命令",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A14-21",
+      "name": "可选联网检索",
+      "scope": "conditional",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "默认关闭；来源可追溯且无强制联网",
+      "original_test": "test_a14_21",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A14-22",
+      "name": "可选地图和场景参考",
+      "scope": "conditional",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "可导入授权资料，地理引用非必需",
+      "original_test": "test_a14_22",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-01",
+      "name": "默认本地模式",
+      "scope": "required",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-05",
+      "action": "本地素材、生成、存储保持默认；高阶认知默认单活获准订阅，离线可选但不降质。",
+      "original_acceptance": "断开公网后完整60秒生产仍可执行",
+      "original_test": "test_a23_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-02",
+      "name": "第三方订阅可选入口",
+      "scope": "conditional",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-01",
+      "action": "第三方不是多个并行备援；唯一激活订阅，支持无账号、显式切换、官方/人工两路线。",
+      "original_acceptance": "有官方授权客户端/CLI时选择接入；否则走手动网页交接",
+      "original_test": "test_a23_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-03",
+      "name": "Google Flow参考素材往返",
+      "scope": "conditional",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-04",
+      "action": "Flow官方允许入口才自动；否则材料导出/人工结果导入，不伪造Flow自动化。",
+      "original_acceptance": "用户通过订阅网页生成并合法导出，再导入本地工程",
+      "original_test": "test_a23_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-04",
+      "name": "不依赖第三方API",
+      "scope": "required",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-03",
+      "action": "禁止新增付费API与账单；内部HTTP/本地API允许；官方订阅接口需真实资格和范围。",
+      "original_acceptance": "没有Key、会员过期或外网断连时核心流水线成功",
+      "original_test": "test_a23_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-05",
+      "name": "外部内容权限确认",
+      "scope": "conditional",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-08",
+      "action": "逐项目及媒体同意、最小上传、撤回和过期。",
+      "original_acceptance": "上传素材前明确外部服务及输入；拒绝则保持本地",
+      "original_test": "test_a23_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-06",
+      "name": "提供商能力发现",
+      "scope": "conditional",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-02",
+      "action": "动态能力矩阵含语义/视频/文件/联网/额度/权限，不凭订阅品牌猜。",
+      "original_acceptance": "仅启用服务官方支持的运行方式，不模拟私有接口/绕过计费",
+      "original_test": "test_a23_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-07",
+      "name": "模型与订阅降级",
+      "scope": "required",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-09",
+      "action": "不可降质；等待、人工确认或合格本地；禁止隐性切换。",
+      "original_acceptance": "外部任务失败后转本地候选或用户确认，不自动花钱",
+      "original_test": "test_a23_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A23-09",
+      "name": "外部结果溯源",
+      "scope": "required",
+      "original_packet": "P29",
+      "original_status": "pending",
+      "overlay_packets": "X02;X03",
+      "explicit_overlay_feature": "X02-04",
+      "action": "记录提供方、账号匿名ID、模式、时间、输入输出hash及人工验证。",
+      "original_acceptance": "导入素材标注提供商、来源、时间和人工审批",
+      "original_test": "test_a23_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A14-21",
+    "A14-22",
+    "A23-01",
+    "A23-02",
+    "A23-03",
+    "A23-04",
+    "A23-05",
+    "A23-06",
+    "A23-07",
+    "A23-09"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
+    "complete_decisions": [
+      {
+        "id": "D14",
+        "packets": [
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X02",
+          "X05"
+        ],
+        "primary": "LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
+        "conditional": "无",
+        "action": "唯一活跃外部订阅，支持无缝降级人工交接与严格 JSON Schema 回传校验，零意外额外生成费用",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "自然语言真实改工程、审批、撤销、三模式",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "HUB",
+        "name": "huggingface_hub",
+        "original_record": {
+          "id": "HUB",
+          "name": "huggingface_hub",
+          "url": "https://github.com/huggingface/huggingface_hub",
+          "detail_url": "https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/_snapshot_download.py",
+          "entry": "hf_hub_download/snapshot_download(revision=commit,local_files_only=True)",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "仅拉白名单文件，校验SHA；不自动trust_remote_code",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "下载/缓存/锁版本，避免各工具重复下载；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MAP",
+        "name": "MapLibre GL JS",
+        "original_record": {
+          "id": "MAP",
+          "name": "MapLibre GL JS",
+          "url": "https://github.com/maplibre/maplibre-gl-js",
+          "detail_url": "",
+          "entry": "地图可选离线导入GeoJSON/本地tiles及自有style",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "默认不联网、地图素材用户导入；无瓦片就显示本地地图数据或明确不可用",
+          "role": "conditional_feature",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "原条件功能保持，实际使用需求才装；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原条件功能，仅满足原适用条件时使用"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MCP",
+        "name": "Model Context Protocol Python SDK",
+        "original_record": {
+          "id": "MCP",
+          "name": "Model Context Protocol Python SDK",
+          "url": "https://github.com/modelcontextprotocol/python-sdk",
+          "detail_url": "",
+          "entry": "本地stdio / streamable HTTP；typed tools",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "不接受远端未经授权的工具/命令",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "实际工具调用协议，不能替代导演/编排本身；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原工具接口，按需实际调用；不新加全局钩子"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "P29",
+      "name": "第三方订阅与可选外部素材",
+      "depends_on": [
+        "P04",
+        "P11",
+        "P26"
+      ],
+      "original_feature_ids": [
+        "A14-21",
+        "A14-22",
+        "A23-01",
+        "A23-02",
+        "A23-03",
+        "A23-04",
+        "A23-05",
+        "A23-06",
+        "A23-07",
+        "A23-09"
+      ],
+      "original_contracts": [
+        {
+          "id": "POST /providers/import",
+          "contract": {
+            "method": "POST",
+            "path": "/providers/import",
+            "input": "provider_name,local_asset_ids,source_url?,consent,idempotency_key",
+            "output": "Asset refs",
+            "owner": "P29"
+          }
+        }
+      ],
+      "original_feature_plan_records": [
+        {
+          "id": "A14-21",
+          "scope": "conditional",
+          "acceptance": "默认关闭；来源可追溯且无强制联网",
+          "test_id": "test_a14_21"
+        },
+        {
+          "id": "A14-22",
+          "scope": "conditional",
+          "acceptance": "可导入授权资料，地理引用非必需",
+          "test_id": "test_a14_22"
+        },
+        {
+          "id": "A23-01",
+          "scope": "required",
+          "acceptance": "断开公网后完整60秒生产仍可执行",
+          "test_id": "test_a23_01"
+        },
+        {
+          "id": "A23-02",
+          "scope": "conditional",
+          "acceptance": "有官方授权客户端/CLI时选择接入；否则走手动网页交接",
+          "test_id": "test_a23_02"
+        },
+        {
+          "id": "A23-03",
+          "scope": "conditional",
+          "acceptance": "用户通过订阅网页生成并合法导出，再导入本地工程",
+          "test_id": "test_a23_03"
+        },
+        {
+          "id": "A23-04",
+          "scope": "required",
+          "acceptance": "没有Key、会员过期或外网断连时核心流水线成功",
+          "test_id": "test_a23_04"
+        },
+        {
+          "id": "A23-05",
+          "scope": "conditional",
+          "acceptance": "上传素材前明确外部服务及输入；拒绝则保持本地",
+          "test_id": "test_a23_05"
+        },
+        {
+          "id": "A23-06",
+          "scope": "conditional",
+          "acceptance": "仅启用服务官方支持的运行方式，不模拟私有接口/绕过计费",
+          "test_id": "test_a23_06"
+        },
+        {
+          "id": "A23-07",
+          "scope": "required",
+          "acceptance": "外部任务失败后转本地候选或用户确认，不自动花钱",
+          "test_id": "test_a23_07"
+        },
+        {
+          "id": "A23-09",
+          "scope": "required",
+          "acceptance": "导入素材标注提供商、来源、时间和人工审批",
+          "test_id": "test_a23_09"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "CORE",
+        "MCP",
+        "MAP",
+        "LITELLM",
+        "LANGGRAPH"
+      ],
+      "feature_primary_sources": [
+        "CORE",
+        "HUB",
+        "MAP",
+        "MCP"
+      ],
+      "reuse_first": [
+        "LITELLM",
+        "LANGGRAPH"
+      ],
+      "original_reference_candidates": [
+        "CORE"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [],
+      "technical_sections": "5,7",
+      "decision": "D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "3.2",
+        "title": "正确区分AI、专业工具与平台自身能力",
+        "decisions": [
+          "D05",
+          "D14"
+        ],
+        "disposition": "AI理解、引擎执行、平台业务主权",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X02",
+          "X05"
+        ]
+      },
+      {
+        "section": "3.5",
+        "title": "控制新增能力与工具的准入",
+        "decisions": [
+          "D01",
+          "D14",
+          "D15"
+        ],
+        "disposition": "按真实收益选择，不默认扩展",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "P35",
+          "X00",
+          "X02",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "4.6",
+        "title": "AI编排及专业引擎执行边界",
+        "decisions": [
+          "D03",
+          "D14"
+        ],
+        "disposition": "中央执行与AI局部编排隔离",
+        "packets": [
+          "P05",
+          "P06",
+          "P12",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.8",
+        "title": "自然语言全工程控制",
+        "decisions": [
+          "D04",
+          "D14",
+          "D16"
+        ],
+        "disposition": "实际命令、影响范围、预览和撤销",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X02",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "6.2",
+        "title": "专业工作流自动匹配与复用",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用验证模板、配方、适用范围",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.1",
+        "title": "专业AI能力组织",
+        "decisions": [
+          "D05",
+          "D08",
+          "D14"
+        ],
+        "disposition": "现成影视专业Skill按需组织",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X02",
+          "X05"
+        ]
+      },
+      {
+        "section": "8.2",
+        "title": "AI自动构建与复用专用创作工具",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用可执行创作配方",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.3",
+        "title": "专业知识与工具按需加载",
+        "decisions": [
+          "D09",
+          "D14"
+        ],
+        "disposition": "上下文/工具按需，不新增全局钩子",
+        "packets": [
+          "P03",
+          "P11",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X02",
+          "X04",
+          "X05",
+          "X06"
+        ]
+      },
+      {
+        "section": "11.3",
+        "title": "本地优先及现有AI订阅复用",
+        "decisions": [
+          "D01",
+          "D14"
+        ],
+        "disposition": "本地优先、单订阅合法入口",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X02",
+          "X05"
+        ]
+      },
+      {
+        "section": "11.4",
+        "title": "避免工具自身成为生产负担",
+        "decisions": [
+          "D01",
+          "D03",
+          "D09",
+          "D14"
+        ],
+        "disposition": "降低额外工具与资源开销",
+        "packets": [
+          "P00",
+          "P01",
+          "P03",
+          "P05",
+          "P06",
+          "P07",
+          "P11",
+          "P12",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X02",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.4",
+        "title": "精简重复管理要求",
+        "decisions": [
+          "D01",
+          "D14"
+        ],
+        "disposition": "精简施工管理，仅保留必要独立门禁",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X02",
+          "X05"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A14-21",
+        "name": "可选联网检索",
+        "scope": "conditional",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "默认关闭；来源可追溯且无强制联网",
+        "original_test": "test_a14_21",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A14-22",
+        "name": "可选地图和场景参考",
+        "scope": "conditional",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "可导入授权资料，地理引用非必需",
+        "original_test": "test_a14_22",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-01",
+        "name": "默认本地模式",
+        "scope": "required",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-05",
+        "action": "本地素材、生成、存储保持默认；高阶认知默认单活获准订阅，离线可选但不降质。",
+        "original_acceptance": "断开公网后完整60秒生产仍可执行",
+        "original_test": "test_a23_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-02",
+        "name": "第三方订阅可选入口",
+        "scope": "conditional",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-01",
+        "action": "第三方不是多个并行备援；唯一激活订阅，支持无账号、显式切换、官方/人工两路线。",
+        "original_acceptance": "有官方授权客户端/CLI时选择接入；否则走手动网页交接",
+        "original_test": "test_a23_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-03",
+        "name": "Google Flow参考素材往返",
+        "scope": "conditional",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-04",
+        "action": "Flow官方允许入口才自动；否则材料导出/人工结果导入，不伪造Flow自动化。",
+        "original_acceptance": "用户通过订阅网页生成并合法导出，再导入本地工程",
+        "original_test": "test_a23_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-04",
+        "name": "不依赖第三方API",
+        "scope": "required",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-03",
+        "action": "禁止新增付费API与账单；内部HTTP/本地API允许；官方订阅接口需真实资格和范围。",
+        "original_acceptance": "没有Key、会员过期或外网断连时核心流水线成功",
+        "original_test": "test_a23_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-05",
+        "name": "外部内容权限确认",
+        "scope": "conditional",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-08",
+        "action": "逐项目及媒体同意、最小上传、撤回和过期。",
+        "original_acceptance": "上传素材前明确外部服务及输入；拒绝则保持本地",
+        "original_test": "test_a23_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-06",
+        "name": "提供商能力发现",
+        "scope": "conditional",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-02",
+        "action": "动态能力矩阵含语义/视频/文件/联网/额度/权限，不凭订阅品牌猜。",
+        "original_acceptance": "仅启用服务官方支持的运行方式，不模拟私有接口/绕过计费",
+        "original_test": "test_a23_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-07",
+        "name": "模型与订阅降级",
+        "scope": "required",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-09",
+        "action": "不可降质；等待、人工确认或合格本地；禁止隐性切换。",
+        "original_acceptance": "外部任务失败后转本地候选或用户确认，不自动花钱",
+        "original_test": "test_a23_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A23-09",
+        "name": "外部结果溯源",
+        "scope": "required",
+        "original_packet": "P29",
+        "original_status": "pending",
+        "overlay_packets": "X02;X03",
+        "explicit_overlay_feature": "X02-04",
+        "action": "记录提供方、账号匿名ID、模式、时间、输入输出hash及人工验证。",
+        "original_acceptance": "导入素材标注提供商、来源、时间和人工审批",
+        "original_test": "test_a23_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [
+      {
+        "method": "POST",
+        "path": "/providers/import",
+        "owner": "P29",
+        "overlay_packets": "X02;X03",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      }
+    ],
+    "packets": [
+      {
+        "id": "P29",
+        "name": "第三方订阅与可选外部素材",
+        "overlay_packets": "X02;X03",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

@@ -1,0 +1,5095 @@
+{
+  "version": "clean-baseline",
+  "counts": {
+    "features": 584,
+    "packets": 47,
+    "contracts": 86
+  },
+  "normative_inputs": {
+    "baseline_snapshot/ARCHITECTURE.md": "db13682c5ff31d9cd8e59679efa86186f72a76e5c5822607e6bee6d4e22c10b9",
+    "baseline_snapshot/CONDITIONAL_FEATURES.md": "e694cd0ca2c9e39cb0e2ce2267a1898af6a8ea68a192c00551434587f0491d52",
+    "baseline_snapshot/ENGINE_RUNBOOK.md": "6c63993e6014110df120cdc235d5ab0890123af2532290b2f66ea41cf0fd6efe",
+    "baseline_snapshot/QUALITY_RELEASE.md": "0fa22ab1dcde33ea8397794a83a0a2d5e8f5ed28ec420b33eddcc55dfd9562dc",
+    "baseline_snapshot/SOURCE_REGISTER.md": "0383ee6d7344399caccba91105b6dea102561a4d31c3bf78e9ee923ccfd20c00",
+    "baseline_snapshot/WORK_PACKAGES.md": "12a5094c16781d1e36f6e7c2ac2dc0c8547adc20dc3ba7ce768942399f18e065",
+    "baseline_snapshot/contracts.json": "ae5cd1c9b4298bf249434ddad4f6cf26da998604e366da8046dbefe6daa8c43e",
+    "baseline_snapshot/design-tokens.json": "34bf521e2fabd8c6c531057f77d15288c3f8ac3baf98efdb325a379459cdc527",
+    "baseline_snapshot/execution_order.json": "a48b81aeacc124d9b7cc2c431225fee93eab6e64499af81208141324055a79df",
+    "baseline_snapshot/features.csv": "d9dbded5cb361a4f2f6d89fc7f2ce61c3909317c10d31085854fe5d59e303b9f",
+    "baseline_snapshot/features.json": "237eca34dae03d0d52a3882666180129c4982a0eb9d5c841e1926be2ef792d3f",
+    "baseline_snapshot/model_matrix.json": "2381e9378a4806dc2c3013ae200bfdc9e84984d23b39f6b598fd38416c6da915",
+    "baseline_snapshot/sources.json": "53cea5d279ed28934ab874cf47b1c763df7f65159eaa2fe44be154bad6d5e5c2",
+    "baseline_snapshot/visual_handoff.md": "5b1c68a4a5340b03d13b322db28bf0681ce5192896a75ae4ae227a630e55cc05",
+    "baseline_snapshot/work_packages.json": "74e5bf79cb9c276064b98b2e50a19c205c292dcdf573fa3bd14e6d79aff22d1e",
+    "baseline_snapshot/本地AI影视平台_完整施工清单_V1.0.xlsx": "90fb4cfa1c53f5b719c3298bf31f26dc2ad42941b1110602c306f2501d322e1f",
+    "proof/local_core.py": "6f8a4d31c1efb943b4fa21b4e642ac8d2018bf1b388f14a1d30d73a525460f6e",
+    "proof/stage_guard.py": "c11373c14be818dfbe13022bb4afd14518e6fb0ffb4ffd9888644944560fd6dd",
+    "proof/verify_stage_cli.py": "f36572074eaf617a21c73830da1751ec96a93458bf4e83ffd5b1f56fb7c76dba",
+    "reuse_gate/policy/contracts.json": "ae5cd1c9b4298bf249434ddad4f6cf26da998604e366da8046dbefe6daa8c43e",
+    "reuse_gate/policy/features.json": "237eca34dae03d0d52a3882666180129c4982a0eb9d5c841e1926be2ef792d3f",
+    "reuse_gate/policy/sources.json": "53cea5d279ed28934ab874cf47b1c763df7f65159eaa2fe44be154bad6d5e5c2",
+    "reuse_gate/policy/work_packages.json": "74e5bf79cb9c276064b98b2e50a19c205c292dcdf573fa3bd14e6d79aff22d1e",
+    "reuse_gate/reuse_gate.py": "f40410e83794adc4c3c7c99626519c626996d2380722d597dbd4a3ee3d5a5265",
+    "reuse_gate/test_gate.py": "698e52d7e95d756f36ab54800536cb39b383151afb98d339b62207754f56de95",
+    "reuse_gate/verify_release.ps1": "0e7117168da6e05b9c3dbc11df39e5ce4833cbb2b889c1bfbd67a3a3988021df",
+    "review/build_plan.py": "25c5124e6799d36638820efc3919454de9e2330ec873667b0821dc287d6fd256",
+    "review/build_trace.py": "a67a45b3f91df57fe94da7164576430a93bdc1d70e5d29fc3ef968cc08b3ab29",
+    "review/overlay_trace.json": "477535b9cf501639762f832115058d4ef731af0105cbb72b1d12fb0cac5e6e7c",
+    "review/release_guard.py": "6352ed9463edc1635072e12906cb913189220fa8609aaa2aa63d21643a58d7ef",
+    "review/route_guard.py": "25a22d7853938700c55f52c0ff5c982af17653cfab2af9855d1dde76ef07458d",
+    "review/上游与订阅复核.md": "025322550d75eb8bd669783f8fb6592d567ab1faae1c042036c8b9b5d700fb92",
+    "review/商业前端与三模式验收.md": "7a8d8da235db276b11226b39480dc85fa257e418201fe9372e8a580eb0c6480f",
+    "review/施工约束与验收协议.md": "0d121a1bfd36ce9ae9f0e062e99fd0f022f6b3187c9ee89d7404c9d66798d1fd",
+    "spec/original_38_packet_adjustment.csv": "4fbf53646ccf827421ad7686db73205928d10261a3c923a72a2c94df647bb23f",
+    "spec/original_49_contract_adjustment.csv": "6392057df9f270ed419bb80984d4d2359eeb5279b7ad1de7f4c111599e3c82b7",
+    "spec/original_516_adjustment.csv": "6eecdcbd6b91313f5de75470bada991535685860bdba0fca7ef3d2b19df5b460",
+    "spec/overlay_contracts.json": "f7d8a169bc4a4a952d527f74e5ffb02aa7220da63378a7ced543c2c82d9c5259",
+    "spec/overlay_features.csv": "22c9504d14b25a507b279c941912c742299fc723d19af3455b31d553c01040d2",
+    "spec/overlay_features.json": "a6b8bd0d2441bc79164f8638f5505fd1cfa0af60e2a2e84f83beb68abacefa97",
+    "spec/overlay_work_packages.json": "2ea2918121e573cb9aa2938f81b70e4e61e362b2ae19f9a6ad9d9e195e378387",
+    "spec/release_evidence_TEMPLATE.json": "655f66c1e66093236d5a7550e24935613518823dc77ade79248f7c6fb8492d58",
+    "spec/route_policy.json": "f3aa64ecbc827e271f33bde353aed2ae22199dc70cedf60c52b2e762ac53e35d",
+    "spec/source_register.json": "646ec92278ae3f5550faab76fd1e6867aee030fc267a785b00719781e8e12ae0",
+    "specialist/68项源码及验收追踪.csv": "fa5f8f67cd568d8db296129b196f5d18c6b6aa77b9eb2455a8044a96cd35ce46",
+    "specialist/domain.schema.json": "7a46cd41c0edf9f5ce25d7bdf2038b176f20ab9ae5f22103ab6b7054f3b0701d",
+    "specialist/lifecycle_contracts.json": "ae5b516cc2289469359db13b91ad176e0af138559d4de68f2ea239386363bdab",
+    "specialist/platform_matrix.csv": "11dec5c6c23bece0ffc55032c970e5f04e773e95455e8699a2048cff9bfdaacd",
+    "specialist/source_verification.md": "7c560cde5a5df012ea4cd90b17ec7e491c11a9a0193f2af077ef0ca36d936fbb",
+    "specialist/verify_specialist.py": "2d009e2b4e5c0f543dc2417f84198b3e8f650e917152aba25acf3fe053a4c502",
+    "specialist/专项施工和验收.md": "11c5709f256e68c1351eff338c8a41b296f04defb948fdd63c9f1a8d88caeeab",
+    "specialist/防虚报施工门禁.md": "bea96d01d224b8075a459b79fbdece3dd62a642704c5d6c701fd65692e58475d",
+    "tools/entry.py": "5ae4b01591bb46e9f5e2e6e0138d3aa294286bf242fa422b1c78be85d5c1bebc",
+    "tools/inventory.ps1": "9d1361352cecac8ea8a87aa4684ca27d5ce0a996efcf5fbc65c9e82b9b94a35d",
+    "tools/planctl.py": "723ce1e8e3f148355f3b3acd434cd1a71bc85a7abcbf62799dbcd2e9c61dd05f",
+    "tools/source_lock.py": "1e23fd418043dc6d631a0ba0b695d0fcbc01239bda2aa418ffb3a374e3417541",
+    "tools/verify_combined.ps1": "6f08592e1f4c49d93b86ba2a34464e6775bdce8623ec1258977e6f9eaef85b99",
+    "tools/verify_overlay.py": "bedcc0a4e1ca1d8d2102f45357247e8bafa15559356e133086fc9148fc7f869c",
+    "visual/design-tokens.json": "34bf521e2fabd8c6c531057f77d15288c3f8ac3baf98efdb325a379459cdc527",
+    "visual/reference/00_品牌与主题设计.png": "dadbb7464ec5e19697d4d1db0aed9faa3ff0f419ac44482cea92f540226b5929",
+    "visual/reference/01_创作首页.png": "9ad58835642b9aa52992b305b35cc0b77fe5b876f7347e21e0b75aa391ce415e",
+    "visual/reference/02_引导制作.png": "352b6f5c26c0bb2b00e0f23a50127b0e8170ff68dd619df4c08b912f8d39e7ab",
+    "visual/reference/03_AI辅助.png": "e1993e4d840b06a1376f632e74a3d13dce28d8e474f9e1365ae2991ec3ecb148",
+    "visual/reference/04_专业剪辑.png": "c5a2c2b958a1134bfcb7883bde24f44ecd5f76f967f56722759c055f4e550237",
+    "visual/reference/05_自动成片.png": "ec4c37299a26e99d24eada45943b2b1e8eafbb94405e9dddcad08a91b6be9ed3",
+    "visual/施工指令.md": "5b1c68a4a5340b03d13b322db28bf0681ce5192896a75ae4ae227a630e55cc05",
+    "visual/验收清单.csv": "80fa9cd482ba1e2710227eb7640b07e03468a48923a4b9f33948919ed09d1141",
+    "整体审计与调整方案.md": "e732e63a6be88f7cf1f7d2200c4cab6cb8c9178029ba9106a43a6a5db2d66faf",
+    "../AGENTS.md": "7417fd4f2155f797b770b51967d1b7c377a5657b39f6689e862701ef7424617a",
+    "../START_HERE.md": "88152bf6d49097b08dea1451bb2cfd051d78b7ba0157cc5b1b812c021a4be35d",
+    "../施工总则.md": "ce6805c1cdab85d968fa33ed8fbe17952fd9c58fb474382a6e411d005a91fa24",
+    "../规范/专业技术与源码定案.md": "10907678da5d9df97b0df294388cb018d1e006552b4f0b3c0ff560525d4dd917",
+    "../规范/专业深化对应矩阵.json": "f45d81f4c90a47f455c37b871f2f9904d24ca996246aa076c77fbc2ccaf70402",
+    "../规范/专业生产与数据质量.md": "bf33a10cdb5dbacb82ec88b00e0b90598324a7198fde029e5374eef128c10eb9",
+    "../规范/全部专项验收.json": "a7c6abb5245a0f92f7b819f0bcc378787256b84a0a2d73e6edac048397416740",
+    "../规范/全部技术实施决策.json": "73d87fa43ea3f927f7ca684cd6a8c2289f379b43e6563552b5d4ad540a6f5d20",
+    "../规范/最终开源代码锁定清单.json": "a8c2c2502a17bead0c432ea4f371098b99ebd443d5170d22270690d6b52ba534",
+    "../规范/最终开源代码锁定清单.md": "463557ae6998611563b157c7c8ef10adf171ac67d390c1de88756f2e3e79c63c",
+    "../规范/来源与模型.json": "de4f4fdcc72af759197e7fad852728580b04b4759e8c67b005665a9329f4b468",
+    "../规范/资料索引.json": "a8e3bbb5206f626463431b7bee6f27fc4c4149a405646e13685a19113e58bf5c"
+  },
+  "packets": [
+    {
+      "id": "P00",
+      "name": "工程初始化与源锁",
+      "depends_on": [],
+      "features": [],
+      "contracts": []
+    },
+    {
+      "id": "P01",
+      "name": "硬件盘点与Windows兼容",
+      "depends_on": [
+        "P00"
+      ],
+      "features": [
+        {
+          "id": "A19-04",
+          "scope": "required",
+          "acceptance": "实际返回 GPU 名称、VRAM、驱动",
+          "test_id": "test_a19_04"
+        },
+        {
+          "id": "A19-05",
+          "scope": "required",
+          "acceptance": "驱动/torch/硬件不兼容时给具体修复提示",
+          "test_id": "test_a19_05"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P02",
+      "name": "工程数据合同与数据库",
+      "depends_on": [
+        "P00"
+      ],
+      "features": [
+        {
+          "id": "A15-11",
+          "scope": "required",
+          "acceptance": "重新生成上游时标记受影响资产",
+          "test_id": "test_a15_11"
+        },
+        {
+          "id": "A15-12",
+          "scope": "required",
+          "acceptance": "原始素材哈希在操作后不变",
+          "test_id": "test_a15_12"
+        },
+        {
+          "id": "A26-01",
+          "scope": "required",
+          "acceptance": "两代数据库升级和回滚/备份演练；不能静默丢字段",
+          "test_id": "test_a26_01"
+        },
+        {
+          "id": "A26-02",
+          "scope": "required",
+          "acceptance": "两个客户端提交同revision仅一方成功，另一方展示冲突",
+          "test_id": "test_a26_02"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /projects/{}",
+          "contract": {
+            "method": "GET",
+            "path": "/projects/{project_id}",
+            "input": "revision_id?",
+            "output": "ProjectSnapshot",
+            "owner": "P02"
+          }
+        },
+        {
+          "id": "POST /projects/{}/commands",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/commands",
+            "input": "expected_revision,command,payload,idempotency_key",
+            "output": "Revision + diff",
+            "owner": "P02"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "name": "对象存储与媒体导入",
+      "depends_on": [
+        "P02"
+      ],
+      "features": [
+        {
+          "id": "A02-09",
+          "scope": "required",
+          "acceptance": "模拟损坏后从校验通过的备份恢复",
+          "test_id": "test_a02_09"
+        },
+        {
+          "id": "A03-16",
+          "scope": "required",
+          "acceptance": "SHA256 相同资产只存一次，无引用丢失",
+          "test_id": "test_a03_16"
+        },
+        {
+          "id": "A22-03",
+          "scope": "required",
+          "acceptance": "内容寻址、校验拷贝、缓存隔离；同资产引用一致",
+          "test_id": "test_a22_03"
+        },
+        {
+          "id": "A22-04",
+          "scope": "required",
+          "acceptance": "首次分发后热缓存命中，不每次走网络读取权重",
+          "test_id": "test_a22_04"
+        },
+        {
+          "id": "A22-11",
+          "scope": "required",
+          "acceptance": "worker输出sha256校验，部分文件不进入素材库",
+          "test_id": "test_a22_11"
+        },
+        {
+          "id": "A26-03",
+          "scope": "required",
+          "acceptance": "中断大文件后从已校验分片恢复，最终SHA256一致",
+          "test_id": "test_a26_03"
+        },
+        {
+          "id": "A26-04",
+          "scope": "required",
+          "acceptance": "相对../、绝对路径、symlink/junction、恶意archive均拒绝",
+          "test_id": "test_a26_04"
+        },
+        {
+          "id": "A26-05",
+          "scope": "required",
+          "acceptance": "预留空间不足暂停新任务；不删未被备份的原片/活跃引用",
+          "test_id": "test_a26_05"
+        },
+        {
+          "id": "A26-06",
+          "scope": "required",
+          "acceptance": "dry-run列出无引用对象，保留版本窗，删除可恢复",
+          "test_id": "test_a26_06"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /assets/uploads",
+          "contract": {
+            "method": "POST",
+            "path": "/assets/uploads",
+            "input": "sha256,size,media_type,filename,idempotency_key",
+            "output": "upload_id,chunk_size,received_ranges",
+            "owner": "P03"
+          }
+        },
+        {
+          "id": "PUT /assets/uploads/{}/chunks/{}",
+          "contract": {
+            "method": "PUT",
+            "path": "/assets/uploads/{upload_id}/chunks/{index}",
+            "input": "bytes,chunk_sha256",
+            "output": "received_range",
+            "owner": "P03"
+          }
+        },
+        {
+          "id": "POST /assets/uploads/{}/commit",
+          "contract": {
+            "method": "POST",
+            "path": "/assets/uploads/{upload_id}/commit",
+            "input": "sha256,idempotency_key,project_id",
+            "output": "Asset",
+            "owner": "P03"
+          }
+        },
+        {
+          "id": "GET /assets/{}/content",
+          "contract": {
+            "method": "GET",
+            "path": "/assets/{asset_id}/content",
+            "input": "Range header,variant",
+            "output": "stream + sha256/etag",
+            "owner": "P03"
+          }
+        },
+        {
+          "id": "POST /assets/{}/proxy",
+          "contract": {
+            "method": "POST",
+            "path": "/assets/{asset_id}/proxy",
+            "input": "preset,idempotency_key",
+            "output": "Job",
+            "owner": "P03"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "name": "控制面和身份安全",
+      "depends_on": [
+        "P02",
+        "P03"
+      ],
+      "features": [
+        {
+          "id": "A22-05",
+          "scope": "required",
+          "acceptance": "配对令牌或相互认证；未授权机器不能注册或提交",
+          "test_id": "test_a22_05"
+        },
+        {
+          "id": "A26-07",
+          "scope": "required",
+          "acceptance": "未授权、跨站、过期会话拒绝；本地默认证书或配对token",
+          "test_id": "test_a26_07"
+        },
+        {
+          "id": "A26-08",
+          "scope": "required",
+          "acceptance": "token不进入日志、git、工程导出；Windows受限目录/凭据管理",
+          "test_id": "test_a26_08"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /health",
+          "contract": {
+            "method": "GET",
+            "path": "/health",
+            "input": "none",
+            "output": "health + schema_version + offline_mode",
+            "owner": "P04"
+          }
+        },
+        {
+          "id": "POST /pairing/redeem",
+          "contract": {
+            "method": "POST",
+            "path": "/pairing/redeem",
+            "input": "pairing_code,worker_public_id,nonce",
+            "output": "worker_token,controller_fingerprint",
+            "owner": "P04"
+          }
+        },
+        {
+          "id": "GET /events",
+          "contract": {
+            "method": "GET",
+            "path": "/events",
+            "input": "cursor,last_event_id",
+            "output": "SSE event stream",
+            "owner": "P04"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P10",
+      "name": "原创商业级UI壳",
+      "depends_on": [
+        "P02",
+        "P04"
+      ],
+      "features": [
+        {
+          "id": "A01-01",
+          "scope": "required",
+          "acceptance": "同一工程可进入创作、分镜、剪辑、导出，素材不重复导入",
+          "test_id": "test_a01_01"
+        },
+        {
+          "id": "A01-06",
+          "scope": "required",
+          "acceptance": "常用生成、编辑、复用、删除命令可触发",
+          "test_id": "test_a01_06"
+        },
+        {
+          "id": "A01-09",
+          "scope": "required",
+          "acceptance": "切换语言无重启；核心标签完整翻译",
+          "test_id": "test_a01_09"
+        },
+        {
+          "id": "A01-10",
+          "scope": "required",
+          "acceptance": "播放、撤销、分割、保存可配置且冲突提示",
+          "test_id": "test_a01_10"
+        },
+        {
+          "id": "A01-11",
+          "scope": "required",
+          "acceptance": "第二屏播放不产生独立项目副本",
+          "test_id": "test_a01_11"
+        },
+        {
+          "id": "A01-12",
+          "scope": "required",
+          "acceptance": "面板可折叠、调整宽度、恢复默认",
+          "test_id": "test_a01_12"
+        },
+        {
+          "id": "A29-01",
+          "scope": "required",
+          "acceptance": "颜色/字体/间距/控件variant统一；供主区、侧栏、模态与主题复用",
+          "test_id": "test_a29_01"
+        },
+        {
+          "id": "A29-02",
+          "scope": "required",
+          "acceptance": "1366×768、1920×1080及2K高DPI无关键裁切，面板可缩放",
+          "test_id": "test_a29_02"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "X00",
+      "name": "基线锁定、源码复用、兼容迁移",
+      "depends_on": [
+        "P00",
+        "P01",
+        "P02",
+        "P04"
+      ],
+      "features": [
+        {
+          "id": "X00-01",
+          "scope": "required",
+          "acceptance": "516项、49接口、38工包均原样存在；对照表与工程中迁移、变更日志相符",
+          "test_id": "test_x00_01"
+        },
+        {
+          "id": "X00-02",
+          "scope": "required",
+          "acceptance": "审查目标工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
+          "test_id": "test_x00_02"
+        },
+        {
+          "id": "X00-03",
+          "scope": "required",
+          "acceptance": "旧项目、资产、时间线、种子、作业和版本完整迁移，可回滚且无损",
+          "test_id": "test_x00_03"
+        },
+        {
+          "id": "X00-04",
+          "scope": "required",
+          "acceptance": "主力六台、辅助设备分别识别显卡UUID/驱动/显存/内存/NVMe/网络；未知不冒充在线",
+          "test_id": "test_x00_04"
+        },
+        {
+          "id": "X00-05",
+          "scope": "required",
+          "acceptance": "禁止额外付费API、自动充值、上传未授权素材；脱敏日志和权限测试通过",
+          "test_id": "test_x00_05"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P05",
+      "name": "作业租约和持久队列",
+      "depends_on": [
+        "P02",
+        "P04",
+        "X00"
+      ],
+      "features": [
+        {
+          "id": "A18-01",
+          "scope": "required",
+          "acceptance": "单界面显示所有机器任务及状态",
+          "test_id": "test_a18_01"
+        },
+        {
+          "id": "A18-02",
+          "scope": "required",
+          "acceptance": "交互短任务可排在后台批任务之前",
+          "test_id": "test_a18_02"
+        },
+        {
+          "id": "A18-03",
+          "scope": "required",
+          "acceptance": "可取消排队/运行任务；资源释放状态明确",
+          "test_id": "test_a18_03"
+        },
+        {
+          "id": "A18-04",
+          "scope": "required",
+          "acceptance": "任务级暂停；不支持采样级的从头重跑提示",
+          "test_id": "test_a18_04"
+        },
+        {
+          "id": "A18-05",
+          "scope": "required",
+          "acceptance": "按实际阶段/步数报告，未知为未知",
+          "test_id": "test_a18_05"
+        },
+        {
+          "id": "A18-06",
+          "scope": "required",
+          "acceptance": "有兼容预览时显示，避免高成本阻塞",
+          "test_id": "test_a18_06"
+        },
+        {
+          "id": "A18-10",
+          "scope": "required",
+          "acceptance": "恢复任务、释放缓存、仅按策略降配",
+          "test_id": "test_a18_10"
+        },
+        {
+          "id": "A18-12",
+          "scope": "required",
+          "acceptance": "临时错误限次重试，永久错误不循环",
+          "test_id": "test_a18_12"
+        },
+        {
+          "id": "A18-13",
+          "scope": "required",
+          "acceptance": "杀掉 worker 后收回租约并继续未完成任务",
+          "test_id": "test_a18_13"
+        },
+        {
+          "id": "A18-14",
+          "scope": "required",
+          "acceptance": "60分钟批任务可运行并留失败日志",
+          "test_id": "test_a18_14"
+        },
+        {
+          "id": "A22-06",
+          "scope": "required",
+          "acceptance": "每个16GB卡只运行符合预算任务，过期自动归还",
+          "test_id": "test_a22_06"
+        },
+        {
+          "id": "A22-08",
+          "scope": "required",
+          "acceptance": "按显存、引擎支持、模型缓存、预计耗时选节点",
+          "test_id": "test_a22_08"
+        },
+        {
+          "id": "A22-12",
+          "scope": "required",
+          "acceptance": "断网一台后租约回收；恢复节点不得重复提交成果",
+          "test_id": "test_a22_12"
+        },
+        {
+          "id": "A22-13",
+          "scope": "required",
+          "acceptance": "数据库队列重开并重新对账六worker状态",
+          "test_id": "test_a22_13"
+        },
+        {
+          "id": "A26-09",
+          "scope": "required",
+          "acceptance": "旧attempt迟到不可覆盖新attempt的输出或状态",
+          "test_id": "test_a26_09"
+        },
+        {
+          "id": "A26-10",
+          "scope": "required",
+          "acceptance": "重复cancel/commit请求结果幂等，无重复资产引用",
+          "test_id": "test_a26_10"
+        },
+        {
+          "id": "A26-11",
+          "scope": "required",
+          "acceptance": "人工审批、订阅导入等不重复执行；幂等事件另需凭证",
+          "test_id": "test_a26_11"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /workers/{}/lease",
+          "contract": {
+            "method": "POST",
+            "path": "/workers/{worker_id}/lease",
+            "input": "supported_schema,free_resources,cache_keys",
+            "output": "Lease or null",
+            "owner": "P05"
+          }
+        },
+        {
+          "id": "POST /jobs",
+          "contract": {
+            "method": "POST",
+            "path": "/jobs",
+            "input": "project_id,capability,params,asset_ids,model_selection,budget,idempotency_key",
+            "output": "Job",
+            "owner": "P05"
+          }
+        },
+        {
+          "id": "GET /jobs/{}",
+          "contract": {
+            "method": "GET",
+            "path": "/jobs/{job_id}",
+            "input": "none",
+            "output": "Job + attempts + events",
+            "owner": "P05"
+          }
+        },
+        {
+          "id": "GET /jobs",
+          "contract": {
+            "method": "GET",
+            "path": "/jobs",
+            "input": "project_id?,state?,cursor",
+            "output": "JobPage",
+            "owner": "P05"
+          }
+        },
+        {
+          "id": "POST /jobs/{}/cancel",
+          "contract": {
+            "method": "POST",
+            "path": "/jobs/{job_id}/cancel",
+            "input": "reason,idempotency_key",
+            "output": "Job",
+            "owner": "P05"
+          }
+        },
+        {
+          "id": "POST /jobs/{}/retry",
+          "contract": {
+            "method": "POST",
+            "path": "/jobs/{job_id}/retry",
+            "input": "reason,idempotency_key",
+            "output": "Job",
+            "owner": "P05"
+          }
+        },
+        {
+          "id": "POST /workers/{}/jobs/{}/events",
+          "contract": {
+            "method": "POST",
+            "path": "/workers/{worker_id}/jobs/{job_id}/events",
+            "input": "attempt_id,fence,seq,state,progress,log_delta",
+            "output": "ack",
+            "owner": "P05"
+          }
+        },
+        {
+          "id": "POST /workers/{}/jobs/{}/commit",
+          "contract": {
+            "method": "POST",
+            "path": "/workers/{worker_id}/jobs/{job_id}/commit",
+            "input": "attempt_id,fence,output_asset_ids,output_hashes,metrics,idempotency_key",
+            "output": "Job",
+            "owner": "P05"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P11",
+      "name": "项目/资产/版本操作",
+      "depends_on": [
+        "P03",
+        "P10"
+      ],
+      "features": [
+        {
+          "id": "A01-02",
+          "scope": "required",
+          "acceptance": "同一结果区显示图片和可播放视频及状态",
+          "test_id": "test_a01_02"
+        },
+        {
+          "id": "A01-03",
+          "scope": "required",
+          "acceptance": "切换视图后筛选及选择不丢失",
+          "test_id": "test_a01_03"
+        },
+        {
+          "id": "A01-04",
+          "scope": "required",
+          "acceptance": "库中素材可拖入分镜、预览和时间线",
+          "test_id": "test_a01_04"
+        },
+        {
+          "id": "A01-05",
+          "scope": "required",
+          "acceptance": "全屏播放并退出返回原选择",
+          "test_id": "test_a01_05"
+        },
+        {
+          "id": "A01-07",
+          "scope": "required",
+          "acceptance": "批量标记、移动、删除可撤销",
+          "test_id": "test_a01_07"
+        },
+        {
+          "id": "A02-01",
+          "scope": "required",
+          "acceptance": "创建、改名、删除确认及重启恢复",
+          "test_id": "test_a02_01"
+        },
+        {
+          "id": "A02-02",
+          "scope": "required",
+          "acceptance": "生成独立 ID；原工程不被修改",
+          "test_id": "test_a02_02"
+        },
+        {
+          "id": "A02-03",
+          "scope": "required",
+          "acceptance": "中断写入后恢复到最近一致快照",
+          "test_id": "test_a02_03"
+        },
+        {
+          "id": "A02-04",
+          "scope": "required",
+          "acceptance": "选素材或自动缩略图，封面可更新",
+          "test_id": "test_a02_04"
+        },
+        {
+          "id": "A02-05",
+          "scope": "required",
+          "acceptance": "按名、日期及类别筛选",
+          "test_id": "test_a02_05"
+        },
+        {
+          "id": "A02-06",
+          "scope": "required",
+          "acceptance": "工程仅显示其引用与本地资产",
+          "test_id": "test_a02_06"
+        },
+        {
+          "id": "A02-07",
+          "scope": "required",
+          "acceptance": "同一内容地址可被两项目引用",
+          "test_id": "test_a02_07"
+        },
+        {
+          "id": "A02-08",
+          "scope": "required",
+          "acceptance": "打包清单、媒体、版本；离线恢复成功",
+          "test_id": "test_a02_08"
+        },
+        {
+          "id": "A02-10",
+          "scope": "required",
+          "acceptance": "生成及 Agent 调用读取本项目默认规则",
+          "test_id": "test_a02_10"
+        },
+        {
+          "id": "A03-01",
+          "scope": "required",
+          "acceptance": "PNG/JPEG/WebP 导入并校验元数据",
+          "test_id": "test_a03_01"
+        },
+        {
+          "id": "A03-02",
+          "scope": "required",
+          "acceptance": "MP4/MOV 导入并提取时长帧率",
+          "test_id": "test_a03_02"
+        },
+        {
+          "id": "A03-03",
+          "scope": "required",
+          "acceptance": "WAV/MP3 导入并生成波形",
+          "test_id": "test_a03_03"
+        },
+        {
+          "id": "A03-04",
+          "scope": "required",
+          "acceptance": "视频关键帧和图片缩略图缓存可重建",
+          "test_id": "test_a03_04"
+        },
+        {
+          "id": "A03-05",
+          "scope": "required",
+          "acceptance": "重命名不改变引用 ID；支持多个标签",
+          "test_id": "test_a03_05"
+        },
+        {
+          "id": "A03-06",
+          "scope": "required",
+          "acceptance": "同一资产可入多集合",
+          "test_id": "test_a03_06"
+        },
+        {
+          "id": "A03-07",
+          "scope": "required",
+          "acceptance": "按名称、标签、类型定位资产",
+          "test_id": "test_a03_07"
+        },
+        {
+          "id": "A03-08",
+          "scope": "required",
+          "acceptance": "提示词引用解析到确定资产版本",
+          "test_id": "test_a03_08"
+        },
+        {
+          "id": "A03-09",
+          "scope": "required",
+          "acceptance": "按角色/风格/场景角色传递，容量超限提示",
+          "test_id": "test_a03_09"
+        },
+        {
+          "id": "A03-10",
+          "scope": "required",
+          "acceptance": "选择片段并携带时间范围",
+          "test_id": "test_a03_10"
+        },
+        {
+          "id": "A03-11",
+          "scope": "required",
+          "acceptance": "同一风格包在生成任务重复调用",
+          "test_id": "test_a03_11"
+        },
+        {
+          "id": "A15-01",
+          "scope": "required",
+          "acceptance": "每张图可回溯输入和模型",
+          "test_id": "test_a15_01"
+        },
+        {
+          "id": "A15-02",
+          "scope": "required",
+          "acceptance": "每段视频记录 Job 与结果",
+          "test_id": "test_a15_02"
+        },
+        {
+          "id": "A15-03",
+          "scope": "required",
+          "acceptance": "原始和改写提示词分别存储",
+          "test_id": "test_a15_03"
+        },
+        {
+          "id": "A15-04",
+          "scope": "required",
+          "acceptance": "模型哈希、workflow hash、seed及设置保留",
+          "test_id": "test_a15_04"
+        },
+        {
+          "id": "A15-05",
+          "scope": "required",
+          "acceptance": "记录引用到精确版本和 SHA",
+          "test_id": "test_a15_05"
+        },
+        {
+          "id": "A15-06",
+          "scope": "required",
+          "acceptance": "每次编辑生成独立 revision",
+          "test_id": "test_a15_06"
+        },
+        {
+          "id": "A15-07",
+          "scope": "required",
+          "acceptance": "恢复旧版本而不销毁后来的结果",
+          "test_id": "test_a15_07"
+        },
+        {
+          "id": "A15-08",
+          "scope": "required",
+          "acceptance": "选旧结果资产化并复用",
+          "test_id": "test_a15_08"
+        },
+        {
+          "id": "A15-09",
+          "scope": "required",
+          "acceptance": "画面并排及变更清单",
+          "test_id": "test_a15_09"
+        },
+        {
+          "id": "A15-10",
+          "scope": "required",
+          "acceptance": "使用保留配置或显式缺失资源提示",
+          "test_id": "test_a15_10"
+        },
+        {
+          "id": "A29-03",
+          "scope": "required",
+          "acceptance": "10000个素材记录首屏≤2秒目标，虚拟化无10k DOM节点，记录基准机",
+          "test_id": "test_a29_03"
+        },
+        {
+          "id": "A29-04",
+          "scope": "required",
+          "acceptance": "名称/标签/来源/类型/角色/时间组合查询，结果与数据库一致",
+          "test_id": "test_a29_04"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /projects",
+          "contract": {
+            "method": "GET",
+            "path": "/projects",
+            "input": "cursor,query,filters",
+            "output": "ProjectPage",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "POST /projects",
+          "contract": {
+            "method": "POST",
+            "path": "/projects",
+            "input": "title,settings,idempotency_key",
+            "output": "Project",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "GET /projects/{}/revisions",
+          "contract": {
+            "method": "GET",
+            "path": "/projects/{project_id}/revisions",
+            "input": "cursor",
+            "output": "RevisionPage",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "POST /projects/{}/restore",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/restore",
+            "input": "expected_revision,target_revision,idempotency_key",
+            "output": "Revision",
+            "owner": "P11"
+          }
+        },
+        {
+          "id": "GET /assets",
+          "contract": {
+            "method": "GET",
+            "path": "/assets",
+            "input": "project_id,cursor,filters,query",
+            "output": "AssetPage",
+            "owner": "P11"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P06",
+      "name": "Windows worker和硬件路由",
+      "depends_on": [
+        "P01",
+        "P05"
+      ],
+      "features": [
+        {
+          "id": "A17-18",
+          "scope": "required",
+          "acceptance": "六个独立节点并发，不承诺跨机显存合并",
+          "test_id": "test_a17_18"
+        },
+        {
+          "id": "A18-07",
+          "scope": "required",
+          "acceptance": "每机采集峰值/空闲，超时显示离线",
+          "test_id": "test_a18_07"
+        },
+        {
+          "id": "A18-08",
+          "scope": "required",
+          "acceptance": "每机采集显卡遥测，过热策略可配置",
+          "test_id": "test_a18_08"
+        },
+        {
+          "id": "A18-09",
+          "scope": "required",
+          "acceptance": "节点资源指标和磁盘低空间提示",
+          "test_id": "test_a18_09"
+        },
+        {
+          "id": "A18-11",
+          "scope": "required",
+          "acceptance": "同 GPU 不同时加载超预算任务",
+          "test_id": "test_a18_11"
+        },
+        {
+          "id": "A18-15",
+          "scope": "required",
+          "acceptance": "队列、模型加载、推理、编码分开采集",
+          "test_id": "test_a18_15"
+        },
+        {
+          "id": "A18-16",
+          "scope": "required",
+          "acceptance": "同模型样本记录显卡、量化、时间和峰值显存",
+          "test_id": "test_a18_16"
+        },
+        {
+          "id": "A22-01",
+          "scope": "required",
+          "acceptance": "六个节点唯一 ID、设备型号、健康状态准确",
+          "test_id": "test_a22_01"
+        },
+        {
+          "id": "A22-02",
+          "scope": "required",
+          "acceptance": "iperf3记录双向吞吐和延迟；不把10Gbps视作10GB/s",
+          "test_id": "test_a22_02"
+        },
+        {
+          "id": "A22-07",
+          "scope": "required",
+          "acceptance": "5060Ti×1、5070Ti×4、5080×1 实际探测",
+          "test_id": "test_a22_07"
+        },
+        {
+          "id": "A22-09",
+          "scope": "required",
+          "acceptance": "至少6个独立作业同时运行并汇总输出",
+          "test_id": "test_a22_09"
+        },
+        {
+          "id": "A22-10",
+          "scope": "required",
+          "acceptance": "图片、视频、语音、检查、导出各能力可路由",
+          "test_id": "test_a22_10"
+        },
+        {
+          "id": "A22-14",
+          "scope": "required",
+          "acceptance": "功耗、温度、RAM/磁盘资源超过配置触发限流",
+          "test_id": "test_a22_14"
+        },
+        {
+          "id": "A22-15",
+          "scope": "required",
+          "acceptance": "每机显存、队列、日志、磁盘、温度横向对比",
+          "test_id": "test_a22_15"
+        },
+        {
+          "id": "A22-16",
+          "scope": "required",
+          "acceptance": "锁模型哈希、工作流、seed策略、编码设置",
+          "test_id": "test_a22_16"
+        },
+        {
+          "id": "A22-17",
+          "scope": "required",
+          "acceptance": "长时间闲置按策略卸载模型或睡眠",
+          "test_id": "test_a22_17"
+        },
+        {
+          "id": "A26-12",
+          "scope": "required",
+          "acceptance": "不兼容模型/worker/schema版本不会获分配",
+          "test_id": "test_a26_12"
+        },
+        {
+          "id": "A26-13",
+          "scope": "required",
+          "acceptance": "取消或崩溃后Windows进程树退出，NVML显存回落",
+          "test_id": "test_a26_13"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /workers/register",
+          "contract": {
+            "method": "POST",
+            "path": "/workers/register",
+            "input": "worker_id,version,capability_manifest,hardware",
+            "output": "registration_id",
+            "owner": "P06"
+          }
+        },
+        {
+          "id": "POST /workers/{}/heartbeat",
+          "contract": {
+            "method": "POST",
+            "path": "/workers/{worker_id}/heartbeat",
+            "input": "version,metrics,active_attempt,available_models",
+            "output": "lease_renewals,commands",
+            "owner": "P06"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P20",
+      "name": "时间线核心与共享时基",
+      "depends_on": [
+        "P03",
+        "P10",
+        "P11"
+      ],
+      "features": [
+        {
+          "id": "A11-01",
+          "scope": "required",
+          "acceptance": "多段素材可播放并显示实际时间",
+          "test_id": "test_a11_01"
+        },
+        {
+          "id": "A11-02",
+          "scope": "required",
+          "acceptance": "拖拽后顺序及时间码正确",
+          "test_id": "test_a11_02"
+        },
+        {
+          "id": "A11-03",
+          "scope": "required",
+          "acceptance": "入出点精确到帧，原媒体不变",
+          "test_id": "test_a11_03"
+        },
+        {
+          "id": "A11-04",
+          "scope": "required",
+          "acceptance": "指定帧分割，无重复/漏帧",
+          "test_id": "test_a11_04"
+        },
+        {
+          "id": "A11-05",
+          "scope": "required",
+          "acceptance": "输出可播放；相邻片段顺序正确",
+          "test_id": "test_a11_05"
+        },
+        {
+          "id": "A11-07",
+          "scope": "required",
+          "acceptance": "从全片到帧级缩放不改媒体",
+          "test_id": "test_a11_07"
+        },
+        {
+          "id": "A11-08",
+          "scope": "required",
+          "acceptance": "三轨叠加且层级正确",
+          "test_id": "test_a11_08"
+        },
+        {
+          "id": "A11-09",
+          "scope": "required",
+          "acceptance": "对白、音乐、音效独立静音和混音",
+          "test_id": "test_a11_09"
+        },
+        {
+          "id": "A11-10",
+          "scope": "required",
+          "acceptance": "字幕时间码及字体属性正确",
+          "test_id": "test_a11_10"
+        },
+        {
+          "id": "A11-17",
+          "scope": "required",
+          "acceptance": "连续多步操作撤销/重做后状态一致",
+          "test_id": "test_a11_17"
+        },
+        {
+          "id": "A11-19",
+          "scope": "required",
+          "acceptance": "只替换指定素材，其他轨变化可预测",
+          "test_id": "test_a11_19"
+        },
+        {
+          "id": "A25-01",
+          "scope": "required",
+          "acceptance": "导出再导入轨道、in/out、过渡及标记，未支持特效保留扩展元数据并报告",
+          "test_id": "test_a25_01"
+        },
+        {
+          "id": "A25-02",
+          "scope": "required",
+          "acceptance": "trim/ripple只改变指定联动轨；锁定轨不动，undo复原",
+          "test_id": "test_a25_02"
+        },
+        {
+          "id": "A25-03",
+          "scope": "required",
+          "acceptance": "标记、分组、锁定、隐藏在重开后保持；锁轨拒绝修改",
+          "test_id": "test_a25_03"
+        },
+        {
+          "id": "A25-04",
+          "scope": "required",
+          "acceptance": "嵌套序列展开渲染正确，替换素材保留时基及效果",
+          "test_id": "test_a25_04"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /projects/{}/timeline",
+          "contract": {
+            "method": "GET",
+            "path": "/projects/{project_id}/timeline",
+            "input": "revision_id",
+            "output": "Timeline",
+            "owner": "P20"
+          }
+        },
+        {
+          "id": "POST /projects/{}/timeline/commands",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/timeline/commands",
+            "input": "expected_revision,command,payload,idempotency_key",
+            "output": "Revision + diff",
+            "owner": "P20"
+          }
+        }
+      ]
+    },
+    {
+      "id": "O01",
+      "name": "可选设备收益验证",
+      "depends_on": [
+        "P06"
+      ],
+      "features": [
+        {
+          "id": "A22-18",
+          "scope": "conditional",
+          "acceptance": "仅实测合格轻型工作；默认不加入主队列",
+          "test_id": "test_a22_18"
+        },
+        {
+          "id": "A22-19",
+          "scope": "conditional",
+          "acceptance": "核实Windows AMD后端；通过测试再启用",
+          "test_id": "test_a22_19"
+        },
+        {
+          "id": "A22-20",
+          "scope": "conditional",
+          "acceptance": "仅兼容轻型任务；默认不启",
+          "test_id": "test_a22_20"
+        },
+        {
+          "id": "A22-21",
+          "scope": "conditional",
+          "acceptance": "先核实CPU/RAM/SSD，适配控制/转码/备份才上",
+          "test_id": "test_a22_21"
+        },
+        {
+          "id": "A22-22",
+          "scope": "conditional",
+          "acceptance": "32GB RAM/1TB，作为便携控制台或轻型任务，性能实测",
+          "test_id": "test_a22_22"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P07",
+      "name": "离线模型包与引擎管理",
+      "depends_on": [
+        "P03",
+        "P06"
+      ],
+      "features": [
+        {
+          "id": "A17-01",
+          "scope": "required",
+          "acceptance": "按能力、硬件、版本列出已装和缺失模型",
+          "test_id": "test_a17_01"
+        },
+        {
+          "id": "A17-02",
+          "scope": "required",
+          "acceptance": "任务仅下载所需组件，有进度与取消",
+          "test_id": "test_a17_02"
+        },
+        {
+          "id": "A17-03",
+          "scope": "required",
+          "acceptance": "下载中断后从已完成字节继续",
+          "test_id": "test_a17_03"
+        },
+        {
+          "id": "A17-04",
+          "scope": "required",
+          "acceptance": "SHA-256 未通过不得加载",
+          "test_id": "test_a17_04"
+        },
+        {
+          "id": "A17-05",
+          "scope": "required",
+          "acceptance": "至少一种兼容量化 H3 或文本编码器实际运行",
+          "test_id": "test_a17_05"
+        },
+        {
+          "id": "A17-06",
+          "scope": "required",
+          "acceptance": "在50系列指定工作流完成采样并记录质量",
+          "test_id": "test_a17_06"
+        },
+        {
+          "id": "A17-07",
+          "scope": "required",
+          "acceptance": "至少一组可运行量化候选按质量/显存评估",
+          "test_id": "test_a17_07"
+        },
+        {
+          "id": "A17-08",
+          "scope": "required",
+          "acceptance": "Blackwell 支持路径实测，不支持安全回退",
+          "test_id": "test_a17_08"
+        },
+        {
+          "id": "A17-09",
+          "scope": "required",
+          "acceptance": "原版与蒸馏模型同条件输出比较",
+          "test_id": "test_a17_09"
+        },
+        {
+          "id": "A17-10",
+          "scope": "required",
+          "acceptance": "固定 seed 测试采样步数、时间与质量",
+          "test_id": "test_a17_10"
+        },
+        {
+          "id": "A17-11",
+          "scope": "required",
+          "acceptance": "连续切换图片/视频/语音不 OOM",
+          "test_id": "test_a17_11"
+        },
+        {
+          "id": "A17-12",
+          "scope": "required",
+          "acceptance": "相同哈希编码器和VAE不重复下载",
+          "test_id": "test_a17_12"
+        },
+        {
+          "id": "A17-13",
+          "scope": "required",
+          "acceptance": "缓存命中、淘汰、磁盘配额可记录",
+          "test_id": "test_a17_13"
+        },
+        {
+          "id": "A17-14",
+          "scope": "required",
+          "acceptance": "16GB工作节点有受控内存回退，并记录速度",
+          "test_id": "test_a17_14"
+        },
+        {
+          "id": "A17-15",
+          "scope": "required",
+          "acceptance": "兼容实现启用后峰值显存比较",
+          "test_id": "test_a17_15"
+        },
+        {
+          "id": "A17-16",
+          "scope": "required",
+          "acceptance": "按 GPU/驱动检测；A/B 画质速度测试",
+          "test_id": "test_a17_16"
+        },
+        {
+          "id": "A17-17",
+          "scope": "required",
+          "acceptance": "选择版本和参数；超限提示而非盲跑",
+          "test_id": "test_a17_17"
+        },
+        {
+          "id": "A17-19",
+          "scope": "required",
+          "acceptance": "旧 manifest 和权重保留，失败自动回退",
+          "test_id": "test_a17_19"
+        },
+        {
+          "id": "A17-20",
+          "scope": "required",
+          "acceptance": "校验权重及格式并隔离失败组件",
+          "test_id": "test_a17_20"
+        },
+        {
+          "id": "A19-03",
+          "scope": "required",
+          "acceptance": "不污染已有 Python/Node 环境",
+          "test_id": "test_a19_03"
+        },
+        {
+          "id": "A19-06",
+          "scope": "required",
+          "acceptance": "按 manifest 与硬件能力选候选；人可覆盖",
+          "test_id": "test_a19_06"
+        },
+        {
+          "id": "A19-07",
+          "scope": "required",
+          "acceptance": "只下载所选 capability 及共享依赖",
+          "test_id": "test_a19_07"
+        },
+        {
+          "id": "A19-10",
+          "scope": "required",
+          "acceptance": "断公网、保内网，所有核心生成链路成功",
+          "test_id": "test_a19_10"
+        },
+        {
+          "id": "A19-12",
+          "scope": "required",
+          "acceptance": "跨盘移动后不重下模型",
+          "test_id": "test_a19_12"
+        },
+        {
+          "id": "A19-14",
+          "scope": "required",
+          "acceptance": "检测端口、配置和依赖异常；非破坏修复",
+          "test_id": "test_a19_14"
+        },
+        {
+          "id": "A23-08",
+          "scope": "required",
+          "acceptance": "在线首次校验下载，离线可部署至其他节点",
+          "test_id": "test_a23_08"
+        },
+        {
+          "id": "A26-14",
+          "scope": "required",
+          "acceptance": "未登记pickle/remote code不执行；白名单路径及sha校验失败拒绝",
+          "test_id": "test_a26_14"
+        },
+        {
+          "id": "A26-15",
+          "scope": "required",
+          "acceptance": "回滚软件+workflow+权重完整版本，旧工程仍可打开",
+          "test_id": "test_a26_15"
+        },
+        {
+          "id": "A27-01",
+          "scope": "required",
+          "acceptance": "checkpoint/encoder/VAE/LoRA版本与文件sha、backend关联完整",
+          "test_id": "test_a27_01"
+        },
+        {
+          "id": "A27-06",
+          "scope": "required",
+          "acceptance": "不同GGUF/NVFP4/W6A8只走兼容backend；拒绝错配并报告",
+          "test_id": "test_a27_06"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /capabilities",
+          "contract": {
+            "method": "GET",
+            "path": "/capabilities",
+            "input": "engine,device,quality?",
+            "output": "CapabilityManifest[]",
+            "owner": "P07"
+          }
+        },
+        {
+          "id": "GET /models",
+          "contract": {
+            "method": "GET",
+            "path": "/models",
+            "input": "capability,device,query?",
+            "output": "ModelManifest[]",
+            "owner": "P07"
+          }
+        },
+        {
+          "id": "POST /models/import",
+          "contract": {
+            "method": "POST",
+            "path": "/models/import",
+            "input": "registered_source_id,revision,sha256,files,idempotency_key",
+            "output": "ModelManifest",
+            "owner": "P07"
+          }
+        },
+        {
+          "id": "POST /models/download",
+          "contract": {
+            "method": "POST",
+            "path": "/models/download",
+            "input": "approved_manifest_id,idempotency_key",
+            "output": "Job",
+            "owner": "P07"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P08",
+      "name": "ComfyUI适配与模板编译",
+      "depends_on": [
+        "P07"
+      ],
+      "features": [
+        {
+          "id": "A27-02",
+          "scope": "required",
+          "acceptance": "API graph所有node_class/input按object_info校验，未知节点失败",
+          "test_id": "test_a27_02"
+        },
+        {
+          "id": "A27-03",
+          "scope": "required",
+          "acceptance": "未许可扩展不启动，锁源码和依赖，隔离测试环境可回滚",
+          "test_id": "test_a27_03"
+        },
+        {
+          "id": "A27-04",
+          "scope": "required",
+          "acceptance": "升级节点后旧workflow fixtures同样可执行或明确迁移",
+          "test_id": "test_a27_04"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P09",
+      "name": "WanGP适配",
+      "depends_on": [
+        "P07"
+      ],
+      "features": [
+        {
+          "id": "A27-05",
+          "scope": "required",
+          "acceptance": "真实session job id、cancel、result和controller id映射，重启同步",
+          "test_id": "test_a27_05"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "X01",
+      "name": "资源隔离与异构调度",
+      "depends_on": [
+        "P06",
+        "P07",
+        "P09",
+        "X00"
+      ],
+      "features": [
+        {
+          "id": "X01-01",
+          "scope": "required",
+          "acceptance": "5060Ti、4×5070Ti、5080默认只承接经过准入的视频生成相关作业；拒绝杂活和LLM/VLM",
+          "test_id": "test_x01_01"
+        },
+        {
+          "id": "X01-02",
+          "scope": "required",
+          "acceptance": "3050/RX6700/RX6600绑定独立角色并按实测能力接单，不向生产卡溢出",
+          "test_id": "test_x01_02"
+        },
+        {
+          "id": "X01-03",
+          "scope": "required",
+          "acceptance": "任务按质量资格、设备、模型驻留、deadline与资源预算分配；无合格设备则等待/人工",
+          "test_id": "test_x01_03"
+        },
+        {
+          "id": "X01-04",
+          "scope": "required",
+          "acceptance": "按模型与工作流聚类；禁止辅助任务驱逐视频模型；批边界调整必须记录且经验证",
+          "test_id": "test_x01_04"
+        },
+        {
+          "id": "X01-05",
+          "scope": "required",
+          "acceptance": "GPU UUID排他租约、RAM/CPU/IO/网络预算、fencing token、续租及幂等提交",
+          "test_id": "test_x01_05"
+        },
+        {
+          "id": "X01-06",
+          "scope": "required",
+          "acceptance": "每节点本地hash缓存、原子对象提交、限速预取、代理媒体，10GbE实际并发基准",
+          "test_id": "test_x01_06"
+        },
+        {
+          "id": "X01-07",
+          "scope": "required",
+          "acceptance": "AMD Vulkan/WinML及3050真实任务验证；每种能力独立通过，失败自动禁用",
+          "test_id": "test_x01_07"
+        },
+        {
+          "id": "X01-08",
+          "scope": "required",
+          "acceptance": "显示主力和辅助独立使用、缓存、等待理由、实际吞吐、限流状态，不暴露技术复杂度",
+          "test_id": "test_x01_08"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /v3/cluster/pools",
+          "contract": {
+            "owner": "X01",
+            "method": "GET",
+            "path": "/v3/cluster/pools",
+            "input": "none",
+            "output": "pool_id, device_uuid, device_role, capabilities, qualification, resource_budget, hold_reason",
+            "errors": "503",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cluster/qualifications",
+          "contract": {
+            "owner": "X01",
+            "method": "POST",
+            "path": "/v3/cluster/qualifications",
+            "input": "device_uuid, task_type, model_lock, evidence_hash, metrics",
+            "output": "qualification_id, enabled, expiry",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cluster/policies/preview",
+          "contract": {
+            "owner": "X01",
+            "method": "POST",
+            "path": "/v3/cluster/policies/preview",
+            "input": "policy_revision, change, estimated_workload",
+            "output": "impact, violations, required_approval",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cluster/policies/apply",
+          "contract": {
+            "owner": "X01",
+            "method": "POST",
+            "path": "/v3/cluster/policies/apply",
+            "input": "preview_id, operator_approval, expected_revision",
+            "output": "new_revision, queued_or_denied",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P12",
+      "name": "任务中心及诊断",
+      "depends_on": [
+        "P05",
+        "P06",
+        "P10",
+        "X01"
+      ],
+      "features": [
+        {
+          "id": "A01-08",
+          "scope": "required",
+          "acceptance": "任务实际状态推送；失败显示原因和重试",
+          "test_id": "test_a01_08"
+        },
+        {
+          "id": "A29-05",
+          "scope": "required",
+          "acceptance": "关闭浏览器再开不丢作业状态；event cursor恢复",
+          "test_id": "test_a29_05"
+        },
+        {
+          "id": "A29-06",
+          "scope": "required",
+          "acceptance": "常规创作不暴露VRAM参数；独立设置面板真实显示状态",
+          "test_id": "test_a29_06"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /cluster",
+          "contract": {
+            "method": "GET",
+            "path": "/cluster",
+            "input": "none",
+            "output": "workers,metrics,active_jobs",
+            "owner": "P12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P13",
+      "name": "图片生成与结果管理",
+      "depends_on": [
+        "P08",
+        "P09",
+        "P11",
+        "P12"
+      ],
+      "features": [
+        {
+          "id": "A04-01",
+          "scope": "required",
+          "acceptance": "输入提示词产生可打开图片并保存元数据",
+          "test_id": "test_a04_01"
+        },
+        {
+          "id": "A04-02",
+          "scope": "required",
+          "acceptance": "指定参考图后生成可对比结果",
+          "test_id": "test_a04_02"
+        },
+        {
+          "id": "A04-03",
+          "scope": "required",
+          "acceptance": "同次传递不同语义参考图且检查对应性",
+          "test_id": "test_a04_03"
+        },
+        {
+          "id": "A04-04",
+          "scope": "required",
+          "acceptance": "样例风格 preset 有可辨差异",
+          "test_id": "test_a04_04"
+        },
+        {
+          "id": "A04-05",
+          "scope": "required",
+          "acceptance": "同人物至少三种角度由人工盲评身份保持",
+          "test_id": "test_a04_05"
+        },
+        {
+          "id": "A04-06",
+          "scope": "required",
+          "acceptance": "三张图中商品标识和外形经人工确认",
+          "test_id": "test_a04_06"
+        },
+        {
+          "id": "A04-07",
+          "scope": "required",
+          "acceptance": "同场景三镜头关键物体关系保持",
+          "test_id": "test_a04_07"
+        },
+        {
+          "id": "A04-08",
+          "scope": "required",
+          "acceptance": "提交四个不同 seed，产出四个独立结果",
+          "test_id": "test_a04_08"
+        },
+        {
+          "id": "A04-09",
+          "scope": "required",
+          "acceptance": "16:9、9:16、1:1 输出元数据符合设置",
+          "test_id": "test_a04_09"
+        },
+        {
+          "id": "A04-10",
+          "scope": "required",
+          "acceptance": "支持范围校验，图像像素与设置一致",
+          "test_id": "test_a04_10"
+        },
+        {
+          "id": "A04-11",
+          "scope": "required",
+          "acceptance": "记录 seed；同模型同设置可重跑",
+          "test_id": "test_a04_11"
+        },
+        {
+          "id": "A04-12",
+          "scope": "required",
+          "acceptance": "只在模型支持时显示并传递",
+          "test_id": "test_a04_12"
+        },
+        {
+          "id": "A04-13",
+          "scope": "required",
+          "acceptance": "保存后切换任务可恢复参数和模型版本",
+          "test_id": "test_a04_13"
+        },
+        {
+          "id": "A04-14",
+          "scope": "required",
+          "acceptance": "并排或滑杆比较并选定作为下游素材",
+          "test_id": "test_a04_14"
+        },
+        {
+          "id": "A27-07",
+          "scope": "required",
+          "acceptance": "最高质量与平衡档有实测对照，不用模型名字直接判定胜者",
+          "test_id": "test_a27_07"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P16",
+      "name": "视频生成/量化基准",
+      "depends_on": [
+        "P08",
+        "P09",
+        "P11",
+        "P12"
+      ],
+      "features": [
+        {
+          "id": "A06-01",
+          "scope": "required",
+          "acceptance": "生成5秒测试片，mp4可解码",
+          "test_id": "test_a06_01"
+        },
+        {
+          "id": "A06-02",
+          "scope": "required",
+          "acceptance": "第一帧遵循参考图，输出有运动",
+          "test_id": "test_a06_02"
+        },
+        {
+          "id": "A06-04",
+          "scope": "required",
+          "acceptance": "首帧相似度和实际导出帧由人工确认",
+          "test_id": "test_a06_04"
+        },
+        {
+          "id": "A06-05",
+          "scope": "required",
+          "acceptance": "末帧对照输入参考",
+          "test_id": "test_a06_05"
+        },
+        {
+          "id": "A06-06",
+          "scope": "required",
+          "acceptance": "两个参考帧均参与且无异常硬切",
+          "test_id": "test_a06_06"
+        },
+        {
+          "id": "A06-07",
+          "scope": "required",
+          "acceptance": "中间关键帧按时间顺序应用；超限提示",
+          "test_id": "test_a06_07"
+        },
+        {
+          "id": "A06-08",
+          "scope": "required",
+          "acceptance": "图/视频/音频引用按模型能力映射",
+          "test_id": "test_a06_08"
+        },
+        {
+          "id": "A06-09",
+          "scope": "required",
+          "acceptance": "同角色在至少三个镜头面部和服装可辨",
+          "test_id": "test_a06_09"
+        },
+        {
+          "id": "A06-10",
+          "scope": "required",
+          "acceptance": "不同镜头外形及品牌标识人工核对",
+          "test_id": "test_a06_10"
+        },
+        {
+          "id": "A06-11",
+          "scope": "required",
+          "acceptance": "跨镜头关键布景布局保持",
+          "test_id": "test_a06_11"
+        },
+        {
+          "id": "A06-12",
+          "scope": "required",
+          "acceptance": "参考动作迁移且检查非目标变化",
+          "test_id": "test_a06_12"
+        },
+        {
+          "id": "A06-13",
+          "scope": "required",
+          "acceptance": "横竖方输出匹配或明确合法近似尺寸",
+          "test_id": "test_a06_13"
+        },
+        {
+          "id": "A06-14",
+          "scope": "required",
+          "acceptance": "模型限制提前提示；实测时长在允许公差内",
+          "test_id": "test_a06_14"
+        },
+        {
+          "id": "A06-15",
+          "scope": "required",
+          "acceptance": "合法尺寸正确，超硬件能力不直接崩溃",
+          "test_id": "test_a06_15"
+        },
+        {
+          "id": "A06-16",
+          "scope": "required",
+          "acceptance": "导出帧率与输入设置或明确转换一致",
+          "test_id": "test_a06_16"
+        },
+        {
+          "id": "A06-17",
+          "scope": "required",
+          "acceptance": "不同机器执行四个独立镜头；失败不影响其他镜头",
+          "test_id": "test_a06_17"
+        },
+        {
+          "id": "A06-18",
+          "scope": "required",
+          "acceptance": "输出含音轨；对白和动作进行人工同步检查",
+          "test_id": "test_a06_18"
+        },
+        {
+          "id": "A06-21",
+          "scope": "required",
+          "acceptance": "生成配置可序列化及重新提交",
+          "test_id": "test_a06_21"
+        },
+        {
+          "id": "A27-08",
+          "scope": "required",
+          "acceptance": "各卡基准报告含quality、peak、total time、failed attempts；落锁后复跑",
+          "test_id": "test_a27_08"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /projects/{}/shots/{}/takes",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/shots/{shot_id}/takes",
+            "input": "expected_revision,capability,params,idempotency_key",
+            "output": "Job + take_id",
+            "owner": "P16"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P21",
+      "name": "编辑器预览和确定性渲染",
+      "depends_on": [
+        "P12",
+        "P20"
+      ],
+      "features": [
+        {
+          "id": "A11-06",
+          "scope": "required",
+          "acceptance": "预览与导出帧、音频时间轴抽样一致",
+          "test_id": "test_a11_06"
+        },
+        {
+          "id": "A11-11",
+          "scope": "required",
+          "acceptance": "两素材重叠时转场持续时间正确",
+          "test_id": "test_a11_11"
+        },
+        {
+          "id": "A11-12",
+          "scope": "required",
+          "acceptance": "视频时长准确；声音处理显式可选",
+          "test_id": "test_a11_12"
+        },
+        {
+          "id": "A11-13",
+          "scope": "required",
+          "acceptance": "预览和最终输出几何一致",
+          "test_id": "test_a11_13"
+        },
+        {
+          "id": "A11-14",
+          "scope": "required",
+          "acceptance": "覆盖轨可调位置/尺寸并导出",
+          "test_id": "test_a11_14"
+        },
+        {
+          "id": "A11-15",
+          "scope": "required",
+          "acceptance": "至少两个关键帧间参数插值",
+          "test_id": "test_a11_15"
+        },
+        {
+          "id": "A11-16",
+          "scope": "required",
+          "acceptance": "预览和导出视觉效果对照",
+          "test_id": "test_a11_16"
+        },
+        {
+          "id": "A11-18",
+          "scope": "required",
+          "acceptance": "时间线导出 MP4，可解码播放",
+          "test_id": "test_a11_18"
+        },
+        {
+          "id": "A11-20",
+          "scope": "required",
+          "acceptance": "对白分段与时间码检查，偏离可调整",
+          "test_id": "test_a11_20"
+        },
+        {
+          "id": "A25-05",
+          "scope": "required",
+          "acceptance": "VFR样片转CFR时保留时间映射，音画误差≤1输出帧",
+          "test_id": "test_a25_05"
+        },
+        {
+          "id": "A25-06",
+          "scope": "required",
+          "acceptance": "线性/hold/ease结果与金帧一致，图层透明度和混合正确",
+          "test_id": "test_a25_06"
+        },
+        {
+          "id": "A25-07",
+          "scope": "required",
+          "acceptance": "代理与原片ID一致，磁盘代理清除后可重建；导出读取原片",
+          "test_id": "test_a25_07"
+        },
+        {
+          "id": "A29-07",
+          "scope": "required",
+          "acceptance": "1080p代理在基准控制机可连续scrub；测P95 seek，目标≤200ms并记录",
+          "test_id": "test_a29_07"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /projects/{}/renders",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/renders",
+            "input": "timeline_revision,preset,range,idempotency_key",
+            "output": "Job",
+            "owner": "P21"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P14",
+      "name": "图片画布和智能遮罩",
+      "depends_on": [
+        "P13"
+      ],
+      "features": [
+        {
+          "id": "A05-02",
+          "scope": "required",
+          "acceptance": "悬停时显示候选区域且可关闭",
+          "test_id": "test_a05_02"
+        },
+        {
+          "id": "A05-03",
+          "scope": "required",
+          "acceptance": "点击目标生成可修正遮罩",
+          "test_id": "test_a05_03"
+        },
+        {
+          "id": "A05-04",
+          "scope": "required",
+          "acceptance": "拖框得到与图像坐标一致的遮罩",
+          "test_id": "test_a05_04"
+        },
+        {
+          "id": "A05-05",
+          "scope": "required",
+          "acceptance": "缩放平移后画笔坐标仍正确，可擦除",
+          "test_id": "test_a05_05"
+        },
+        {
+          "id": "A05-06",
+          "scope": "required",
+          "acceptance": "多个目标支持选中、取消及导出掩码",
+          "test_id": "test_a05_06"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P26",
+      "name": "本地LLM/VLM与工具注册",
+      "depends_on": [
+        "P07",
+        "P12",
+        "P16"
+      ],
+      "features": [
+        {
+          "id": "A03-15",
+          "scope": "required",
+          "acceptance": "视觉模型输出建议标签，人可纠正",
+          "test_id": "test_a03_15"
+        },
+        {
+          "id": "A14-01",
+          "scope": "required",
+          "acceptance": "中文需求触发明确计划而非直接乱改",
+          "test_id": "test_a14_01"
+        },
+        {
+          "id": "A14-02",
+          "scope": "required",
+          "acceptance": "记住当前项目、先前要求及人工修正",
+          "test_id": "test_a14_02"
+        },
+        {
+          "id": "A14-03",
+          "scope": "required",
+          "acceptance": "返回时间戳/图像引用及不确定项",
+          "test_id": "test_a14_03"
+        },
+        {
+          "id": "A14-05",
+          "scope": "required",
+          "acceptance": "按能力、显存、基准结果和用户偏好路由",
+          "test_id": "test_a14_05"
+        },
+        {
+          "id": "A14-06",
+          "scope": "required",
+          "acceptance": "展示原始与优化版本并支持恢复",
+          "test_id": "test_a14_06"
+        },
+        {
+          "id": "A14-07",
+          "scope": "required",
+          "acceptance": "工具请求可追踪到生成 JobID",
+          "test_id": "test_a14_07"
+        },
+        {
+          "id": "A14-08",
+          "scope": "required",
+          "acceptance": "执行前 diff 和确认/授权模式",
+          "test_id": "test_a14_08"
+        },
+        {
+          "id": "A14-11",
+          "scope": "required",
+          "acceptance": "结构化计划有依赖和目标",
+          "test_id": "test_a14_11"
+        },
+        {
+          "id": "A14-12",
+          "scope": "required",
+          "acceptance": "不同项目之间指令隔离",
+          "test_id": "test_a14_12"
+        },
+        {
+          "id": "A14-13",
+          "scope": "required",
+          "acceptance": "保存和切换会话，媒体与工程不丢",
+          "test_id": "test_a14_13"
+        },
+        {
+          "id": "A14-17",
+          "scope": "required",
+          "acceptance": "不同规划预算有显式差异，非假按钮",
+          "test_id": "test_a14_17"
+        },
+        {
+          "id": "A14-23",
+          "scope": "conditional",
+          "acceptance": "隔离目录、命令白名单、危险操作确认",
+          "test_id": "test_a14_23"
+        },
+        {
+          "id": "A14-24",
+          "scope": "required",
+          "acceptance": "记录请求、工具、变更和错误，敏感数据脱敏",
+          "test_id": "test_a14_24"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /agent/sessions",
+          "contract": {
+            "method": "POST",
+            "path": "/agent/sessions",
+            "input": "project_id,mode,idempotency_key",
+            "output": "Session",
+            "owner": "P26"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P15",
+      "name": "图片编辑/结构/修复",
+      "depends_on": [
+        "P14"
+      ],
+      "features": [
+        {
+          "id": "A05-01",
+          "scope": "required",
+          "acceptance": "输入修改说明生成独立版本，保留原图",
+          "test_id": "test_a05_01"
+        },
+        {
+          "id": "A05-07",
+          "scope": "required",
+          "acceptance": "公开测试图中掩码内变化；外部差异可量测",
+          "test_id": "test_a05_07"
+        },
+        {
+          "id": "A05-08",
+          "scope": "required",
+          "acceptance": "目标位置添加指定对象并检查融合",
+          "test_id": "test_a05_08"
+        },
+        {
+          "id": "A05-09",
+          "scope": "required",
+          "acceptance": "移除目标后视觉检查无明显残影",
+          "test_id": "test_a05_09"
+        },
+        {
+          "id": "A05-10",
+          "scope": "required",
+          "acceptance": "参考对象替换并保留非目标区域",
+          "test_id": "test_a05_10"
+        },
+        {
+          "id": "A05-11",
+          "scope": "required",
+          "acceptance": "输出有 alpha 的 PNG，可在两底色检验边缘",
+          "test_id": "test_a05_11"
+        },
+        {
+          "id": "A05-12",
+          "scope": "required",
+          "acceptance": "保留主体并替换背景",
+          "test_id": "test_a05_12"
+        },
+        {
+          "id": "A05-13",
+          "scope": "required",
+          "acceptance": "有授权参考图，编辑前后人物身份可辨",
+          "test_id": "test_a05_13"
+        },
+        {
+          "id": "A05-14",
+          "scope": "required",
+          "acceptance": "参考姿势生效，身份经对比检查",
+          "test_id": "test_a05_14"
+        },
+        {
+          "id": "A05-15",
+          "scope": "required",
+          "acceptance": "修改表情并检查身份及局部瑕疵",
+          "test_id": "test_a05_15"
+        },
+        {
+          "id": "A05-16",
+          "scope": "required",
+          "acceptance": "指定光向/色调可辨；原图保留",
+          "test_id": "test_a05_16"
+        },
+        {
+          "id": "A05-17",
+          "scope": "required",
+          "acceptance": "风格变化且主体内容仍符合指令",
+          "test_id": "test_a05_17"
+        },
+        {
+          "id": "A05-18",
+          "scope": "required",
+          "acceptance": "按尺寸裁剪并存几何参数",
+          "test_id": "test_a05_18"
+        },
+        {
+          "id": "A05-19",
+          "scope": "required",
+          "acceptance": "扩展到目标比例且交界处无硬边",
+          "test_id": "test_a05_19"
+        },
+        {
+          "id": "A05-20",
+          "scope": "required",
+          "acceptance": "输出像素达到目标，人工检查细节伪影",
+          "test_id": "test_a05_20"
+        },
+        {
+          "id": "A05-21",
+          "scope": "required",
+          "acceptance": "每张有独立进度、结果和失败记录",
+          "test_id": "test_a05_21"
+        },
+        {
+          "id": "A05-22",
+          "scope": "required",
+          "acceptance": "第二次指令以选定版本为基准",
+          "test_id": "test_a05_22"
+        },
+        {
+          "id": "A05-23",
+          "scope": "required",
+          "acceptance": "同屏缩放和滑杆对比",
+          "test_id": "test_a05_23"
+        },
+        {
+          "id": "A05-24",
+          "scope": "required",
+          "acceptance": "不覆盖源文件；可恢复任意已存版本",
+          "test_id": "test_a05_24"
+        },
+        {
+          "id": "A28-04",
+          "scope": "required",
+          "acceptance": "用户选保留区可原像素合成；边缘过渡独立参数且原资产不变",
+          "test_id": "test_a28_04"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P17",
+      "name": "多条件视频/延长/Retake",
+      "depends_on": [
+        "P14",
+        "P16"
+      ],
+      "features": [
+        {
+          "id": "A06-03",
+          "scope": "required",
+          "acceptance": "输入视频及提示词产生新片并保留指定结构",
+          "test_id": "test_a06_03"
+        },
+        {
+          "id": "A06-19",
+          "scope": "required",
+          "acceptance": "原片与续写衔接，重叠帧处理",
+          "test_id": "test_a06_19"
+        },
+        {
+          "id": "A06-20",
+          "scope": "required",
+          "acceptance": "至少三镜头交付；检查连接及身份一致性",
+          "test_id": "test_a06_20"
+        },
+        {
+          "id": "A07-01",
+          "scope": "required",
+          "acceptance": "选择镜头并生成新版本，原片保留",
+          "test_id": "test_a07_01"
+        },
+        {
+          "id": "A07-02",
+          "scope": "required",
+          "acceptance": "区间外的源片不重生成；返回时间范围",
+          "test_id": "test_a07_02"
+        },
+        {
+          "id": "A07-03",
+          "scope": "required",
+          "acceptance": "抽样帧标记目标可人工修正",
+          "test_id": "test_a07_03"
+        },
+        {
+          "id": "A07-04",
+          "scope": "required",
+          "acceptance": "目标在遮挡恢复与跨帧 mask 可检查",
+          "test_id": "test_a07_04"
+        },
+        {
+          "id": "A07-05",
+          "scope": "required",
+          "acceptance": "播放遮罩叠层并可编辑关键帧",
+          "test_id": "test_a07_05"
+        },
+        {
+          "id": "A07-06",
+          "scope": "required",
+          "acceptance": "测试片中新增物体连续且位置符合指令",
+          "test_id": "test_a07_06"
+        },
+        {
+          "id": "A07-07",
+          "scope": "required",
+          "acceptance": "遮罩区去除，其他区域差异对比",
+          "test_id": "test_a07_07"
+        },
+        {
+          "id": "A07-08",
+          "scope": "required",
+          "acceptance": "参考物体贯穿指定区间，避免闪烁",
+          "test_id": "test_a07_08"
+        },
+        {
+          "id": "A07-09",
+          "scope": "required",
+          "acceptance": "主体边缘/遮挡及音轨保持检查",
+          "test_id": "test_a07_09"
+        },
+        {
+          "id": "A07-10",
+          "scope": "required",
+          "acceptance": "授权素材测试，身份变化及动作连贯",
+          "test_id": "test_a07_10"
+        },
+        {
+          "id": "A07-11",
+          "scope": "required",
+          "acceptance": "新衣着跨帧连续，面部保持",
+          "test_id": "test_a07_11"
+        },
+        {
+          "id": "A07-13",
+          "scope": "required",
+          "acceptance": "指定时段及方向改变，其他内容保留",
+          "test_id": "test_a07_13"
+        },
+        {
+          "id": "A07-14",
+          "scope": "required",
+          "acceptance": "雨雪等变化可辨；画面连续性通过人工复核",
+          "test_id": "test_a07_14"
+        },
+        {
+          "id": "A07-15",
+          "scope": "required",
+          "acceptance": "整段风格统一与输入结构符合",
+          "test_id": "test_a07_15"
+        },
+        {
+          "id": "A07-16",
+          "scope": "required",
+          "acceptance": "动态遮罩与目标修改匹配",
+          "test_id": "test_a07_16"
+        },
+        {
+          "id": "A07-18",
+          "scope": "required",
+          "acceptance": "指定上轮版本后再次编辑，仅修改授权范围",
+          "test_id": "test_a07_18"
+        },
+        {
+          "id": "A07-19",
+          "scope": "required",
+          "acceptance": "每片段独立作业，支持部分失败重试",
+          "test_id": "test_a07_19"
+        },
+        {
+          "id": "A07-20",
+          "scope": "required",
+          "acceptance": "同步播放，时间轴与音轨切换",
+          "test_id": "test_a07_20"
+        },
+        {
+          "id": "A07-21",
+          "scope": "required",
+          "acceptance": "指定时间戳的 PNG 与实际帧匹配",
+          "test_id": "test_a07_21"
+        },
+        {
+          "id": "A07-22",
+          "scope": "required",
+          "acceptance": "恢复前一版及其音轨、参数和引用",
+          "test_id": "test_a07_22"
+        },
+        {
+          "id": "A28-05",
+          "scope": "required",
+          "acceptance": "改区外保持原始帧或明确过渡，声音未授权不改",
+          "test_id": "test_a28_05"
+        },
+        {
+          "id": "A28-06",
+          "scope": "required",
+          "acceptance": "目标遮挡后重捕获或允许手工关键帧修正，每帧mask持久",
+          "test_id": "test_a28_06"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P19",
+      "name": "角色、场景、道具一致性",
+      "depends_on": [
+        "P11",
+        "P13",
+        "P16",
+        "P26"
+      ],
+      "features": [
+        {
+          "id": "A03-12",
+          "scope": "required",
+          "acceptance": "头像、角度、衣着、声音、授权备注归档",
+          "test_id": "test_a03_12"
+        },
+        {
+          "id": "A03-13",
+          "scope": "required",
+          "acceptance": "道具 ID 和多角度图进入镜头引用",
+          "test_id": "test_a03_13"
+        },
+        {
+          "id": "A03-14",
+          "scope": "required",
+          "acceptance": "同地不同角度/光线版本可引用",
+          "test_id": "test_a03_14"
+        },
+        {
+          "id": "A09-01",
+          "scope": "required",
+          "acceptance": "角色卡可生成、保存并复用",
+          "test_id": "test_a09_01"
+        },
+        {
+          "id": "A09-02",
+          "scope": "required",
+          "acceptance": "正侧背等角度具有相符身份",
+          "test_id": "test_a09_02"
+        },
+        {
+          "id": "A09-03",
+          "scope": "required",
+          "acceptance": "测试同人物10镜头人工盲评，记录失败率",
+          "test_id": "test_a09_03"
+        },
+        {
+          "id": "A09-04",
+          "scope": "required",
+          "acceptance": "多角度比例、体态和主要特征检查",
+          "test_id": "test_a09_04"
+        },
+        {
+          "id": "A09-05",
+          "scope": "required",
+          "acceptance": "场景指定服装版本，换装明确",
+          "test_id": "test_a09_05"
+        },
+        {
+          "id": "A09-07",
+          "scope": "required",
+          "acceptance": "两人身份、对白归属、位置不混淆",
+          "test_id": "test_a09_07"
+        },
+        {
+          "id": "A09-08",
+          "scope": "required",
+          "acceptance": "姿势、位置、服装、道具状态可追溯",
+          "test_id": "test_a09_08"
+        },
+        {
+          "id": "A09-09",
+          "scope": "required",
+          "acceptance": "相同道具 ID 与版本在三镜头保持",
+          "test_id": "test_a09_09"
+        },
+        {
+          "id": "A09-10",
+          "scope": "required",
+          "acceptance": "地图/布景基准存储并复用",
+          "test_id": "test_a09_10"
+        },
+        {
+          "id": "A09-11",
+          "scope": "required",
+          "acceptance": "明确本人/授权素材，样片可审查",
+          "test_id": "test_a09_11"
+        },
+        {
+          "id": "A09-12",
+          "scope": "required",
+          "acceptance": "保存训练清单/检查点，失败可清理",
+          "test_id": "test_a09_12"
+        },
+        {
+          "id": "A09-13",
+          "scope": "required",
+          "acceptance": "可配置阈值、标记错误，人工复核误报",
+          "test_id": "test_a09_13"
+        },
+        {
+          "id": "A28-01",
+          "scope": "required",
+          "acceptance": "每镜头服装/发型/道具/受伤状态可追溯，矛盾标记与修订",
+          "test_id": "test_a28_01"
+        },
+        {
+          "id": "A28-02",
+          "scope": "required",
+          "acceptance": "权重仅在真实支持时显示，角色/场景基准差异可比",
+          "test_id": "test_a28_02"
+        },
+        {
+          "id": "A28-03",
+          "scope": "required",
+          "acceptance": "参考资产授权、样本/训练参数和checkpoint hash，失败安全恢复",
+          "test_id": "test_a28_03"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /projects/{}/shots/{}/select",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/shots/{shot_id}/select",
+            "input": "expected_revision,take_id,idempotency_key",
+            "output": "Revision",
+            "owner": "P19"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P29",
+      "name": "第三方订阅与可选外部素材",
+      "depends_on": [
+        "P04",
+        "P11",
+        "P26"
+      ],
+      "features": [
+        {
+          "id": "A14-21",
+          "scope": "conditional",
+          "acceptance": "默认关闭；来源可追溯且无强制联网",
+          "test_id": "test_a14_21"
+        },
+        {
+          "id": "A14-22",
+          "scope": "conditional",
+          "acceptance": "可导入授权资料，地理引用非必需",
+          "test_id": "test_a14_22"
+        },
+        {
+          "id": "A23-01",
+          "scope": "required",
+          "acceptance": "断开公网后完整60秒生产仍可执行",
+          "test_id": "test_a23_01"
+        },
+        {
+          "id": "A23-02",
+          "scope": "conditional",
+          "acceptance": "有官方授权客户端/CLI时选择接入；否则走手动网页交接",
+          "test_id": "test_a23_02"
+        },
+        {
+          "id": "A23-03",
+          "scope": "conditional",
+          "acceptance": "用户通过订阅网页生成并合法导出，再导入本地工程",
+          "test_id": "test_a23_03"
+        },
+        {
+          "id": "A23-04",
+          "scope": "required",
+          "acceptance": "没有Key、会员过期或外网断连时核心流水线成功",
+          "test_id": "test_a23_04"
+        },
+        {
+          "id": "A23-05",
+          "scope": "conditional",
+          "acceptance": "上传素材前明确外部服务及输入；拒绝则保持本地",
+          "test_id": "test_a23_05"
+        },
+        {
+          "id": "A23-06",
+          "scope": "conditional",
+          "acceptance": "仅启用服务官方支持的运行方式，不模拟私有接口/绕过计费",
+          "test_id": "test_a23_06"
+        },
+        {
+          "id": "A23-07",
+          "scope": "required",
+          "acceptance": "外部任务失败后转本地候选或用户确认，不自动花钱",
+          "test_id": "test_a23_07"
+        },
+        {
+          "id": "A23-09",
+          "scope": "required",
+          "acceptance": "导入素材标注提供商、来源、时间和人工审批",
+          "test_id": "test_a23_09"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /providers/import",
+          "contract": {
+            "method": "POST",
+            "path": "/providers/import",
+            "input": "provider_name,local_asset_ids,source_url?,consent,idempotency_key",
+            "output": "Asset refs",
+            "owner": "P29"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P18",
+      "name": "运镜/运动迁移/3D预演",
+      "depends_on": [
+        "P16",
+        "P17",
+        "P26"
+      ],
+      "features": [
+        {
+          "id": "A07-12",
+          "scope": "required",
+          "acceptance": "参考动作对应并检查抖动",
+          "test_id": "test_a07_12"
+        },
+        {
+          "id": "A08-01",
+          "scope": "required",
+          "acceptance": "预览相机位置并传入模型支持的控制信号",
+          "test_id": "test_a08_01"
+        },
+        {
+          "id": "A08-02",
+          "scope": "required",
+          "acceptance": "俯仰/旋转变化可视化并生成测试片",
+          "test_id": "test_a08_02"
+        },
+        {
+          "id": "A08-03",
+          "scope": "required",
+          "acceptance": "推近与拉远产生方向正确的运动",
+          "test_id": "test_a08_03"
+        },
+        {
+          "id": "A08-04",
+          "scope": "required",
+          "acceptance": "左右摇镜方向可辨",
+          "test_id": "test_a08_04"
+        },
+        {
+          "id": "A08-05",
+          "scope": "required",
+          "acceptance": "上下摇镜方向可辨",
+          "test_id": "test_a08_05"
+        },
+        {
+          "id": "A08-06",
+          "scope": "required",
+          "acceptance": "主体与背景产生相符的视差",
+          "test_id": "test_a08_06"
+        },
+        {
+          "id": "A08-07",
+          "scope": "required",
+          "acceptance": "相机高度移动效果经评审",
+          "test_id": "test_a08_07"
+        },
+        {
+          "id": "A08-08",
+          "scope": "required",
+          "acceptance": "参考目标环绕且主体大体一致",
+          "test_id": "test_a08_08"
+        },
+        {
+          "id": "A08-09",
+          "scope": "required",
+          "acceptance": "目标被保持在指定构图区",
+          "test_id": "test_a08_09"
+        },
+        {
+          "id": "A08-10",
+          "scope": "required",
+          "acceptance": "宽角与长焦视觉不同，不宣称精确物理焦距",
+          "test_id": "test_a08_10"
+        },
+        {
+          "id": "A08-11",
+          "scope": "required",
+          "acceptance": "焦点与前后景虚化符合创作意图",
+          "test_id": "test_a08_11"
+        },
+        {
+          "id": "A08-12",
+          "scope": "required",
+          "acceptance": "远中近特写预设产出可辨样片",
+          "test_id": "test_a08_12"
+        },
+        {
+          "id": "A08-13",
+          "scope": "required",
+          "acceptance": "视点和动作符合指令",
+          "test_id": "test_a08_13"
+        },
+        {
+          "id": "A08-14",
+          "scope": "required",
+          "acceptance": "轨迹编辑及预览，模型不支持时回退",
+          "test_id": "test_a08_14"
+        },
+        {
+          "id": "A08-15",
+          "scope": "required",
+          "acceptance": "布景、灯光、相机动画预览导出",
+          "test_id": "test_a08_15"
+        },
+        {
+          "id": "A08-16",
+          "scope": "required",
+          "acceptance": "预设动图/示意，选择后参数实际传入",
+          "test_id": "test_a08_16"
+        },
+        {
+          "id": "A25-18",
+          "scope": "required",
+          "acceptance": "镜头运动/焦点/景深元数据可编辑；预演与生成能力标记不同",
+          "test_id": "test_a25_18"
+        },
+        {
+          "id": "A27-09",
+          "scope": "required",
+          "acceptance": "不能达到目标时明确等待、改参数预览或失败；不默认偷偷换低质量",
+          "test_id": "test_a27_09"
+        },
+        {
+          "id": "A28-07",
+          "scope": "required",
+          "acceptance": "姿势、深度、线稿、相机信号资产独立存档并验证长度",
+          "test_id": "test_a28_07"
+        },
+        {
+          "id": "A28-08",
+          "scope": "required",
+          "acceptance": "对照预演相机路径和生成影像，近似与精确分开标识",
+          "test_id": "test_a28_08"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P22",
+      "name": "语音、口型与对白",
+      "depends_on": [
+        "P19",
+        "P21"
+      ],
+      "features": [
+        {
+          "id": "A09-06",
+          "scope": "required",
+          "acceptance": "同角色跨句音色经授权参考评审",
+          "test_id": "test_a09_06"
+        },
+        {
+          "id": "A12-01",
+          "scope": "required",
+          "acceptance": "文字输入生成可播放 WAV，保留文本",
+          "test_id": "test_a12_01"
+        },
+        {
+          "id": "A12-02",
+          "scope": "required",
+          "acceptance": "中英文样本清晰度人工复核",
+          "test_id": "test_a12_02"
+        },
+        {
+          "id": "A12-03",
+          "scope": "required",
+          "acceptance": "各角色 voiceID 与句子对应",
+          "test_id": "test_a12_03"
+        },
+        {
+          "id": "A12-04",
+          "scope": "required",
+          "acceptance": "支持模型提供可辨语气变化",
+          "test_id": "test_a12_04"
+        },
+        {
+          "id": "A12-05",
+          "scope": "required",
+          "acceptance": "授权记录绑定声音；样本身份核对",
+          "test_id": "test_a12_05"
+        },
+        {
+          "id": "A12-06",
+          "scope": "required",
+          "acceptance": "指定对白与嘴型时间偏差记录",
+          "test_id": "test_a12_06"
+        },
+        {
+          "id": "A12-12",
+          "scope": "required",
+          "acceptance": "输入脚本生成独立旁白轨",
+          "test_id": "test_a12_12"
+        },
+        {
+          "id": "A12-13",
+          "scope": "required",
+          "acceptance": "段落与镜头起止对应，溢出提示",
+          "test_id": "test_a12_13"
+        },
+        {
+          "id": "A12-19",
+          "scope": "required",
+          "acceptance": "中英文测试对白对照文字、时间戳",
+          "test_id": "test_a12_19"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "X02",
+      "name": "单订阅智能中枢",
+      "depends_on": [
+        "P26",
+        "P29",
+        "X00",
+        "X01"
+      ],
+      "features": [
+        {
+          "id": "X02-01",
+          "scope": "required",
+          "acceptance": "最多一个激活订阅账户/提供方，切换时停止旧新单、排空或显式取消；可无订阅",
+          "test_id": "test_x02_01"
+        },
+        {
+          "id": "X02-02",
+          "scope": "required",
+          "acceptance": "按账号和接口实际授权探测文本、图像、视频、音频、联网、结构化输出、工具；记录有效期",
+          "test_id": "test_x02_02"
+        },
+        {
+          "id": "X02-03",
+          "scope": "required",
+          "acceptance": "仅官方获准订阅接入；不持有额外付费API key、不抓 cookie、不代理未授权OAuth；断开吊销",
+          "test_id": "test_x02_03"
+        },
+        {
+          "id": "X02-04",
+          "scope": "required",
+          "acceptance": "无合法程序入口则导出可复制提示、时间码媒体包、JSON schema；导入校验、续跑、出处可追踪",
+          "test_id": "test_x02_04"
+        },
+        {
+          "id": "X02-05",
+          "scope": "required",
+          "acceptance": "外部负责高阶分析、创意、跨市场、剧本、导演；辅助机负责合格的重复/轻量处理；不占主力",
+          "test_id": "test_x02_05"
+        },
+        {
+          "id": "X02-06",
+          "scope": "required",
+          "acceptance": "集中同一作品上下文，增量摘要；预算、429、额度耗尽、取消、超时真实状态，不自动换付费渠道",
+          "test_id": "test_x02_06"
+        },
+        {
+          "id": "X02-07",
+          "scope": "required",
+          "acceptance": "同一个订阅可二次批判/分支，能力实测；非独立模型证据，不强制多账号；确定性校验独立",
+          "test_id": "test_x02_07"
+        },
+        {
+          "id": "X02-08",
+          "scope": "required",
+          "acceptance": "项目级同意与素材选择；文本和关键帧优先，仅必要视频上传；令牌保存在系统凭据库",
+          "test_id": "test_x02_08"
+        },
+        {
+          "id": "X02-09",
+          "scope": "required",
+          "acceptance": "按功能显示可用性，不把低质量小模型假装高阶替代；保留人工和局部离线路径",
+          "test_id": "test_x02_09"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /v3/providers",
+          "contract": {
+            "owner": "X02",
+            "method": "GET",
+            "path": "/v3/providers",
+            "input": "none",
+            "output": "active_provider_or_null, eligibility, capabilities, quota_observed, modes",
+            "errors": "503",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/providers/connect",
+          "contract": {
+            "owner": "X02",
+            "method": "POST",
+            "path": "/v3/providers/connect",
+            "input": "provider_id, official_flow_id, consent_scope",
+            "output": "connection_id, pending_or_ready, expires_at",
+            "errors": "403,409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/providers/switch",
+          "contract": {
+            "owner": "X02",
+            "method": "POST",
+            "path": "/v3/providers/switch",
+            "input": "target_provider_or_null, drain_or_cancel, expected_revision",
+            "output": "switch_state, pending_jobs, active_provider",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/providers/disconnect",
+          "contract": {
+            "owner": "X02",
+            "method": "POST",
+            "path": "/v3/providers/disconnect",
+            "input": "connection_id, drain_or_cancel",
+            "output": "state, revocation_status",
+            "errors": "409",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cognition/tasks",
+          "contract": {
+            "owner": "X02",
+            "method": "POST",
+            "path": "/v3/cognition/tasks",
+            "input": "project_id, role, input_asset_ids, context_version, schema_id, consent_id, deadline",
+            "output": "task_id, state, route_reason, handoff_id?",
+            "errors": "403,409,422,429",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "GET /v3/cognition/tasks/{}",
+          "contract": {
+            "owner": "X02",
+            "method": "GET",
+            "path": "/v3/cognition/tasks/{task_id}",
+            "input": "none",
+            "output": "state, route, receipts, quota, validated_result_id?, reason",
+            "errors": "404",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/cognition/tasks/{}/handoff",
+          "contract": {
+            "owner": "X02",
+            "method": "POST",
+            "path": "/v3/cognition/tasks/{task_id}/handoff",
+            "input": "action=export_or_import, artifact_id?, expected_schema",
+            "output": "handoff_bundle_id_or_validated_result, errors",
+            "errors": "403,409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P23",
+      "name": "配乐、环境音和音频后期",
+      "depends_on": [
+        "P21",
+        "P22"
+      ],
+      "features": [
+        {
+          "id": "A12-07",
+          "scope": "required",
+          "acceptance": "视频条件生成含预期风/街道等音",
+          "test_id": "test_a12_07"
+        },
+        {
+          "id": "A12-08",
+          "scope": "required",
+          "acceptance": "关键动作音效与时刻对齐",
+          "test_id": "test_a12_08"
+        },
+        {
+          "id": "A12-09",
+          "scope": "required",
+          "acceptance": "生成指定类型音效并可预览",
+          "test_id": "test_a12_09"
+        },
+        {
+          "id": "A12-10",
+          "scope": "required",
+          "acceptance": "本地模型生成规定时长，用户试听",
+          "test_id": "test_a12_10"
+        },
+        {
+          "id": "A12-11",
+          "scope": "required",
+          "acceptance": "节拍标记和切点可编辑、可复查",
+          "test_id": "test_a12_11"
+        },
+        {
+          "id": "A12-14",
+          "scope": "required",
+          "acceptance": "波形对齐音频播放头及区间",
+          "test_id": "test_a12_14"
+        },
+        {
+          "id": "A12-15",
+          "scope": "required",
+          "acceptance": "采样率自动统一，边界无异常爆音",
+          "test_id": "test_a12_15"
+        },
+        {
+          "id": "A12-16",
+          "scope": "required",
+          "acceptance": "目标增益和淡化包络导出有效",
+          "test_id": "test_a12_16"
+        },
+        {
+          "id": "A12-17",
+          "scope": "required",
+          "acceptance": "输出多 stem 并可独立试听",
+          "test_id": "test_a12_17"
+        },
+        {
+          "id": "A12-18",
+          "scope": "required",
+          "acceptance": "同一音源处理前后信噪及音质对比",
+          "test_id": "test_a12_18"
+        },
+        {
+          "id": "A12-21",
+          "scope": "required",
+          "acceptance": "三个独立音轨合成，峰值无削波",
+          "test_id": "test_a12_21"
+        },
+        {
+          "id": "A25-12",
+          "scope": "required",
+          "acceptance": "预设-14 LUFS/-1 dBTP或用户可调，结果≤目标±1 LUFS、峰值不超预设",
+          "test_id": "test_a25_12"
+        },
+        {
+          "id": "A25-13",
+          "scope": "required",
+          "acceptance": "对白时音乐按包络衰减，字幕位置不变，导出无削波",
+          "test_id": "test_a25_13"
+        },
+        {
+          "id": "A25-14",
+          "scope": "required",
+          "acceptance": "常用滤镜预设真实生效，48kHz stereo导出与音轨预览一致",
+          "test_id": "test_a25_14"
+        },
+        {
+          "id": "A25-15",
+          "scope": "required",
+          "acceptance": "60秒多轨声画起止误差≤1输出帧，5分钟漂移不超过1帧",
+          "test_id": "test_a25_15"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P24",
+      "name": "字幕、动图与品牌图层",
+      "depends_on": [
+        "P21",
+        "P22"
+      ],
+      "features": [
+        {
+          "id": "A07-17",
+          "scope": "required",
+          "acceptance": "图层文字可精确替换；烧录文字先分离/修复并提示限制",
+          "test_id": "test_a07_17"
+        },
+        {
+          "id": "A12-20",
+          "scope": "required",
+          "acceptance": "导出 SRT/字幕轨，支持手动修正",
+          "test_id": "test_a12_20"
+        },
+        {
+          "id": "A13-01",
+          "scope": "required",
+          "acceptance": "SVG/PNG 以原始资源导入",
+          "test_id": "test_a13_01"
+        },
+        {
+          "id": "A13-02",
+          "scope": "required",
+          "acceptance": "渲染像素与源版式保持，不重新生成商标",
+          "test_id": "test_a13_02"
+        },
+        {
+          "id": "A13-03",
+          "scope": "required",
+          "acceptance": "关键帧可控，首尾及透明背景检查",
+          "test_id": "test_a13_03"
+        },
+        {
+          "id": "A13-04",
+          "scope": "required",
+          "acceptance": "实际字体/字号/字符正确，可编辑",
+          "test_id": "test_a13_04"
+        },
+        {
+          "id": "A13-05",
+          "scope": "required",
+          "acceptance": "文字及版式可保存再修改",
+          "test_id": "test_a13_05"
+        },
+        {
+          "id": "A13-06",
+          "scope": "required",
+          "acceptance": "选择本机字体，中英文排版无缺字",
+          "test_id": "test_a13_06"
+        },
+        {
+          "id": "A13-07",
+          "scope": "required",
+          "acceptance": "输入数值与图中标签一致",
+          "test_id": "test_a13_07"
+        },
+        {
+          "id": "A13-08",
+          "scope": "required",
+          "acceptance": "形状连接与动画时间可编辑",
+          "test_id": "test_a13_08"
+        },
+        {
+          "id": "A13-09",
+          "scope": "required",
+          "acceptance": "参考商品素材与叠层可控",
+          "test_id": "test_a13_09"
+        },
+        {
+          "id": "A13-10",
+          "scope": "required",
+          "acceptance": "创建并共享色板，导出保持色值",
+          "test_id": "test_a13_10"
+        },
+        {
+          "id": "A13-11",
+          "scope": "required",
+          "acceptance": "模板变量替换后可重复导出",
+          "test_id": "test_a13_11"
+        },
+        {
+          "id": "A13-12",
+          "scope": "required",
+          "acceptance": "版本固定、项目引用可追踪",
+          "test_id": "test_a13_12"
+        },
+        {
+          "id": "A25-16",
+          "scope": "required",
+          "acceptance": "SRT/VTT、烧录双模式；中文无乱码，时间边界一致",
+          "test_id": "test_a25_16"
+        },
+        {
+          "id": "A25-17",
+          "scope": "required",
+          "acceptance": "可嵌入/本地字体引用，缺字或字体缺失明确报错；多语言排版不裁切",
+          "test_id": "test_a25_17"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P27",
+      "name": "剧本、分镜、导演工作台",
+      "depends_on": [
+        "P19",
+        "P20",
+        "P26",
+        "X02"
+      ],
+      "features": [
+        {
+          "id": "A10-01",
+          "scope": "required",
+          "acceptance": "输出多个可编辑创意，用户可选择",
+          "test_id": "test_a10_01"
+        },
+        {
+          "id": "A10-02",
+          "scope": "required",
+          "acceptance": "根据题材、时长、语言输出结构化剧本",
+          "test_id": "test_a10_02"
+        },
+        {
+          "id": "A10-03",
+          "scope": "required",
+          "acceptance": "段落和镜头关联编辑保存",
+          "test_id": "test_a10_03"
+        },
+        {
+          "id": "A10-04",
+          "scope": "required",
+          "acceptance": "场景含出处/地点/人物及稳定 ID",
+          "test_id": "test_a10_04"
+        },
+        {
+          "id": "A10-05",
+          "scope": "required",
+          "acceptance": "镜头数、景别、时长及顺序可调整",
+          "test_id": "test_a10_05"
+        },
+        {
+          "id": "A10-06",
+          "scope": "required",
+          "acceptance": "每个镜头有可编辑参考画面/描述",
+          "test_id": "test_a10_06"
+        },
+        {
+          "id": "A10-07",
+          "scope": "required",
+          "acceptance": "卡片管理并可一键生成预览",
+          "test_id": "test_a10_07"
+        },
+        {
+          "id": "A10-08",
+          "scope": "required",
+          "acceptance": "改变顺序同步到时间线但保留素材 ID",
+          "test_id": "test_a10_08"
+        },
+        {
+          "id": "A10-09",
+          "scope": "required",
+          "acceptance": "单镜头结构化描述、角色、运镜字段保存",
+          "test_id": "test_a10_09"
+        },
+        {
+          "id": "A10-10",
+          "scope": "required",
+          "acceptance": "总时长显示；对白时长冲突提示",
+          "test_id": "test_a10_10"
+        },
+        {
+          "id": "A10-11",
+          "scope": "required",
+          "acceptance": "对白归属、音色及语言可编辑",
+          "test_id": "test_a10_11"
+        },
+        {
+          "id": "A10-12",
+          "scope": "required",
+          "acceptance": "选场景/人物自动引用对应版本",
+          "test_id": "test_a10_12"
+        },
+        {
+          "id": "A10-13",
+          "scope": "required",
+          "acceptance": "结构化镜头映射模型特定提示词",
+          "test_id": "test_a10_13"
+        },
+        {
+          "id": "A10-14",
+          "scope": "required",
+          "acceptance": "其余镜头哈希不变",
+          "test_id": "test_a10_14"
+        },
+        {
+          "id": "A10-15",
+          "scope": "required",
+          "acceptance": "选中卡片定位时间线对应片段",
+          "test_id": "test_a10_15"
+        },
+        {
+          "id": "A10-16",
+          "scope": "required",
+          "acceptance": "风格资产与项目指令绑定",
+          "test_id": "test_a10_16"
+        },
+        {
+          "id": "A28-09",
+          "scope": "required",
+          "acceptance": "所有镜头/转场音轨时间求和等于目标容差1帧，分镜可局部调整",
+          "test_id": "test_a28_09"
+        },
+        {
+          "id": "A28-10",
+          "scope": "required",
+          "acceptance": "shot IDs、镜头语言、连续性、风格规则版本被每个生成引用",
+          "test_id": "test_a28_10"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "GET /projects/{}/shots",
+          "contract": {
+            "method": "GET",
+            "path": "/projects/{project_id}/shots",
+            "input": "revision_id",
+            "output": "Shot[]",
+            "owner": "P27"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P25",
+      "name": "视频增强、色彩、交付",
+      "depends_on": [
+        "P21",
+        "P23",
+        "P24"
+      ],
+      "features": [
+        {
+          "id": "A16-01",
+          "scope": "required",
+          "acceptance": "将测试片放大并人工评审伪影",
+          "test_id": "test_a16_01"
+        },
+        {
+          "id": "A16-02",
+          "scope": "required",
+          "acceptance": "ffprobe 验证实际1080p尺寸",
+          "test_id": "test_a16_02"
+        },
+        {
+          "id": "A16-03",
+          "scope": "required",
+          "acceptance": "支持原始生成或放大，明确标示 4K 来源",
+          "test_id": "test_a16_03"
+        },
+        {
+          "id": "A16-04",
+          "scope": "required",
+          "acceptance": "帧率提升并检查重影和节奏",
+          "test_id": "test_a16_04"
+        },
+        {
+          "id": "A16-05",
+          "scope": "required",
+          "acceptance": "对同源测试片审查前后差异",
+          "test_id": "test_a16_05"
+        },
+        {
+          "id": "A16-06",
+          "scope": "required",
+          "acceptance": "对震动片稳定处理，裁边可预览",
+          "test_id": "test_a16_06"
+        },
+        {
+          "id": "A16-07",
+          "scope": "required",
+          "acceptance": "色彩配置正确，避免输出异常色域",
+          "test_id": "test_a16_07"
+        },
+        {
+          "id": "A16-08",
+          "scope": "required",
+          "acceptance": "16:9/9:16/1:1导出有效",
+          "test_id": "test_a16_08"
+        },
+        {
+          "id": "A16-09",
+          "scope": "required",
+          "acceptance": "主体保留、人工调整裁切",
+          "test_id": "test_a16_09"
+        },
+        {
+          "id": "A16-10",
+          "scope": "required",
+          "acceptance": "可选编码参数并校验解码文件",
+          "test_id": "test_a16_10"
+        },
+        {
+          "id": "A16-11",
+          "scope": "required",
+          "acceptance": "分别导出、实际解码验证容器",
+          "test_id": "test_a16_11"
+        },
+        {
+          "id": "A16-12",
+          "scope": "required",
+          "acceptance": "PNG/WAV 等文件正确",
+          "test_id": "test_a16_12"
+        },
+        {
+          "id": "A16-13",
+          "scope": "required",
+          "acceptance": "SRT/VTT编码及时间正确",
+          "test_id": "test_a16_13"
+        },
+        {
+          "id": "A16-14",
+          "scope": "required",
+          "acceptance": "多项目/比例独立状态和失败重试",
+          "test_id": "test_a16_14"
+        },
+        {
+          "id": "A16-15",
+          "scope": "required",
+          "acceptance": "通过 FFmpeg NVENC 实测速度画质；软件回退",
+          "test_id": "test_a16_15"
+        },
+        {
+          "id": "A25-08",
+          "scope": "required",
+          "acceptance": "Rec.709 SDR测试条正确；HDR只有真实链路支持才暴露",
+          "test_id": "test_a25_08"
+        },
+        {
+          "id": "A25-09",
+          "scope": "required",
+          "acceptance": "导入.cube等已支持LUT，预览和导出测试色块一致；不宣称所有DCTL可运行",
+          "test_id": "test_a25_09"
+        },
+        {
+          "id": "A25-10",
+          "scope": "required",
+          "acceptance": "导出带alpha的兼容格式并ffprobe/合成验证；不支持的codec明确禁用",
+          "test_id": "test_a25_10"
+        },
+        {
+          "id": "A25-11",
+          "scope": "required",
+          "acceptance": "按项目、版本、画幅预设导出；不覆盖已交付文件",
+          "test_id": "test_a25_11"
+        },
+        {
+          "id": "A28-13",
+          "scope": "required",
+          "acceptance": "目标画幅构图、字幕人物在安全区；预览与最终导出一致",
+          "test_id": "test_a28_13"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /projects/{}/exports",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/exports",
+            "input": "timeline_revision,format,preset,idempotency_key",
+            "output": "Job",
+            "owner": "P25"
+          }
+        }
+      ]
+    },
+    {
+      "id": "X03",
+      "name": "爆款雷达与跨市场数据层",
+      "depends_on": [
+        "P03",
+        "P11",
+        "P27",
+        "X00",
+        "X02"
+      ],
+      "features": [
+        {
+          "id": "X03-01",
+          "scope": "required",
+          "acceptance": "平台官方网页/导出/用户授权文件、可选免费官方数据接口；记录获取方式、查询和时间",
+          "test_id": "test_x03_01"
+        },
+        {
+          "id": "X03-02",
+          "scope": "required",
+          "acceptance": "TikTok/抖音、YouTube、Instagram、B站、小红书、快手分别记录可用数据和限制，不承诺所有自动抓取",
+          "test_id": "test_x03_02"
+        },
+        {
+          "id": "X03-03",
+          "scope": "required",
+          "acceptance": "来源、创作者地、实际受众、目标地、口播/字幕语言独立字段；未知不猜测",
+          "test_id": "test_x03_03"
+        },
+        {
+          "id": "X03-04",
+          "scope": "required",
+          "acceptance": "时间戳、平台、发布时间、播放点赞评论分享收藏等可见值；缺失null；分同龄同类cohort排名",
+          "test_id": "test_x03_04"
+        },
+        {
+          "id": "X03-05",
+          "scope": "required",
+          "acceptance": "按市场/语言/平台/时间/样本量筛选，主题、风格、结构、热度和增长分布，展示覆盖率及偏差",
+          "test_id": "test_x03_05"
+        },
+        {
+          "id": "X03-06",
+          "scope": "required",
+          "acceptance": "阈值、去重、排除项、人工确认、每日快照；弱样本不产出强断言",
+          "test_id": "test_x03_06"
+        },
+        {
+          "id": "X03-07",
+          "scope": "required",
+          "acceptance": "结合事实样本、用户目标、数据新鲜度和AI推断分开显示；支持跨国对照及来源跳转",
+          "test_id": "test_x03_07"
+        },
+        {
+          "id": "X03-08",
+          "scope": "required",
+          "acceptance": "只下载有权限媒体；无权限记录链接和公开指标，允许用户自行导入；溯源不可变",
+          "test_id": "test_x03_08"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /v3/trends/imports",
+          "contract": {
+            "owner": "X03",
+            "method": "POST",
+            "path": "/v3/trends/imports",
+            "input": "source_id, import_asset_or_authorized_query, market, time_range",
+            "output": "import_id, status, counts, coverage, errors",
+            "errors": "403,422,429",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "GET /v3/trends/candidates",
+          "contract": {
+            "owner": "X03",
+            "method": "GET",
+            "path": "/v3/trends/candidates",
+            "input": "platform, market, language, cohort, date_range, sort, cursor",
+            "output": "items, metrics, provenance, sample_count, missingness, next_cursor",
+            "errors": "422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/trends/snapshots",
+          "contract": {
+            "owner": "X03",
+            "method": "POST",
+            "path": "/v3/trends/snapshots",
+            "input": "candidate_id, observed_at, metrics, source_receipt",
+            "output": "snapshot_id, quality_flags",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "GET /v3/trends/cohorts",
+          "contract": {
+            "owner": "X03",
+            "method": "GET",
+            "path": "/v3/trends/cohorts",
+            "input": "filters, binning, metric",
+            "output": "ranked_groups, denominator, confidence, data_as_of",
+            "errors": "422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "GET /v3/trends/imports/{}",
+          "contract": {
+            "method": "GET",
+            "path": "/v3/trends/imports/{id}",
+            "owner": "X03",
+            "contract": "import status; accepted/rejected rows; provenance",
+            "errors": "404"
+          }
+        },
+        {
+          "id": "POST /v3/trends/imports/{}/commit",
+          "contract": {
+            "method": "POST",
+            "path": "/v3/trends/imports/{id}/commit",
+            "owner": "X03",
+            "contract": "approved mapping revision; idempotency; invalid lines reported",
+            "errors": "409,422"
+          }
+        },
+        {
+          "id": "POST /v3/trends/candidates/{}/disposition",
+          "contract": {
+            "method": "POST",
+            "path": "/v3/trends/candidates/{id}/disposition",
+            "owner": "X03",
+            "contract": "save/exclude/merge; revision; provenance retained",
+            "errors": "409,422"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P28",
+      "name": "AI辅助交互与自然语言编辑",
+      "depends_on": [
+        "P15",
+        "P17",
+        "P18",
+        "P25",
+        "P26",
+        "P27"
+      ],
+      "features": [
+        {
+          "id": "A14-04",
+          "scope": "required",
+          "acceptance": "@引用解析到具体资产和版本",
+          "test_id": "test_a14_04"
+        },
+        {
+          "id": "A14-09",
+          "scope": "required",
+          "acceptance": "分类改名结果可撤销；不直接删除源文件",
+          "test_id": "test_a14_09"
+        },
+        {
+          "id": "A14-10",
+          "scope": "required",
+          "acceptance": "一次请求创建多项独立作业",
+          "test_id": "test_a14_10"
+        },
+        {
+          "id": "A14-15",
+          "scope": "required",
+          "acceptance": "可见预计资源、动作预览；无需逐次确认模式可配置",
+          "test_id": "test_a14_15"
+        },
+        {
+          "id": "A14-18",
+          "scope": "required",
+          "acceptance": "只改选定镜头/文字，展示影响范围",
+          "test_id": "test_a14_18"
+        },
+        {
+          "id": "A29-08",
+          "scope": "required",
+          "acceptance": "AI拟改镜头/图层/范围/预计任务；取消不改项目，确认后可undo",
+          "test_id": "test_a29_08"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /agent/sessions/{}/messages",
+          "contract": {
+            "method": "POST",
+            "path": "/agent/sessions/{session_id}/messages",
+            "input": "text,asset_ids,idempotency_key",
+            "output": "Message + PlanProposals",
+            "owner": "P28"
+          }
+        },
+        {
+          "id": "POST /agent/plans/{}/preview",
+          "contract": {
+            "method": "POST",
+            "path": "/agent/plans/{plan_id}/preview",
+            "input": "expected_revision",
+            "output": "Diff + estimates",
+            "owner": "P28"
+          }
+        },
+        {
+          "id": "POST /agent/plans/{}/apply",
+          "contract": {
+            "method": "POST",
+            "path": "/agent/plans/{plan_id}/apply",
+            "input": "expected_revision,approval_id,idempotency_key",
+            "output": "Revision or WorkflowRun",
+            "owner": "P28"
+          }
+        }
+      ]
+    },
+    {
+      "id": "X04",
+      "name": "参考视频逆向分析与可编辑配方",
+      "depends_on": [
+        "P20",
+        "P22",
+        "P23",
+        "P24",
+        "X01",
+        "X02",
+        "X03"
+      ],
+      "features": [
+        {
+          "id": "X04-01",
+          "scope": "required",
+          "acceptance": "原始资产SHA256、源PTS/VFR映射、转码代理；源片保留且不重导入",
+          "test_id": "test_x04_01"
+        },
+        {
+          "id": "X04-02",
+          "scope": "required",
+          "acceptance": "场景切分、淡入淡出/闪切、人工修正、帧级时间码和代表关键帧",
+          "test_id": "test_x04_02"
+        },
+        {
+          "id": "X04-03",
+          "scope": "required",
+          "acceptance": "ASR词时间、说话人、OCR/narration语言；语音、画面字、翻译分轨对齐",
+          "test_id": "test_x04_03"
+        },
+        {
+          "id": "X04-04",
+          "scope": "required",
+          "acceptance": "响度、静音、节拍、音乐段落、音效位置；可选合法分轨；时间码可试听",
+          "test_id": "test_x04_04"
+        },
+        {
+          "id": "X04-05",
+          "scope": "required",
+          "acceptance": "景别、视角、运动、构图、照明、色调、角色和场景，置信度与证据；实际焦距未知则标未知",
+          "test_id": "test_x04_05"
+        },
+        {
+          "id": "X04-06",
+          "scope": "required",
+          "acceptance": "Hook、冲突、转折、铺垫、揭示、CTA及情感曲线；证据时间段及推断独立",
+          "test_id": "test_x04_06"
+        },
+        {
+          "id": "X04-07",
+          "scope": "required",
+          "acceptance": "参考镜头图、逐词和分镜配方、可迁移结构/禁止复用的原素材分开；可编辑版本",
+          "test_id": "test_x04_07"
+        },
+        {
+          "id": "X04-08",
+          "scope": "required",
+          "acceptance": "不同参考的可抽象结构、风格/节奏特征与来源标明；冲突提示与新原创方向",
+          "test_id": "test_x04_08"
+        },
+        {
+          "id": "X04-09",
+          "scope": "required",
+          "acceptance": "标注样本评估切分、ASR、OCR、时间码、结构语义；低信度触发人工校验",
+          "test_id": "test_x04_09"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /v3/references",
+          "contract": {
+            "owner": "X04",
+            "method": "POST",
+            "path": "/v3/references",
+            "input": "project_id, source_asset_id_or_metadata, permission, source_snapshot_id?",
+            "output": "reference_id, immutable_source_hash",
+            "errors": "403,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/references/{}/analyze",
+          "contract": {
+            "owner": "X04",
+            "method": "POST",
+            "path": "/v3/references/{reference_id}/analyze",
+            "input": "requested_tracks, engine_policy, consent_id?",
+            "output": "run_id, staged_results",
+            "errors": "403,409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "GET /v3/references/{}/analysis",
+          "contract": {
+            "owner": "X04",
+            "method": "GET",
+            "path": "/v3/references/{reference_id}/analysis",
+            "input": "revision?",
+            "output": "shots, words, ocr, audio, semantics, confidence, evidence_ranges",
+            "errors": "404",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/recipes",
+          "contract": {
+            "owner": "X04",
+            "method": "POST",
+            "path": "/v3/recipes",
+            "input": "project_id, reference_analysis_ids, editable_features, revision",
+            "output": "recipe_id, revision, provenance",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/references/{}/analysis/commands",
+          "contract": {
+            "method": "POST",
+            "path": "/v3/references/{id}/analysis/commands",
+            "owner": "X04",
+            "contract": "split/merge/retime; expected_revision; audit receipt",
+            "errors": "409,422"
+          }
+        },
+        {
+          "id": "GET /v3/recipes/{}",
+          "contract": {
+            "method": "GET",
+            "path": "/v3/recipes/{id}",
+            "owner": "X04",
+            "contract": "Recipe by revision; immutable source refs",
+            "errors": "404"
+          }
+        },
+        {
+          "id": "POST /v3/recipes/{}/commands",
+          "contract": {
+            "method": "POST",
+            "path": "/v3/recipes/{id}/commands",
+            "owner": "X04",
+            "contract": "edit recipe with expected_revision and permissions",
+            "errors": "409,422"
+          }
+        }
+      ]
+    },
+    {
+      "id": "X05",
+      "name": "原创改编、地域本土化与导演",
+      "depends_on": [
+        "P19",
+        "P28",
+        "X02",
+        "X03",
+        "X04"
+      ],
+      "features": [
+        {
+          "id": "X05-01",
+          "scope": "required",
+          "acceptance": "结构借鉴、题材替换、深度重构、跨文化改编、多参考融合、创意升级；各自可编辑",
+          "test_id": "test_x05_01"
+        },
+        {
+          "id": "X05-02",
+          "scope": "required",
+          "acceptance": "目标语言/地区/受众/平台/时长/比例；文化语境、梗、单位、场景、叙事偏好需数据支持",
+          "test_id": "test_x05_02"
+        },
+        {
+          "id": "X05-03",
+          "scope": "required",
+          "acceptance": "大纲、角色、对白、旁白、节奏、场景、剧情因果与多候选评审；全局知识一致",
+          "test_id": "test_x05_03"
+        },
+        {
+          "id": "X05-04",
+          "scope": "required",
+          "acceptance": "分镜、镜头目标、时间、构图、动作、参考、负面约束、音频、连续性；未知不冒充参数",
+          "test_id": "test_x05_04"
+        },
+        {
+          "id": "X05-05",
+          "scope": "required",
+          "acceptance": "剧情表达、镜头序列、素材、音乐、台词与识别相似预警；区分通用创意与具体表达，人工复核",
+          "test_id": "test_x05_05"
+        },
+        {
+          "id": "X05-06",
+          "scope": "required",
+          "acceptance": "锁定批准的镜头、剧本、声音和角色；只失效依赖变更部分，撤销和版本回滚",
+          "test_id": "test_x05_06"
+        },
+        {
+          "id": "X05-07",
+          "scope": "required",
+          "acceptance": "手动逐项调整、AI辅助建议、自动整条流水线均可；自动运行遵守用户批准的范围/预算",
+          "test_id": "test_x05_07"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /v3/recipes/{}/adapt",
+          "contract": {
+            "owner": "X05",
+            "method": "POST",
+            "path": "/v3/recipes/{recipe_id}/adapt",
+            "input": "target_market, language, audience, goal, mode, constraints, consent_id",
+            "output": "adaptation_id, run_id, alternatives, QA_state",
+            "errors": "403,409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/adaptations/{}/approve",
+          "contract": {
+            "owner": "X05",
+            "method": "POST",
+            "path": "/v3/adaptations/{adaptation_id}/approve",
+            "input": "revision, approval_scope, exclusions, budget",
+            "output": "approved_revision, workflow_draft_id",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "GET /v3/adaptations/{}",
+          "contract": {
+            "method": "GET",
+            "path": "/v3/adaptations/{id}",
+            "owner": "X05",
+            "contract": "brief, script, approved revision, status",
+            "errors": "404"
+          }
+        },
+        {
+          "id": "POST /v3/adaptations/{}/commands",
+          "contract": {
+            "method": "POST",
+            "path": "/v3/adaptations/{id}/commands",
+            "owner": "X05",
+            "contract": "edit script/shot plan; revision; invalidate dependent nodes",
+            "errors": "409,422"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P30",
+      "name": "持久DAG与工作流版本",
+      "depends_on": [
+        "P05",
+        "P25",
+        "P26",
+        "P27",
+        "X05"
+      ],
+      "features": [
+        {
+          "id": "A20-07",
+          "scope": "required",
+          "acceptance": "上游失败时下游等待；恢复后继续",
+          "test_id": "test_a20_07"
+        },
+        {
+          "id": "A20-08",
+          "scope": "required",
+          "acceptance": "质量不达标走重试，达标走下一步",
+          "test_id": "test_a20_08"
+        },
+        {
+          "id": "A20-09",
+          "scope": "required",
+          "acceptance": "有限循环次数，退出条件可见",
+          "test_id": "test_a20_09"
+        },
+        {
+          "id": "A20-10",
+          "scope": "required",
+          "acceptance": "六节点独立镜头并行，依赖步骤串行",
+          "test_id": "test_a20_10"
+        },
+        {
+          "id": "A20-23",
+          "scope": "required",
+          "acceptance": "协调器及worker重启后从已完成作业继续",
+          "test_id": "test_a20_23"
+        },
+        {
+          "id": "A20-24",
+          "scope": "required",
+          "acceptance": "仅失败节点和必要依赖重跑",
+          "test_id": "test_a20_24"
+        },
+        {
+          "id": "A20-25",
+          "scope": "required",
+          "acceptance": "计算依赖失效范围；无关媒体哈希不变",
+          "test_id": "test_a20_25"
+        },
+        {
+          "id": "A20-26",
+          "scope": "required",
+          "acceptance": "定时任务提交且支持取消及冲突策略",
+          "test_id": "test_a20_26"
+        },
+        {
+          "id": "A20-27",
+          "scope": "required",
+          "acceptance": "监控目录去抖、去重，权限限定",
+          "test_id": "test_a20_27"
+        },
+        {
+          "id": "A20-28",
+          "scope": "required",
+          "acceptance": "本地认证、幂等键；未授权拒绝",
+          "test_id": "test_a20_28"
+        },
+        {
+          "id": "A20-30",
+          "scope": "required",
+          "acceptance": "计划、任务、重试、人工审批可追溯",
+          "test_id": "test_a20_30"
+        },
+        {
+          "id": "A20-31",
+          "scope": "required",
+          "acceptance": "每次运行绑定具体 workflow revision",
+          "test_id": "test_a20_31"
+        },
+        {
+          "id": "A20-33",
+          "scope": "required",
+          "acceptance": "重试上限、GPU时间、存储配额硬限制",
+          "test_id": "test_a20_33"
+        },
+        {
+          "id": "A27-10",
+          "scope": "required",
+          "acceptance": "仅输入hash/model/version/params变化导致下游失效，未影响节点复用",
+          "test_id": "test_a27_10"
+        },
+        {
+          "id": "A27-11",
+          "scope": "required",
+          "acceptance": "循环必须limit，单节点/全局预算和并发；异常任务可恢复",
+          "test_id": "test_a27_11"
+        },
+        {
+          "id": "A27-12",
+          "scope": "required",
+          "acceptance": "文件写完后触发一次；时区和重复event id可重放不重复生成",
+          "test_id": "test_a27_12"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /workflows",
+          "contract": {
+            "method": "POST",
+            "path": "/workflows",
+            "input": "schema,version,idempotency_key",
+            "output": "WorkflowVersion",
+            "owner": "P30"
+          }
+        },
+        {
+          "id": "POST /workflows/{}/runs",
+          "contract": {
+            "method": "POST",
+            "path": "/workflows/{workflow_id}/runs",
+            "input": "version,project_id,inputs,budget,idempotency_key",
+            "output": "WorkflowRun",
+            "owner": "P30"
+          }
+        },
+        {
+          "id": "GET /runs/{}",
+          "contract": {
+            "method": "GET",
+            "path": "/runs/{run_id}",
+            "input": "none",
+            "output": "Run state,steps,logs,outputs",
+            "owner": "P30"
+          }
+        },
+        {
+          "id": "POST /runs/{}/pause",
+          "contract": {
+            "method": "POST",
+            "path": "/runs/{run_id}/pause",
+            "input": "idempotency_key",
+            "output": "Run state",
+            "owner": "P30"
+          }
+        },
+        {
+          "id": "POST /runs/{}/resume",
+          "contract": {
+            "method": "POST",
+            "path": "/runs/{run_id}/resume",
+            "input": "expected_revision,idempotency_key",
+            "output": "Run state",
+            "owner": "P30"
+          }
+        },
+        {
+          "id": "POST /runs/{}/invalidate",
+          "contract": {
+            "method": "POST",
+            "path": "/runs/{run_id}/invalidate",
+            "input": "changed_inputs,expected_revision,idempotency_key",
+            "output": "affected_nodes",
+            "owner": "P30"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P31",
+      "name": "全自动制片与人工门禁",
+      "depends_on": [
+        "P28",
+        "P30"
+      ],
+      "features": [
+        {
+          "id": "A14-14",
+          "scope": "required",
+          "acceptance": "输入30秒短片需求，输出可编辑工程",
+          "test_id": "test_a14_14"
+        },
+        {
+          "id": "A14-16",
+          "scope": "required",
+          "acceptance": "预算和权限内无人值守，不外发素材",
+          "test_id": "test_a14_16"
+        },
+        {
+          "id": "A14-19",
+          "scope": "required",
+          "acceptance": "结构化审核报告，人工抽样",
+          "test_id": "test_a14_19"
+        },
+        {
+          "id": "A14-20",
+          "scope": "required",
+          "acceptance": "有限次重试；最佳候选保留",
+          "test_id": "test_a14_20"
+        },
+        {
+          "id": "A20-05",
+          "scope": "required",
+          "acceptance": "图、视频、音频、剪辑共用工具接口",
+          "test_id": "test_a20_05"
+        },
+        {
+          "id": "A20-06",
+          "scope": "required",
+          "acceptance": "每个镜头及音轨分成单独作业",
+          "test_id": "test_a20_06"
+        },
+        {
+          "id": "A20-11",
+          "scope": "required",
+          "acceptance": "批次有逐项状态，并行上限可控",
+          "test_id": "test_a20_11"
+        },
+        {
+          "id": "A20-12",
+          "scope": "required",
+          "acceptance": "多镜头/多版本可排队生成",
+          "test_id": "test_a20_12"
+        },
+        {
+          "id": "A20-13",
+          "scope": "required",
+          "acceptance": "选型基于实测能力与用户目标",
+          "test_id": "test_a20_13"
+        },
+        {
+          "id": "A20-14",
+          "scope": "required",
+          "acceptance": "按机器 benchmark 选择可用配置",
+          "test_id": "test_a20_14"
+        },
+        {
+          "id": "A20-15",
+          "scope": "required",
+          "acceptance": "修改记录可审计；不无限降低质量",
+          "test_id": "test_a20_15"
+        },
+        {
+          "id": "A20-16",
+          "scope": "required",
+          "acceptance": "检测字幕、黑帧、冻结、脸和声音，留人工确认",
+          "test_id": "test_a20_16"
+        },
+        {
+          "id": "A20-17",
+          "scope": "required",
+          "acceptance": "评分有依据，选出可人工替换的候选",
+          "test_id": "test_a20_17"
+        },
+        {
+          "id": "A20-18",
+          "scope": "required",
+          "acceptance": "最多配置次数；保留历史并标记不确定",
+          "test_id": "test_a20_18"
+        },
+        {
+          "id": "A20-19",
+          "scope": "required",
+          "acceptance": "角色场景引用固定，失败镜头可单独修正",
+          "test_id": "test_a20_19"
+        },
+        {
+          "id": "A20-20",
+          "scope": "required",
+          "acceptance": "先交付60秒，再验5分钟长片",
+          "test_id": "test_a20_20"
+        },
+        {
+          "id": "A20-21",
+          "scope": "required",
+          "acceptance": "草稿暂停等用户审批；通过才继续",
+          "test_id": "test_a20_21"
+        },
+        {
+          "id": "A20-22",
+          "scope": "required",
+          "acceptance": "任何模式停在安全状态，手动编辑后续跑",
+          "test_id": "test_a20_22"
+        },
+        {
+          "id": "A20-29",
+          "scope": "required",
+          "acceptance": "整个批次在资源预算内自动执行",
+          "test_id": "test_a20_29"
+        },
+        {
+          "id": "A28-11",
+          "scope": "required",
+          "acceptance": "对同一shot候选按可复查维度排名、重复识别；拒绝假高置信",
+          "test_id": "test_a28_11"
+        },
+        {
+          "id": "A28-12",
+          "scope": "required",
+          "acceptance": "批准镜头锁定，后续自动化不能修改，解锁生成新revision",
+          "test_id": "test_a28_12"
+        },
+        {
+          "id": "A28-14",
+          "scope": "required",
+          "acceptance": "多章5分钟生成；局部失败不重做他章，最终声画连续",
+          "test_id": "test_a28_14"
+        },
+        {
+          "id": "A29-09",
+          "scope": "required",
+          "acceptance": "任意阶段暂停，人工换镜再继续，下游重算精确",
+          "test_id": "test_a29_09"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /runs/{}/approve",
+          "contract": {
+            "method": "POST",
+            "path": "/runs/{run_id}/approve",
+            "input": "step_id,decision,reason,idempotency_key",
+            "output": "Run state",
+            "owner": "P31"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P32",
+      "name": "工作流编辑器和插件扩展",
+      "depends_on": [
+        "P30",
+        "P31"
+      ],
+      "features": [
+        {
+          "id": "A20-01",
+          "scope": "required",
+          "acceptance": "高级模式可查看、编辑依赖图；默认不显示节点",
+          "test_id": "test_a20_01"
+        },
+        {
+          "id": "A20-02",
+          "scope": "required",
+          "acceptance": "生成可审查的计划和结构化 DAG",
+          "test_id": "test_a20_02"
+        },
+        {
+          "id": "A20-03",
+          "scope": "required",
+          "acceptance": "广告/短剧/音乐片一键选择",
+          "test_id": "test_a20_03"
+        },
+        {
+          "id": "A20-04",
+          "scope": "required",
+          "acceptance": "JSON版本、schema校验及缺依赖报告",
+          "test_id": "test_a20_04"
+        },
+        {
+          "id": "A20-32",
+          "scope": "required",
+          "acceptance": "注册能力、版本，卸载后旧项目可读",
+          "test_id": "test_a20_32"
+        },
+        {
+          "id": "A20-34",
+          "scope": "required",
+          "acceptance": "修改后输出结构化 diff 并验证无环",
+          "test_id": "test_a20_34"
+        },
+        {
+          "id": "A27-13",
+          "scope": "required",
+          "acceptance": "plugin schema、权限、资源、接口版本范围；未知字段拒绝",
+          "test_id": "test_a27_13"
+        },
+        {
+          "id": "A27-14",
+          "scope": "required",
+          "acceptance": "导出模板、引用模型/节点与checksum，不把密钥带出去；导入dry-run",
+          "test_id": "test_a27_14"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "X06",
+      "name": "批量生产、后期与反馈",
+      "depends_on": [
+        "P25",
+        "P30",
+        "P31",
+        "X01",
+        "X04",
+        "X05"
+      ],
+      "features": [
+        {
+          "id": "X06-01",
+          "scope": "required",
+          "acceptance": "参考→解析→改编→剧本→分镜→素材→视频→音频→剪辑→审查→导出；恢复/取消/重跑",
+          "test_id": "test_x06_01"
+        },
+        {
+          "id": "X06-02",
+          "scope": "required",
+          "acceptance": "A/B单变量、组合爆炸限额、重复/近重复预警；估计GPU时、生成秒数、迭代上限",
+          "test_id": "test_x06_02"
+        },
+        {
+          "id": "X06-03",
+          "scope": "required",
+          "acceptance": "批准素材冻结、keyframe优先验证、输入hash复用；不为每个变体全量重生成",
+          "test_id": "test_x06_03"
+        },
+        {
+          "id": "X06-04",
+          "scope": "required",
+          "acceptance": "沿用经硬件及质量准入的量化工作流和模型；六机并发真实文件输出",
+          "test_id": "test_x06_04"
+        },
+        {
+          "id": "X06-05",
+          "scope": "required",
+          "acceptance": "配方转换为现有资产ID/OTIO时基、常规编辑器可调整，字幕、音频、过渡和品牌层可编辑",
+          "test_id": "test_x06_05"
+        },
+        {
+          "id": "X06-06",
+          "scope": "required",
+          "acceptance": "竖屏横屏、不同比例/时长/字幕语言、响度、编码；安全区和技术校验；独立成品",
+          "test_id": "test_x06_06"
+        },
+        {
+          "id": "X06-07",
+          "scope": "required",
+          "acceptance": "技术强制、叙事/连续性/语言审查、原素材相似提醒、明确返工范围；失败不标成功",
+          "test_id": "test_x06_07"
+        },
+        {
+          "id": "X06-08",
+          "scope": "required",
+          "acceptance": "用户导入发布ID和统计快照；对照同条件变体，更新配方假设；不自动公开发布",
+          "test_id": "test_x06_08"
+        },
+        {
+          "id": "X06-09",
+          "scope": "required",
+          "acceptance": "租约超时、节点断电、外部账号失效和中断测试；无重复计费及已完成片段丢失",
+          "test_id": "test_x06_09"
+        }
+      ],
+      "contracts": [
+        {
+          "id": "POST /v3/production/preview",
+          "contract": {
+            "owner": "X06",
+            "method": "POST",
+            "path": "/v3/production/preview",
+            "input": "workflow_draft_id, variant_factors, quantity, budget",
+            "output": "plan_id, cost_estimate, reuse, queue_forecast, required_approvals",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/production/runs",
+          "contract": {
+            "owner": "X06",
+            "method": "POST",
+            "path": "/v3/production/runs",
+            "input": "plan_id, expected_revision, approval_id",
+            "output": "run_id, job_ids, event_cursor",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/production/runs/{}/feedback",
+          "contract": {
+            "owner": "X06",
+            "method": "POST",
+            "path": "/v3/production/runs/{run_id}/feedback",
+            "input": "publication_id, artifact_id, actual_metric_snapshot, source",
+            "output": "feedback_id, flags, matched_variant",
+            "errors": "409,422",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "GET /v3/production/runs/{}/quality",
+          "contract": {
+            "owner": "X06",
+            "method": "GET",
+            "path": "/v3/production/runs/{run_id}/quality",
+            "input": "none",
+            "output": "technical_checks, semantic_checks, failed_shots, artifacts, unreadable_reason",
+            "errors": "404",
+            "auth": "project-scoped or operator as applicable; mutation idempotency-key; revision for edits"
+          }
+        },
+        {
+          "id": "POST /v3/production/runs/{}/commands",
+          "contract": {
+            "method": "POST",
+            "path": "/v3/production/runs/{id}/commands",
+            "owner": "X06",
+            "contract": "pause/resume/cancel/retry/lock-shot; revision; budget",
+            "errors": "409,422"
+          }
+        },
+        {
+          "id": "GET /v3/production/runs/{}/artifacts",
+          "contract": {
+            "method": "GET",
+            "path": "/v3/production/runs/{id}/artifacts",
+            "owner": "X06",
+            "contract": "asset IDs, hash, output specs, quality state, timeline ID",
+            "errors": "404"
+          }
+        },
+        {
+          "id": "POST /v3/production/runs/{}/review",
+          "contract": {
+            "method": "POST",
+            "path": "/v3/production/runs/{id}/review",
+            "owner": "X06",
+            "contract": "QualityFinding; actual artifact; approval scope; reviewer",
+            "errors": "403,409,422"
+          }
+        },
+        {
+          "id": "GET /v3/production/runs/{}/feedback",
+          "contract": {
+            "method": "GET",
+            "path": "/v3/production/runs/{id}/feedback",
+            "owner": "X06",
+            "contract": "verified observations and variant cohort; unknown fields null",
+            "errors": "404"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P33",
+      "name": "真实商业级UI打磨",
+      "depends_on": [
+        "P28",
+        "P31",
+        "P32"
+      ],
+      "features": [
+        {
+          "id": "A21-01",
+          "scope": "required",
+          "acceptance": "暗浅主题、统一间距和状态；100%/125% Windows缩放无截断",
+          "test_id": "test_a21_01"
+        },
+        {
+          "id": "A21-02",
+          "scope": "required",
+          "acceptance": "三个创作入口与最近项目，双击可打开工程",
+          "test_id": "test_a21_02"
+        },
+        {
+          "id": "A21-03",
+          "scope": "required",
+          "acceptance": "不需要 LLM，即可生成、选择、剪辑、导出",
+          "test_id": "test_a21_03"
+        },
+        {
+          "id": "A21-04",
+          "scope": "required",
+          "acceptance": "聊天建议和修改预览可逐项应用、拒绝、撤销",
+          "test_id": "test_a21_04"
+        },
+        {
+          "id": "A21-05",
+          "scope": "required",
+          "acceptance": "目标、风格、时长、素材、预算向导后自动执行",
+          "test_id": "test_a21_05"
+        },
+        {
+          "id": "A21-06",
+          "scope": "required",
+          "acceptance": "在三种模式间切换，资产、时间线及历史不丢",
+          "test_id": "test_a21_06"
+        },
+        {
+          "id": "A21-07",
+          "scope": "required",
+          "acceptance": "常用工作无需看见模型节点、采样器术语",
+          "test_id": "test_a21_07"
+        },
+        {
+          "id": "A21-08",
+          "scope": "required",
+          "acceptance": "普通用户仅见用途和质量，展开可设置模型/seed等",
+          "test_id": "test_a21_08"
+        },
+        {
+          "id": "A21-09",
+          "scope": "required",
+          "acceptance": "提示词、参考、模型推荐、比例、时长、生成按钮",
+          "test_id": "test_a21_09"
+        },
+        {
+          "id": "A21-10",
+          "scope": "required",
+          "acceptance": "卡片可播放、版本对比、加入时间线、再生成",
+          "test_id": "test_a21_10"
+        },
+        {
+          "id": "A21-11",
+          "scope": "required",
+          "acceptance": "镜头卡按场分组，显示人物、时长、状态",
+          "test_id": "test_a21_11"
+        },
+        {
+          "id": "A21-12",
+          "scope": "required",
+          "acceptance": "全局搜索素材/工具/工程；空状态给下一步",
+          "test_id": "test_a21_12"
+        },
+        {
+          "id": "A21-13",
+          "scope": "required",
+          "acceptance": "工具栏为上下文相关操作；不堆所有按钮",
+          "test_id": "test_a21_13"
+        },
+        {
+          "id": "A21-14",
+          "scope": "required",
+          "acceptance": "设备、下载、优化与日志不占创作主工作区",
+          "test_id": "test_a21_14"
+        },
+        {
+          "id": "A21-15",
+          "scope": "required",
+          "acceptance": "实时显示计划、单任务、节点状态和取消",
+          "test_id": "test_a21_15"
+        },
+        {
+          "id": "A21-16",
+          "scope": "required",
+          "acceptance": "错误指出原因、修复路径，不使用不可理解堆栈替代",
+          "test_id": "test_a21_16"
+        },
+        {
+          "id": "A21-17",
+          "scope": "required",
+          "acceptance": "所有可逆编辑都有历史，破坏性行为确认",
+          "test_id": "test_a21_17"
+        },
+        {
+          "id": "A21-18",
+          "scope": "required",
+          "acceptance": "焦点可见、键盘操作、文字颜色对比可测试",
+          "test_id": "test_a21_18"
+        },
+        {
+          "id": "A21-19",
+          "scope": "required",
+          "acceptance": "5个非技术操作者中至少4名独立完成导入、生成、剪辑、导出（目标）",
+          "test_id": "test_a21_19"
+        },
+        {
+          "id": "A21-20",
+          "scope": "required",
+          "acceptance": "在基准前端电脑测试滚动、播放、1000素材虚拟列表",
+          "test_id": "test_a21_20"
+        },
+        {
+          "id": "A21-21",
+          "scope": "required",
+          "acceptance": "首次任务引导可跳过；功能内有简明帮助",
+          "test_id": "test_a21_21"
+        },
+        {
+          "id": "A21-22",
+          "scope": "required",
+          "acceptance": "广告、短剧、音乐视频模板不绑定特定模型",
+          "test_id": "test_a21_22"
+        },
+        {
+          "id": "A29-10",
+          "scope": "required",
+          "acceptance": "键盘完整主要流程、焦点/aria label，放大125%可操作",
+          "test_id": "test_a29_10"
+        },
+        {
+          "id": "A29-11",
+          "scope": "required",
+          "acceptance": "OOM/未安装/网络断/模型不兼容分别提供可执行修复而非通用错误",
+          "test_id": "test_a29_11"
+        },
+        {
+          "id": "A29-12",
+          "scope": "required",
+          "acceptance": "至少3条典型生产流程；截图检查无截断；无参与者则施工AI自测并标明局限",
+          "test_id": "test_a29_12"
+        },
+        {
+          "id": "A29-13",
+          "scope": "required",
+          "acceptance": "模式切换后同project/version/asset/shot，默认不显示节点",
+          "test_id": "test_a29_13"
+        },
+        {
+          "id": "A29-14",
+          "scope": "required",
+          "acceptance": "生成、GPU工作时主UI仍响应，长任务异步，不阻塞浏览器",
+          "test_id": "test_a29_14"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "X07",
+      "name": "叙光商业级体验",
+      "depends_on": [
+        "P33",
+        "X00",
+        "X03",
+        "X04",
+        "X05",
+        "X06"
+      ],
+      "features": [
+        {
+          "id": "X07-01",
+          "scope": "required",
+          "acceptance": "叙光NARRALUME蓝灰视觉，保持既有视觉包与logo；灵感雷达、参考拆解、创作、生产、剪辑、数据中心循序进入",
+          "test_id": "test_x07_01"
+        },
+        {
+          "id": "X07-02",
+          "scope": "required",
+          "acceptance": "从想法/参考链接或文件/既有项目开始；按目标问最少问题，不暴露模型节点参数",
+          "test_id": "test_x07_02"
+        },
+        {
+          "id": "X07-03",
+          "scope": "required",
+          "acceptance": "筛选、来源/置信度/覆盖率、时间码同步播放器、脚本与分镜卡片、一键生成原创配方",
+          "test_id": "test_x07_03"
+        },
+        {
+          "id": "X07-04",
+          "scope": "required",
+          "acceptance": "三种共享项目状态、草稿、撤销、预览、暂停；自动也可插入审查点",
+          "test_id": "test_x07_04"
+        },
+        {
+          "id": "X07-05",
+          "scope": "required",
+          "acceptance": "唯一订阅入口、连接/人工导入/额度/等待理由；设备详情折叠，默认呈现创作进度",
+          "test_id": "test_x07_05"
+        },
+        {
+          "id": "X07-06",
+          "scope": "required",
+          "acceptance": "可视化变体、逐镜头状态、比较/锁定、进入专业时间线，不另建孤岛编辑器",
+          "test_id": "test_x07_06"
+        },
+        {
+          "id": "X07-07",
+          "scope": "required",
+          "acceptance": "真实后台状态、键盘可用、焦点、空态、错误恢复；对新手任务做可用性试验及视觉审查",
+          "test_id": "test_x07_07"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P34",
+      "name": "质量与安全回归",
+      "depends_on": [
+        "P25",
+        "P29",
+        "P31",
+        "P32",
+        "P33",
+        "X07"
+      ],
+      "features": [
+        {
+          "id": "A24-01",
+          "scope": "required",
+          "acceptance": "授权素材、不同运动/人物/商品/对白和遮罩覆盖",
+          "test_id": "test_a24_01"
+        },
+        {
+          "id": "A24-02",
+          "scope": "required",
+          "acceptance": "每卡记录每秒生成耗时、峰值显存、RAM、失败、主观质量",
+          "test_id": "test_a24_02"
+        },
+        {
+          "id": "A24-03",
+          "scope": "required",
+          "acceptance": "同提示词/seed/尺寸，候选与较高精度参考盲评",
+          "test_id": "test_a24_03"
+        },
+        {
+          "id": "A24-04",
+          "scope": "required",
+          "acceptance": "ffprobe 核实帧率、时长、音轨、黑帧、冻结、解码",
+          "test_id": "test_a24_04"
+        },
+        {
+          "id": "A24-05",
+          "scope": "required",
+          "acceptance": "未通过或不确定片段标黄；禁止假定评分等于合格",
+          "test_id": "test_a24_05"
+        },
+        {
+          "id": "A24-06",
+          "scope": "required",
+          "acceptance": "生成一个短片流程、修改一镜头、导出、重开自动测试",
+          "test_id": "test_a24_06"
+        },
+        {
+          "id": "A24-07",
+          "scope": "required",
+          "acceptance": "无外部API且拔掉公网，六节点正常生成和导出",
+          "test_id": "test_a24_07"
+        },
+        {
+          "id": "A24-08",
+          "scope": "required",
+          "acceptance": "杀worker、杀协调器、断网、磁盘满、OOM分别测试",
+          "test_id": "test_a24_08"
+        },
+        {
+          "id": "A24-09",
+          "scope": "required",
+          "acceptance": "模拟断电后工程恢复；保留旧revision和校验",
+          "test_id": "test_a24_09"
+        },
+        {
+          "id": "A24-10",
+          "scope": "required",
+          "acceptance": "日志不含密钥、完整隐私素材，限制网络监听",
+          "test_id": "test_a24_10"
+        },
+        {
+          "id": "A24-14",
+          "scope": "required",
+          "acceptance": "三种模式均可导出且工程可继续编辑",
+          "test_id": "test_a24_14"
+        },
+        {
+          "id": "A24-15",
+          "scope": "required",
+          "acceptance": "多镜头一致性、失败重试、声音、字幕经人工核对",
+          "test_id": "test_a24_15"
+        },
+        {
+          "id": "A26-16",
+          "scope": "required",
+          "acceptance": "定期从备份恢复独立目录并比对对象hash，记录恢复时间",
+          "test_id": "test_a26_16"
+        },
+        {
+          "id": "A26-17",
+          "scope": "required",
+          "acceptance": "禁用外网后完整创作，不静默发媒体、token及诊断",
+          "test_id": "test_a26_17"
+        },
+        {
+          "id": "A27-15",
+          "scope": "required",
+          "acceptance": "固定输入/seed/评审维度及reviewer；评分来源区分VLM与人工",
+          "test_id": "test_a27_15"
+        },
+        {
+          "id": "A30-01",
+          "scope": "required",
+          "acceptance": "对P0-P2输出真图/视频/WAV/字幕，文件解码且追溯任务",
+          "test_id": "test_a30_01"
+        },
+        {
+          "id": "A30-02",
+          "scope": "required",
+          "acceptance": "同6任务单卡和6卡各跑3次，报告吞吐及p95；独立可取消",
+          "test_id": "test_a30_02"
+        },
+        {
+          "id": "A30-03",
+          "scope": "required",
+          "acceptance": "主力不可访问不得宣称验收；可选设备not_applicable有原因",
+          "test_id": "test_a30_03"
+        },
+        {
+          "id": "A30-04",
+          "scope": "required",
+          "acceptance": "真实旧工程迁移、渲染和更新失败回滚；源模型锁复现",
+          "test_id": "test_a30_04"
+        },
+        {
+          "id": "A30-05",
+          "scope": "required",
+          "acceptance": "强杀+磁盘满+断LAN+重复请求+OOM+缓存损坏恢复或显式失败",
+          "test_id": "test_a30_05"
+        },
+        {
+          "id": "A30-06",
+          "scope": "required",
+          "acceptance": "60秒与5分钟两组真作品，自动技术检测加逐镜审核",
+          "test_id": "test_a30_06"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P35",
+      "name": "安装升级交付",
+      "depends_on": [
+        "P34"
+      ],
+      "features": [
+        {
+          "id": "A19-01",
+          "scope": "required",
+          "acceptance": "Win10/11 x64 清洁环境启动并本地生成",
+          "test_id": "test_a19_01"
+        },
+        {
+          "id": "A19-02",
+          "scope": "required",
+          "acceptance": "用户仅选路径、节点角色、组件和同意事项",
+          "test_id": "test_a19_02"
+        },
+        {
+          "id": "A19-08",
+          "scope": "required",
+          "acceptance": "正常退出或回收残留进程",
+          "test_id": "test_a19_08"
+        },
+        {
+          "id": "A19-09",
+          "scope": "required",
+          "acceptance": "健康探针、崩溃重启及日志",
+          "test_id": "test_a19_09"
+        },
+        {
+          "id": "A19-11",
+          "scope": "required",
+          "acceptance": "含空格和中文路径的安装/启动测试",
+          "test_id": "test_a19_11"
+        },
+        {
+          "id": "A19-13",
+          "scope": "required",
+          "acceptance": "明确版本变化、回退及数据迁移",
+          "test_id": "test_a19_13"
+        },
+        {
+          "id": "A19-15",
+          "scope": "required",
+          "acceptance": "认证工作节点，外网不可直接访问",
+          "test_id": "test_a19_15"
+        },
+        {
+          "id": "A19-16",
+          "scope": "required",
+          "acceptance": "新宿主恢复工程、索引及配置",
+          "test_id": "test_a19_16"
+        },
+        {
+          "id": "A24-11",
+          "scope": "required",
+          "acceptance": "固定版本hash，第三方代码/节点禁止静默安装执行",
+          "test_id": "test_a24_11"
+        },
+        {
+          "id": "A24-12",
+          "scope": "required",
+          "acceptance": "升级失败不覆盖上一可用版本和工程数据",
+          "test_id": "test_a24_12"
+        },
+        {
+          "id": "A24-13",
+          "scope": "required",
+          "acceptance": "清洁 Windows 安装，不删除用户工程和模型",
+          "test_id": "test_a24_13"
+        },
+        {
+          "id": "A26-18",
+          "scope": "required",
+          "acceptance": "重启自动恢复服务；卸载默认保留项目/模型，清理日志可选",
+          "test_id": "test_a26_18"
+        },
+        {
+          "id": "A30-07",
+          "scope": "required",
+          "acceptance": "全套依赖wheel、模型、web assets与文件校验；断外网安装与启动",
+          "test_id": "test_a30_07"
+        },
+        {
+          "id": "A30-08",
+          "scope": "required",
+          "acceptance": "首次启动、六节点加入、配置入口、三模式、恢复、DS/外部服务可选说明",
+          "test_id": "test_a30_08"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "X08",
+      "name": "性能、质量与发布终审",
+      "depends_on": [
+        "O01",
+        "P35",
+        "X01",
+        "X02",
+        "X03",
+        "X04",
+        "X05",
+        "X06",
+        "X07"
+      ],
+      "features": [
+        {
+          "id": "X08-01",
+          "scope": "required",
+          "acceptance": "固定模型/量化/分辨率/帧率/seed/工作负载，三组配对隔离vs辅助并发；记录首过率、合格秒/小时、P95",
+          "test_id": "test_x08_01"
+        },
+        {
+          "id": "X08-02",
+          "scope": "required",
+          "acceptance": "用同盲评标准与人工对照；不因为设备或账号退化偷偷换弱模型、减少质量门槛",
+          "test_id": "test_x08_02"
+        },
+        {
+          "id": "X08-03",
+          "scope": "required",
+          "acceptance": "每节点真实推理和日志，辅助任务能力矩阵，主力无杂活租约与误驱逐；未知设备不能宣称通过",
+          "test_id": "test_x08_03"
+        },
+        {
+          "id": "X08-04",
+          "scope": "required",
+          "acceptance": "中文→英文、韩语→目标市场、多参考原创样片；手动/辅助/自动输出可编辑成片",
+          "test_id": "test_x08_04"
+        },
+        {
+          "id": "X08-05",
+          "scope": "required",
+          "acceptance": "断线、quota、程序入口失效、上传拒绝、设备失效、越权、垃圾输入、资源竞争与恢复",
+          "test_id": "test_x08_05"
+        },
+        {
+          "id": "X08-06",
+          "scope": "required",
+          "acceptance": "原516功能门禁+源码复用门禁+全部增补验收、真实文件与证据hash；失败重开相关下游；明确不可验证",
+          "test_id": "test_x08_06"
+        }
+      ],
+      "contracts": []
+    },
+    {
+      "id": "P36",
+      "name": "自审闭环最终发布",
+      "depends_on": [
+        "P35",
+        "X08"
+      ],
+      "features": [
+        {
+          "id": "A27-16",
+          "scope": "required",
+          "acceptance": "source lock改变只重验相关能力及下游；证据不沿用旧版本",
+          "test_id": "test_a27_16"
+        },
+        {
+          "id": "A30-09",
+          "scope": "required",
+          "acceptance": "所有required feature有文件/函数、锁、真实测试证据，无孤儿功能",
+          "test_id": "test_a30_09"
+        },
+        {
+          "id": "A30-10",
+          "scope": "required",
+          "acceptance": "扫描路由及控件，所有按钮连接真实action或可解释条件禁用",
+          "test_id": "test_a30_10"
+        },
+        {
+          "id": "A30-11",
+          "scope": "required",
+          "acceptance": "构建版本、源SHA、依赖、模型、文件hash、测试报告、安装产物齐全",
+          "test_id": "test_a30_11"
+        },
+        {
+          "id": "A30-12",
+          "scope": "required",
+          "acceptance": "从用户流程逐步追到API、job、adapter、artifact、revision，再反查每一项缺失",
+          "test_id": "test_a30_12"
+        },
+        {
+          "id": "A30-13",
+          "scope": "required",
+          "acceptance": "必选项零pending/blocked；条件项证据或受控的not_applicable；不得以P2为借口跳过",
+          "test_id": "test_a30_13"
+        },
+        {
+          "id": "A30-14",
+          "scope": "required",
+          "acceptance": "发布前运行verify-release；失败回退拥有者并重跑依赖；只交付真实合格状态",
+          "test_id": "test_a30_14"
+        }
+      ],
+      "contracts": []
+    }
+  ]
+}

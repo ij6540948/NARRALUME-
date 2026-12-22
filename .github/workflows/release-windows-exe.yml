@@ -1,0 +1,119 @@
+name: Release Windows One-Click Installers (.exe)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-installers:
+    name: Build Narralume Controller & Worker One-Click .exe (Windows Cloud)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ github.event.inputs.release_version }}"
+          if (-not $v) { $v = "${{ github.ref_name }}" -replace '^v', '' }
+          if (-not $v) { $v = "1.0.0" }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building NARRALUME Windows Installers v$v"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Pull Locked High-Star Upstream Repos
+        shell: pwsh
+        run: pwsh -File scripts/setup_vendor_repos.ps1
+
+      - name: Enforce Physical Anti-Reinvent Gate BEFORE Packaging
+        shell: pwsh
+        run: python gates/anti_reinvent_gate.py --mode full
+
+      - name: Build Commercial Frontend (apps/web/dist with @openreel/core)
+        shell: pwsh
+        run: |
+          pnpm install
+          pnpm --filter @narralume/web typecheck
+          pnpm --filter @narralume/web build
+
+      - name: Bundle Controller with PyInstaller (--onedir)
+        shell: pwsh
+        run: |
+          cd services/controller
+          uv sync --extra packaging
+          uv run pyinstaller --noconfirm --clean ../../packaging/narralume-controller.spec
+
+      - name: Bundle Lightweight GPU/Aux Worker with PyInstaller (--onedir)
+        shell: pwsh
+        run: |
+          cd services/worker
+          uv sync --extra packaging
+          uv run pyinstaller --noconfirm --clean ../../packaging/narralume-worker.spec
+
+      - name: Setup .NET 8 & Velopack CLI (vpk) for Auto-Updating One-Click .exe
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Pack Velopack Auto-Update Installers
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk
+          New-Item -ItemType Directory -Force -Path Releases/controller, Releases/worker | Out-Null
+          vpk pack --packId "NarralumeController" --packTitle "叙光 NARRALUME 主控端" --packVersion "${{ steps.ver.outputs.version }}" --packDir "services/controller/dist/NarralumeController" --mainExe "NarralumeController.exe" --outputDir "Releases/controller"
+          vpk pack --packId "NarralumeWorker" --packTitle "叙光 NARRALUME 算力机" --packVersion "${{ steps.ver.outputs.version }}" --packDir "services/worker/dist/NarralumeWorker" --mainExe "NarralumeWorker.exe" --outputDir "Releases/worker"
+
+      - name: Build Classic Inno Setup Installers (Offline Wizard Backup)
+        shell: pwsh
+        run: |
+          iscc /DMyAppVersion="${{ steps.ver.outputs.version }}" packaging/controller_installer.iss
+          iscc /DMyAppVersion="${{ steps.ver.outputs.version }}" packaging/worker_installer.iss
+
+      - name: Upload Windows One-Click Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: narralume-windows-installers-v${{ steps.ver.outputs.version }}
+          path: |
+            Releases/controller/*
+            Releases/worker/*
+            Releases/inno/*.exe
+
+      - name: Publish to GitHub Releases (on version tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Releases/controller/*Setup.exe
+            Releases/controller/RELEASES
+            Releases/controller/*.nupkg
+            Releases/worker/*Setup.exe
+            Releases/worker/RELEASES
+            Releases/worker/*.nupkg
+            Releases/inno/*.exe
+          generate_release_notes: true

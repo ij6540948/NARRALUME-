@@ -1,0 +1,1090 @@
+[
+  {
+    "id": "X00-01",
+    "packet": "X00",
+    "name": "基线对照与变更保护",
+    "acceptance": "516项、49接口、38工包均原样存在；对照表与工程中迁移、变更日志相符",
+    "scope": "required",
+    "test_id": "test_x00_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X00-02",
+    "packet": "X00",
+    "name": "源码优先门禁",
+    "acceptance": "审查目标工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
+    "scope": "required",
+    "test_id": "test_x00_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X00-03",
+    "packet": "X00",
+    "name": "分阶段数据库迁移",
+    "acceptance": "旧项目、资产、时间线、种子、作业和版本完整迁移，可回滚且无损",
+    "scope": "required",
+    "test_id": "test_x00_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X00-04",
+    "packet": "X00",
+    "name": "设备盘点",
+    "acceptance": "主力六台、辅助设备分别识别显卡UUID/驱动/显存/内存/NVMe/网络；未知不冒充在线",
+    "scope": "required",
+    "test_id": "test_x00_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X00-05",
+    "packet": "X00",
+    "name": "成本与隐私默认",
+    "acceptance": "禁止额外付费API、自动充值、上传未授权素材；脱敏日志和权限测试通过",
+    "scope": "required",
+    "test_id": "test_x00_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-01",
+    "packet": "X01",
+    "name": "六台主力卡硬保护",
+    "acceptance": "5060Ti、4×5070Ti、5080默认只承接经过准入的视频生成相关作业；拒绝杂活和LLM/VLM",
+    "scope": "required",
+    "test_id": "test_x01_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-02",
+    "packet": "X01",
+    "name": "辅助机独立任务池",
+    "acceptance": "3050/RX6700/RX6600绑定独立角色并按实测能力接单，不向生产卡溢出",
+    "scope": "required",
+    "test_id": "test_x01_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-03",
+    "packet": "X01",
+    "name": "无质量降级路由",
+    "acceptance": "任务按质量资格、设备、模型驻留、deadline与资源预算分配；无合格设备则等待/人工",
+    "scope": "required",
+    "test_id": "test_x01_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-04",
+    "packet": "X01",
+    "name": "模型驻留及批处理",
+    "acceptance": "按模型与工作流聚类；禁止辅助任务驱逐视频模型；批边界调整必须记录且经验证",
+    "scope": "required",
+    "test_id": "test_x01_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-05",
+    "packet": "X01",
+    "name": "资源租约与背压",
+    "acceptance": "GPU UUID排他租约、RAM/CPU/IO/网络预算、fencing token、续租及幂等提交",
+    "scope": "required",
+    "test_id": "test_x01_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-06",
+    "packet": "X01",
+    "name": "存储与网络",
+    "acceptance": "每节点本地hash缓存、原子对象提交、限速预取、代理媒体，10GbE实际并发基准",
+    "scope": "required",
+    "test_id": "test_x01_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-07",
+    "packet": "X01",
+    "name": "异构准入",
+    "acceptance": "AMD Vulkan/WinML及3050真实任务验证；每种能力独立通过，失败自动禁用",
+    "scope": "required",
+    "test_id": "test_x01_07",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X01-08",
+    "packet": "X01",
+    "name": "资源可视化",
+    "acceptance": "显示主力和辅助独立使用、缓存、等待理由、实际吞吐、限流状态，不暴露技术复杂度",
+    "scope": "required",
+    "test_id": "test_x01_08",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-01",
+    "packet": "X02",
+    "name": "单活订阅",
+    "acceptance": "最多一个激活订阅账户/提供方，切换时停止旧新单、排空或显式取消；可无订阅",
+    "scope": "required",
+    "test_id": "test_x02_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-02",
+    "packet": "X02",
+    "name": "官方能力探测",
+    "acceptance": "按账号和接口实际授权探测文本、图像、视频、音频、联网、结构化输出、工具；记录有效期",
+    "scope": "required",
+    "test_id": "test_x02_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-03",
+    "packet": "X02",
+    "name": "接入及退出",
+    "acceptance": "仅官方获准订阅接入；不持有额外付费API key、不抓 cookie、不代理未授权OAuth；断开吊销",
+    "scope": "required",
+    "test_id": "test_x02_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-04",
+    "packet": "X02",
+    "name": "人工交接模式",
+    "acceptance": "无合法程序入口则导出可复制提示、时间码媒体包、JSON schema；导入校验、续跑、出处可追踪",
+    "scope": "required",
+    "test_id": "test_x02_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-05",
+    "packet": "X02",
+    "name": "任务角色路由",
+    "acceptance": "外部负责高阶分析、创意、跨市场、剧本、导演；辅助机负责合格的重复/轻量处理；不占主力",
+    "scope": "required",
+    "test_id": "test_x02_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-06",
+    "packet": "X02",
+    "name": "会话与额度控制",
+    "acceptance": "集中同一作品上下文，增量摘要；预算、429、额度耗尽、取消、超时真实状态，不自动换付费渠道",
+    "scope": "required",
+    "test_id": "test_x02_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-07",
+    "packet": "X02",
+    "name": "验证角色",
+    "acceptance": "同一个订阅可二次批判/分支，能力实测；非独立模型证据，不强制多账号；确定性校验独立",
+    "scope": "required",
+    "test_id": "test_x02_07",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-08",
+    "packet": "X02",
+    "name": "数据出境控制",
+    "acceptance": "项目级同意与素材选择；文本和关键帧优先，仅必要视频上传；令牌保存在系统凭据库",
+    "scope": "required",
+    "test_id": "test_x02_08",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X02-09",
+    "packet": "X02",
+    "name": "无订阅与弱能力模式",
+    "acceptance": "按功能显示可用性，不把低质量小模型假装高阶替代；保留人工和局部离线路径",
+    "scope": "required",
+    "test_id": "test_x02_09",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-01",
+    "packet": "X03",
+    "name": "合规采集和导入",
+    "acceptance": "平台官方网页/导出/用户授权文件、可选免费官方数据接口；记录获取方式、查询和时间",
+    "scope": "required",
+    "test_id": "test_x03_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-02",
+    "packet": "X03",
+    "name": "多平台来源管理",
+    "acceptance": "TikTok/抖音、YouTube、Instagram、B站、小红书、快手分别记录可用数据和限制，不承诺所有自动抓取",
+    "scope": "required",
+    "test_id": "test_x03_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-03",
+    "packet": "X03",
+    "name": "国家与语言分离",
+    "acceptance": "来源、创作者地、实际受众、目标地、口播/字幕语言独立字段；未知不猜测",
+    "scope": "required",
+    "test_id": "test_x03_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-04",
+    "packet": "X03",
+    "name": "指标历史与趋势归一",
+    "acceptance": "时间戳、平台、发布时间、播放点赞评论分享收藏等可见值；缺失null；分同龄同类cohort排名",
+    "scope": "required",
+    "test_id": "test_x03_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-05",
+    "packet": "X03",
+    "name": "风格题材聚类与排行榜",
+    "acceptance": "按市场/语言/平台/时间/样本量筛选，主题、风格、结构、热度和增长分布，展示覆盖率及偏差",
+    "scope": "required",
+    "test_id": "test_x03_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-06",
+    "packet": "X03",
+    "name": "候选筛选和收藏",
+    "acceptance": "阈值、去重、排除项、人工确认、每日快照；弱样本不产出强断言",
+    "scope": "required",
+    "test_id": "test_x03_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-07",
+    "packet": "X03",
+    "name": "可解释选题建议",
+    "acceptance": "结合事实样本、用户目标、数据新鲜度和AI推断分开显示；支持跨国对照及来源跳转",
+    "scope": "required",
+    "test_id": "test_x03_07",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X03-08",
+    "packet": "X03",
+    "name": "参考权属与媒体来源",
+    "acceptance": "只下载有权限媒体；无权限记录链接和公开指标，允许用户自行导入；溯源不可变",
+    "scope": "required",
+    "test_id": "test_x03_08",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-01",
+    "packet": "X04",
+    "name": "参考媒体规范化",
+    "acceptance": "原始资产SHA256、源PTS/VFR映射、转码代理；源片保留且不重导入",
+    "scope": "required",
+    "test_id": "test_x04_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-02",
+    "packet": "X04",
+    "name": "镜头边界检测",
+    "acceptance": "场景切分、淡入淡出/闪切、人工修正、帧级时间码和代表关键帧",
+    "scope": "required",
+    "test_id": "test_x04_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-03",
+    "packet": "X04",
+    "name": "字幕及语音还原",
+    "acceptance": "ASR词时间、说话人、OCR/narration语言；语音、画面字、翻译分轨对齐",
+    "scope": "required",
+    "test_id": "test_x04_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-04",
+    "packet": "X04",
+    "name": "声画节奏拆解",
+    "acceptance": "响度、静音、节拍、音乐段落、音效位置；可选合法分轨；时间码可试听",
+    "scope": "required",
+    "test_id": "test_x04_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-05",
+    "packet": "X04",
+    "name": "摄影与动作分析",
+    "acceptance": "景别、视角、运动、构图、照明、色调、角色和场景，置信度与证据；实际焦距未知则标未知",
+    "scope": "required",
+    "test_id": "test_x04_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-06",
+    "packet": "X04",
+    "name": "叙事结构与文案",
+    "acceptance": "Hook、冲突、转折、铺垫、揭示、CTA及情感曲线；证据时间段及推断独立",
+    "scope": "required",
+    "test_id": "test_x04_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-07",
+    "packet": "X04",
+    "name": "配方结构化与可视化",
+    "acceptance": "参考镜头图、逐词和分镜配方、可迁移结构/禁止复用的原素材分开；可编辑版本",
+    "scope": "required",
+    "test_id": "test_x04_07",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-08",
+    "packet": "X04",
+    "name": "多参考融合",
+    "acceptance": "不同参考的可抽象结构、风格/节奏特征与来源标明；冲突提示与新原创方向",
+    "scope": "required",
+    "test_id": "test_x04_08",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X04-09",
+    "packet": "X04",
+    "name": "分析准确性门禁",
+    "acceptance": "标注样本评估切分、ASR、OCR、时间码、结构语义；低信度触发人工校验",
+    "scope": "required",
+    "test_id": "test_x04_09",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05-01",
+    "packet": "X05",
+    "name": "创作模式",
+    "acceptance": "结构借鉴、题材替换、深度重构、跨文化改编、多参考融合、创意升级；各自可编辑",
+    "scope": "required",
+    "test_id": "test_x05_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05-02",
+    "packet": "X05",
+    "name": "目标市场适配",
+    "acceptance": "目标语言/地区/受众/平台/时长/比例；文化语境、梗、单位、场景、叙事偏好需数据支持",
+    "scope": "required",
+    "test_id": "test_x05_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05-03",
+    "packet": "X05",
+    "name": "故事与剧本生成",
+    "acceptance": "大纲、角色、对白、旁白、节奏、场景、剧情因果与多候选评审；全局知识一致",
+    "scope": "required",
+    "test_id": "test_x05_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05-04",
+    "packet": "X05",
+    "name": "分镜导演计划",
+    "acceptance": "分镜、镜头目标、时间、构图、动作、参考、负面约束、音频、连续性；未知不冒充参数",
+    "scope": "required",
+    "test_id": "test_x05_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05-05",
+    "packet": "X05",
+    "name": "原创性审查",
+    "acceptance": "剧情表达、镜头序列、素材、音乐、台词与识别相似预警；区分通用创意与具体表达，人工复核",
+    "scope": "required",
+    "test_id": "test_x05_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05-06",
+    "packet": "X05",
+    "name": "增量编辑",
+    "acceptance": "锁定批准的镜头、剧本、声音和角色；只失效依赖变更部分，撤销和版本回滚",
+    "scope": "required",
+    "test_id": "test_x05_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X05-07",
+    "packet": "X05",
+    "name": "用户门禁",
+    "acceptance": "手动逐项调整、AI辅助建议、自动整条流水线均可；自动运行遵守用户批准的范围/预算",
+    "scope": "required",
+    "test_id": "test_x05_07",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-01",
+    "packet": "X06",
+    "name": "可执行DAG",
+    "acceptance": "参考→解析→改编→剧本→分镜→素材→视频→音频→剪辑→审查→导出；恢复/取消/重跑",
+    "scope": "required",
+    "test_id": "test_x06_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-02",
+    "packet": "X06",
+    "name": "变体设计与预算",
+    "acceptance": "A/B单变量、组合爆炸限额、重复/近重复预警；估计GPU时、生成秒数、迭代上限",
+    "scope": "required",
+    "test_id": "test_x06_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-03",
+    "packet": "X06",
+    "name": "镜头级生成与复用",
+    "acceptance": "批准素材冻结、keyframe优先验证、输入hash复用；不为每个变体全量重生成",
+    "scope": "required",
+    "test_id": "test_x06_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-04",
+    "packet": "X06",
+    "name": "本地视频生成",
+    "acceptance": "沿用经硬件及质量准入的量化工作流和模型；六机并发真实文件输出",
+    "scope": "required",
+    "test_id": "test_x06_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-05",
+    "packet": "X06",
+    "name": "统一NLE与音画",
+    "acceptance": "配方转换为现有资产ID/OTIO时基、常规编辑器可调整，字幕、音频、过渡和品牌层可编辑",
+    "scope": "required",
+    "test_id": "test_x06_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-06",
+    "packet": "X06",
+    "name": "多平台版本与导出",
+    "acceptance": "竖屏横屏、不同比例/时长/字幕语言、响度、编码；安全区和技术校验；独立成品",
+    "scope": "required",
+    "test_id": "test_x06_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-07",
+    "packet": "X06",
+    "name": "自动QA及返工",
+    "acceptance": "技术强制、叙事/连续性/语言审查、原素材相似提醒、明确返工范围；失败不标成功",
+    "scope": "required",
+    "test_id": "test_x06_07",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-08",
+    "packet": "X06",
+    "name": "真实表现回流",
+    "acceptance": "用户导入发布ID和统计快照；对照同条件变体，更新配方假设；不自动公开发布",
+    "scope": "required",
+    "test_id": "test_x06_08",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X06-09",
+    "packet": "X06",
+    "name": "批量长跑恢复",
+    "acceptance": "租约超时、节点断电、外部账号失效和中断测试；无重复计费及已完成片段丢失",
+    "scope": "required",
+    "test_id": "test_x06_09",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07-01",
+    "packet": "X07",
+    "name": "原品牌与导航",
+    "acceptance": "叙光NARRALUME蓝灰视觉，保持既有视觉包与logo；灵感雷达、参考拆解、创作、生产、剪辑、数据中心循序进入",
+    "scope": "required",
+    "test_id": "test_x07_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07-02",
+    "packet": "X07",
+    "name": "新手三入口",
+    "acceptance": "从想法/参考链接或文件/既有项目开始；按目标问最少问题，不暴露模型节点参数",
+    "scope": "required",
+    "test_id": "test_x07_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07-03",
+    "packet": "X07",
+    "name": "市场与参考详情",
+    "acceptance": "筛选、来源/置信度/覆盖率、时间码同步播放器、脚本与分镜卡片、一键生成原创配方",
+    "scope": "required",
+    "test_id": "test_x07_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07-04",
+    "packet": "X07",
+    "name": "手动/辅助/自动切换",
+    "acceptance": "三种共享项目状态、草稿、撤销、预览、暂停；自动也可插入审查点",
+    "scope": "required",
+    "test_id": "test_x07_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07-05",
+    "packet": "X07",
+    "name": "订阅和设备状态",
+    "acceptance": "唯一订阅入口、连接/人工导入/额度/等待理由；设备详情折叠，默认呈现创作进度",
+    "scope": "required",
+    "test_id": "test_x07_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07-06",
+    "packet": "X07",
+    "name": "生产与对比体验",
+    "acceptance": "可视化变体、逐镜头状态、比较/锁定、进入专业时间线，不另建孤岛编辑器",
+    "scope": "required",
+    "test_id": "test_x07_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X07-07",
+    "packet": "X07",
+    "name": "无假交互与可达性",
+    "acceptance": "真实后台状态、键盘可用、焦点、空态、错误恢复；对新手任务做可用性试验及视觉审查",
+    "scope": "required",
+    "test_id": "test_x07_07",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X08-01",
+    "packet": "X08",
+    "name": "生产吞吐基准",
+    "acceptance": "固定模型/量化/分辨率/帧率/seed/工作负载，三组配对隔离vs辅助并发；记录首过率、合格秒/小时、P95",
+    "scope": "required",
+    "test_id": "test_x08_01",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X08-02",
+    "packet": "X08",
+    "name": "端到端质量基准",
+    "acceptance": "用同盲评标准与人工对照；不因为设备或账号退化偷偷换弱模型、减少质量门槛",
+    "scope": "required",
+    "test_id": "test_x08_02",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X08-03",
+    "packet": "X08",
+    "name": "六GPU及辅助实机",
+    "acceptance": "每节点真实推理和日志，辅助任务能力矩阵，主力无杂活租约与误驱逐；未知设备不能宣称通过",
+    "scope": "required",
+    "test_id": "test_x08_03",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X08-04",
+    "packet": "X08",
+    "name": "跨市场案例与全模式回归",
+    "acceptance": "中文→英文、韩语→目标市场、多参考原创样片；手动/辅助/自动输出可编辑成片",
+    "scope": "required",
+    "test_id": "test_x08_04",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X08-05",
+    "packet": "X08",
+    "name": "故障和隐私回归",
+    "acceptance": "断线、quota、程序入口失效、上传拒绝、设备失效、越权、垃圾输入、资源竞争与恢复",
+    "scope": "required",
+    "test_id": "test_x08_05",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "X08-06",
+    "packet": "X08",
+    "name": "合并门禁与终审",
+    "acceptance": "原516功能门禁+源码复用门禁+全部增补验收、真实文件与证据hash；失败重开相关下游；明确不可验证",
+    "scope": "required",
+    "test_id": "test_x08_06",
+    "evidence": [
+      "source_lock",
+      "implementation_paths",
+      "test_log",
+      "artifact_or_observed_trace",
+      "negative_test_log"
+    ],
+    "status": "pending"
+  }
+]

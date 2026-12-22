@@ -1,0 +1,1427 @@
+[
+  {
+    "id": "X00-01",
+    "owner": "X00",
+    "acceptance": "516项、49接口、38工包均原样存在；对照表与工程中迁移、变更日志相符",
+    "test_id": "test_x00_01",
+    "source_ids": [
+      "CORE"
+    ],
+    "source_entry": "baseline_snapshot/features.json; verify_overlay.py",
+    "contract_ids": [],
+    "non_api_evidence": true,
+    "real_test": "516/38/49 unchanged; diff/hash/release regression",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X00-02",
+    "owner": "X00",
+    "acceptance": "审查目标工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
+    "test_id": "test_x00_02",
+    "source_ids": [
+      "CORE"
+    ],
+    "source_entry": "reuse_gate/reuse_gate.py",
+    "contract_ids": [],
+    "non_api_evidence": true,
+    "real_test": "lock exact upstream; prove live invocation, no placeholder implementation",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X00-03",
+    "owner": "X00",
+    "acceptance": "旧项目、资产、时间线、种子、作业和版本完整迁移，可回滚且无损",
+    "test_id": "test_x00_03",
+    "source_ids": [
+      "DB"
+    ],
+    "source_entry": "SQLAlchemy; Alembic migration upgrade/downgrade",
+    "contract_ids": [],
+    "non_api_evidence": true,
+    "real_test": "copy database; compare asset IDs, revisions, constraints, rollback",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X00-04",
+    "owner": "X00",
+    "acceptance": "主力六台、辅助设备分别识别显卡UUID/驱动/显存/内存/NVMe/网络；未知不冒充在线",
+    "test_id": "test_x00_04",
+    "source_ids": [
+      "MON"
+    ],
+    "source_entry": "NVML/psutil; Windows device inventory",
+    "contract_ids": [
+      "GET /cluster",
+      "GET /v3/cluster/pools"
+    ],
+    "non_api_evidence": false,
+    "real_test": "all devices UUID, driver, memory, storage and measured network",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X00-05",
+    "owner": "X00",
+    "acceptance": "禁止额外付费API、自动充值、上传未授权素材；脱敏日志和权限测试通过",
+    "test_id": "test_x00_05",
+    "source_ids": [
+      "BACK"
+    ],
+    "source_entry": "FastAPI dependency authorization; Pydantic; OS credential store",
+    "contract_ids": [
+      "GET /capabilities",
+      "GET /v3/providers"
+    ],
+    "non_api_evidence": false,
+    "real_test": "deny unauthorized upload, billing, shell; inspect secret redaction",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-01",
+    "owner": "X01",
+    "acceptance": "5060Ti、4×5070Ti、5080默认只承接经过准入的视频生成相关作业；拒绝杂活和LLM/VLM",
+    "test_id": "test_x01_01",
+    "source_ids": [
+      "MON",
+      "WG",
+      "CF",
+      "TEMPORAL"
+    ],
+    "source_entry": "worker lease; NVML; WanGP/ComfyUI execution",
+    "contract_ids": [
+      "GET /v3/cluster/pools",
+      "POST /v3/cluster/policies/preview",
+      "POST /v3/cluster/policies/apply",
+      "POST /workers/{}/lease",
+      "GET /events"
+    ],
+    "non_api_evidence": false,
+    "real_test": "reject auxiliary work even if main GPU idle; prove no main leases",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-02",
+    "owner": "X01",
+    "acceptance": "3050/RX6700/RX6600绑定独立角色并按实测能力接单，不向生产卡溢出",
+    "test_id": "test_x01_02",
+    "source_ids": [
+      "MON",
+      "LLM",
+      "WHISPER",
+      "OCR",
+      "TEMPORAL"
+    ],
+    "source_entry": "worker capability and model qualification; llama.cpp Vulkan",
+    "contract_ids": [
+      "GET /v3/cluster/pools",
+      "POST /v3/cluster/qualifications",
+      "POST /workers/register",
+      "POST /workers/{}/lease"
+    ],
+    "non_api_evidence": false,
+    "real_test": "3050/6700/6600 each approved task and measured latency/quality",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-03",
+    "owner": "X01",
+    "acceptance": "任务按质量资格、设备、模型驻留、deadline与资源预算分配；无合格设备则等待/人工",
+    "test_id": "test_x01_03",
+    "source_ids": [
+      "MON",
+      "CF",
+      "WG",
+      "TEMPORAL"
+    ],
+    "source_entry": "existing queue and runtime qualification",
+    "contract_ids": [
+      "POST /v3/cluster/qualifications",
+      "POST /v3/cluster/policies/preview",
+      "POST /v3/cluster/policies/apply",
+      "POST /jobs"
+    ],
+    "non_api_evidence": false,
+    "real_test": "unqualified model rejects, no weak fallback, no silent resolution change",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-04",
+    "owner": "X01",
+    "acceptance": "按模型与工作流聚类；禁止辅助任务驱逐视频模型；批边界调整必须记录且经验证",
+    "test_id": "test_x01_04",
+    "source_ids": [
+      "WG",
+      "CF",
+      "TEMPORAL"
+    ],
+    "source_entry": "WanGP resident models/offload; ComfyUI workflows",
+    "contract_ids": [
+      "POST /v3/cluster/qualifications",
+      "GET /models",
+      "POST /workers/{}/lease"
+    ],
+    "non_api_evidence": false,
+    "real_test": "warm vs cold logs, no auxiliary evictions, separate node caches",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-05",
+    "owner": "X01",
+    "acceptance": "GPU UUID排他租约、RAM/CPU/IO/网络预算、fencing token、续租及幂等提交",
+    "test_id": "test_x01_05",
+    "source_ids": [
+      "BACK",
+      "DB",
+      "MON",
+      "TEMPORAL"
+    ],
+    "source_entry": "existing controller lease; database transaction",
+    "contract_ids": [
+      "GET /v3/cluster/pools",
+      "POST /workers/{}/lease",
+      "POST /workers/{}/jobs/{}/commit",
+      "GET /events"
+    ],
+    "non_api_evidence": false,
+    "real_test": "race leases and expired fencing tokens; RAM/IO budget pressure",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-06",
+    "owner": "X01",
+    "acceptance": "每节点本地hash缓存、原子对象提交、限速预取、代理媒体，10GbE实际并发基准",
+    "test_id": "test_x01_06",
+    "source_ids": [
+      "HUB",
+      "DB",
+      "TEMPORAL"
+    ],
+    "source_entry": "huggingface_hub pinned files; existing asset storage",
+    "contract_ids": [
+      "PUT /assets/uploads/{}/chunks/{}",
+      "POST /assets/uploads/{}/commit",
+      "GET /assets/{}/content",
+      "POST /workers/{}/lease"
+    ],
+    "non_api_evidence": false,
+    "real_test": "verify hashes; corrupt/truncated/resume; 10GbE parallel load",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-07",
+    "owner": "X01",
+    "acceptance": "AMD Vulkan/WinML及3050真实任务验证；每种能力独立通过，失败自动禁用",
+    "test_id": "test_x01_07",
+    "source_ids": [
+      "LLM",
+      "WINML",
+      "AMD",
+      "WHISPER",
+      "TEMPORAL"
+    ],
+    "source_entry": "llama.cpp docs/build.md Vulkan; Windows ML EP; real benchmark",
+    "contract_ids": [
+      "POST /v3/cluster/qualifications",
+      "GET /capabilities",
+      "POST /workers/register"
+    ],
+    "non_api_evidence": false,
+    "real_test": "actual Windows device per model and quality gate; reject incompatible",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X01-08",
+    "owner": "X01",
+    "acceptance": "显示主力和辅助独立使用、缓存、等待理由、实际吞吐、限流状态，不暴露技术复杂度",
+    "test_id": "test_x01_08",
+    "source_ids": [
+      "WEB",
+      "STATE",
+      "MON",
+      "TEMPORAL"
+    ],
+    "source_entry": "TanStack Query; existing state/events",
+    "contract_ids": [
+      "GET /v3/cluster/pools",
+      "GET /cluster",
+      "GET /projects/{}/shots"
+    ],
+    "non_api_evidence": false,
+    "real_test": "pool/queue/stale metrics; no fake status; browser interaction",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-01",
+    "owner": "X02",
+    "acceptance": "最多一个激活订阅账户/提供方，切换时停止旧新单、排空或显式取消；可无订阅",
+    "test_id": "test_x02_01",
+    "source_ids": [
+      "BACK",
+      "DB",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "DB unique active row; provider adapter",
+    "contract_ids": [
+      "GET /v3/providers",
+      "POST /v3/providers/connect",
+      "POST /v3/providers/switch",
+      "POST /v3/providers/disconnect"
+    ],
+    "non_api_evidence": false,
+    "real_test": "concurrent switching/drain/revoke; one active or zero, replay denied",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-02",
+    "owner": "X02",
+    "acceptance": "按账号和接口实际授权探测文本、图像、视频、音频、联网、结构化输出、工具；记录有效期",
+    "test_id": "test_x02_02",
+    "source_ids": [
+      "GOOGLE",
+      "OPENAI",
+      "MCP",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "official docs, provider capability receipt",
+    "contract_ids": [
+      "GET /v3/providers",
+      "POST /v3/providers/connect",
+      "GET /capabilities"
+    ],
+    "non_api_evidence": false,
+    "real_test": "verify real permission, expiry, modality & policy; unsupported disabled",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-03",
+    "owner": "X02",
+    "acceptance": "仅官方获准订阅接入；不持有额外付费API key、不抓 cookie、不代理未授权OAuth；断开吊销",
+    "test_id": "test_x02_03",
+    "source_ids": [
+      "GOOGLE",
+      "OPENAI",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "official eligible OAuth or supported CLI; manual fallback",
+    "contract_ids": [
+      "POST /v3/providers/connect",
+      "POST /v3/providers/switch",
+      "POST /v3/providers/disconnect"
+    ],
+    "non_api_evidence": false,
+    "real_test": "no unofficial token intercept; account scope check, signout",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-04",
+    "owner": "X02",
+    "acceptance": "无合法程序入口则导出可复制提示、时间码媒体包、JSON schema；导入校验、续跑、出处可追踪",
+    "test_id": "test_x02_04",
+    "source_ids": [
+      "BACK",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "Pydantic JSON handoff contracts",
+    "contract_ids": [
+      "POST /v3/cognition/tasks",
+      "GET /v3/cognition/tasks/{}",
+      "POST /v3/cognition/tasks/{}/handoff"
+    ],
+    "non_api_evidence": false,
+    "real_test": "invalid schema, stale revision, refused upload; import resumes same job",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-05",
+    "owner": "X02",
+    "acceptance": "外部负责高阶分析、创意、跨市场、剧本、导演；辅助机负责合格的重复/轻量处理；不占主力",
+    "test_id": "test_x02_05",
+    "source_ids": [
+      "LLM",
+      "VISION",
+      "MCP",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "existing local llama.cpp only approved auxiliary; external authorization",
+    "contract_ids": [
+      "POST /v3/cognition/tasks",
+      "GET /v3/cognition/tasks/{}",
+      "POST /agent/sessions/{}/messages"
+    ],
+    "non_api_evidence": false,
+    "real_test": "role route test, quota/availability fail closed, no main GPU",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-06",
+    "owner": "X02",
+    "acceptance": "集中同一作品上下文，增量摘要；预算、429、额度耗尽、取消、超时真实状态，不自动换付费渠道",
+    "test_id": "test_x02_06",
+    "source_ids": [
+      "BACK",
+      "DB",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "persistent task receipts; context delta/hash",
+    "contract_ids": [
+      "GET /v3/providers",
+      "POST /v3/cognition/tasks",
+      "GET /v3/cognition/tasks/{}"
+    ],
+    "non_api_evidence": false,
+    "real_test": "quota stop, retry, cancellation, duplicate job and budget",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-07",
+    "owner": "X02",
+    "acceptance": "同一个订阅可二次批判/分支，能力实测；非独立模型证据，不强制多账号；确定性校验独立",
+    "test_id": "test_x02_07",
+    "source_ids": [
+      "BACK",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "structured outputs + deterministic checks",
+    "contract_ids": [
+      "POST /v3/cognition/tasks",
+      "GET /v3/cognition/tasks/{}"
+    ],
+    "non_api_evidence": false,
+    "real_test": "second review distinct from independent vendor; evidence citations",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-08",
+    "owner": "X02",
+    "acceptance": "项目级同意与素材选择；文本和关键帧优先，仅必要视频上传；令牌保存在系统凭据库",
+    "test_id": "test_x02_08",
+    "source_ids": [
+      "BACK",
+      "DB",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "consent per asset and scope; OS credential vault",
+    "contract_ids": [
+      "POST /v3/providers/connect",
+      "POST /v3/cognition/tasks",
+      "POST /v3/cognition/tasks/{}/handoff"
+    ],
+    "non_api_evidence": false,
+    "real_test": "deny no consent, revoke mid-run; no token log",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X02-09",
+    "owner": "X02",
+    "acceptance": "按功能显示可用性，不把低质量小模型假装高阶替代；保留人工和局部离线路径",
+    "test_id": "test_x02_09",
+    "source_ids": [
+      "LLM",
+      "VISION",
+      "LITELLM",
+      "LANGGRAPH"
+    ],
+    "source_entry": "llama.cpp/VLM qualified capability only",
+    "contract_ids": [
+      "GET /v3/providers",
+      "POST /v3/cognition/tasks",
+      "GET /v3/cognition/tasks/{}",
+      "POST /v3/cognition/tasks/{}/handoff"
+    ],
+    "non_api_evidence": false,
+    "real_test": "offline manual supported; no silent lower quality",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-01",
+    "owner": "X03",
+    "acceptance": "平台官方网页/导出/用户授权文件、可选免费官方数据接口；记录获取方式、查询和时间",
+    "test_id": "test_x03_01",
+    "source_ids": [
+      "TIKTOK",
+      "YOUTUBE",
+      "YTDLP",
+      "TRENDRADAR"
+    ],
+    "source_entry": "official source, import adapter, yt-dlp only permission",
+    "contract_ids": [
+      "POST /v3/trends/imports",
+      "GET /v3/trends/imports/{}",
+      "POST /v3/trends/imports/{}/commit",
+      "POST /v3/trends/snapshots"
+    ],
+    "non_api_evidence": false,
+    "real_test": "source receipt and scope; real data access or explicit manual; fixture excluded",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-02",
+    "owner": "X03",
+    "acceptance": "TikTok/抖音、YouTube、Instagram、B站、小红书、快手分别记录可用数据和限制，不承诺所有自动抓取",
+    "test_id": "test_x03_02",
+    "source_ids": [
+      "TIKTOK",
+      "YOUTUBE",
+      "YTSEARCH",
+      "TRENDRADAR"
+    ],
+    "source_entry": "platform_matrix.csv official capabilities vs unknown",
+    "contract_ids": [
+      "POST /v3/trends/imports",
+      "GET /v3/trends/candidates",
+      "GET /v3/trends/imports/{}",
+      "POST /v3/trends/imports/{}/commit"
+    ],
+    "non_api_evidence": false,
+    "real_test": "each platform supported import, capability/permission status; no fake automation",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-03",
+    "owner": "X03",
+    "acceptance": "来源、创作者地、实际受众、目标地、口播/字幕语言独立字段；未知不猜测",
+    "test_id": "test_x03_03",
+    "source_ids": [
+      "DB",
+      "BACK",
+      "TRENDRADAR"
+    ],
+    "source_entry": "candidate/observation JSON schema",
+    "contract_ids": [
+      "POST /v3/trends/snapshots",
+      "GET /v3/trends/cohorts"
+    ],
+    "non_api_evidence": false,
+    "real_test": "market/language/actual audience independent; no inferred audience; negative fixture",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-04",
+    "owner": "X03",
+    "acceptance": "时间戳、平台、发布时间、播放点赞评论分享收藏等可见值；缺失null；分同龄同类cohort排名",
+    "test_id": "test_x03_04",
+    "source_ids": [
+      "DB",
+      "SKLEARN",
+      "TRENDRADAR"
+    ],
+    "source_entry": "local_core.observe/rank; production SQL cohort with hash dedup",
+    "contract_ids": [
+      "POST /v3/trends/snapshots",
+      "GET /v3/trends/cohorts"
+    ],
+    "non_api_evidence": false,
+    "real_test": "snapshot uniqueness, nulls, same cohort, metrics definition, as-of cutoff",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-05",
+    "owner": "X03",
+    "acceptance": "按市场/语言/平台/时间/样本量筛选，主题、风格、结构、热度和增长分布，展示覆盖率及偏差",
+    "test_id": "test_x03_05",
+    "source_ids": [
+      "EMBED",
+      "SKLEARN",
+      "TRENDRADAR"
+    ],
+    "source_entry": "SentenceTransformer.encode; sklearn clustering; local_core.rank",
+    "contract_ids": [
+      "GET /v3/trends/candidates",
+      "GET /v3/trends/cohorts"
+    ],
+    "non_api_evidence": false,
+    "real_test": "separate taxonomy versions, holdout human review, coverage and ties",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-06",
+    "owner": "X03",
+    "acceptance": "阈值、去重、排除项、人工确认、每日快照；弱样本不产出强断言",
+    "test_id": "test_x03_06",
+    "source_ids": [
+      "DB",
+      "SKLEARN",
+      "TRENDRADAR"
+    ],
+    "source_entry": "snapshot SQL query; exact/near duplicate via image/audio fingerprint",
+    "contract_ids": [
+      "GET /v3/trends/candidates",
+      "POST /v3/trends/candidates/{}/disposition"
+    ],
+    "non_api_evidence": false,
+    "real_test": "dedup distinct scopes; small sample null; saved filters; fixture tests",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-07",
+    "owner": "X03",
+    "acceptance": "结合事实样本、用户目标、数据新鲜度和AI推断分开显示；支持跨国对照及来源跳转",
+    "test_id": "test_x03_07",
+    "source_ids": [
+      "BACK",
+      "VISION",
+      "TRENDRADAR"
+    ],
+    "source_entry": "evidence-based cognition schema; rank result receipt",
+    "contract_ids": [
+      "GET /v3/trends/candidates",
+      "GET /v3/trends/cohorts",
+      "POST /v3/cognition/tasks"
+    ],
+    "non_api_evidence": false,
+    "real_test": "AI claim refers observation IDs; missing data yields unresolved not guessed",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X03-08",
+    "owner": "X03",
+    "acceptance": "只下载有权限媒体；无权限记录链接和公开指标，允许用户自行导入；溯源不可变",
+    "test_id": "test_x03_08",
+    "source_ids": [
+      "FF",
+      "YTDLP",
+      "DB",
+      "TRENDRADAR"
+    ],
+    "source_entry": "asset immutable hash; user consent and explicit source URL",
+    "contract_ids": [
+      "POST /v3/trends/imports",
+      "POST /v3/trends/imports/{}/commit",
+      "POST /v3/references",
+      "GET /assets",
+      "POST /assets/uploads/{}/commit"
+    ],
+    "non_api_evidence": false,
+    "real_test": "no download without authorization; links-only route, immutable audit",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-01",
+    "owner": "X04",
+    "acceptance": "原始资产SHA256、源PTS/VFR映射、转码代理；源片保留且不重导入",
+    "test_id": "test_x04_01",
+    "source_ids": [
+      "FF",
+      "PYAV",
+      "REA"
+    ],
+    "source_entry": "ffprobe show_frames; PyAV frame.pts/time_base; local_core.scan",
+    "contract_ids": [
+      "POST /v3/references",
+      "POST /assets/uploads/{}/commit",
+      "POST /assets/{}/proxy"
+    ],
+    "non_api_evidence": false,
+    "real_test": "source exact rational PTS, VFR, nonzero start; proxy semantics not yet tested",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-02",
+    "owner": "X04",
+    "acceptance": "场景切分、淡入淡出/闪切、人工修正、帧级时间码和代表关键帧",
+    "test_id": "test_x04_02",
+    "source_ids": [
+      "SCENE",
+      "FF",
+      "REA"
+    ],
+    "source_entry": "scenedetect/detectors/adaptive_detector.py; FFmpeg RGB select",
+    "contract_ids": [
+      "POST /v3/references/{}/analyze",
+      "GET /v3/references/{}/analysis",
+      "POST /v3/references/{}/analysis/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "real RGB/gray/VFR smoke; benchmark fades/flash/motion/scene boundaries, corrections",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-03",
+    "owner": "X04",
+    "acceptance": "ASR词时间、说话人、OCR/narration语言；语音、画面字、翻译分轨对齐",
+    "test_id": "test_x04_03",
+    "source_ids": [
+      "WHISPER",
+      "WHISPERX",
+      "OCR",
+      "REA"
+    ],
+    "source_entry": "faster_whisper/transcribe.py WhisperModel.transcribe; WhisperX align; PaddleOCR",
+    "contract_ids": [
+      "POST /v3/references/{}/analyze",
+      "GET /v3/references/{}/analysis",
+      "POST /v3/references/{}/analysis/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "language-level WER/CER, speaker overlap, word/OCR frame alignment",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-04",
+    "owner": "X04",
+    "acceptance": "响度、静音、节拍、音乐段落、音效位置；可选合法分轨；时间码可试听",
+    "test_id": "test_x04_04",
+    "source_ids": [
+      "FF",
+      "LIBROSA",
+      "SEP",
+      "REA",
+      "AUDIO_SEP"
+    ],
+    "source_entry": "FFmpeg silencedetect/ebur128; librosa beat/onset; adefossez/demucs + python-audio-separator (BS-RoFormer)",
+    "contract_ids": [
+      "POST /v3/references/{}/analyze",
+      "GET /v3/references/{}/analysis",
+      "POST /v3/references/{}/analysis/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "silence measured smoke; actual loudness/music beats and audio edit timebase",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-05",
+    "owner": "X04",
+    "acceptance": "景别、视角、运动、构图、照明、色调、角色和场景，置信度与证据；实际焦距未知则标未知",
+    "test_id": "test_x04_05",
+    "source_ids": [
+      "OPENCV",
+      "VISION",
+      "REA"
+    ],
+    "source_entry": "OpenCV motion/features; approved VLM",
+    "contract_ids": [
+      "POST /v3/references/{}/analyze",
+      "GET /v3/references/{}/analysis",
+      "POST /v3/references/{}/analysis/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "shot observation vs inference with PTS evidence; unknown lens/prompt",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-06",
+    "owner": "X04",
+    "acceptance": "Hook、冲突、转折、铺垫、揭示、CTA及情感曲线；证据时间段及推断独立",
+    "test_id": "test_x04_06",
+    "source_ids": [
+      "VISION",
+      "HYPIT",
+      "REA"
+    ],
+    "source_entry": "Hypit docs/guide/skill.md reference notes; structured semantic handoff",
+    "contract_ids": [
+      "POST /v3/references/{}/analyze",
+      "GET /v3/references/{}/analysis",
+      "POST /v3/recipes",
+      "GET /v3/recipes/{}"
+    ],
+    "non_api_evidence": false,
+    "real_test": "time-anchored structure, narrative causal consistency, independent review",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-07",
+    "owner": "X04",
+    "acceptance": "参考镜头图、逐词和分镜配方、可迁移结构/禁止复用的原素材分开；可编辑版本",
+    "test_id": "test_x04_07",
+    "source_ids": [
+      "HYPIT",
+      "OTIO",
+      "REA"
+    ],
+    "source_entry": "Hypit .svml/.svs/.svrun; otio.schema Timeline/Track",
+    "contract_ids": [
+      "POST /v3/recipes",
+      "GET /v3/recipes/{}",
+      "POST /v3/recipes/{}/commands",
+      "POST /projects/{}/timeline/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "load, edit, rerender and round-trip actual project; references separate",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-08",
+    "owner": "X04",
+    "acceptance": "不同参考的可抽象结构、风格/节奏特征与来源标明；冲突提示与新原创方向",
+    "test_id": "test_x04_08",
+    "source_ids": [
+      "HYPIT",
+      "VISION",
+      "REA"
+    ],
+    "source_entry": "Hypit reusable recipe source; reference evidence schema",
+    "contract_ids": [
+      "POST /v3/recipes",
+      "GET /v3/recipes/{}",
+      "POST /v3/recipes/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "multiple source traits, conflicts, source-specific assets not imported",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X04-09",
+    "owner": "X04",
+    "acceptance": "标注样本评估切分、ASR、OCR、时间码、结构语义；低信度触发人工校验",
+    "test_id": "test_x04_09",
+    "source_ids": [
+      "SCENE",
+      "WHISPER",
+      "OCR",
+      "REA"
+    ],
+    "source_entry": "annotated holdout and frozen benchmark; local_core.validate_analysis",
+    "contract_ids": [
+      "POST /v3/references/{}/analyze",
+      "GET /v3/references/{}/analysis",
+      "POST /v3/references/{}/analysis/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "actual precision, WER/CER, semantic citations; negative evidence bounds",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X05-01",
+    "owner": "X05",
+    "acceptance": "结构借鉴、题材替换、深度重构、跨文化改编、多参考融合、创意升级；各自可编辑",
+    "test_id": "test_x05_01",
+    "source_ids": [
+      "HYPIT",
+      "BACK",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "source_entry": "Hypit recipe and author workflow; existing project commands",
+    "contract_ids": [
+      "POST /v3/recipes/{}/adapt",
+      "GET /v3/adaptations/{}",
+      "POST /v3/adaptations/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "each creation mode uses different instructions and editable output",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X05-02",
+    "owner": "X05",
+    "acceptance": "目标语言/地区/受众/平台/时长/比例；文化语境、梗、单位、场景、叙事偏好需数据支持",
+    "test_id": "test_x05_02",
+    "source_ids": [
+      "VISION",
+      "LLM",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "source_entry": "market cohort receipt plus adaptation output schema",
+    "contract_ids": [
+      "POST /v3/recipes/{}/adapt",
+      "GET /v3/adaptations/{}",
+      "POST /v3/adaptations/{}/commands",
+      "GET /v3/trends/cohorts"
+    ],
+    "non_api_evidence": false,
+    "real_test": "translation vs adaptation, cultural fit evaluated by human native reviewer",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X05-03",
+    "owner": "X05",
+    "acceptance": "大纲、角色、对白、旁白、节奏、场景、剧情因果与多候选评审；全局知识一致",
+    "test_id": "test_x05_03",
+    "source_ids": [
+      "VISION",
+      "LLM",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "source_entry": "structured script contract with revision/role constraints",
+    "contract_ids": [
+      "POST /v3/recipes/{}/adapt",
+      "GET /v3/adaptations/{}",
+      "POST /v3/adaptations/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "causal story, dialogue, alternative revision and edit integration",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X05-04",
+    "owner": "X05",
+    "acceptance": "分镜、镜头目标、时间、构图、动作、参考、负面约束、音频、连续性；未知不冒充参数",
+    "test_id": "test_x05_04",
+    "source_ids": [
+      "HYPIT",
+      "OTIO",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "source_entry": "Hypit Source/Run; OTIO source ranges; existing storyboard",
+    "contract_ids": [
+      "POST /v3/recipes/{}/adapt",
+      "GET /v3/adaptations/{}",
+      "POST /v3/adaptations/{}/commands",
+      "POST /projects/{}/shots/{}/takes"
+    ],
+    "non_api_evidence": false,
+    "real_test": "shot IDs, durations, character continuity, constraints and timeline binding",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X05-05",
+    "owner": "X05",
+    "acceptance": "剧情表达、镜头序列、素材、音乐、台词与识别相似预警；区分通用创意与具体表达，人工复核",
+    "test_id": "test_x05_05",
+    "source_ids": [
+      "OPENCV",
+      "EMBED",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "source_entry": "OpenCV fingerprints; multilingual embedding; reviewer",
+    "contract_ids": [
+      "GET /v3/adaptations/{}",
+      "POST /v3/adaptations/{}/commands",
+      "POST /v3/adaptations/{}/approve"
+    ],
+    "non_api_evidence": false,
+    "real_test": "originality warning across asset/text/structure; approved new assets",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X05-06",
+    "owner": "X05",
+    "acceptance": "锁定批准的镜头、剧本、声音和角色；只失效依赖变更部分，撤销和版本回滚",
+    "test_id": "test_x05_06",
+    "source_ids": [
+      "DB",
+      "OTIO",
+      "HYPIT",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "source_entry": "existing project revision; local_core.downstream; Hypit output reuse",
+    "contract_ids": [
+      "POST /v3/recipes/{}/commands",
+      "POST /v3/adaptations/{}/commands",
+      "POST /runs/{}/invalidate"
+    ],
+    "non_api_evidence": false,
+    "real_test": "selective invalidation, lock and revision conflicts, restore approved shots",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X05-07",
+    "owner": "X05",
+    "acceptance": "手动逐项调整、AI辅助建议、自动整条流水线均可；自动运行遵守用户批准的范围/预算",
+    "test_id": "test_x05_07",
+    "source_ids": [
+      "BACK",
+      "DB",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "source_entry": "approval scope and immutable revision; existing DAG",
+    "contract_ids": [
+      "POST /v3/adaptations/{}/approve",
+      "GET /v3/adaptations/{}",
+      "POST /v3/adaptations/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "manual/assisted/auto common data; wrong revision/budget rejected",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-01",
+    "owner": "X06",
+    "acceptance": "参考→解析→改编→剧本→分镜→素材→视频→音频→剪辑→审查→导出；恢复/取消/重跑",
+    "test_id": "test_x06_01",
+    "source_ids": [
+      "HYPIT",
+      "DB",
+      "TEMPORAL",
+      "REMOTION"
+    ],
+    "source_entry": "existing DAG; Hypit .svrun target semantics; local_core.downstream",
+    "contract_ids": [
+      "POST /v3/production/preview",
+      "POST /v3/production/runs",
+      "POST /v3/production/runs/{}/commands",
+      "POST /workflows/{}/runs",
+      "GET /runs/{}",
+      "POST /runs/{}/pause"
+    ],
+    "non_api_evidence": false,
+    "real_test": "execute dependencies/leases; crash/retry; real artifact per stage",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-02",
+    "owner": "X06",
+    "acceptance": "A/B单变量、组合爆炸限额、重复/近重复预警；估计GPU时、生成秒数、迭代上限",
+    "test_id": "test_x06_02",
+    "source_ids": [
+      "CORE",
+      "DB",
+      "TEMPORAL",
+      "REMOTION"
+    ],
+    "source_entry": "local_core.preview_variants; deterministic product bound",
+    "contract_ids": [
+      "POST /v3/production/preview",
+      "POST /v3/production/runs",
+      "POST /v3/production/runs/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "maximum variants and generation seconds, single-factor AB; no duplicate",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-03",
+    "owner": "X06",
+    "acceptance": "批准素材冻结、keyframe优先验证、输入hash复用；不为每个变体全量重生成",
+    "test_id": "test_x06_03",
+    "source_ids": [
+      "CF",
+      "WG",
+      "HYPIT",
+      "TEMPORAL",
+      "REMOTION"
+    ],
+    "source_entry": "ComfyUI workflow; WanGP; Hypit previous results reuse",
+    "contract_ids": [
+      "POST /v3/production/runs",
+      "POST /v3/production/runs/{}/commands",
+      "GET /v3/production/runs/{}/artifacts",
+      "POST /projects/{}/shots/{}/select",
+      "GET /projects/{}/timeline"
+    ],
+    "non_api_evidence": false,
+    "real_test": "same input hash+model+seed+revision; lock approved output; verify actual cache hit",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-04",
+    "owner": "X06",
+    "acceptance": "沿用经硬件及质量准入的量化工作流和模型；六机并发真实文件输出",
+    "test_id": "test_x06_04",
+    "source_ids": [
+      "CF",
+      "WG",
+      "TEMPORAL",
+      "REMOTION"
+    ],
+    "source_entry": "ComfyUI API & WanGP engine; baseline model locks",
+    "contract_ids": [
+      "POST /v3/production/runs",
+      "POST /v3/production/runs/{}/commands",
+      "GET /v3/production/runs/{}/artifacts",
+      "POST /jobs",
+      "GET /events"
+    ],
+    "non_api_evidence": false,
+    "real_test": "six nodes generate real videos, quality and resource gates",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-05",
+    "owner": "X06",
+    "acceptance": "配方转换为现有资产ID/OTIO时基、常规编辑器可调整，字幕、音频、过渡和品牌层可编辑",
+    "test_id": "test_x06_05",
+    "source_ids": [
+      "OTIO",
+      "MLT",
+      "FF",
+      "TEMPORAL",
+      "REMOTION",
+      "OPENREEL",
+      "SHOTCUT"
+    ],
+    "source_entry": "OTIO timeline/tracks; OpenReel packages/core + Shotcut melt.exe (MLT) rendering; existing project store",
+    "contract_ids": [
+      "GET /v3/production/runs/{}/artifacts",
+      "POST /projects/{}/timeline/commands",
+      "POST /projects/{}/renders",
+      "POST /projects/{}/exports"
+    ],
+    "non_api_evidence": false,
+    "real_test": "actual NLE edit/timeline roundtrip/exports including subtitles, audio",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-06",
+    "owner": "X06",
+    "acceptance": "竖屏横屏、不同比例/时长/字幕语言、响度、编码；安全区和技术校验；独立成品",
+    "test_id": "test_x06_06",
+    "source_ids": [
+      "FF",
+      "MLT",
+      "TEMPORAL",
+      "REMOTION",
+      "OPENREEL",
+      "SHOTCUT"
+    ],
+    "source_entry": "FFmpeg/ffprobe; MLT profile",
+    "contract_ids": [
+      "GET /v3/production/runs/{}/artifacts",
+      "POST /agent/sessions"
+    ],
+    "non_api_evidence": false,
+    "real_test": "actual decoded output per format ratio/length/loudness; no bogus file",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-07",
+    "owner": "X06",
+    "acceptance": "技术强制、叙事/连续性/语言审查、原素材相似提醒、明确返工范围；失败不标成功",
+    "test_id": "test_x06_07",
+    "source_ids": [
+      "FF",
+      "VISION",
+      "TEMPORAL",
+      "REMOTION"
+    ],
+    "source_entry": "ffmpeg ebur128/blackdetect/freezedetect; semantic QA",
+    "contract_ids": [
+      "GET /v3/production/runs/{}/quality",
+      "POST /v3/production/runs/{}/review",
+      "POST /v3/production/runs/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "reject bad artifact; measured technical report; scene repair only",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-08",
+    "owner": "X06",
+    "acceptance": "用户导入发布ID和统计快照；对照同条件变体，更新配方假设；不自动公开发布",
+    "test_id": "test_x06_08",
+    "source_ids": [
+      "DB",
+      "YOUTUBE",
+      "TIKTOK",
+      "TEMPORAL",
+      "REMOTION"
+    ],
+    "source_entry": "observation receipt and variant publication binding",
+    "contract_ids": [
+      "POST /v3/production/runs/{}/feedback",
+      "GET /v3/production/runs/{}/feedback",
+      "POST /v3/trends/snapshots"
+    ],
+    "non_api_evidence": false,
+    "real_test": "verified real feedback vs fixture; exposure windows and treatment IDs",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X06-09",
+    "owner": "X06",
+    "acceptance": "租约超时、节点断电、外部账号失效和中断测试；无重复计费及已完成片段丢失",
+    "test_id": "test_x06_09",
+    "source_ids": [
+      "DB",
+      "BACK",
+      "TEMPORAL",
+      "REMOTION"
+    ],
+    "source_entry": "leases, persisted jobs, transactions",
+    "contract_ids": [
+      "POST /v3/production/runs/{}/commands",
+      "GET /v3/production/runs/{}/artifacts",
+      "GET /projects/{}/shots",
+      "POST /runs/{}/pause",
+      "POST /runs/{}/resume",
+      "POST /runs/{}/invalidate"
+    ],
+    "non_api_evidence": false,
+    "real_test": "kill/restart during tasks, duplicate commit, account expires, fallback",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X07-01",
+    "owner": "X07",
+    "acceptance": "叙光NARRALUME蓝灰视觉，保持既有视觉包与logo；灵感雷达、参考拆解、创作、生产、剪辑、数据中心循序进入",
+    "test_id": "test_x07_01",
+    "source_ids": [
+      "WEB",
+      "UI",
+      "OPENREEL",
+      "MEDIABUNNY"
+    ],
+    "source_entry": "existing visual pack and React routing",
+    "contract_ids": [
+      "GET /projects",
+      "GET /projects/{}",
+      "GET /assets"
+    ],
+    "non_api_evidence": false,
+    "real_test": "navigation no isolated editor; visual screenshots",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X07-02",
+    "owner": "X07",
+    "acceptance": "从想法/参考链接或文件/既有项目开始；按目标问最少问题，不暴露模型节点参数",
+    "test_id": "test_x07_02",
+    "source_ids": [
+      "WEB",
+      "UI",
+      "STATE",
+      "OPENREEL",
+      "MEDIABUNNY"
+    ],
+    "source_entry": "React wizard; existing project creation",
+    "contract_ids": [
+      "POST /projects",
+      "POST /v3/trends/imports",
+      "POST /v3/references",
+      "POST /v3/production/preview"
+    ],
+    "non_api_evidence": false,
+    "real_test": "fresh user task from all three entries, minimum questions",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X07-03",
+    "owner": "X07",
+    "acceptance": "筛选、来源/置信度/覆盖率、时间码同步播放器、脚本与分镜卡片、一键生成原创配方",
+    "test_id": "test_x07_03",
+    "source_ids": [
+      "WEB",
+      "CANVAS",
+      "STATE",
+      "OPENREEL",
+      "MEDIABUNNY"
+    ],
+    "source_entry": "existing playback; rational PTS; source receipts",
+    "contract_ids": [
+      "GET /v3/trends/candidates",
+      "GET /v3/trends/cohorts",
+      "GET /v3/references/{}/analysis",
+      "POST /v3/references/{}/analysis/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "click timecode seeks correct frame; no placeholder metric or language",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X07-04",
+    "owner": "X07",
+    "acceptance": "三种共享项目状态、草稿、撤销、预览、暂停；自动也可插入审查点",
+    "test_id": "test_x07_04",
+    "source_ids": [
+      "WEB",
+      "STATE",
+      "BACK",
+      "OPENREEL",
+      "MEDIABUNNY"
+    ],
+    "source_entry": "single workflow store and revision commands",
+    "contract_ids": [
+      "POST /projects/{}/commands",
+      "POST /agent/plans/{}/apply",
+      "POST /workflows",
+      "POST /v3/production/preview",
+      "POST /v3/production/runs",
+      "POST /v3/production/runs/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "switch modes without project loss, approval persists",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X07-05",
+    "owner": "X07",
+    "acceptance": "唯一订阅入口、连接/人工导入/额度/等待理由；设备详情折叠，默认呈现创作进度",
+    "test_id": "test_x07_05",
+    "source_ids": [
+      "WEB",
+      "MON",
+      "BACK",
+      "OPENREEL",
+      "MEDIABUNNY"
+    ],
+    "source_entry": "provider status and scheduler API",
+    "contract_ids": [
+      "GET /v3/cluster/pools",
+      "GET /v3/providers",
+      "GET /v3/cognition/tasks/{}"
+    ],
+    "non_api_evidence": false,
+    "real_test": "one subscription, explicit manual mode and waiting reason",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X07-06",
+    "owner": "X07",
+    "acceptance": "可视化变体、逐镜头状态、比较/锁定、进入专业时间线，不另建孤岛编辑器",
+    "test_id": "test_x07_06",
+    "source_ids": [
+      "WEB",
+      "OTIO",
+      "OPENREEL",
+      "MEDIABUNNY"
+    ],
+    "source_entry": "existing editor and asset IDs; variant comparisons",
+    "contract_ids": [
+      "GET /v3/production/runs/{}/quality",
+      "POST /v3/production/runs/{}/commands",
+      "GET /v3/production/runs/{}/artifacts",
+      "POST /v3/production/runs/{}/review",
+      "POST /projects/{}/timeline/commands",
+      "POST /projects/{}/renders"
+    ],
+    "non_api_evidence": false,
+    "real_test": "select approved result, lock, open in same editor, rerender",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X07-07",
+    "owner": "X07",
+    "acceptance": "真实后台状态、键盘可用、焦点、空态、错误恢复；对新手任务做可用性试验及视觉审查",
+    "test_id": "test_x07_07",
+    "source_ids": [
+      "PW",
+      "WEB",
+      "UI",
+      "OPENREEL",
+      "MEDIABUNNY"
+    ],
+    "source_entry": "Playwright; browser accessibility checks",
+    "contract_ids": [
+      "GET /capabilities",
+      "GET /v3/cluster/pools",
+      "GET /v3/providers",
+      "GET /v3/cognition/tasks/{}"
+    ],
+    "non_api_evidence": false,
+    "real_test": "actual user operations, clear errors, zero fake interactions, independent visual review",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X08-01",
+    "owner": "X08",
+    "acceptance": "固定模型/量化/分辨率/帧率/seed/工作负载，三组配对隔离vs辅助并发；记录首过率、合格秒/小时、P95",
+    "test_id": "test_x08_01",
+    "source_ids": [
+      "MON",
+      "FF",
+      "WG",
+      "CF"
+    ],
+    "source_entry": "paired generation benchmark raw logs",
+    "contract_ids": [
+      "GET /v3/cluster/pools",
+      "GET /cluster",
+      "GET /events"
+    ],
+    "non_api_evidence": false,
+    "real_test": "3 paired runs; same settings; accepted seconds/hour; no aux eviction",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X08-02",
+    "owner": "X08",
+    "acceptance": "用同盲评标准与人工对照；不因为设备或账号退化偷偷换弱模型、减少质量门槛",
+    "test_id": "test_x08_02",
+    "source_ids": [
+      "FF",
+      "VISION"
+    ],
+    "source_entry": "technical QC and blinded human review",
+    "contract_ids": [
+      "GET /v3/production/runs/{}/quality",
+      "POST /v3/production/runs/{}/review"
+    ],
+    "non_api_evidence": false,
+    "real_test": "same quality target and real deliverables; regressions block",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X08-03",
+    "owner": "X08",
+    "acceptance": "每节点真实推理和日志，辅助任务能力矩阵，主力无杂活租约与误驱逐；未知设备不能宣称通过",
+    "test_id": "test_x08_03",
+    "source_ids": [
+      "MON",
+      "CF",
+      "WG"
+    ],
+    "source_entry": "physical node qualification and real engine result",
+    "contract_ids": [
+      "GET /v3/cluster/pools",
+      "POST /v3/cluster/qualifications",
+      "GET /cluster"
+    ],
+    "non_api_evidence": false,
+    "real_test": "all six actual devices plus auxiliary role admissions",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X08-04",
+    "owner": "X08",
+    "acceptance": "中文→英文、韩语→目标市场、多参考原创样片；手动/辅助/自动输出可编辑成片",
+    "test_id": "test_x08_04",
+    "source_ids": [
+      "HYPIT",
+      "OTIO",
+      "VISION"
+    ],
+    "source_entry": "recipe, timeline, actual authorized multilingual corpus",
+    "contract_ids": [
+      "POST /v3/production/runs",
+      "GET /v3/production/runs/{}/artifacts",
+      "GET /v3/production/runs/{}/quality",
+      "POST /v3/production/runs/{}/review"
+    ],
+    "non_api_evidence": false,
+    "real_test": "zh→en; ko→target; multi-source original; each mode; real edit/export",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X08-05",
+    "owner": "X08",
+    "acceptance": "断线、quota、程序入口失效、上传拒绝、设备失效、越权、垃圾输入、资源竞争与恢复",
+    "test_id": "test_x08_05",
+    "source_ids": [
+      "BACK",
+      "DB",
+      "PW"
+    ],
+    "source_entry": "fault injection suite, authorization, test logs",
+    "contract_ids": [
+      "POST /pairing/redeem",
+      "POST /projects/{}/commands",
+      "POST /workers/{}/lease",
+      "GET /events",
+      "POST /v3/providers/connect",
+      "POST /v3/providers/disconnect",
+      "POST /v3/cognition/tasks/{}/handoff",
+      "POST /v3/production/runs/{}/commands"
+    ],
+    "non_api_evidence": false,
+    "real_test": "quota, lost session, corruption, restart, unauthorized data",
+    "runtime": "PENDING"
+  },
+  {
+    "id": "X08-06",
+    "owner": "X08",
+    "acceptance": "原516功能门禁+源码复用门禁+全部增补验收、真实文件与证据hash；失败重开相关下游；明确不可验证",
+    "test_id": "test_x08_06",
+    "source_ids": [
+      "CORE"
+    ],
+    "source_entry": "verify_overlay.py + reuse gate + independent stage_guard.py",
+    "contract_ids": [],
+    "non_api_evidence": true,
+    "real_test": "all original and overlay closures; independently signed exact candidate; never self-certified",
+    "runtime": "PENDING"
+  }
+]

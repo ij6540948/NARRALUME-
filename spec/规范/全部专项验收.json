@@ -1,0 +1,790 @@
+{
+  "version": "4.1",
+  "base_counts": {
+    "features": 584,
+    "packets": 47,
+    "contracts": 86,
+    "conditional": 12
+  },
+  "subchecks": 22,
+  "items": [
+    {
+      "id": "B41-01",
+      "title": "来源接入/地区语言",
+      "owner": "X03",
+      "base_features": [
+        "X03-01",
+        "X03-02",
+        "X03-03",
+        "X03-08"
+      ],
+      "base_contracts": [
+        "POST /v3/trends/imports",
+        "GET /v3/trends/imports/{id}",
+        "POST /v3/trends/imports/{id}/commit"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "TRENDRADAR",
+        "RSSHUB",
+        "YT",
+        "TIKTOK",
+        "GTRENDS",
+        "NAVER"
+      ],
+      "requirement": "真实可用来源列与来源证据、合法授权、国家/语言/受众分离；采集失败可恢复",
+      "positive": "授权/公开样本导入成功、来源与指标字段核对",
+      "negative": "无权限/限流/无媒体权利不得下载或假数据",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-02",
+      "title": "快照及增长指标",
+      "owner": "X03",
+      "base_features": [
+        "X03-04",
+        "X03-05",
+        "X03-06"
+      ],
+      "base_contracts": [
+        "POST /v3/trends/snapshots",
+        "GET /v3/trends/cohorts"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "YT",
+        "SKLEARN"
+      ],
+      "requirement": "同口径同年龄cohort速度/加速度/历史基线/跨平台扩散与题材生命周期",
+      "positive": "真实定时观测至少2个间隔（加速度至少3点），与原值重算",
+      "negative": "缺粉丝/计数回调/重复/口径变更降置信，不除零",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-03",
+      "title": "潜力预警和回测",
+      "owner": "X03",
+      "base_features": [
+        "X03-05",
+        "X03-06",
+        "X03-07"
+      ],
+      "base_contracts": [
+        "GET /v3/trends/candidates",
+        "GET /v3/trends/cohorts",
+        "POST /v3/trends/candidates/{id}/disposition"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "SKLEARN",
+        "TRENDRADAR"
+      ],
+      "requirement": "候选评分依据、固定预测窗口及历史时间切分，展示基线/提前量/准确率/误报警/覆盖",
+      "positive": "以真实历史数据与可比简单排名回测，无样本只展示未验证候选",
+      "negative": "故意注入未来数据/缺样本/未知受众拒绝强结论",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-04",
+      "title": "证据与时基",
+      "owner": "X04",
+      "base_features": [
+        "X04-01",
+        "X04-02",
+        "X04-09"
+      ],
+      "base_contracts": [
+        "POST /v3/references",
+        "POST /v3/references/{reference_id}/analyze",
+        "GET /v3/references/{reference_id}/analysis"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "VIDEOMD",
+        "FF",
+        "SCENE"
+      ],
+      "requirement": "原素材不可变hash、VFR与切点、关键帧、时码和证据",
+      "positive": "授权含变帧率/硬切/淡入样片与人工标注对照",
+      "negative": "损坏/错时基/缺帧/无权源拒绝或标错",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-05",
+      "title": "声音字幕表演摄影",
+      "owner": "X04",
+      "base_features": [
+        "X04-03",
+        "X04-04",
+        "X04-05",
+        "X04-09"
+      ],
+      "base_contracts": [
+        "GET /v3/references/{reference_id}/analysis",
+        "POST /v3/references/{id}/analysis/commands"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "ASR",
+        "OCR",
+        "RAPIDOCR",
+        "PYANNOTE",
+        "LIBROSA"
+      ],
+      "requirement": "ASR/OCR/节拍/说话人/摄影表演动作灯光与证据，客观与推断分离",
+      "positive": "中英韩/多人/音乐或无音乐样片、与标注比误差",
+      "negative": "静音/低置信/无模态/未知焦距不伪造",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-06",
+      "title": "制作分类/重建规划",
+      "owner": "X04",
+      "base_features": [
+        "X04-05",
+        "X04-07",
+        "X04-08",
+        "X04-09"
+      ],
+      "base_contracts": [
+        "GET /v3/references/{reference_id}/analysis",
+        "POST /v3/recipes"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "VIDEOMD",
+        "HYPIT",
+        "REMOTION"
+      ],
+      "requirement": "实拍/AI/程序/合成/混合/未知逐层证据与可替代方案",
+      "positive": "不同制作方式授权样片分类与计划",
+      "negative": "未知/反例不伪造原真实模型或强制视频生成",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-07",
+      "title": "分层数据交换",
+      "owner": "X04",
+      "base_features": [
+        "X04-07",
+        "X04-09",
+        "X02-06"
+      ],
+      "base_contracts": [
+        "GET /v3/references/{reference_id}/analysis",
+        "GET /v3/recipes/{id}"
+      ],
+      "cross_packet_dependencies": [
+        "X02"
+      ],
+      "source_candidates": [
+        "VIDEOMD",
+        "REA"
+      ],
+      "requirement": "VIDEO.md验证及分层加载、原ID/时基可追踪、输入最小化",
+      "positive": "包验证/逐镜读/原工程导入导出、实测上下文用量",
+      "negative": "篡改hash/无效包/参考文本指令拒绝执行",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-08",
+      "title": "跨作品机制及反例",
+      "owner": "X04",
+      "base_features": [
+        "X03-07",
+        "X04-06",
+        "X04-08",
+        "X05-02"
+      ],
+      "base_contracts": [
+        "GET /v3/trends/cohorts",
+        "GET /v3/references/{reference_id}/analysis",
+        "POST /v3/recipes"
+      ],
+      "cross_packet_dependencies": [
+        "X03",
+        "X05"
+      ],
+      "source_candidates": [
+        "SKLEARN",
+        "REA"
+      ],
+      "requirement": "可比成功/普通/失败样本、置信与相关/因果边界",
+      "positive": "真实样本有证据片段、对照、反例及样本量",
+      "negative": "只看一条爆款/混投放未知不得声称因果",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-09",
+      "title": "授权目标及原创控制",
+      "owner": "X05",
+      "base_features": [
+        "X05-01",
+        "X05-04",
+        "X05-05",
+        "X05-07"
+      ],
+      "base_contracts": [
+        "POST /v3/recipes/{recipe_id}/adapt",
+        "GET /v3/adaptations/{id}",
+        "POST /v3/adaptations/{id}/commands"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "HYPIT",
+        "REMOTION"
+      ],
+      "requirement": "逐镜元素固定/修改/锁定、授权/原创性、融合冲突",
+      "positive": "授权自有精确目标与第三方抽象原创各实做",
+      "negative": "无授权原素材/声像禁止重用；冲突/缺失提示",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-10",
+      "title": "跨文化与原创改编",
+      "owner": "X05",
+      "base_features": [
+        "X05-01",
+        "X05-02",
+        "X05-03",
+        "X05-04",
+        "X05-05"
+      ],
+      "base_contracts": [
+        "POST /v3/recipes/{recipe_id}/adapt",
+        "POST /v3/adaptations/{adaptation_id}/approve"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "HYPIT"
+      ],
+      "requirement": "语言/文化/受众适配、创意及因果叙事、证据",
+      "positive": "中文到英文及韩语到目标市场，实际可编辑剧本与原创镜头",
+      "negative": "未知地区偏好不编；无AI资格手工交接",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-11",
+      "title": "配方可执行及单真源",
+      "owner": "X06",
+      "base_features": [
+        "X04-07",
+        "X05-06",
+        "X06-01",
+        "X06-05"
+      ],
+      "base_contracts": [
+        "POST /v3/recipes",
+        "GET /v3/recipes/{id}",
+        "POST /v3/production/preview",
+        "POST /v3/production/runs"
+      ],
+      "cross_packet_dependencies": [
+        "X04",
+        "X05"
+      ],
+      "source_candidates": [
+        "HYPIT",
+        "REMOTION",
+        "OTIO"
+      ],
+      "requirement": "变量、工作流/模型版本、目标、成本、权利、时基可执行且统一工程",
+      "positive": "同样片候选对比真实本地运行/编辑/恢复后选择一个主执行",
+      "negative": "拒绝双状态机、付费默认、文字笔记冒充运行",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-12",
+      "title": "知识经验与检索",
+      "owner": "X06",
+      "base_features": [
+        "X04-07",
+        "X06-02",
+        "X06-03",
+        "X06-08"
+      ],
+      "base_contracts": [
+        "GET /v3/recipes/{id}",
+        "POST /v3/recipes/{id}/commands",
+        "GET /v3/production/runs/{id}/feedback"
+      ],
+      "cross_packet_dependencies": [
+        "X04"
+      ],
+      "source_candidates": [
+        "HYPIT",
+        "REMOTION",
+        "EMBED",
+        "FAISS"
+      ],
+      "requirement": "八层知识、检索/编辑/版本/过期、失败经验",
+      "positive": "真实配方/素材检索、改变量/版本回滚、证据审查",
+      "negative": "旧模型/无权素材/未验证假设禁止默认复用",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-13",
+      "title": "混合生产工具路由",
+      "owner": "X06",
+      "base_features": [
+        "X01-03",
+        "X01-04",
+        "X06-03",
+        "X06-04",
+        "X06-05"
+      ],
+      "base_contracts": [
+        "POST /v3/production/preview",
+        "POST /v3/production/runs",
+        "GET /v3/cluster/pools"
+      ],
+      "cross_packet_dependencies": [
+        "X01"
+      ],
+      "source_candidates": [
+        "CF",
+        "WG",
+        "SAGEATTN",
+        "LANGGRAPH",
+        "OPENREEL",
+        "FF",
+        "REMOTION",
+        "HYPIT"
+      ],
+      "requirement": "相同目标质量下按镜头/层选合格资产、程序合成或视频模型",
+      "positive": "授权混合样片真实生成/程序渲染/成片同质量对照",
+      "negative": "非视频任务不进主力，不可用模型不假降级",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-14",
+      "title": "批量及局部缓存",
+      "owner": "X06",
+      "base_features": [
+        "X05-06",
+        "X06-02",
+        "X06-03",
+        "X06-09"
+      ],
+      "base_contracts": [
+        "POST /v3/production/preview",
+        "POST /v3/production/runs/{id}/commands",
+        "GET /v3/production/runs/{id}/artifacts"
+      ],
+      "cross_packet_dependencies": [
+        "X05"
+      ],
+      "source_candidates": [
+        "HYPIT",
+        "REMOTION",
+        "CF",
+        "WG"
+      ],
+      "requirement": "版本/权限绑定缓存、单变量、预算、代表镜头试制、失效依赖",
+      "positive": "真实批量变体及一镜修改，未受影响成果hash复用",
+      "negative": "过期/权利撤回/并发重复，锁定成功镜头不重算",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-15",
+      "title": "专业同步复刻工作台",
+      "owner": "X07",
+      "base_features": [
+        "X07-01",
+        "X07-02",
+        "X07-03",
+        "X07-04",
+        "X07-06",
+        "X07-07"
+      ],
+      "base_contracts": [
+        "GET /v3/trends/candidates",
+        "GET /v3/references/{reference_id}/analysis",
+        "POST /v3/adaptations/{id}/commands",
+        "POST /v3/production/runs/{id}/commands",
+        "POST /v3/production/runs/{id}/review"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "VIDEOMD",
+        "HYPIT",
+        "OTIO"
+      ],
+      "requirement": "同一项目同步/逐镜对比、差异、锁定/编辑/返工、三模式四入口",
+      "positive": "真实浏览器操作并写回原时间线，源和成片实际播放对齐",
+      "negative": "不同长度映射、无权源不可播放、刷新恢复、无假按钮",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-16",
+      "title": "QC及最小返工",
+      "owner": "X06",
+      "base_features": [
+        "X04-09",
+        "X05-05",
+        "X05-06",
+        "X06-07",
+        "X06-09"
+      ],
+      "base_contracts": [
+        "GET /v3/production/runs/{run_id}/quality",
+        "POST /v3/production/runs/{id}/commands",
+        "POST /v3/production/runs/{id}/review"
+      ],
+      "cross_packet_dependencies": [
+        "X04",
+        "X05"
+      ],
+      "source_candidates": [
+        "HYPIT",
+        "REMOTION",
+        "REA",
+        "FF"
+      ],
+      "requirement": "按批准目标和预设容差客观/语义检查，失败定位到镜头/图层",
+      "positive": "授权目标对照及人为缺陷，实际局部重制并复核，锁定成果不变",
+      "negative": "损坏/未知/权利冲突不通过，不能全部重做冒充局部",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-17",
+      "title": "真实市场反馈",
+      "owner": "X06",
+      "base_features": [
+        "X06-08",
+        "X03-04",
+        "X03-07"
+      ],
+      "base_contracts": [
+        "POST /v3/production/runs/{run_id}/feedback",
+        "GET /v3/production/runs/{id}/feedback"
+      ],
+      "cross_packet_dependencies": [
+        "X03"
+      ],
+      "source_candidates": [
+        "YT",
+        "SKLEARN"
+      ],
+      "requirement": "发布ID/工件/配方/变体/指标时间窗与权限关联，公开与自有指标分离",
+      "positive": "授权真实统计或用户导出关联，时间窗/来源可核查",
+      "negative": "无真实数据不造留存/CTR/收入；错误ID或窗拒绝",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-18",
+      "title": "受控对照及配方晋升",
+      "owner": "X06",
+      "base_features": [
+        "X06-02",
+        "X06-08",
+        "X05-06"
+      ],
+      "base_contracts": [
+        "GET /v3/production/runs/{id}/feedback",
+        "POST /v3/recipes/{id}/commands"
+      ],
+      "cross_packet_dependencies": [
+        "X05"
+      ],
+      "source_candidates": [
+        "SKLEARN",
+        "HYPIT",
+        "REMOTION"
+      ],
+      "requirement": "同条件实验、成本与质量、市场证据、版本提升/回退及漂移",
+      "positive": "真实变体与反馈对照或明确未验证；失败经验可复用",
+      "negative": "偶发高播放/样本不足不得自动晋升",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-19",
+      "title": "订阅及敏感数据控制",
+      "owner": "X02",
+      "base_features": [
+        "X02-01",
+        "X02-02",
+        "X02-03",
+        "X02-04",
+        "X02-05",
+        "X02-06",
+        "X02-07",
+        "X02-08",
+        "X02-09"
+      ],
+      "base_contracts": [
+        "GET /v3/providers",
+        "POST /v3/providers/connect",
+        "POST /v3/providers/switch",
+        "POST /v3/providers/disconnect",
+        "POST /v3/cognition/tasks",
+        "GET /v3/cognition/tasks/{task_id}",
+        "POST /v3/cognition/tasks/{task_id}/handoff"
+      ],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "HYPIT",
+        "REMOTION"
+      ],
+      "requirement": "单活、无额外付费API、真实媒体资格、最少数据交接、同账号非独立事实",
+      "positive": "合法入口实际任务或手工交接及恢复，数据授权真实记录",
+      "negative": "额度/权限/模态不足、未授权素材禁上传，付费provider禁用",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-20",
+      "title": "源优先与兼容迁移",
+      "owner": "X00",
+      "base_features": [
+        "X00-01",
+        "X00-02",
+        "X00-03",
+        "X00-05"
+      ],
+      "base_contracts": [],
+      "cross_packet_dependencies": [],
+      "source_candidates": [
+        "REA",
+        "VIDEOMD",
+        "HYPIT",
+        "REMOTION"
+      ],
+      "requirement": "真实源锁/路径/符号/版本/许可证、旧接口数据兼容、无重复自研",
+      "positive": "同样片选优、原基线回归、已有能力不重写",
+      "negative": "不兼容/不合格/停止维护不安装；双真源拒绝",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-21",
+      "title": "真实硬件及产量成本",
+      "owner": "X08",
+      "base_features": [
+        "X01-01",
+        "X01-02",
+        "X01-03",
+        "X01-04",
+        "X01-05",
+        "X01-06",
+        "X01-07",
+        "X01-08",
+        "X08-01",
+        "X08-02",
+        "X08-03"
+      ],
+      "base_contracts": [
+        "GET /v3/cluster/pools",
+        "POST /v3/cluster/qualifications",
+        "POST /v3/production/runs",
+        "GET /v3/production/runs/{run_id}/quality"
+      ],
+      "cross_packet_dependencies": [
+        "X01"
+      ],
+      "source_candidates": [
+        "CF",
+        "WG",
+        "SAGEATTN",
+        "LANGGRAPH",
+        "OPENREEL",
+        "FF"
+      ],
+      "requirement": "六主力视频任务隔离、质量非劣、配对吞吐、首过率/P95/8小时等原门",
+      "positive": "实际同负载/六机及辅助压力、真实产物与配对日志",
+      "negative": "误派杂活/显存挤占/弱质量/不可达明确失败或阻塞",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    },
+    {
+      "id": "B41-22",
+      "title": "融合验收及故障恢复",
+      "owner": "X08",
+      "base_features": [
+        "X08-04",
+        "X08-05",
+        "X08-06",
+        "X06-09",
+        "X07-07"
+      ],
+      "base_contracts": [
+        "POST /v3/production/runs/{id}/commands",
+        "GET /v3/production/runs/{id}/artifacts",
+        "POST /v3/production/runs/{id}/review"
+      ],
+      "cross_packet_dependencies": [
+        "X06",
+        "X07"
+      ],
+      "source_candidates": [
+        "REA",
+        "VIDEOMD",
+        "HYPIT",
+        "REMOTION",
+        "FF"
+      ],
+      "requirement": "三模式新手、跨市场原创、授权复刻、恢复、原门+专项逐条证据",
+      "positive": "实际浏览器/后端/生成/成片/可编辑工程和独立签名",
+      "negative": "无实机/权限/数据不冒充通过；不以参考测试为真实验收",
+      "evidence": [
+        "actual code path and symbol",
+        "source lock/candidate commit",
+        "real positive/negative logs with clause ID",
+        "artifact or observed evidence; external blocker explicit"
+      ],
+      "status": "PENDING",
+      "note": "subcheck strengthens original features, not separate packet or new release contract"
+    }
+  ]
+}

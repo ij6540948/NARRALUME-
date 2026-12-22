@@ -1,0 +1,1977 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P35",
+    "stage": "S7",
+    "name": "安装升级交付",
+    "depends_on": [
+      "P34"
+    ],
+    "paths": [
+      "deployment/windows/",
+      "release/",
+      "docs/runbook/"
+    ],
+    "primary_sources": [
+      "CORE",
+      "UV"
+    ],
+    "objective": "Windows installer、controller/worker无交互启动、卸载、更新、配置保留、离线依赖包、用户指南。",
+    "gate": "洁净Windows节点和重启测试；升级回滚；60秒和5分钟样片及三模式",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P35",
+    "status": "pending",
+    "features": [
+      "A19-01",
+      "A19-02",
+      "A19-08",
+      "A19-09",
+      "A19-11",
+      "A19-13",
+      "A19-15",
+      "A19-16",
+      "A24-11",
+      "A24-12",
+      "A24-13",
+      "A26-18",
+      "A30-07",
+      "A30-08"
+    ],
+    "reuse_first": [],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P34"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A19-01",
+      "module": "A19",
+      "name": "Windows原生部署",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "OD",
+        "WG"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "Win10/11 x64 清洁环境启动并本地生成",
+      "test_id": "test_a19_01",
+      "test_command": "python tools/run_gate.py P35 --feature A19-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A19-02",
+      "module": "A19",
+      "name": "一键安装",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "OD",
+        "WG",
+        "CORE"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "用户仅选路径、节点角色、组件和同意事项",
+      "test_id": "test_a19_02",
+      "test_command": "python tools/run_gate.py P35 --feature A19-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A19-08",
+      "module": "A19",
+      "name": "一键启动停止",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "CORE",
+        "OD"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "正常退出或回收残留进程",
+      "test_id": "test_a19_08",
+      "test_command": "python tools/run_gate.py P35 --feature A19-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A19-09",
+      "module": "A19",
+      "name": "后台服务管理",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "CORE",
+        "OD"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "健康探针、崩溃重启及日志",
+      "test_id": "test_a19_09",
+      "test_command": "python tools/run_gate.py P35 --feature A19-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A19-11",
+      "module": "A19",
+      "name": "安装目录自定义",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "CORE",
+        "OD"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "含空格和中文路径的安装/启动测试",
+      "test_id": "test_a19_11",
+      "test_command": "python tools/run_gate.py P35 --feature A19-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A19-13",
+      "module": "A19",
+      "name": "软件更新",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "CORE",
+        "WG"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "明确版本变化、回退及数据迁移",
+      "test_id": "test_a19_13",
+      "test_command": "python tools/run_gate.py P35 --feature A19-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A19-15",
+      "module": "A19",
+      "name": "局域网访问",
+      "priority": "P2",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "认证工作节点，外网不可直接访问",
+      "test_id": "test_a19_15",
+      "test_command": "python tools/run_gate.py P35 --feature A19-15",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A19-16",
+      "module": "A19",
+      "name": "便携迁移备份",
+      "priority": "P2",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "UV",
+        "MON",
+        "HUB"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "PowerShell路径可配置、独立venv、锁文件、健康检查和更新回滚；不能静默改系统策略",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "新宿主恢复工程、索引及配置",
+      "test_id": "test_a19_16",
+      "test_command": "python tools/run_gate.py P35 --feature A19-16",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A24-11",
+      "module": "A24",
+      "name": "依赖包审查",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "PYTEST",
+        "PW",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "真实运行验收脚本、性能/技术质量/失败注入/回滚证据；禁止以mock、截图代替",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "固定版本hash，第三方代码/节点禁止静默安装执行",
+      "test_id": "test_a24_11",
+      "test_command": "python tools/run_gate.py P35 --feature A24-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A24-12",
+      "module": "A24",
+      "name": "发布更新回滚",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "PYTEST",
+        "PW",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "真实运行验收脚本、性能/技术质量/失败注入/回滚证据；禁止以mock、截图代替",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "升级失败不覆盖上一可用版本和工程数据",
+      "test_id": "test_a24_12",
+      "test_command": "python tools/run_gate.py P35 --feature A24-12",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A24-13",
+      "module": "A24",
+      "name": "安装/卸载验证",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE",
+        "PYTEST",
+        "PW",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CORE"
+      ],
+      "implementation": "真实运行验收脚本、性能/技术质量/失败注入/回滚证据；禁止以mock、截图代替",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "清洁 Windows 安装，不删除用户工程和模型",
+      "test_id": "test_a24_13",
+      "test_command": "python tools/run_gate.py P35 --feature A24-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A26-18",
+      "module": "A26",
+      "name": "Windows自启动与受控卸载",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "Windows installer、controller/worker无交互启动、卸载、更新、配置保留、离线依赖包、用户指南。；具体落实本功能的验收断言",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "重启自动恢复服务；卸载默认保留项目/模型，清理日志可选",
+      "test_id": "test_a26_18",
+      "test_command": "python tools/run_gate.py P35 --feature A26-18",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-07",
+      "module": "A30",
+      "name": "离线安装包可重复构建",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P35",
+      "primary_sources": [
+        "UV",
+        "HUB",
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "Windows installer、controller/worker无交互启动、卸载、更新、配置保留、离线依赖包、用户指南。；具体落实本功能的验收断言",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "全套依赖wheel、模型、web assets与文件校验；断外网安装与启动",
+      "test_id": "test_a30_07",
+      "test_command": "python tools/run_gate.py P35 --feature A30-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A30-08",
+      "module": "A30",
+      "name": "一致的用户与运维手册",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P35",
+      "primary_sources": [
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "Windows installer、controller/worker无交互启动、卸载、更新、配置保留、离线依赖包、用户指南。；具体落实本功能的验收断言",
+      "paths": [
+        "deployment/windows/",
+        "release/",
+        "docs/runbook/"
+      ],
+      "acceptance": "首次启动、六节点加入、配置入口、三模式、恢复、DS/外部服务可选说明",
+      "test_id": "test_a30_08",
+      "test_command": "python tools/run_gate.py P35 --feature A30-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    }
+  ],
+  "contracts": [],
+  "sources": [
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "HUB",
+      "name": "huggingface_hub",
+      "url": "https://github.com/huggingface/huggingface_hub",
+      "detail_url": "https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/_snapshot_download.py",
+      "entry": "hf_hub_download/snapshot_download(revision=commit,local_files_only=True)",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "仅拉白名单文件，校验SHA；不自动trust_remote_code",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "MON",
+      "name": "psutil & NVIDIA NVML",
+      "url": "https://github.com/giampaolo/psutil",
+      "detail_url": "https://developer.nvidia.com/management-library-nvml",
+      "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "无NVML的节点标unknown；不编造数据",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "PW",
+      "name": "Playwright",
+      "url": "https://github.com/microsoft/playwright",
+      "detail_url": "",
+      "entry": "@playwright/test；screenshots、browser tests、trace",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "实际Windows和Chrome/Edge测试",
+      "role": "build_test",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "PYTEST",
+      "name": "pytest",
+      "url": "https://github.com/pytest-dev/pytest",
+      "detail_url": "",
+      "entry": "pytest -m unit/contract/integration/hardware/offline；JUnit XML",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "禁止把mock通过当真机通过",
+      "role": "build_test",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "UV",
+      "name": "uv",
+      "url": "https://github.com/astral-sh/uv",
+      "detail_url": "",
+      "entry": "uv lock/sync --frozen；独立venv和wheel cache",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "每引擎独立锁，不混用torch环境",
+      "role": "build_test",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A19-01",
+      "name": "Windows原生部署",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "Win10/11 x64 清洁环境启动并本地生成",
+      "original_test": "test_a19_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A19-02",
+      "name": "一键安装",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "用户仅选路径、节点角色、组件和同意事项",
+      "original_test": "test_a19_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A19-08",
+      "name": "一键启动停止",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "正常退出或回收残留进程",
+      "original_test": "test_a19_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A19-09",
+      "name": "后台服务管理",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "健康探针、崩溃重启及日志",
+      "original_test": "test_a19_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A19-11",
+      "name": "安装目录自定义",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "含空格和中文路径的安装/启动测试",
+      "original_test": "test_a19_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A19-13",
+      "name": "软件更新",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "明确版本变化、回退及数据迁移",
+      "original_test": "test_a19_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A19-15",
+      "name": "局域网访问",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "认证工作节点，外网不可直接访问",
+      "original_test": "test_a19_15",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A19-16",
+      "name": "便携迁移备份",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "新宿主恢复工程、索引及配置",
+      "original_test": "test_a19_16",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A24-11",
+      "name": "依赖包审查",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "固定版本hash，第三方代码/节点禁止静默安装执行",
+      "original_test": "test_a24_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A24-12",
+      "name": "发布更新回滚",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "升级失败不覆盖上一可用版本和工程数据",
+      "original_test": "test_a24_12",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A24-13",
+      "name": "安装/卸载验证",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "清洁 Windows 安装，不删除用户工程和模型",
+      "original_test": "test_a24_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A26-18",
+      "name": "Windows自启动与受控卸载",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "重启自动恢复服务；卸载默认保留项目/模型，清理日志可选",
+      "original_test": "test_a26_18",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-07",
+      "name": "离线安装包可重复构建",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "全套依赖wheel、模型、web assets与文件校验；断外网安装与启动",
+      "original_test": "test_a30_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A30-08",
+      "name": "一致的用户与运维手册",
+      "scope": "required",
+      "original_packet": "P35",
+      "original_status": "pending",
+      "overlay_packets": "X00;X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "首次启动、六节点加入、配置入口、三模式、恢复、DS/外部服务可选说明",
+      "original_test": "test_a30_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A19-01",
+    "A19-02",
+    "A19-08",
+    "A19-09",
+    "A19-11",
+    "A19-13",
+    "A19-15",
+    "A19-16",
+    "A24-11",
+    "A24-12",
+    "A24-13",
+    "A26-18",
+    "A30-07",
+    "A30-08"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D01: Git + uv (~55k★) + PowerShell 7+ + 无空格短路径源锁",
+    "complete_decisions": [
+      {
+        "id": "D01",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P35",
+          "X00"
+        ],
+        "primary": "Git + uv (~55k★) + PowerShell 7+ + 无空格短路径源锁",
+        "conditional": "WinSW / Inno Setup 仅缺口",
+        "action": "Windows节点统一PowerShell 7+与无空格短路径（如D:\\Narralume\\projects）；控制端与工作端独立隔离环境，模型就地复用",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原环境、锁定、升级/回退",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+          "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+          "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg / ffprobe",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+          "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+          "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+          "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "HUB",
+        "name": "huggingface_hub",
+        "original_record": {
+          "id": "HUB",
+          "name": "huggingface_hub",
+          "url": "https://github.com/huggingface/huggingface_hub",
+          "detail_url": "https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/_snapshot_download.py",
+          "entry": "hf_hub_download/snapshot_download(revision=commit,local_files_only=True)",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "仅拉白名单文件，校验SHA；不自动trust_remote_code",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "下载/缓存/锁版本，避免各工具重复下载；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MON",
+        "name": "psutil & NVIDIA NVML",
+        "original_record": {
+          "id": "MON",
+          "name": "psutil & NVIDIA NVML",
+          "url": "https://github.com/giampaolo/psutil",
+          "detail_url": "https://developer.nvidia.com/management-library-nvml",
+          "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "无NVML的节点标unknown；不编造数据",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "实际进程/NVML探测辅助资源策略，不等于租约引擎；§3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "PW",
+        "name": "Playwright",
+        "original_record": {
+          "id": "PW",
+          "name": "Playwright",
+          "url": "https://github.com/microsoft/playwright",
+          "detail_url": "",
+          "entry": "@playwright/test；screenshots、browser tests、trace",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "实际Windows和Chrome/Edge测试",
+          "role": "build_test",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "真实浏览器回归，原工具，非模拟平台验收；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "PYTEST",
+        "name": "pytest",
+        "original_record": {
+          "id": "PYTEST",
+          "name": "pytest",
+          "url": "https://github.com/pytest-dev/pytest",
+          "detail_url": "",
+          "entry": "pytest -m unit/contract/integration/hardware/offline；JUnit XML",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "禁止把mock通过当真机通过",
+          "role": "build_test",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "原测试框架，复用证据，无新门禁；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "UV",
+        "name": "uv",
+        "original_record": {
+          "id": "UV",
+          "name": "uv",
+          "url": "https://github.com/astral-sh/uv",
+          "detail_url": "",
+          "entry": "uv lock/sync --frozen；独立venv和wheel cache",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "每引擎独立锁，不混用torch环境",
+          "role": "build_test",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "原隔离锁版工具，避免重复环境；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "decision": "原候选保留",
+          "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+          "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "D/C",
+        "decision": "本地H3及真实工作流/导演能力复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "FF",
+        "name": "FFmpeg",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "doc": "https://ffmpeg.org/documentation.html",
+          "decision": "原核心",
+          "entry": "媒体标准化、客观探测及渲染",
+          "qualification": "输入异常、可解码成片、同步/时码/质量",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "F/K",
+        "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "P35",
+      "name": "安装升级交付",
+      "depends_on": [
+        "P34"
+      ],
+      "original_feature_ids": [
+        "A19-01",
+        "A19-02",
+        "A19-08",
+        "A19-09",
+        "A19-11",
+        "A19-13",
+        "A19-15",
+        "A19-16",
+        "A24-11",
+        "A24-12",
+        "A24-13",
+        "A26-18",
+        "A30-07",
+        "A30-08"
+      ],
+      "original_contracts": [],
+      "original_feature_plan_records": [
+        {
+          "id": "A19-01",
+          "scope": "required",
+          "acceptance": "Win10/11 x64 清洁环境启动并本地生成",
+          "test_id": "test_a19_01"
+        },
+        {
+          "id": "A19-02",
+          "scope": "required",
+          "acceptance": "用户仅选路径、节点角色、组件和同意事项",
+          "test_id": "test_a19_02"
+        },
+        {
+          "id": "A19-08",
+          "scope": "required",
+          "acceptance": "正常退出或回收残留进程",
+          "test_id": "test_a19_08"
+        },
+        {
+          "id": "A19-09",
+          "scope": "required",
+          "acceptance": "健康探针、崩溃重启及日志",
+          "test_id": "test_a19_09"
+        },
+        {
+          "id": "A19-11",
+          "scope": "required",
+          "acceptance": "含空格和中文路径的安装/启动测试",
+          "test_id": "test_a19_11"
+        },
+        {
+          "id": "A19-13",
+          "scope": "required",
+          "acceptance": "明确版本变化、回退及数据迁移",
+          "test_id": "test_a19_13"
+        },
+        {
+          "id": "A19-15",
+          "scope": "required",
+          "acceptance": "认证工作节点，外网不可直接访问",
+          "test_id": "test_a19_15"
+        },
+        {
+          "id": "A19-16",
+          "scope": "required",
+          "acceptance": "新宿主恢复工程、索引及配置",
+          "test_id": "test_a19_16"
+        },
+        {
+          "id": "A24-11",
+          "scope": "required",
+          "acceptance": "固定版本hash，第三方代码/节点禁止静默安装执行",
+          "test_id": "test_a24_11"
+        },
+        {
+          "id": "A24-12",
+          "scope": "required",
+          "acceptance": "升级失败不覆盖上一可用版本和工程数据",
+          "test_id": "test_a24_12"
+        },
+        {
+          "id": "A24-13",
+          "scope": "required",
+          "acceptance": "清洁 Windows 安装，不删除用户工程和模型",
+          "test_id": "test_a24_13"
+        },
+        {
+          "id": "A26-18",
+          "scope": "required",
+          "acceptance": "重启自动恢复服务；卸载默认保留项目/模型，清理日志可选",
+          "test_id": "test_a26_18"
+        },
+        {
+          "id": "A30-07",
+          "scope": "required",
+          "acceptance": "全套依赖wheel、模型、web assets与文件校验；断外网安装与启动",
+          "test_id": "test_a30_07"
+        },
+        {
+          "id": "A30-08",
+          "scope": "required",
+          "acceptance": "首次启动、六节点加入、配置入口、三模式、恢复、DS/外部服务可选说明",
+          "test_id": "test_a30_08"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "CORE",
+        "UV"
+      ],
+      "feature_primary_sources": [
+        "CORE",
+        "FF",
+        "HUB",
+        "MON",
+        "PW",
+        "PYTEST",
+        "UV"
+      ],
+      "reuse_first": [],
+      "original_reference_candidates": [
+        "CORE",
+        "OD",
+        "WG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [],
+      "technical_sections": "8",
+      "decision": "D01: Git + uv (~55k★) + PowerShell 7+ + 无空格短路径源锁",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "一",
+        "title": "对现有方案的认可与修订定位",
+        "decisions": [
+          "D01"
+        ],
+        "disposition": "保留全部原需求与爆款专项，按技术定案统一实施",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P35",
+          "X00"
+        ]
+      },
+      {
+        "section": "二",
+        "title": "本次修订的总体目标",
+        "decisions": [
+          "D01",
+          "D04",
+          "D05",
+          "D15"
+        ],
+        "disposition": "完整专业能力与产出收益",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P12",
+          "P13",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.1",
+        "title": "以实际专业能力和生产收益为准",
+        "decisions": [
+          "D01",
+          "D04",
+          "D06",
+          "D15"
+        ],
+        "disposition": "同任务质量、速度、稳定性，不盲升",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.4",
+        "title": "准确识别重复建设",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D12"
+        ],
+        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.5",
+        "title": "控制新增能力与工具的准入",
+        "decisions": [
+          "D01",
+          "D14",
+          "D15"
+        ],
+        "disposition": "按真实收益选择，不默认扩展",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "P35",
+          "X00",
+          "X02",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.6",
+        "title": "生成过程可追溯与可复现",
+        "decisions": [
+          "D01",
+          "D06",
+          "D15"
+        ],
+        "disposition": "实际锁、种子、版本、环境；不保证逐像素确定",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.8",
+        "title": "分布式GPU及整体生产资源优化",
+        "decisions": [
+          "D01",
+          "D03",
+          "D06"
+        ],
+        "disposition": "真实在线节点、驻留、亲和/缓存与主力保护",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.1",
+        "title": "不局限于指定项目",
+        "decisions": [
+          "D01",
+          "D04",
+          "D08",
+          "D10"
+        ],
+        "disposition": "不局限候选；有证据纳入更优源码",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X02",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.2",
+        "title": "研究深度与证据要求",
+        "decisions": [
+          "D01",
+          "D06",
+          "D12"
+        ],
+        "disposition": "证据强度、真实入口/固定版本",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.3",
+        "title": "本地优先及现有AI订阅复用",
+        "decisions": [
+          "D01",
+          "D14"
+        ],
+        "disposition": "本地优先、单订阅合法入口",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X02",
+          "X05"
+        ]
+      },
+      {
+        "section": "11.4",
+        "title": "避免工具自身成为生产负担",
+        "decisions": [
+          "D01",
+          "D03",
+          "D09",
+          "D14"
+        ],
+        "disposition": "降低额外工具与资源开销",
+        "packets": [
+          "P00",
+          "P01",
+          "P03",
+          "P05",
+          "P06",
+          "P07",
+          "P11",
+          "P12",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X02",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "十二",
+        "title": "独立判断与纠偏边界",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D15"
+        ],
+        "disposition": "正确保留、确认缺陷最小修复、条件候选明确",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.1",
+        "title": "不推翻正确施工成果",
+        "decisions": [
+          "D01",
+          "D03"
+        ],
+        "disposition": "恢复现有进度、不删正确成果",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P30",
+          "P31",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.2",
+        "title": "完整继承原方案全部有效要求",
+        "decisions": [
+          "D01",
+          "D12",
+          "D16"
+        ],
+        "disposition": "原规范完整、真实能力不弱化",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.4",
+        "title": "精简重复管理要求",
+        "decisions": [
+          "D01",
+          "D14"
+        ],
+        "disposition": "精简施工管理，仅保留必要独立门禁",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X02",
+          "X05"
+        ]
+      },
+      {
+        "section": "十四",
+        "title": "最终交付与自行复审",
+        "decisions": [
+          "D01",
+          "D15",
+          "D16"
+        ],
+        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A19-01",
+        "name": "Windows原生部署",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "Win10/11 x64 清洁环境启动并本地生成",
+        "original_test": "test_a19_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-02",
+        "name": "一键安装",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "用户仅选路径、节点角色、组件和同意事项",
+        "original_test": "test_a19_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-08",
+        "name": "一键启动停止",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "正常退出或回收残留进程",
+        "original_test": "test_a19_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-09",
+        "name": "后台服务管理",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "健康探针、崩溃重启及日志",
+        "original_test": "test_a19_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-11",
+        "name": "安装目录自定义",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "含空格和中文路径的安装/启动测试",
+        "original_test": "test_a19_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-13",
+        "name": "软件更新",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "明确版本变化、回退及数据迁移",
+        "original_test": "test_a19_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-15",
+        "name": "局域网访问",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "认证工作节点，外网不可直接访问",
+        "original_test": "test_a19_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A19-16",
+        "name": "便携迁移备份",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "新宿主恢复工程、索引及配置",
+        "original_test": "test_a19_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A24-11",
+        "name": "依赖包审查",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "固定版本hash，第三方代码/节点禁止静默安装执行",
+        "original_test": "test_a24_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A24-12",
+        "name": "发布更新回滚",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "升级失败不覆盖上一可用版本和工程数据",
+        "original_test": "test_a24_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A24-13",
+        "name": "安装/卸载验证",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "清洁 Windows 安装，不删除用户工程和模型",
+        "original_test": "test_a24_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A26-18",
+        "name": "Windows自启动与受控卸载",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "重启自动恢复服务；卸载默认保留项目/模型，清理日志可选",
+        "original_test": "test_a26_18",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-07",
+        "name": "离线安装包可重复构建",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "全套依赖wheel、模型、web assets与文件校验；断外网安装与启动",
+        "original_test": "test_a30_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A30-08",
+        "name": "一致的用户与运维手册",
+        "scope": "required",
+        "original_packet": "P35",
+        "original_status": "pending",
+        "overlay_packets": "X00;X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "首次启动、六节点加入、配置入口、三模式、恢复、DS/外部服务可选说明",
+        "original_test": "test_a30_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [],
+    "packets": [
+      {
+        "id": "P35",
+        "name": "安装升级交付",
+        "overlay_packets": "X00;X08",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

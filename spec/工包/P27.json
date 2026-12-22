@@ -1,0 +1,3036 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P27",
+    "stage": "S5",
+    "name": "剧本、分镜、导演工作台",
+    "depends_on": [
+      "P19",
+      "P20",
+      "P26"
+    ],
+    "paths": [
+      "services/agent/director/",
+      "apps/web/src/storyboard/",
+      "apps/web/src/script/"
+    ],
+    "primary_sources": [
+      "CORE",
+      "LLM",
+      "VISION",
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "objective": "文字主题到结构化FilmPlan；每镜头参考、演员状态、对白、时长、音轨，单项修订。",
+    "gate": "12镜60秒计划，约束与总时长验证；修改单镜不重做无关镜",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P27",
+    "status": "pending",
+    "features": [
+      "A10-01",
+      "A10-02",
+      "A10-03",
+      "A10-04",
+      "A10-05",
+      "A10-06",
+      "A10-07",
+      "A10-08",
+      "A10-09",
+      "A10-10",
+      "A10-11",
+      "A10-12",
+      "A10-13",
+      "A10-14",
+      "A10-15",
+      "A10-16",
+      "A28-09",
+      "A28-10"
+    ],
+    "reuse_first": [
+      "LANGGRAPH",
+      "SCREENWRITING"
+    ],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P19",
+    "P20",
+    "P26",
+    "X02"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A10-01",
+      "module": "A10",
+      "name": "AI创意构思",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "输出多个可编辑创意，用户可选择",
+      "test_id": "test_a10_01",
+      "test_command": "python tools/run_gate.py P27 --feature A10-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-02",
+      "module": "A10",
+      "name": "自动剧本",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "根据题材、时长、语言输出结构化剧本",
+      "test_id": "test_a10_02",
+      "test_command": "python tools/run_gate.py P27 --feature A10-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-03",
+      "module": "A10",
+      "name": "剧本编辑器",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "JL",
+        "OD"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "段落和镜头关联编辑保存",
+      "test_id": "test_a10_03",
+      "test_command": "python tools/run_gate.py P27 --feature A10-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-04",
+      "module": "A10",
+      "name": "自动拆分场景",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "JL"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "场景含出处/地点/人物及稳定 ID",
+      "test_id": "test_a10_04",
+      "test_command": "python tools/run_gate.py P27 --feature A10-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-05",
+      "module": "A10",
+      "name": "自动拆分镜头",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "镜头数、景别、时长及顺序可调整",
+      "test_id": "test_a10_05",
+      "test_command": "python tools/run_gate.py P27 --feature A10-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-06",
+      "module": "A10",
+      "name": "故事板生成",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "IV",
+        "JL"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "每个镜头有可编辑参考画面/描述",
+      "test_id": "test_a10_06",
+      "test_command": "python tools/run_gate.py P27 --feature A10-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-07",
+      "module": "A10",
+      "name": "可视化分镜",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "JL",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "卡片管理并可一键生成预览",
+      "test_id": "test_a10_07",
+      "test_command": "python tools/run_gate.py P27 --feature A10-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-08",
+      "module": "A10",
+      "name": "分镜排序",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "JL"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "改变顺序同步到时间线但保留素材 ID",
+      "test_id": "test_a10_08",
+      "test_command": "python tools/run_gate.py P27 --feature A10-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-09",
+      "module": "A10",
+      "name": "镜头描述",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "单镜头结构化描述、角色、运镜字段保存",
+      "test_id": "test_a10_09",
+      "test_command": "python tools/run_gate.py P27 --feature A10-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-10",
+      "module": "A10",
+      "name": "镜头时长规划",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "总时长显示；对白时长冲突提示",
+      "test_id": "test_a10_10",
+      "test_command": "python tools/run_gate.py P27 --feature A10-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-11",
+      "module": "A10",
+      "name": "人物对白规划",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "对白归属、音色及语言可编辑",
+      "test_id": "test_a10_11",
+      "test_command": "python tools/run_gate.py P27 --feature A10-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-12",
+      "module": "A10",
+      "name": "场景人物关联",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "JL"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "选场景/人物自动引用对应版本",
+      "test_id": "test_a10_12",
+      "test_command": "python tools/run_gate.py P27 --feature A10-12",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-13",
+      "module": "A10",
+      "name": "提示词生成",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "结构化镜头映射模型特定提示词",
+      "test_id": "test_a10_13",
+      "test_command": "python tools/run_gate.py P27 --feature A10-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-14",
+      "module": "A10",
+      "name": "单镜头重生成",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "其余镜头哈希不变",
+      "test_id": "test_a10_14",
+      "test_command": "python tools/run_gate.py P27 --feature A10-14",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-15",
+      "module": "A10",
+      "name": "分镜时间线联动",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "IV",
+        "OD"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "选中卡片定位时间线对应片段",
+      "test_id": "test_a10_15",
+      "test_command": "python tools/run_gate.py P27 --feature A10-15",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A10-16",
+      "module": "A10",
+      "name": "视觉风格参考板",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [
+        "OD",
+        "CR"
+      ],
+      "implementation": "FilmPlan JSON严格验证；Shot ID与reference、duration、dialog关联；用同一生成工具",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "风格资产与项目指令绑定",
+      "test_id": "test_a10_16",
+      "test_command": "python tools/run_gate.py P27 --feature A10-16",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A28-09",
+      "module": "A28",
+      "name": "剧本时长与总片长约束",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [],
+      "implementation": "文字主题到结构化FilmPlan；每镜头参考、演员状态、对白、时长、音轨，单项修订。；具体落实本功能的验收断言",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "所有镜头/转场音轨时间求和等于目标容差1帧，分镜可局部调整",
+      "test_id": "test_a28_09",
+      "test_command": "python tools/run_gate.py P27 --feature A28-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    },
+    {
+      "id": "A28-10",
+      "module": "A28",
+      "name": "镜头列表与拍摄风格Bible",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P27",
+      "primary_sources": [
+        "CORE",
+        "LLM",
+        "LANGGRAPH"
+      ],
+      "reference_candidates": [],
+      "implementation": "文字主题到结构化FilmPlan；每镜头参考、演员状态、对白、时长、音轨，单项修订。；具体落实本功能的验收断言",
+      "paths": [
+        "services/agent/director/",
+        "apps/web/src/storyboard/",
+        "apps/web/src/script/"
+      ],
+      "acceptance": "shot IDs、镜头语言、连续性、风格规则版本被每个生成引用",
+      "test_id": "test_a28_10",
+      "test_command": "python tools/run_gate.py P27 --feature A28-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "WG"
+      ]
+    }
+  ],
+  "contracts": [
+    {
+      "id": "GET /projects/{}/shots",
+      "contract": {
+        "method": "GET",
+        "path": "/projects/{project_id}/shots",
+        "input": "revision_id",
+        "output": "Shot[]",
+        "owner": "P27"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "LANGGRAPH",
+      "name": "LangGraph",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "url": "https://github.com/langchain-ai/langgraph",
+      "detail_url": "https://github.com/langchain-ai/langgraph",
+      "entry": "有状态多步 AI 导演图编排、持久化 Checkpoint、人机审批中断（HITL）与多轮修订（~46.5k★，MIT）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "作为 AI 导演与认知子流程编排，受中央 Temporal 作业与权限契约管控，不另建 GPU 派单权威",
+      "extraction_rule": "升级替代低星导演壳（IV Studio / OpenDirector）的 Agent 编排层"
+    },
+    {
+      "id": "LLM",
+      "name": "llama.cpp",
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "detail_url": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md",
+      "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "SCREENWRITING",
+      "name": "Screenwriting Skills",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "url": "https://github.com/jtydhr88/screenwriting-skills",
+      "detail_url": "https://github.com/jtydhr88/screenwriting-skills",
+      "entry": "职业编剧、长剧故事圣经、季弧、角色冲突、对白润色与跨文化本土化 Skill 集（~2.4k★，2026 活跃）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "仅复用编剧方法论与模板，不作为全局钩子安装，不照搬样例剧本",
+      "extraction_rule": "融合进叙光 Series→Episode→Scene→Shot 编剧与长剧连续性正典"
+    },
+    {
+      "id": "VISION",
+      "name": "Qwen3-VL / Transformers",
+      "url": "https://github.com/huggingface/transformers",
+      "detail_url": "https://github.com/QwenLM/Qwen3-VL",
+      "entry": "docs/source/en/model_doc/qwen3_vl.md；本地小/中型VLM，采样视频帧",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "更先进兼容模型可按门禁替代；VLM判断非客观真值",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A10-01",
+      "name": "AI创意构思",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "输出多个可编辑创意，用户可选择",
+      "original_test": "test_a10_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-02",
+      "name": "自动剧本",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "根据题材、时长、语言输出结构化剧本",
+      "original_test": "test_a10_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-03",
+      "name": "剧本编辑器",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "段落和镜头关联编辑保存",
+      "original_test": "test_a10_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-04",
+      "name": "自动拆分场景",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "场景含出处/地点/人物及稳定 ID",
+      "original_test": "test_a10_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-05",
+      "name": "自动拆分镜头",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "镜头数、景别、时长及顺序可调整",
+      "original_test": "test_a10_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-06",
+      "name": "故事板生成",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "每个镜头有可编辑参考画面/描述",
+      "original_test": "test_a10_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-07",
+      "name": "可视化分镜",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "卡片管理并可一键生成预览",
+      "original_test": "test_a10_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-08",
+      "name": "分镜排序",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "改变顺序同步到时间线但保留素材 ID",
+      "original_test": "test_a10_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-09",
+      "name": "镜头描述",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "单镜头结构化描述、角色、运镜字段保存",
+      "original_test": "test_a10_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-10",
+      "name": "镜头时长规划",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "总时长显示；对白时长冲突提示",
+      "original_test": "test_a10_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-11",
+      "name": "人物对白规划",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "对白归属、音色及语言可编辑",
+      "original_test": "test_a10_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-12",
+      "name": "场景人物关联",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "选场景/人物自动引用对应版本",
+      "original_test": "test_a10_12",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-13",
+      "name": "提示词生成",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "结构化镜头映射模型特定提示词",
+      "original_test": "test_a10_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-14",
+      "name": "单镜头重生成",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "其余镜头哈希不变",
+      "original_test": "test_a10_14",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-15",
+      "name": "分镜时间线联动",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "选中卡片定位时间线对应片段",
+      "original_test": "test_a10_15",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A10-16",
+      "name": "视觉风格参考板",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "风格资产与项目指令绑定",
+      "original_test": "test_a10_16",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A28-09",
+      "name": "剧本时长与总片长约束",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "所有镜头/转场音轨时间求和等于目标容差1帧，分镜可局部调整",
+      "original_test": "test_a28_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A28-10",
+      "name": "镜头列表与拍摄风格Bible",
+      "scope": "required",
+      "original_packet": "P27",
+      "original_status": "pending",
+      "overlay_packets": "X03;X04;X05",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "shot IDs、镜头语言、连续性、风格规则版本被每个生成引用",
+      "original_test": "test_a28_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A10-01",
+    "A10-02",
+    "A10-03",
+    "A10-04",
+    "A10-05",
+    "A10-06",
+    "A10-07",
+    "A10-08",
+    "A10-09",
+    "A10-10",
+    "A10-11",
+    "A10-12",
+    "A10-13",
+    "A10-14",
+    "A10-15",
+    "A10-16",
+    "A28-09",
+    "A28-10"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D05: LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流 | D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★) | D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D12: REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★) | D15: Temporal 执行记录 + OpenCLIP/ffprobe 确定性技术 QC + 单订阅语义按镜审查 + 镜头级上锁与局部返工",
+    "complete_decisions": [
+      {
+        "id": "D05",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P27",
+          "P28",
+          "P31",
+          "X05"
+        ],
+        "primary": "LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流",
+        "conditional": "无（已淘汰低星 IV Studio ~206★ 与 OpenDirector ~876★）",
+        "action": "完整实现剧本→分镜→定妆→多Take挑选→粗剪→局部重绘人机闭环，支持多集短剧系列级资产与跨集正典自动继承",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "从剧本到真实镜头、对白/连续性、局改及粗剪",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D07",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P27"
+        ],
+        "primary": "React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+        "conditional": "精确几何深度/姿态控制图按需调用 Blender 无头 CLI（已淘汰低星 GPLv3 ComfyReel ~270★）",
+        "action": "2D无限画布/遮罩与3D机位预演直连同一资产ID，需要严格几何控制时由Blender无头输出控制图进ComfyUI",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原相机、走位、控制图、复杂镜头真实生成",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D08",
+        "packets": [
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "X02",
+          "X05"
+        ],
+        "primary": "screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储",
+        "conditional": "无",
+        "action": "系列级故事圣经、角色/服装/场景/音色绑定、季弧伏笔与跨文化本土化进入统一工程，未确认AI不得擅改已锁定正典",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原角色/剧本/风格连续性与跨市场；跨集状态按收益深化",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D12",
+        "packets": [
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31"
+        ],
+        "primary": "REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★)",
+        "conditional": "PySceneDetect v0.7.4 (~5.9k★) + PaddleOCR (~94k★) + librosa (~8k★) + OpenCV (~80k★)（已淘汰无正式版 Capsule Cinema）",
+        "action": "REA 逐镜拆解出 VIDEO.md → Hypit/Remotion 可执行配方与多变体混合制片，统一受中央 Temporal 调度与本地 ComfyUI/WanGP 执行；Windows 强制 PowerShell 7+ 与短路径；注意 Hypit 单租户自用免费、Remotion ≤3人免费许可边界",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "全部原22专项真实任务，含局改、原创及批量",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D15",
+        "packets": [
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P34",
+          "X06",
+          "X08"
+        ],
+        "primary": "Temporal 执行记录 + OpenCLIP/ffprobe 确定性技术 QC + 单订阅语义按镜审查 + 镜头级上锁与局部返工",
+        "conditional": "按需启用低成本 LTX-2.5/480p 快预演确认后再批量精出",
+        "action": "改台词/换衣服仅失效并重跑受影响单镜与对应口型字幕，已锁定满意镜头哈希零改动",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原QC、质量、产能、可复现及人工接管",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+          "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+          "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+          "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+          "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+          "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先复用完整导演Skill、粗剪、角色/连续镜头、编辑动作与质量方法；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CR",
+        "name": "ComfyReel",
+        "original_record": {
+          "id": "CR",
+          "name": "ComfyReel",
+          "url": "https://github.com/jtydhr88/ComfyReel",
+          "detail_url": "https://comfyreel.org/",
+          "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+          "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+          "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "D/C",
+        "decision": "优先画布/mask/3D/生成专用编辑，完整NLE未证实；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业画布/3D预演/生成控制首选提取，非全功能NLE"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "JL",
+        "name": "Jellyfish",
+        "original_record": {
+          "id": "JL",
+          "name": "Jellyfish",
+          "url": "https://github.com/Forget-C/Jellyfish",
+          "detail_url": "",
+          "entry": "共享素材库、Canvas MCP、助手审核；服务模块待定位",
+          "evidence": "参考跨工程资产与创作协作",
+          "caveat": "默认 Docker、外部 API 依赖需剥离验证",
+          "role": "reference_only",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "仅独有跨工程素材/协作能力的复用，不增加素材真源；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "LLM",
+        "name": "llama.cpp",
+        "original_record": {
+          "id": "LLM",
+          "name": "llama.cpp",
+          "url": "https://github.com/ggml-org/llama.cpp",
+          "detail_url": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md",
+          "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K/C",
+        "decision": "原本地推理候选，辅助任务合格才常驻，不抢生产GPU；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "复用原llama.cpp本地补位，按现有能力/外接授权策略使用"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "VISION",
+        "name": "Qwen3-VL / Transformers",
+        "original_record": {
+          "id": "VISION",
+          "name": "Qwen3-VL / Transformers",
+          "url": "https://github.com/huggingface/transformers",
+          "detail_url": "https://github.com/QwenLM/Qwen3-VL",
+          "entry": "docs/source/en/model_doc/qwen3_vl.md；本地小/中型VLM，采样视频帧",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "更先进兼容模型可按门禁替代；VLM判断非客观真值",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "辅助VLM真实画像/任务能力，单订阅高阶语义优先，证据区分；§5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "doc": "https://github.com/hollisorg/iv-studio/releases",
+          "decision": "原候选保留",
+          "entry": "skill和本地MCP/时间线接口、连续镜头、角色及局部编辑能力；1.2.8发布说明有H3人物替换",
+          "qualification": "验证真实MCP调用/适配、Windows/具体模型资格、角色与锁定；不复制界面、不双项目库",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "完整导演与编辑工作流，真实连续性/粗剪，不仅MCP；§2/5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "decision": "原候选保留",
+          "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+          "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "D/C",
+        "decision": "本地H3及真实工作流/导演能力复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "P27",
+      "name": "剧本、分镜、导演工作台",
+      "depends_on": [
+        "P19",
+        "P20",
+        "P26",
+        "X02"
+      ],
+      "original_feature_ids": [
+        "A10-01",
+        "A10-02",
+        "A10-03",
+        "A10-04",
+        "A10-05",
+        "A10-06",
+        "A10-07",
+        "A10-08",
+        "A10-09",
+        "A10-10",
+        "A10-11",
+        "A10-12",
+        "A10-13",
+        "A10-14",
+        "A10-15",
+        "A10-16",
+        "A28-09",
+        "A28-10"
+      ],
+      "original_contracts": [
+        {
+          "id": "GET /projects/{}/shots",
+          "contract": {
+            "method": "GET",
+            "path": "/projects/{project_id}/shots",
+            "input": "revision_id",
+            "output": "Shot[]",
+            "owner": "P27"
+          }
+        }
+      ],
+      "original_feature_plan_records": [
+        {
+          "id": "A10-01",
+          "scope": "required",
+          "acceptance": "输出多个可编辑创意，用户可选择",
+          "test_id": "test_a10_01"
+        },
+        {
+          "id": "A10-02",
+          "scope": "required",
+          "acceptance": "根据题材、时长、语言输出结构化剧本",
+          "test_id": "test_a10_02"
+        },
+        {
+          "id": "A10-03",
+          "scope": "required",
+          "acceptance": "段落和镜头关联编辑保存",
+          "test_id": "test_a10_03"
+        },
+        {
+          "id": "A10-04",
+          "scope": "required",
+          "acceptance": "场景含出处/地点/人物及稳定 ID",
+          "test_id": "test_a10_04"
+        },
+        {
+          "id": "A10-05",
+          "scope": "required",
+          "acceptance": "镜头数、景别、时长及顺序可调整",
+          "test_id": "test_a10_05"
+        },
+        {
+          "id": "A10-06",
+          "scope": "required",
+          "acceptance": "每个镜头有可编辑参考画面/描述",
+          "test_id": "test_a10_06"
+        },
+        {
+          "id": "A10-07",
+          "scope": "required",
+          "acceptance": "卡片管理并可一键生成预览",
+          "test_id": "test_a10_07"
+        },
+        {
+          "id": "A10-08",
+          "scope": "required",
+          "acceptance": "改变顺序同步到时间线但保留素材 ID",
+          "test_id": "test_a10_08"
+        },
+        {
+          "id": "A10-09",
+          "scope": "required",
+          "acceptance": "单镜头结构化描述、角色、运镜字段保存",
+          "test_id": "test_a10_09"
+        },
+        {
+          "id": "A10-10",
+          "scope": "required",
+          "acceptance": "总时长显示；对白时长冲突提示",
+          "test_id": "test_a10_10"
+        },
+        {
+          "id": "A10-11",
+          "scope": "required",
+          "acceptance": "对白归属、音色及语言可编辑",
+          "test_id": "test_a10_11"
+        },
+        {
+          "id": "A10-12",
+          "scope": "required",
+          "acceptance": "选场景/人物自动引用对应版本",
+          "test_id": "test_a10_12"
+        },
+        {
+          "id": "A10-13",
+          "scope": "required",
+          "acceptance": "结构化镜头映射模型特定提示词",
+          "test_id": "test_a10_13"
+        },
+        {
+          "id": "A10-14",
+          "scope": "required",
+          "acceptance": "其余镜头哈希不变",
+          "test_id": "test_a10_14"
+        },
+        {
+          "id": "A10-15",
+          "scope": "required",
+          "acceptance": "选中卡片定位时间线对应片段",
+          "test_id": "test_a10_15"
+        },
+        {
+          "id": "A10-16",
+          "scope": "required",
+          "acceptance": "风格资产与项目指令绑定",
+          "test_id": "test_a10_16"
+        },
+        {
+          "id": "A28-09",
+          "scope": "required",
+          "acceptance": "所有镜头/转场音轨时间求和等于目标容差1帧，分镜可局部调整",
+          "test_id": "test_a28_09"
+        },
+        {
+          "id": "A28-10",
+          "scope": "required",
+          "acceptance": "shot IDs、镜头语言、连续性、风格规则版本被每个生成引用",
+          "test_id": "test_a28_10"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION",
+        "LANGGRAPH",
+        "SCREENWRITING"
+      ],
+      "feature_primary_sources": [
+        "CORE",
+        "LLM",
+        "VISION"
+      ],
+      "reuse_first": [
+        "LANGGRAPH",
+        "SCREENWRITING"
+      ],
+      "original_reference_candidates": [
+        "CR",
+        "IV",
+        "JL",
+        "OD",
+        "WG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [],
+      "technical_sections": "5,6",
+      "decision": "D05: LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流 | D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★) | D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D12: REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★) | D15: Temporal 执行记录 + OpenCLIP/ffprobe 确定性技术 QC + 单订阅语义按镜审查 + 镜头级上锁与局部返工",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "二",
+        "title": "本次修订的总体目标",
+        "decisions": [
+          "D01",
+          "D04",
+          "D05",
+          "D15"
+        ],
+        "disposition": "完整专业能力与产出收益",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P12",
+          "P13",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.1",
+        "title": "以实际专业能力和生产收益为准",
+        "decisions": [
+          "D01",
+          "D04",
+          "D06",
+          "D15"
+        ],
+        "disposition": "同任务质量、速度、稳定性，不盲升",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.2",
+        "title": "正确区分AI、专业工具与平台自身能力",
+        "decisions": [
+          "D05",
+          "D14"
+        ],
+        "disposition": "AI理解、引擎执行、平台业务主权",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X02",
+          "X05"
+        ]
+      },
+      {
+        "section": "3.3",
+        "title": "优先完整复用成熟专业能力",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D08",
+          "D12"
+        ],
+        "disposition": "完整专业实现、Skill及工作流优先",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.4",
+        "title": "准确识别重复建设",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D12"
+        ],
+        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.5",
+        "title": "控制新增能力与工具的准入",
+        "decisions": [
+          "D01",
+          "D14",
+          "D15"
+        ],
+        "disposition": "按真实收益选择，不默认扩展",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "P35",
+          "X00",
+          "X02",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "4.4",
+        "title": "Velorn及前端专业组件复用",
+        "decisions": [
+          "D04",
+          "D07"
+        ],
+        "disposition": "Velorn真实组件复用，节点图与时间线分离",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P33",
+          "X04",
+          "X07"
+        ]
+      },
+      {
+        "section": "4.5",
+        "title": "IV Studio、OpenDirector及其他专业影视项目",
+        "decisions": [
+          "D05",
+          "D06"
+        ],
+        "disposition": "直接复用完整导演流程、CLI和本地工作流",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "4.7",
+        "title": "保留V4.1爆款专项强化",
+        "decisions": [
+          "D12",
+          "D13"
+        ],
+        "disposition": "保留全部V4.1真实任务",
+        "packets": [
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.1",
+        "title": "草稿、预演到正式成片的渐进式生产",
+        "decisions": [
+          "D05",
+          "D07",
+          "D15"
+        ],
+        "disposition": "沿原镜头预演、粗剪到成片，按成本决定",
+        "packets": [
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.2",
+        "title": "跨镜头、跨场景统一精准编辑",
+        "decisions": [
+          "D04",
+          "D06",
+          "D12",
+          "D15"
+        ],
+        "disposition": "按原依赖影响范围局改，保护锁定素材",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.3",
+        "title": "专业虚拟演员与表演控制",
+        "decisions": [
+          "D05",
+          "D06",
+          "D11"
+        ],
+        "disposition": "一致性、姿态、表演、授权声音；不默认训练",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "5.4",
+        "title": "连续剧、系列作品及长期创作记忆",
+        "decisions": [
+          "D08",
+          "D09"
+        ],
+        "disposition": "补强跨集正典/伏笔，原工程按需检索",
+        "packets": [
+          "P03",
+          "P11",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "X02",
+          "X04",
+          "X05",
+          "X06"
+        ]
+      },
+      {
+        "section": "5.5",
+        "title": "专业创作意图继承与镜头连续性",
+        "decisions": [
+          "D05",
+          "D08",
+          "D15"
+        ],
+        "disposition": "导演意图逐镜继承、跨镜连续性审核",
+        "packets": [
+          "P12",
+          "P13",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X02",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.6",
+        "title": "3D虚拟片场、动态分镜及摄影预演",
+        "decisions": [
+          "D07"
+        ],
+        "disposition": "既有3D预演和真实控制图按需",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P27"
+        ]
+      },
+      {
+        "section": "6.1",
+        "title": "模型与工作流智能选优",
+        "decisions": [
+          "D06",
+          "D15"
+        ],
+        "disposition": "原模型矩阵按真实任务质量和效率",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.2",
+        "title": "专业工作流自动匹配与复用",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用验证模板、配方、适用范围",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.3",
+        "title": "生成前预审与资源预测",
+        "decisions": [
+          "D06",
+          "D15"
+        ],
+        "disposition": "预审、已有资产和资源预测，不另训模型",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.4",
+        "title": "生成结果智能择优",
+        "decisions": [
+          "D15"
+        ],
+        "disposition": "有限候选择优，达到目标不重复",
+        "packets": [
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P34",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.5",
+        "title": "失败原因诊断与精准返工",
+        "decisions": [
+          "D03",
+          "D06",
+          "D15"
+        ],
+        "disposition": "诊断真实原因及局部返工",
+        "packets": [
+          "P05",
+          "P06",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "6.6",
+        "title": "生成过程可追溯与可复现",
+        "decisions": [
+          "D01",
+          "D06",
+          "D15"
+        ],
+        "disposition": "实际锁、种子、版本、环境；不保证逐像素确定",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "7.3",
+        "title": "专业剪辑与AI辅助剪辑",
+        "decisions": [
+          "D04",
+          "D05",
+          "D11"
+        ],
+        "disposition": "专业多轨编辑和ASR对齐",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P33",
+          "P34",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "7.4",
+        "title": "多语言影视本地化",
+        "decisions": [
+          "D08",
+          "D11",
+          "D12"
+        ],
+        "disposition": "语言文化、配音、字幕和镜头本地化",
+        "packets": [
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.1",
+        "title": "专业AI能力组织",
+        "decisions": [
+          "D05",
+          "D08",
+          "D14"
+        ],
+        "disposition": "现成影视专业Skill按需组织",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X02",
+          "X05"
+        ]
+      },
+      {
+        "section": "8.2",
+        "title": "AI自动构建与复用专用创作工具",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用可执行创作配方",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.4",
+        "title": "真实经验积累与持续优化",
+        "decisions": [
+          "D12",
+          "D15"
+        ],
+        "disposition": "从真结果积累经验，不将推断当事实",
+        "packets": [
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.1",
+        "title": "专业质量控制",
+        "decisions": [
+          "D10",
+          "D11",
+          "D15"
+        ],
+        "disposition": "客观媒体与真实语义目标质量",
+        "packets": [
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P30",
+          "P31",
+          "P34",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.2",
+        "title": "专业审片、版本比较及协作",
+        "decisions": [
+          "D04",
+          "D12",
+          "D16"
+        ],
+        "disposition": "版本、真实对照和锁定/接管",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.3",
+        "title": "真实生产链路贯通",
+        "decisions": [
+          "D05",
+          "D12",
+          "D16"
+        ],
+        "disposition": "真实全链贯通，不拿静态或单测替代",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十",
+        "title": "成熟市场产品及优秀开源实现对照",
+        "decisions": [
+          "D04",
+          "D05",
+          "D07",
+          "D15",
+          "D16"
+        ],
+        "disposition": "成熟产品功能基准，不复制专有UI或假称同等能力",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.1",
+        "title": "不局限于指定项目",
+        "decisions": [
+          "D01",
+          "D04",
+          "D08",
+          "D10"
+        ],
+        "disposition": "不局限候选；有证据纳入更优源码",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X02",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.2",
+        "title": "研究深度与证据要求",
+        "decisions": [
+          "D01",
+          "D06",
+          "D12"
+        ],
+        "disposition": "证据强度、真实入口/固定版本",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "十二",
+        "title": "独立判断与纠偏边界",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D15"
+        ],
+        "disposition": "正确保留、确认缺陷最小修复、条件候选明确",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.2",
+        "title": "完整继承原方案全部有效要求",
+        "decisions": [
+          "D01",
+          "D12",
+          "D16"
+        ],
+        "disposition": "原规范完整、真实能力不弱化",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.3",
+        "title": "保留统一验收机制",
+        "decisions": [
+          "D12",
+          "D16"
+        ],
+        "disposition": "统一原验收、无新门禁",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十四",
+        "title": "最终交付与自行复审",
+        "decisions": [
+          "D01",
+          "D15",
+          "D16"
+        ],
+        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十五",
+        "title": "最终建设目标",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D12",
+          "D15",
+          "D16"
+        ],
+        "disposition": "质量、稳定、效率与真实业务收益",
+        "packets": [
+          "P08",
+          "P09",
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A10-01",
+        "name": "AI创意构思",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "输出多个可编辑创意，用户可选择",
+        "original_test": "test_a10_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-02",
+        "name": "自动剧本",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "根据题材、时长、语言输出结构化剧本",
+        "original_test": "test_a10_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-03",
+        "name": "剧本编辑器",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "段落和镜头关联编辑保存",
+        "original_test": "test_a10_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-04",
+        "name": "自动拆分场景",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "场景含出处/地点/人物及稳定 ID",
+        "original_test": "test_a10_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-05",
+        "name": "自动拆分镜头",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "镜头数、景别、时长及顺序可调整",
+        "original_test": "test_a10_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-06",
+        "name": "故事板生成",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "每个镜头有可编辑参考画面/描述",
+        "original_test": "test_a10_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-07",
+        "name": "可视化分镜",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "卡片管理并可一键生成预览",
+        "original_test": "test_a10_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-08",
+        "name": "分镜排序",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "改变顺序同步到时间线但保留素材 ID",
+        "original_test": "test_a10_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-09",
+        "name": "镜头描述",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "单镜头结构化描述、角色、运镜字段保存",
+        "original_test": "test_a10_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-10",
+        "name": "镜头时长规划",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "总时长显示；对白时长冲突提示",
+        "original_test": "test_a10_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-11",
+        "name": "人物对白规划",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "对白归属、音色及语言可编辑",
+        "original_test": "test_a10_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-12",
+        "name": "场景人物关联",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "选场景/人物自动引用对应版本",
+        "original_test": "test_a10_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-13",
+        "name": "提示词生成",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "结构化镜头映射模型特定提示词",
+        "original_test": "test_a10_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-14",
+        "name": "单镜头重生成",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "其余镜头哈希不变",
+        "original_test": "test_a10_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-15",
+        "name": "分镜时间线联动",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "选中卡片定位时间线对应片段",
+        "original_test": "test_a10_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A10-16",
+        "name": "视觉风格参考板",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "风格资产与项目指令绑定",
+        "original_test": "test_a10_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A28-09",
+        "name": "剧本时长与总片长约束",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "所有镜头/转场音轨时间求和等于目标容差1帧，分镜可局部调整",
+        "original_test": "test_a28_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A28-10",
+        "name": "镜头列表与拍摄风格Bible",
+        "scope": "required",
+        "original_packet": "P27",
+        "original_status": "pending",
+        "overlay_packets": "X03;X04;X05",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "shot IDs、镜头语言、连续性、风格规则版本被每个生成引用",
+        "original_test": "test_a28_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [
+      {
+        "method": "GET",
+        "path": "/projects/{project_id}/shots",
+        "owner": "P27",
+        "overlay_packets": "X03;X04;X05",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      }
+    ],
+    "packets": [
+      {
+        "id": "P27",
+        "name": "剧本、分镜、导演工作台",
+        "overlay_packets": "X03;X04;X05",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

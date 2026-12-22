@@ -1,0 +1,1504 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P22",
+    "stage": "S4",
+    "name": "语音、口型与对白",
+    "depends_on": [
+      "P19",
+      "P21"
+    ],
+    "paths": [
+      "services/worker/capabilities/voice/",
+      "apps/web/src/audio/voice/"
+    ],
+    "primary_sources": [
+      "TTS",
+      "MOSS",
+      "LIP",
+      "ASR",
+      "PYANNOTE"
+    ],
+    "objective": "本地TTS、配音、情感、角色声音ID、授权声音、口型与对齐，保留多音轨。",
+    "gate": "中英文多说话人、字级时间戳、授权记录、嘴型偏差人工复核",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P22",
+    "status": "pending",
+    "features": [
+      "A09-06",
+      "A12-01",
+      "A12-02",
+      "A12-03",
+      "A12-04",
+      "A12-05",
+      "A12-06",
+      "A12-12",
+      "A12-13",
+      "A12-19"
+    ],
+    "reuse_first": [],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P19",
+    "P21"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A09-06",
+      "module": "A09",
+      "name": "声音一致性",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "IV",
+        "WG"
+      ],
+      "implementation": "voiceID、模型hash、语言及样本授权；同角色跨镜头独立音轨",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "同角色跨句音色经授权参考评审",
+      "test_id": "test_a09_06",
+      "test_command": "python tools/run_gate.py P22 --feature A09-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-01",
+      "module": "A12",
+      "name": "文字转语音",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "ASR",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "TTS",
+        "MOSS",
+        "WG"
+      ],
+      "implementation": "Qwen3-TTS主；MOSS长文本/多角色候选；对齐用ASR；独立WAV及voiceID",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "文字输入生成可播放 WAV，保留文本",
+      "test_id": "test_a12_01",
+      "test_command": "python tools/run_gate.py P22 --feature A12-01",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-02",
+      "module": "A12",
+      "name": "多语言语音",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "ASR",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "TTS",
+        "MOSS"
+      ],
+      "implementation": "Qwen3-TTS主；MOSS长文本/多角色候选；对齐用ASR；独立WAV及voiceID",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "中英文样本清晰度人工复核",
+      "test_id": "test_a12_02",
+      "test_command": "python tools/run_gate.py P22 --feature A12-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-03",
+      "module": "A12",
+      "name": "多人物对白",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "ASR",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "MOSS",
+        "TTS",
+        "IV"
+      ],
+      "implementation": "Qwen3-TTS主；MOSS长文本/多角色候选；对齐用ASR；独立WAV及voiceID",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "各角色 voiceID 与句子对应",
+      "test_id": "test_a12_03",
+      "test_command": "python tools/run_gate.py P22 --feature A12-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-04",
+      "module": "A12",
+      "name": "情绪语气",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "ASR",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "TTS",
+        "MOSS"
+      ],
+      "implementation": "Qwen3-TTS主；MOSS长文本/多角色候选；对齐用ASR；独立WAV及voiceID",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "支持模型提供可辨语气变化",
+      "test_id": "test_a12_04",
+      "test_command": "python tools/run_gate.py P22 --feature A12-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-05",
+      "module": "A12",
+      "name": "授权声音克隆",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "ASR",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "TTS",
+        "MOSS"
+      ],
+      "implementation": "Qwen3-TTS主；MOSS长文本/多角色候选；对齐用ASR；独立WAV及voiceID",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "授权记录绑定声音；样本身份核对",
+      "test_id": "test_a12_05",
+      "test_command": "python tools/run_gate.py P22 --feature A12-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-06",
+      "module": "A12",
+      "name": "口型同步",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "LIP",
+        "CF"
+      ],
+      "reference_candidates": [
+        "LIP",
+        "WG"
+      ],
+      "implementation": "MuseTalk本地推理；语音、脸部区域、原视频和输出对齐；失败保留原片",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "指定对白与嘴型时间偏差记录",
+      "test_id": "test_a12_06",
+      "test_command": "python tools/run_gate.py P22 --feature A12-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-12",
+      "module": "A12",
+      "name": "旁白",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "ASR",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "TTS",
+        "MOSS",
+        "IV"
+      ],
+      "implementation": "Qwen3-TTS主；MOSS长文本/多角色候选；对齐用ASR；独立WAV及voiceID",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "输入脚本生成独立旁白轨",
+      "test_id": "test_a12_12",
+      "test_command": "python tools/run_gate.py P22 --feature A12-12",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-13",
+      "module": "A12",
+      "name": "旁白时序对齐",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "TTS",
+        "MOSS",
+        "ASR",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "Qwen3-TTS主；MOSS长文本/多角色候选；对齐用ASR；独立WAV及voiceID",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "段落与镜头起止对应，溢出提示",
+      "test_id": "test_a12_13",
+      "test_command": "python tools/run_gate.py P22 --feature A12-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-19",
+      "module": "A12",
+      "name": "自动语音识别",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P22",
+      "primary_sources": [
+        "ASR",
+        "FF",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "ASR",
+        "OD"
+      ],
+      "implementation": "faster-whisper transcribe + WhisperX alignment；字幕轨及UTF-8 SRT/VTT",
+      "paths": [
+        "services/worker/capabilities/voice/",
+        "apps/web/src/audio/voice/"
+      ],
+      "acceptance": "中英文测试对白对照文字、时间戳",
+      "test_id": "test_a12_19",
+      "test_command": "python tools/run_gate.py P22 --feature A12-19",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    }
+  ],
+  "contracts": [],
+  "sources": [
+    {
+      "id": "ASR",
+      "name": "faster-whisper + WhisperX",
+      "url": "https://github.com/SYSTRAN/faster-whisper",
+      "detail_url": "https://github.com/m-bain/whisperX",
+      "entry": "WhisperModel.transcribe(word_timestamps=True)，INT8/FP16；WhisperX align/diarize",
+      "evidence": "本地转录、字级对齐、说话人识别；可接自动字幕和对话轨",
+      "caveat": "时间戳边界仍需验证；模型初次下载并缓存；语种对齐模型要分别测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CF",
+      "name": "ComfyUI",
+      "url": "https://github.com/Comfy-Org/ComfyUI",
+      "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+      "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+      "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+      "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "LIP",
+      "name": "MuseTalk",
+      "url": "https://github.com/TMElyralab/MuseTalk",
+      "detail_url": "",
+      "entry": "1.5版本本地推理和训练脚本；视频+音频驱动口型",
+      "evidence": "真实源码候选；输入视频与对话，适配视频修补",
+      "caveat": "项目V100速度不能视作本机速度；跟踪、人脸边缘和Windows待测",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "MOSS",
+      "name": "MOSS-TTS",
+      "url": "https://github.com/OpenMOSS/MOSS-TTS",
+      "detail_url": "https://github.com/OpenMOSS/MOSS-TTS-Nano",
+      "entry": "OpenMOSS/MOSS-TTS (~4.5k★) 与 MOSS-TTS-Nano (~4.8k★)；长语音/多说话人/环境音/立体声停顿控制",
+      "evidence": "2026-12 实证核查：OpenMOSS 官方主仓活跃维护（修正原清单错误仓库路径）",
+      "caveat": "Windows是否需要独立环境、GPU需求、音色与停顿需基准",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "PYANNOTE",
+      "name": "pyannote-audio",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "url": "https://github.com/pyannote/pyannote-audio",
+      "detail_url": "https://github.com/pyannote/pyannote-audio",
+      "entry": "PyTorch 说话人分离（Diarization）与语音活动检测工具包（~10.9k★，MIT，2026 活跃）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "与 WhisperX 统一部署在辅助机/3050，核验权重访问许可",
+      "extraction_rule": "承担多人对白说话人切分与角色音轨映射"
+    },
+    {
+      "id": "TTS",
+      "name": "Qwen3-TTS",
+      "url": "https://github.com/QwenLM/Qwen3-TTS",
+      "detail_url": "",
+      "entry": "Python qwen-tts；本地模型加载；voice design/clone；0.6B/1.7B",
+      "evidence": "2026年真实语音代码；适配对话/旁白、角色音色",
+      "caveat": "Windows依赖和量化路径需验证；使用有权使用的声音",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A09-06",
+      "name": "声音一致性",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "同角色跨句音色经授权参考评审",
+      "original_test": "test_a09_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-01",
+      "name": "文字转语音",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "文字输入生成可播放 WAV，保留文本",
+      "original_test": "test_a12_01",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-02",
+      "name": "多语言语音",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "中英文样本清晰度人工复核",
+      "original_test": "test_a12_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-03",
+      "name": "多人物对白",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "各角色 voiceID 与句子对应",
+      "original_test": "test_a12_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-04",
+      "name": "情绪语气",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "支持模型提供可辨语气变化",
+      "original_test": "test_a12_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-05",
+      "name": "授权声音克隆",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "授权记录绑定声音；样本身份核对",
+      "original_test": "test_a12_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-06",
+      "name": "口型同步",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "指定对白与嘴型时间偏差记录",
+      "original_test": "test_a12_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-12",
+      "name": "旁白",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "输入脚本生成独立旁白轨",
+      "original_test": "test_a12_12",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-13",
+      "name": "旁白时序对齐",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "段落与镜头起止对应，溢出提示",
+      "original_test": "test_a12_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-19",
+      "name": "自动语音识别",
+      "scope": "required",
+      "original_packet": "P22",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "中英文测试对白对照文字、时间戳",
+      "original_test": "test_a12_19",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A09-06",
+    "A12-01",
+    "A12-02",
+    "A12-03",
+    "A12-04",
+    "A12-05",
+    "A12-06",
+    "A12-12",
+    "A12-13",
+    "A12-19"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D11: Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
+    "complete_decisions": [
+      {
+        "id": "D11",
+        "packets": [
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P34"
+        ],
+        "primary": "Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
+        "conditional": "DeepFilterNet Windows 若遇 Rust 编译问题用 ONNX/RNNoise 兜底（已彻底淘汰已归档 facebookresearch/demucs）",
+        "action": "轻量音频/ASR/ACE-Step(<4GB)/TTS/分离降噪全在 RTX 3050 8GB 与辅助机并发跑，不抢主力视频生成显存",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原多语言、对白、口型、音乐、环境及混音",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+          "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+          "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+          "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+          "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+          "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先复用完整导演Skill、粗剪、角色/连续镜头、编辑动作与质量方法；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+          "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+          "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+          "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "复用原生执行、节点模板/缓存/状态；核实际worker健康及固定版本事故；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg / ffprobe",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+          "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+          "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+          "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "TTS",
+        "name": "Qwen3-TTS",
+        "original_record": {
+          "id": "TTS",
+          "name": "Qwen3-TTS",
+          "url": "https://github.com/QwenLM/Qwen3-TTS",
+          "detail_url": "",
+          "entry": "Python qwen-tts；本地模型加载；voice design/clone；0.6B/1.7B",
+          "evidence": "2026年真实语音代码；适配对话/旁白、角色音色",
+          "caveat": "Windows依赖和量化路径需验证；使用有权使用的声音",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "原TTS候选按中英韩语音质量/声音权利/吞吐复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MOSS",
+        "name": "MOSS-TTS",
+        "original_record": {
+          "id": "MOSS",
+          "name": "MOSS-TTS",
+          "url": "https://github.com/nanowindlab/MOSS-TTS",
+          "detail_url": "",
+          "entry": "MossTTSLocal 4B v1.5；SGLang-Omni /v1/audio/speech；长语音/多说话人/环境音",
+          "evidence": "2026-06 v1.5 48kHz立体声及显式停顿；文字音效候选",
+          "caveat": "Windows是否需要独立环境、GPU需求、音色与停顿需基准",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "独有多语/音色能力与TTS对照，不默认全装；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "ASR",
+        "name": "faster-whisper + WhisperX",
+        "original_record": {
+          "id": "ASR",
+          "name": "faster-whisper + WhisperX",
+          "url": "https://github.com/SYSTRAN/faster-whisper",
+          "detail_url": "https://github.com/m-bain/whisperX",
+          "entry": "WhisperModel.transcribe(word_timestamps=True)，INT8/FP16；WhisperX align/diarize",
+          "evidence": "本地转录、字级对齐、说话人识别；可接自动字幕和对话轨",
+          "caveat": "时间戳边界仍需验证；模型初次下载并缓存；语种对齐模型要分别测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "faster-whisper转录与WhisperX词对齐互补，统一转录结果，按质量分工；§5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "LIP",
+        "name": "MuseTalk",
+        "original_record": {
+          "id": "LIP",
+          "name": "MuseTalk",
+          "url": "https://github.com/TMElyralab/MuseTalk",
+          "detail_url": "",
+          "entry": "1.5版本本地推理和训练脚本；视频+音频驱动口型",
+          "evidence": "真实源码候选；输入视频与对话，适配视频修补",
+          "caveat": "项目V100速度不能视作本机速度；跟踪、人脸边缘和Windows待测",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "原口型模型按真实音画同步及显存验证；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "doc": "https://github.com/hollisorg/iv-studio/releases",
+          "decision": "原候选保留",
+          "entry": "skill和本地MCP/时间线接口、连续镜头、角色及局部编辑能力；1.2.8发布说明有H3人物替换",
+          "qualification": "验证真实MCP调用/适配、Windows/具体模型资格、角色与锁定；不复制界面、不双项目库",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "完整导演与编辑工作流，真实连续性/粗剪，不仅MCP；§2/5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "decision": "原候选保留",
+          "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+          "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "D/C",
+        "decision": "本地H3及真实工作流/导演能力复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "doc": "https://github.com/Comfy-Org/ComfyUI",
+          "decision": "原核心保留",
+          "entry": "现有节点、workflow、queue/worker适配",
+          "qualification": "原模型与工作流锁定真实文件产物/异常/取消；不重新发明引擎",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "核心执行，复用专业节点；引擎健康对账；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "ASR",
+        "name": "WhisperX",
+        "original_record": {
+          "id": "ASR",
+          "name": "WhisperX",
+          "url": "https://github.com/m-bain/whisperX",
+          "doc": "https://github.com/m-bain/whisperX",
+          "decision": "原候选",
+          "entry": "字级对齐/说话人依授权及实际模型",
+          "qualification": "同语种WER/时码/显存及错误、与现有ASR对比",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "C",
+        "decision": "WhisperX词级时码、原ASR转录共用；§6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "与原WhisperX统一，转录/对齐专用"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "FF",
+        "name": "FFmpeg",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "doc": "https://ffmpeg.org/documentation.html",
+          "decision": "原核心",
+          "entry": "媒体标准化、客观探测及渲染",
+          "qualification": "输入异常、可解码成片、同步/时码/质量",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "F/K",
+        "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      }
+    ],
+    "model_matrix": [
+      {
+        "id": "TTS",
+        "capability": "配音及对白",
+        "sources": [
+          "TTS",
+          "MOSS"
+        ],
+        "candidate": "Qwen3-TTS 0.6B/1.7B (~15k★) 与 OpenMOSS/MOSS-TTS (~4.5k★)；3050 8GB 流畅跑 0.6B/量化版",
+        "evidence_url": "https://github.com/QwenLM/Qwen3-TTS",
+        "selection_gate": "实际语言、情绪、音色、授权；独立环境",
+        "inputs": "中英声音/旁白/多角色",
+        "devices": "RTX 3050 8GB / 辅助机 / CPU",
+        "packet": "P22",
+        "status": "not_benchmarked"
+      },
+      {
+        "id": "ASR",
+        "capability": "转录及字幕",
+        "sources": [
+          "ASR",
+          "PYANNOTE"
+        ],
+        "candidate": "faster-whisper (~27k★) + WhisperX (~27k★) + pyannote-audio (~10.9k★)",
+        "evidence_url": "https://github.com/SYSTRAN/faster-whisper",
+        "selection_gate": "int8_float16/FP16、CPU int8对照；语言边界",
+        "inputs": "字幕逐词时间戳",
+        "devices": "RTX 3050 8GB / CPU",
+        "packet": "P22",
+        "status": "not_benchmarked"
+      },
+      {
+        "id": "LIP",
+        "capability": "口型",
+        "sources": [
+          "LIP"
+        ],
+        "candidate": "MuseTalk 1.5 (~7.3k★, MIT)，4–7GB 显存（3050 8GB 独立单任务或 5060 Ti 机动）",
+        "evidence_url": "https://github.com/TMElyralab/MuseTalk",
+        "selection_gate": "非宣称实时性能；原视频+音频",
+        "inputs": "口型与面部一致",
+        "devices": "RTX 3050 8GB / 5060 Ti(机动)",
+        "packet": "P22",
+        "status": "not_benchmarked"
+      }
+    ],
+    "original_trace_record": {
+      "packet": "P22",
+      "name": "语音、口型与对白",
+      "depends_on": [
+        "P19",
+        "P21"
+      ],
+      "original_feature_ids": [
+        "A09-06",
+        "A12-01",
+        "A12-02",
+        "A12-03",
+        "A12-04",
+        "A12-05",
+        "A12-06",
+        "A12-12",
+        "A12-13",
+        "A12-19"
+      ],
+      "original_contracts": [],
+      "original_feature_plan_records": [
+        {
+          "id": "A09-06",
+          "scope": "required",
+          "acceptance": "同角色跨句音色经授权参考评审",
+          "test_id": "test_a09_06"
+        },
+        {
+          "id": "A12-01",
+          "scope": "required",
+          "acceptance": "文字输入生成可播放 WAV，保留文本",
+          "test_id": "test_a12_01"
+        },
+        {
+          "id": "A12-02",
+          "scope": "required",
+          "acceptance": "中英文样本清晰度人工复核",
+          "test_id": "test_a12_02"
+        },
+        {
+          "id": "A12-03",
+          "scope": "required",
+          "acceptance": "各角色 voiceID 与句子对应",
+          "test_id": "test_a12_03"
+        },
+        {
+          "id": "A12-04",
+          "scope": "required",
+          "acceptance": "支持模型提供可辨语气变化",
+          "test_id": "test_a12_04"
+        },
+        {
+          "id": "A12-05",
+          "scope": "required",
+          "acceptance": "授权记录绑定声音；样本身份核对",
+          "test_id": "test_a12_05"
+        },
+        {
+          "id": "A12-06",
+          "scope": "required",
+          "acceptance": "指定对白与嘴型时间偏差记录",
+          "test_id": "test_a12_06"
+        },
+        {
+          "id": "A12-12",
+          "scope": "required",
+          "acceptance": "输入脚本生成独立旁白轨",
+          "test_id": "test_a12_12"
+        },
+        {
+          "id": "A12-13",
+          "scope": "required",
+          "acceptance": "段落与镜头起止对应，溢出提示",
+          "test_id": "test_a12_13"
+        },
+        {
+          "id": "A12-19",
+          "scope": "required",
+          "acceptance": "中英文测试对白对照文字、时间戳",
+          "test_id": "test_a12_19"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "TTS",
+        "MOSS",
+        "LIP",
+        "ASR",
+        "PYANNOTE"
+      ],
+      "feature_primary_sources": [
+        "ASR",
+        "CF",
+        "CORE",
+        "FF",
+        "LIP",
+        "MOSS",
+        "TTS"
+      ],
+      "reuse_first": [],
+      "original_reference_candidates": [
+        "ASR",
+        "IV",
+        "LIP",
+        "MOSS",
+        "OD",
+        "TTS",
+        "WG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [
+        "TTS",
+        "ASR",
+        "LIP"
+      ],
+      "technical_sections": "5,8",
+      "decision": "D11: Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "5.3",
+        "title": "专业虚拟演员与表演控制",
+        "decisions": [
+          "D05",
+          "D06",
+          "D11"
+        ],
+        "disposition": "一致性、姿态、表演、授权声音；不默认训练",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "7.1",
+        "title": "专业调色、合成及视觉特效",
+        "decisions": [
+          "D04",
+          "D10",
+          "D11"
+        ],
+        "disposition": "MLT/OCIO与成熟特效组合",
+        "packets": [
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P28",
+          "P33",
+          "P34",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "7.2",
+        "title": "专业声音制作",
+        "decisions": [
+          "D11"
+        ],
+        "disposition": "声音分离、混音、对白和声音质量",
+        "packets": [
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P34"
+        ]
+      },
+      {
+        "section": "7.3",
+        "title": "专业剪辑与AI辅助剪辑",
+        "decisions": [
+          "D04",
+          "D05",
+          "D11"
+        ],
+        "disposition": "专业多轨编辑和ASR对齐",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P33",
+          "P34",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "7.4",
+        "title": "多语言影视本地化",
+        "decisions": [
+          "D08",
+          "D11",
+          "D12"
+        ],
+        "disposition": "语言文化、配音、字幕和镜头本地化",
+        "packets": [
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.1",
+        "title": "专业质量控制",
+        "decisions": [
+          "D10",
+          "D11",
+          "D15"
+        ],
+        "disposition": "客观媒体与真实语义目标质量",
+        "packets": [
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P30",
+          "P31",
+          "P34",
+          "X06",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A09-06",
+        "name": "声音一致性",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "同角色跨句音色经授权参考评审",
+        "original_test": "test_a09_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-01",
+        "name": "文字转语音",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "文字输入生成可播放 WAV，保留文本",
+        "original_test": "test_a12_01",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-02",
+        "name": "多语言语音",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "中英文样本清晰度人工复核",
+        "original_test": "test_a12_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-03",
+        "name": "多人物对白",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "各角色 voiceID 与句子对应",
+        "original_test": "test_a12_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-04",
+        "name": "情绪语气",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "支持模型提供可辨语气变化",
+        "original_test": "test_a12_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-05",
+        "name": "授权声音克隆",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "授权记录绑定声音；样本身份核对",
+        "original_test": "test_a12_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-06",
+        "name": "口型同步",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "指定对白与嘴型时间偏差记录",
+        "original_test": "test_a12_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-12",
+        "name": "旁白",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "输入脚本生成独立旁白轨",
+        "original_test": "test_a12_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-13",
+        "name": "旁白时序对齐",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "段落与镜头起止对应，溢出提示",
+        "original_test": "test_a12_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-19",
+        "name": "自动语音识别",
+        "scope": "required",
+        "original_packet": "P22",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "中英文测试对白对照文字、时间戳",
+        "original_test": "test_a12_19",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [],
+    "packets": [
+      {
+        "id": "P22",
+        "name": "语音、口型与对白",
+        "overlay_packets": "X04;X06",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

@@ -1,0 +1,2994 @@
+{
+  "note": "2026-12-22 最终高星活跃成熟开源代码全量同步总表；已彻底淘汰归档/停更/低星不成熟候选，完整覆盖全平台584项功能并同步最新模型矩阵与6×16GB 50系策略。",
+  "counts": {
+    "base": 61,
+    "overlay": 20,
+    "v41": 27,
+    "model_matrix": 18
+  },
+  "records": [
+    {
+      "namespace": "V4基础",
+      "id": "OD",
+      "name": "OpenDirector",
+      "original_record": {
+        "id": "OD",
+        "name": "OpenDirector",
+        "url": "https://github.com/ThinkFlowLab/OpenDirector",
+        "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+        "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+        "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+        "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+        "role": "reuse_first",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime",
+        "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "S/D",
+      "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "IV",
+      "name": "IV Studio",
+      "original_record": {
+        "id": "IV",
+        "name": "IV Studio",
+        "url": "https://github.com/hollisorg/iv-studio",
+        "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+        "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+        "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+        "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+        "role": "reuse_first",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime",
+        "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "S/D",
+      "decision": "优先复用完整导演Skill、粗剪、角色/连续镜头、编辑动作与质量方法；§2/5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "VL",
+      "name": "Velorn",
+      "original_record": {
+        "id": "VL",
+        "name": "Velorn",
+        "url": "https://github.com/VelornLabs/velorn",
+        "detail_url": "",
+        "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+        "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+        "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+        "role": "reuse_first",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime",
+        "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "S/D",
+      "decision": "优先比较实际timeline组件/commands/preview，核耦合与可拆分；React Flow不是NLE；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "DS",
+      "name": "Drama Studio",
+      "original_record": {
+        "id": "DS",
+        "name": "Drama Studio",
+        "url": "https://github.com/jeffreycayao/Drama-Studio",
+        "detail_url": "",
+        "entry": "本地 MCP http://127.0.0.1:19790/mcp；Ollama/LM Studio 编辑助手；确认后应用",
+        "evidence": "可参考自然语言编辑、预览确认、订阅 CLI 接入能力",
+        "caveat": "核对与 Velorn 代码血缘、具体 CLI 支持、离线功能边界",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "只比较独有自然语言编辑与确认复用、核与VL血缘及源码，非第二编辑器；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "WG",
+      "name": "WanGP",
+      "original_record": {
+        "id": "WG",
+        "name": "WanGP",
+        "url": "https://github.com/deepbeepmeep/WanGP",
+        "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+        "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+        "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+        "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "S/D",
+      "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原核心真实执行器；同源单部署"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "CR",
+      "name": "ComfyReel",
+      "original_record": {
+        "id": "CR",
+        "name": "ComfyReel",
+        "url": "https://github.com/jtydhr88/ComfyReel",
+        "detail_url": "https://comfyreel.org/",
+        "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+        "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+        "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+        "role": "reuse_first",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime",
+        "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "D/C",
+      "decision": "优先画布/mask/3D/生成专用编辑，完整NLE未证实；§2/5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "CF",
+      "name": "ComfyUI",
+      "original_record": {
+        "id": "CF",
+        "name": "ComfyUI",
+        "url": "https://github.com/Comfy-Org/ComfyUI",
+        "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+        "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+        "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+        "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "S/D",
+      "decision": "复用原生执行、节点模板/缓存/状态；核实际worker健康及固定版本事故；§3/5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原核心真实执行器；同源单部署"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "LT",
+      "name": "LTX Desktop",
+      "original_record": {
+        "id": "LT",
+        "name": "LTX Desktop",
+        "url": "https://github.com/Lightricks/LTX-Desktop",
+        "detail_url": "https://docs.ltx.io/open-source-model/getting-started/overview",
+        "entry": "项目资产、队列、Retake、Extend、IC-LoRA；调用链待源码定位",
+        "evidence": "官方桌面产品与本地 LTX 推理适配候选",
+        "caveat": "官方本地推荐 24GB+，16GB 需实测 offload、短片段与质量；非默认",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "对照独有Retake/Extend/IC-LoRA及本地能力，勿默认24GB路线16GB可用；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "JL",
+      "name": "Jellyfish",
+      "original_record": {
+        "id": "JL",
+        "name": "Jellyfish",
+        "url": "https://github.com/Forget-C/Jellyfish",
+        "detail_url": "",
+        "entry": "共享素材库、Canvas MCP、助手审核；服务模块待定位",
+        "evidence": "参考跨工程资产与创作协作",
+        "caveat": "默认 Docker、外部 API 依赖需剥离验证",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "仅独有跨工程素材/协作能力的复用，不增加素材真源；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "JS",
+      "name": "剧流 Studio",
+      "original_record": {
+        "id": "JS",
+        "name": "剧流 Studio",
+        "url": "https://github.com/JerrIsTheBesta/AI-Short-Drama-Studio",
+        "detail_url": "",
+        "entry": "src/services/ai/；Vue3/TS/Pinia/Vue Flow/Electron；FFmpeg.wasm",
+        "evidence": "中文短剧生产、Windows 构建、交互参考",
+        "caveat": "不照搬节点式默认UI；离线生成和媒体性能待测",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "中文短剧交互/导演工作流候选，不另建Vue控制台；§5/8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "original_record": {
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "url": "https://github.com/FFmpeg/FFmpeg",
+        "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+        "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+        "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+        "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "F/K",
+      "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "SEG",
+      "name": "SAM3.1 workflow",
+      "original_record": {
+        "id": "SEG",
+        "name": "SAM3.1 workflow",
+        "url": "https://huggingface.co/Comfy-Org/sam3.1",
+        "detail_url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_video_segment_sam3.json",
+        "entry": "官方图片/视频工作流；文本、点、矩形mask与跟踪",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "核对真实工作流、节点兼容及显存；使用Comfy原生支持",
+        "role": "runtime_specialist",
+        "acquisition": "model_documentation",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "保留原SAM工作流，不推断模型文件大小为峰值；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "KR",
+      "name": "Krita AI Diffusion",
+      "original_record": {
+        "id": "KR",
+        "name": "Krita AI Diffusion",
+        "url": "https://github.com/Acly/krita-ai-diffusion",
+        "detail_url": "",
+        "entry": "Krita 插件内选择、局部编辑及 ComfyUI 调用；不直接复用成 React",
+        "evidence": "专业图像修补、绘画交互参考",
+        "caveat": "桌面插件可作辅助工具，非默认整套依赖",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "画布和遮罩/修复成熟实现优先专项复用，非另开桌面真源；§2/8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "LD",
+      "name": "Local Director",
+      "original_record": {
+        "id": "LD",
+        "name": "Local Director",
+        "url": "https://github.com/ratneshjha/local-director",
+        "detail_url": "",
+        "entry": "本地导演/分镜；代码走读待做",
+        "evidence": "额外候选，不是必装",
+        "caveat": "需审查运行和工具覆盖",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "按独有导演Skill/工作流对照，确认实际能力，非第二平台；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "QA",
+      "name": "Qamba Studio OSS",
+      "original_record": {
+        "id": "QA",
+        "name": "Qamba Studio OSS",
+        "url": "https://github.com/qamba-labs/qamba-studio-oss",
+        "detail_url": "",
+        "entry": "src/lib/localStore.ts 原子 JSON、本地 Python 规划流程、Tauri",
+        "evidence": "可作为项目持久化、规划与回归测试参考",
+        "caveat": "README 测试数并非本地实际测试；核实实现",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "按独有制作/QA能力复用，检查本地依赖与费用；§5/8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "FLOW",
+      "name": "Google Flow 产品基准",
+      "original_record": {
+        "id": "FLOW",
+        "name": "Google Flow 产品基准",
+        "url": "https://blog.google/innovation-and-ai/models-and-research/google-labs/google-flow-agent-preview/",
+        "detail_url": "",
+        "entry": "官方 2026-12-15 Flow Agent 预览；非开源代码",
+        "evidence": "Ultra 早期访问，多镜头至 60s、选择性修改、品牌/文字、声音和动态图形",
+        "caveat": "以能力为基准，不复制专有界面；不依赖长期订阅",
+        "role": "evidence_only",
+        "acquisition": "documentation",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "仅功能与新手体验参考，非复刻专有UI、非运行依赖；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "能力/兼容证据；不作为独立运行依赖"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "H3",
+      "name": "MiniMax H3 GGUF",
+      "original_record": {
+        "id": "H3",
+        "name": "MiniMax H3 GGUF",
+        "url": "https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/README.md",
+        "detail_url": "",
+        "entry": "Q4_K FL2VA=10.64 GiB；Ref2VA=10.60 GiB；共享文本编码器 Q4_K_M=16.97 GiB",
+        "evidence": "实际文件体积可核对；组合约38.21 GiB（不含VAE/LoRA）；不等同峰值VRAM",
+        "caveat": "是否支持 GGUF、模型阶段交换、GPU/CPU offload 在具体引擎实测",
+        "role": "evidence_only",
+        "acquisition": "documentation",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "D/C",
+      "decision": "原H3量化权重候选，保留权重/工作流锁与真实16GB准入；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "能力/兼容证据；不作为独立运行依赖"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "IDE",
+      "name": "Ideogram 4.6",
+      "original_record": {
+        "id": "IDE",
+        "name": "Ideogram 4.6",
+        "url": "https://blog.comfy.org/p/ideogram-46-open-weights-are-now",
+        "detail_url": "",
+        "entry": "ComfyUI 官方开放权重介绍；生成与编辑一套 checkpoint；12步示例",
+        "evidence": "2026-12-15 新增候选；测试文字、图像、mask、参考图",
+        "caveat": "显存和质量待测；不能直接断言胜过其他图像模型",
+        "role": "evidence_only",
+        "acquisition": "documentation",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原图片模型事实来源，实际权重/授权/节点验证；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "能力/兼容证据；不作为独立运行依赖"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "LLM",
+      "name": "llama.cpp",
+      "original_record": {
+        "id": "LLM",
+        "name": "llama.cpp",
+        "url": "https://github.com/ggml-org/llama.cpp",
+        "detail_url": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md",
+        "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K/C",
+      "decision": "原本地推理候选，辅助任务合格才常驻，不抢生产GPU；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "复用原llama.cpp本地补位，按现有能力/外接授权策略使用"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "WG-D",
+      "name": "WanGP Showrunner / 插件",
+      "original_record": {
+        "id": "WG-D",
+        "name": "WanGP Showrunner / 插件",
+        "url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/SHOWRUNNER.md",
+        "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/PLUGINS.md",
+        "entry": "docs/SHOWRUNNER.md；媒体流模块及插件接口",
+        "evidence": "研究真实多镜头流程和批处理，不只是推理模型",
+        "caveat": "需隔离媒体与状态；确认接口适用于独立调度",
+        "role": "evidence_only",
+        "acquisition": "documentation",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "D",
+      "decision": "Showrunner/插件具体专业编排复用，非中央主控；§3/5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "能力/兼容证据；不作为独立运行依赖"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "WG-I",
+      "name": "WanGP 可靠性问题",
+      "original_record": {
+        "id": "WG-I",
+        "name": "WanGP 可靠性问题",
+        "url": "https://github.com/deepbeepmeep/WanGP/issues/2802",
+        "detail_url": "",
+        "entry": "公开 issue #2802",
+        "evidence": "记录崩溃中断后的工程可靠性风险",
+        "caveat": "本项目必须采用独立的版本、原子写和备份",
+        "role": "evidence_only",
+        "acquisition": "documentation",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "R",
+      "decision": "真实版本可靠性风险核明，不把issue当已确认现场故障；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "能力/兼容证据；不作为独立运行依赖"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "OD-C",
+      "name": "OpenDirector CLI",
+      "original_record": {
+        "id": "OD-C",
+        "name": "OpenDirector CLI",
+        "url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/guides/cli.md",
+        "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/architecture/unified-project.md",
+        "entry": "项目列表、资产导入、画布、视频生成 CLI；统一项目架构文档",
+        "evidence": "真实可用于桥接的命令级入口",
+        "caveat": "锁定版本后逐项验证参数、退出码、断网恢复",
+        "role": "evidence_only",
+        "acquisition": "documentation",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "D",
+      "decision": "复用CLI工具及领域工作流，原项目共用；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "能力/兼容证据；不作为独立运行依赖"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "CF-A",
+      "name": "ComfyUI Agent",
+      "original_record": {
+        "id": "CF-A",
+        "name": "ComfyUI Agent",
+        "url": "https://blog.comfy.org/p/comfy-agent-is-now-available-in-desktop",
+        "detail_url": "",
+        "entry": "官方桌面 Agent 公告",
+        "evidence": "辨别在线额度功能与离线推理的边界",
+        "caveat": "本项目必须有独立本地 Agent，不使用收费额度作为必需组件",
+        "role": "evidence_only",
+        "acquisition": "documentation",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "仅依据实际本地可用能力，非默认云依赖；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "能力/兼容证据；不作为独立运行依赖"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "TTS",
+      "name": "Qwen3-TTS",
+      "original_record": {
+        "id": "TTS",
+        "name": "Qwen3-TTS",
+        "url": "https://github.com/QwenLM/Qwen3-TTS",
+        "detail_url": "",
+        "entry": "Python qwen-tts；本地模型加载；voice design/clone；0.6B/1.7B",
+        "evidence": "2026年真实语音代码；适配对话/旁白、角色音色",
+        "caveat": "Windows依赖和量化路径需验证；使用有权使用的声音",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原TTS候选按中英韩语音质量/声音权利/吞吐复用；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "MOSS",
+      "name": "MOSS-TTS",
+      "original_record": {
+        "id": "MOSS",
+        "name": "MOSS-TTS",
+        "url": "https://github.com/nanowindlab/MOSS-TTS",
+        "detail_url": "",
+        "entry": "MossTTSLocal 4B v1.5；SGLang-Omni /v1/audio/speech；长语音/多说话人/环境音",
+        "evidence": "2026-06 v1.5 48kHz立体声及显式停顿；文字音效候选",
+        "caveat": "Windows是否需要独立环境、GPU需求、音色与停顿需基准",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "独有多语/音色能力与TTS对照，不默认全装；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "ACE",
+      "name": "ACE-Step 1.5",
+      "original_record": {
+        "id": "ACE",
+        "name": "ACE-Step 1.5",
+        "url": "https://github.com/ACE-Music/ACE-Step-1.5",
+        "detail_url": "https://github.com/ACE-Music/ACE-Step-1.5/blob/main/acestep/api_server.py",
+        "entry": "acestep/inference.py、acestep/api_server.py；POST /release_task、/query_result，GET /v1/audio、/health",
+        "evidence": "真实自带本地音乐推理与HTTP API；适配音乐任务",
+        "caveat": "API in-memory queue，需外部作业持久化；与视频引擎分进程",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原配乐候选，按质量/资源合格；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "ASR",
+      "name": "faster-whisper + WhisperX",
+      "original_record": {
+        "id": "ASR",
+        "name": "faster-whisper + WhisperX",
+        "url": "https://github.com/SYSTRAN/faster-whisper",
+        "detail_url": "https://github.com/m-bain/whisperX",
+        "entry": "WhisperModel.transcribe(word_timestamps=True)，INT8/FP16；WhisperX align/diarize",
+        "evidence": "本地转录、字级对齐、说话人识别；可接自动字幕和对话轨",
+        "caveat": "时间戳边界仍需验证；模型初次下载并缓存；语种对齐模型要分别测",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "faster-whisper转录与WhisperX词对齐互补，统一转录结果，按质量分工；§5/6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "LIP",
+      "name": "MuseTalk",
+      "original_record": {
+        "id": "LIP",
+        "name": "MuseTalk",
+        "url": "https://github.com/TMElyralab/MuseTalk",
+        "detail_url": "",
+        "entry": "1.5版本本地推理和训练脚本；视频+音频驱动口型",
+        "evidence": "真实源码候选；输入视频与对话，适配视频修补",
+        "caveat": "项目V100速度不能视作本机速度；跟踪、人脸边缘和Windows待测",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原口型模型按真实音画同步及显存验证；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "OC",
+      "name": "OpenCut",
+      "original_record": {
+        "id": "OC",
+        "name": "OpenCut",
+        "url": "https://github.com/OpenCut-app/OpenCut",
+        "detail_url": "https://github.com/OpenCut-app/opencut-classic",
+        "entry": "crates/media/、apps/desktop/README.md；React/ Rust；classic和重写分支区分",
+        "evidence": "额外时间线、编辑器内核候选与自托管参考",
+        "caveat": "重写版 Editor API/MCP/headless 属路线图；试classic并核验是否满足完整剪辑",
+        "role": "reference_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "S/D",
+      "decision": "对比classic可用组件与新版Rust实际成熟度，classic归档，非默认全装；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "original_record": {
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "url": "local://filmforge",
+        "detail_url": "",
+        "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+        "evidence": "本交付包拟定合同",
+        "caveat": "禁止用第三方 UI 并列拼接",
+        "role": "own",
+        "acquisition": "none",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "F/K",
+      "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "WEB",
+      "name": "React / Vite + TypeScript",
+      "original_record": {
+        "id": "WEB",
+        "name": "React / Vite + TypeScript",
+        "url": "https://github.com/vitejs/vite",
+        "detail_url": "https://github.com/facebook/react",
+        "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "原创前端栈，非剪辑内核；§2/8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原商业前端栈，不重建，不当专业NLE本体"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "UI",
+      "name": "Radix primitives / shadcn UI",
+      "original_record": {
+        "id": "UI",
+        "name": "Radix primitives / shadcn UI",
+        "url": "https://github.com/radix-ui/primitives",
+        "detail_url": "https://github.com/shadcn-ui/ui",
+        "entry": "dialog、tooltip、popover、dropdown menu、tabs via npm package; shadcn仅组件源码",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "不得复制 Google Flow 界面",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "现有Radix/shadcn可用组件，不复制同类壳；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "STATE",
+      "name": "TanStack Query / Zustand",
+      "original_record": {
+        "id": "STATE",
+        "name": "TanStack Query / Zustand",
+        "url": "https://github.com/TanStack/query",
+        "detail_url": "https://github.com/pmndrs/zustand",
+        "entry": "@tanstack/react-query；Zustand transient UI state",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "服务端是项目唯一真源；UI缓存不是工程",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "查询缓存与客户端状态分责，业务权威在服务端；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "DND",
+      "name": "dnd-kit",
+      "original_record": {
+        "id": "DND",
+        "name": "dnd-kit",
+        "url": "https://github.com/clauderic/dnd-kit",
+        "detail_url": "",
+        "entry": "React sortable / drag sensors；键盘与指针",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "核查当前包API",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "拖放人机交互，不替代编辑命令；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "升级锁定 atlassian/pragmatic-drag-and-drop (~12.8k+★)"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "CANVAS",
+      "name": "React Konva",
+      "original_record": {
+        "id": "CANVAS",
+        "name": "React Konva",
+        "url": "https://github.com/konvajs/react-konva",
+        "detail_url": "https://github.com/konvajs/konva",
+        "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "画面预览仅代理；导出采用确定性渲染",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "图像/绘制控制，配合上游专业逻辑；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "THREE",
+      "name": "React Three Fiber",
+      "original_record": {
+        "id": "THREE",
+        "name": "React Three Fiber",
+        "url": "https://github.com/pmndrs/react-three-fiber",
+        "detail_url": "https://github.com/mrdoob/three.js",
+        "entry": "Canvas/PerspectiveCamera；轨迹、3D previz；配对 React 版本",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "3D预演不是视频生成能精确遵循任意轨迹的保证",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K/C",
+      "decision": "3D场景/运动预演，不取代NLE；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "BACK",
+      "name": "FastAPI + Pydantic",
+      "original_record": {
+        "id": "BACK",
+        "name": "FastAPI + Pydantic",
+        "url": "https://github.com/fastapi/fastapi",
+        "detail_url": "https://github.com/pydantic/pydantic",
+        "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "合同自定义；每次变更更新schema",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "API与schema保持，不当工作流执行器；§3/4",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "DB",
+      "name": "SQLAlchemy + Alembic",
+      "original_record": {
+        "id": "DB",
+        "name": "SQLAlchemy + Alembic",
+        "url": "https://github.com/sqlalchemy/sqlalchemy",
+        "detail_url": "https://github.com/sqlalchemy/alembic",
+        "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "SQLite文件不放SMB；DB写入只在controller",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "领域数据ORM与迁移，比较实际SQLite/PG而非凭偏好；§4",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "OTIO",
+      "name": "OpenTimelineIO",
+      "original_record": {
+        "id": "OTIO",
+        "name": "OpenTimelineIO",
+        "url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO",
+        "detail_url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/main/docs/tutorials/architecture.md",
+        "entry": "otio.schema.Timeline/Stack/Track/Clip；RationalTime；adapters",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "仅交换，不当渲染器；自有schema保留effects",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "交换协议而非合成执行，原复杂效果兼容；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "同原OTIO，交换格式非渲染核心"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "MLT",
+      "name": "MLT Framework",
+      "original_record": {
+        "id": "MLT",
+        "name": "MLT Framework",
+        "url": "https://github.com/mltframework/mlt",
+        "detail_url": "https://www.mltframework.org/",
+        "entry": "melt XML、producer/tractor/playlist/filter；可选渲染对照",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "Windows实测后才可启用，不是默认必须依赖",
+        "role": "fallback_only",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "F/S/D",
+      "decision": "由备选提高为优先专业合成/渲染候选；本地多轨实际通过，Windows待验；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "从原fallback提升为专业多轨合成渲染第一选型；Win/专业实际验证不合格才改用成熟备用"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "OCIO",
+      "name": "OpenColorIO",
+      "original_record": {
+        "id": "OCIO",
+        "name": "OpenColorIO",
+        "url": "https://github.com/AcademySoftwareFoundation/OpenColorIO",
+        "detail_url": "",
+        "entry": "OCIO configs/colorspace/processor；LUT与ACES",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "软件正确处理颜色管理，HDR交付需额外设备实测",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K/C",
+      "decision": "色彩管理保留，实际预览成片色彩同义；§2/8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "WFT",
+      "name": "ComfyUI workflow_templates",
+      "original_record": {
+        "id": "WFT",
+        "name": "ComfyUI workflow_templates",
+        "url": "https://github.com/Comfy-Org/workflow_templates",
+        "detail_url": "https://github.com/Comfy-Org/docs",
+        "entry": "templates/*.json；官方模型工作流；API格式由已锁版本导出并校验",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "UI workflow不能直接当/prompt API JSON；需要编译或真实API export",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "完整Comfy模板/节点组合优先，锁节点和权重；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "VACE",
+      "name": "Wan VACE / WanVideoWrapper",
+      "original_record": {
+        "id": "VACE",
+        "name": "Wan VACE / WanVideoWrapper",
+        "url": "https://github.com/kijai/ComfyUI-WanVideoWrapper",
+        "detail_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/vace.mdx",
+        "entry": "VACE/pose/depth/camera 对应锁版节点；优先Comfy原生工作流",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "视频inpaint/多参考/姿态深度仅按模型真实支持暴露",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原参考控制/视频编辑节点，按具体16GB工作流验证；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "ANIM",
+      "name": "Wan Animate / camera workflows",
+      "original_record": {
+        "id": "ANIM",
+        "name": "Wan Animate / camera workflows",
+        "url": "https://github.com/Wan-Video/Wan2.2",
+        "detail_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/wan2-2-animate.mdx",
+        "entry": "官方Wan2.2 Animate及Fun Camera模板先走Comfy；动作/换人/运镜",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "原生相机预设另见 docs/tutorials/video/wan/wan2-2-fun-camera.mdx；任意轨迹需验证",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "动作/运镜独有能力，非同一图生视频全覆盖；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "IMG",
+      "name": "Qwen-Image / image edit workflows",
+      "original_record": {
+        "id": "IMG",
+        "name": "Qwen-Image / image edit workflows",
+        "url": "https://github.com/QwenLM/Qwen-Image",
+        "detail_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/image/qwen/qwen-image.mdx",
+        "entry": "使用官方Comfy生成/编辑/Union Control模板与权重；原生工作流优先",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "新一代模型优先比较而非强行使用旧版",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "图片生成/编辑按质量与实际控制字段选；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "TRAIN",
+      "name": "AI Toolkit",
+      "original_record": {
+        "id": "TRAIN",
+        "name": "AI Toolkit",
+        "url": "https://github.com/ostris/ai-toolkit",
+        "detail_url": "https://github.com/ostris/ai-toolkit/blob/main/FAQ.md",
+        "entry": "run.py config/*.yml；config/examples；LoRA恢复checkpoint",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "16GB训练未保证；量化训练先测试；训练独占GPU",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "训练独立，不影响生产显存；原合同/队列；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "MM",
+      "name": "MMAudio",
+      "original_record": {
+        "id": "MM",
+        "name": "MMAudio",
+        "url": "https://github.com/hkchengrex/MMAudio",
+        "detail_url": "https://github.com/hkchengrex/MMAudio/blob/main/demo.py",
+        "entry": "demo.py --duration --video --prompt；mmaudio.eval_utils.generate",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "视频条件动作/环境音；模型默认8秒，长片按段处理",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "音画同步音效独立于配乐/TTS，按任务质量；§5/8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "SEP",
+      "name": "Demucs",
+      "original_record": {
+        "id": "SEP",
+        "name": "Demucs",
+        "url": "https://github.com/facebookresearch/demucs",
+        "detail_url": "",
+        "entry": "python -m demucs --two-stems=vocals；分轨CLI",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "仓库维护状态及更先进分离模型需比较；隔离依赖",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "音轨分离，非降噪/ASR替代；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "已淘汰归档 facebookresearch/demucs；升级锁定 adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer)"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "DENOISE",
+      "name": "DeepFilterNet",
+      "original_record": {
+        "id": "DENOISE",
+        "name": "DeepFilterNet",
+        "url": "https://github.com/Rikorose/DeepFilterNet",
+        "detail_url": "",
+        "entry": "Windows兼容CLI/Python运行路径由本地验证；48k语音增强",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "Linux PipeWire demo不用于Windows；fallback FFmpeg afftdn/arnndn按探测",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "降噪保持，避免破坏对白及音质；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "VFI",
+      "name": "ComfyUI Frame Interpolation",
+      "original_record": {
+        "id": "VFI",
+        "name": "ComfyUI Frame Interpolation",
+        "url": "https://github.com/Fannovel16/ComfyUI-Frame-Interpolation",
+        "detail_url": "https://github.com/Fannovel16/ComfyUI-Frame-Interpolation/blob/main/__init__.py",
+        "entry": "__init__.py NODE_CLASS_MAPPINGS；RIFE VFI、FILM",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "Windows安装依赖与插帧伪影需比较；可退FFmpeg minterpolate但标明非同等AI质量",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原插帧专业工作流，时基与质量验证；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "UP",
+      "name": "Real-ESRGAN",
+      "original_record": {
+        "id": "UP",
+        "name": "Real-ESRGAN",
+        "url": "https://github.com/xinntao/Real-ESRGAN",
+        "detail_url": "https://github.com/xinntao/Real-ESRGAN/blob/master/inference_realesrgan.py",
+        "entry": "inference_realesrgan.py；Windows ncnn Vulkan executable",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "图像增强可能闪烁；视频需时间一致性基准，优先原生视频超分对照",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原超分专业组件，不代替生成质量；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "已淘汰停更 Real-ESRGAN；升级锁定 numz/ComfyUI-SeedVR2_VideoUpscaler (~3k+★) + ComfyUI 原生超分"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "VISION",
+      "name": "Qwen3-VL / Transformers",
+      "original_record": {
+        "id": "VISION",
+        "name": "Qwen3-VL / Transformers",
+        "url": "https://github.com/huggingface/transformers",
+        "detail_url": "https://github.com/QwenLM/Qwen3-VL",
+        "entry": "docs/source/en/model_doc/qwen3_vl.md；本地小/中型VLM，采样视频帧",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "更先进兼容模型可按门禁替代；VLM判断非客观真值",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "辅助VLM真实画像/任务能力，单订阅高阶语义优先，证据区分；§5/6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "HUB",
+      "name": "huggingface_hub",
+      "original_record": {
+        "id": "HUB",
+        "name": "huggingface_hub",
+        "url": "https://github.com/huggingface/huggingface_hub",
+        "detail_url": "https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/_snapshot_download.py",
+        "entry": "hf_hub_download/snapshot_download(revision=commit,local_files_only=True)",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "仅拉白名单文件，校验SHA；不自动trust_remote_code",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "下载/缓存/锁版本，避免各工具重复下载；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "PYAV",
+      "name": "PyAV",
+      "original_record": {
+        "id": "PYAV",
+        "name": "PyAV",
+        "url": "https://github.com/PyAV-Org/PyAV",
+        "detail_url": "",
+        "entry": "av.open / frame pts / audio resample；FFmpeg bindings",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "时间戳严格按 time_base，Windows轮子待检",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "时间戳/PTS/媒体解码，不重新造编解码；§2/8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "MON",
+      "name": "psutil & NVIDIA NVML",
+      "original_record": {
+        "id": "MON",
+        "name": "psutil & NVIDIA NVML",
+        "url": "https://github.com/giampaolo/psutil",
+        "detail_url": "https://developer.nvidia.com/management-library-nvml",
+        "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "无NVML的节点标unknown；不编造数据",
+        "role": "runtime_primary",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "实际进程/NVML探测辅助资源策略，不等于租约引擎；§3",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "PW",
+      "name": "Playwright",
+      "original_record": {
+        "id": "PW",
+        "name": "Playwright",
+        "url": "https://github.com/microsoft/playwright",
+        "detail_url": "",
+        "entry": "@playwright/test；screenshots、browser tests、trace",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "实际Windows和Chrome/Edge测试",
+        "role": "build_test",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "真实浏览器回归，原工具，非模拟平台验收；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "PYTEST",
+      "name": "pytest",
+      "original_record": {
+        "id": "PYTEST",
+        "name": "pytest",
+        "url": "https://github.com/pytest-dev/pytest",
+        "detail_url": "",
+        "entry": "pytest -m unit/contract/integration/hardware/offline；JUnit XML",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "禁止把mock通过当真机通过",
+        "role": "build_test",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "原测试框架，复用证据，无新门禁；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "UV",
+      "name": "uv",
+      "original_record": {
+        "id": "UV",
+        "name": "uv",
+        "url": "https://github.com/astral-sh/uv",
+        "detail_url": "",
+        "entry": "uv lock/sync --frozen；独立venv和wheel cache",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "每引擎独立锁，不混用torch环境",
+        "role": "build_test",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "原隔离锁版工具，避免重复环境；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原构建/测试需用时使用，非生产常驻"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "MAP",
+      "name": "MapLibre GL JS",
+      "original_record": {
+        "id": "MAP",
+        "name": "MapLibre GL JS",
+        "url": "https://github.com/maplibre/maplibre-gl-js",
+        "detail_url": "",
+        "entry": "地图可选离线导入GeoJSON/本地tiles及自有style",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "默认不联网、地图素材用户导入；无瓦片就显示本地地图数据或明确不可用",
+        "role": "conditional_feature",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "C",
+      "decision": "原条件功能保持，实际使用需求才装；§8",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原条件功能，仅满足原适用条件时使用"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "MCP",
+      "name": "Model Context Protocol Python SDK",
+      "original_record": {
+        "id": "MCP",
+        "name": "Model Context Protocol Python SDK",
+        "url": "https://github.com/modelcontextprotocol/python-sdk",
+        "detail_url": "",
+        "entry": "本地stdio / streamable HTTP；typed tools",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "不接受远端未经授权的工具/命令",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K",
+      "decision": "实际工具调用协议，不能替代导演/编排本身；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原工具接口，按需实际调用；不新加全局钩子"
+    },
+    {
+      "namespace": "V4基础",
+      "id": "OPENCV",
+      "name": "OpenCV",
+      "original_record": {
+        "id": "OPENCV",
+        "name": "OpenCV",
+        "url": "https://github.com/opencv/opencv",
+        "detail_url": "",
+        "entry": "optical flow、tracking、mask transform、image ops",
+        "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+        "caveat": "算法辅助，不把光流当生成模型",
+        "role": "runtime_specialist",
+        "acquisition": "git",
+        "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      },
+      "original_path": "baseline_snapshot/sources.json",
+      "classification": "K/C",
+      "decision": "客观媒体/图像测量，与REA分析模块复用查重；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "HYPIT",
+      "name": "Hypit",
+      "original_record": {
+        "id": "HYPIT",
+        "name": "Hypit",
+        "url": "https://github.com/hypit-ai/hypit",
+        "documentation": "https://github.com/hypit-ai/hypit/blob/main/docs/quickstart.md",
+        "entry": "README; docs/guide/skill.md; .svml/.svs/.svrun; executable, local recipe compiler, captions, reuse, variants",
+        "qualification": "首选源码审查及本地真实示例。禁用推荐的托管服务，桥接原资产/时间线；文档不证明Windows全部流程。",
+        "packets": [
+          "X04",
+          "X05",
+          "X06"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "S/D",
+      "decision": "配方、timeline、混合生产及局部失效优先；运行时子权威不竞争中央；§3/6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "专项首选；本地runtime、显式产物复用，不另建中央派单"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "VRW",
+      "name": "viral-replica-workbench",
+      "original_record": {
+        "id": "VRW",
+        "name": "viral-replica-workbench",
+        "url": "https://github.com/alyunzhangu/viral-replica-workbench",
+        "documentation": "https://github.com/alyunzhangu/viral-replica-workbench",
+        "entry": "README and source tree; compare against Hypit",
+        "qualification": "小型社区分支，默认外部模型与更新风险，备选研究；只复用经核查独有成熟部分。",
+        "packets": [
+          "X04",
+          "X07"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "仅独有成熟拆解/交互收益才复用，非第二工作台；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "SCENE",
+      "name": "PySceneDetect",
+      "original_record": {
+        "id": "SCENE",
+        "name": "PySceneDetect",
+        "url": "https://github.com/Breakthrough/PySceneDetect",
+        "documentation": "https://www.scenedetect.com/docs/",
+        "entry": "scenedetect.detect, ContentDetector, AdaptiveDetector, ThresholdDetector",
+        "qualification": "切镜与过渡真实检测，VFR时间码映射另测。",
+        "packets": [
+          "X04"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "与REA/TransNet同样片切点对照，保留难例能力；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "基础镜头切分首选，先复用已有同源依赖；TransNet难例条件补充"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "WHISPER",
+      "name": "faster-whisper",
+      "original_record": {
+        "id": "WHISPER",
+        "name": "faster-whisper",
+        "url": "https://github.com/SYSTRAN/faster-whisper",
+        "documentation": "https://github.com/SYSTRAN/faster-whisper/blob/master/README.md",
+        "entry": "WhisperModel, transcribe; compute_type int8/float16; CTranslate2",
+        "qualification": "3050/CPU分别验证，不能按上游速度宣传保证。",
+        "packets": [
+          "X01",
+          "X04"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "与基础ASR同源，统一转录并测辅助机吞吐；§5/6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "真实转录首选、与原ASR同一版本"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "WHISPERX",
+      "name": "WhisperX",
+      "original_record": {
+        "id": "WHISPERX",
+        "name": "WhisperX",
+        "url": "https://github.com/m-bain/whisperX",
+        "documentation": "https://github.com/m-bain/whisperX",
+        "entry": "word alignment and diarization modules",
+        "qualification": "语言/说话人模型实际权限、显存需求及误差单独测。",
+        "packets": [
+          "X04"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "词级对齐/说话人专业价值，和转录互补；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "词级对齐专用，与ASR复用同一部署策略"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "OCR",
+      "name": "PaddleOCR",
+      "original_record": {
+        "id": "OCR",
+        "name": "PaddleOCR",
+        "url": "https://github.com/PaddlePaddle/PaddleOCR",
+        "documentation": "https://www.paddleocr.ai/",
+        "entry": "OCR pipeline, model export/runtime docs",
+        "qualification": "中文/韩文/英文字轨；ONNX/WinML仅候选、算子可用性实测。",
+        "packets": [
+          "X01",
+          "X04"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "中英韩与RapidOCR同语料，独有准确/资源收益；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "语言和准确性优先PaddleOCR或已验证RapidOCR，不默认重复装"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "TRANSNET",
+      "name": "TransNetV2",
+      "original_record": {
+        "id": "TRANSNET",
+        "name": "TransNetV2",
+        "url": "https://github.com/soCzech/TransNetV2",
+        "documentation": "https://github.com/soCzech/TransNetV2",
+        "entry": "inference module, shot boundary model",
+        "qualification": "可选对照，不默认另装；若PySceneDetect已够用保持单实现。",
+        "packets": [
+          "X04"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "镜头难例与PySceneDetect对照，不强制双常驻；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "条件难例专用；不默认另装"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "LIBROSA",
+      "name": "librosa",
+      "original_record": {
+        "id": "LIBROSA",
+        "name": "librosa",
+        "url": "https://github.com/librosa/librosa",
+        "documentation": "https://librosa.org/doc/latest/",
+        "entry": "beat and onset; audio features",
+        "qualification": "CPU节奏指标；不能确定音乐版权或原曲。",
+        "packets": [
+          "X04"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "节拍/声音时基测量，复用现有特征函数；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "CPU声音、节奏专用，复用现有"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "EMBED",
+      "name": "Sentence Transformers",
+      "original_record": {
+        "id": "EMBED",
+        "name": "Sentence Transformers",
+        "url": "https://github.com/huggingface/sentence-transformers",
+        "documentation": "https://sbert.net/",
+        "entry": "SentenceTransformer.encode, multilingual embeddings",
+        "qualification": "按语言样本测试；CPU或辅助卡，模型锁定。",
+        "packets": [
+          "X03",
+          "X04"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "Sentence Transformers文本语义与OpenCLIP视觉不同模态，保留实际价值；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "文本Sentence Transformers / 视觉OpenCLIP，各自专业职责"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "SKLEARN",
+      "name": "scikit-learn",
+      "original_record": {
+        "id": "SKLEARN",
+        "name": "scikit-learn",
+        "url": "https://github.com/scikit-learn/scikit-learn",
+        "documentation": "https://scikit-learn.org/stable/modules/clustering.html",
+        "entry": "clustering and preprocessing",
+        "qualification": "风格题材群聚类；样本人工核查。",
+        "packets": [
+          "X03"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "K/C",
+      "decision": "原时间切分/相对基线/统计，非自研新预测框架；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "真实统计、对照、聚类、时间回测专用"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "LLAMA",
+      "name": "llama.cpp",
+      "original_record": {
+        "id": "LLAMA",
+        "name": "llama.cpp",
+        "url": "https://github.com/ggml-org/llama.cpp",
+        "documentation": "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+        "entry": "GGML_VULKAN Windows builds; llama-server",
+        "qualification": "RX6700/RX6600 Vulkan候选，逐任务可用性实测。",
+        "packets": [
+          "X01",
+          "X02"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "与基础LLM同上游，统一实际部署锁，辅助策略；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "复用原llama.cpp本地补位，按现有能力/外接授权策略使用"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "WINML",
+      "name": "Microsoft Windows ML",
+      "original_record": {
+        "id": "WINML",
+        "name": "Microsoft Windows ML",
+        "url": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+        "documentation": "https://learn.microsoft.com/windows/ai/new-windows-ml/overview",
+        "entry": "ONNX Runtime EP selection, Windows ML",
+        "qualification": "合格可移植模型；硬件/算子/驱动能力须实测。",
+        "packets": [
+          "X01"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "原Windows ML候选，实际算子/设备后端准入；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "条件适配；不是默认运行时"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "AMD",
+      "name": "AMD ROCm Windows support",
+      "original_record": {
+        "id": "AMD",
+        "name": "AMD ROCm Windows support",
+        "url": "https://rocm.docs.amd.com/",
+        "documentation": "https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html",
+        "entry": "Windows system requirements and GPU list",
+        "qualification": "不将RX6700/RX6600当官方已支持ROCm。",
+        "packets": [
+          "X01"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "原AMD实际兼容路径，不能宣称RDNA2支持所有ROCm；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "兼容性官方资料，不是必装组件"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "YTDLP",
+      "name": "yt-dlp",
+      "original_record": {
+        "id": "YTDLP",
+        "name": "yt-dlp",
+        "url": "https://github.com/yt-dlp/yt-dlp",
+        "documentation": "https://github.com/yt-dlp/yt-dlp#supported-sites",
+        "entry": "authorized media import",
+        "qualification": "只限有权限的媒体，不是趋势数据接口，站点会变化。",
+        "packets": [
+          "X03"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "仅许可媒体/合法导入；不规避访问限制或捆绑全量抓取；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "有权素材导入专用，非市场数据；不绕访问规则"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "TIKTOK",
+      "name": "TikTok Creative Center",
+      "original_record": {
+        "id": "TIKTOK",
+        "name": "TikTok Creative Center",
+        "url": "https://ads.tiktok.com/business/creativecenter/",
+        "documentation": "https://ads.tiktok.com/resources/help/article/how-to-use-trends",
+        "entry": "Trends and market/time filters",
+        "qualification": "网页/用户导入；权限与指标覆盖范围，不能假称全量API。",
+        "packets": [
+          "X03"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "D",
+      "decision": "Creative Center广告信号与有权数据，非自然全网；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "官方公开/授权发现或广告信号，不是全网自然播放数据"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "YOUTUBE",
+      "name": "YouTube Data API",
+      "original_record": {
+        "id": "YOUTUBE",
+        "name": "YouTube Data API",
+        "url": "https://developers.google.com/youtube/v3/",
+        "documentation": "https://developers.google.com/youtube/v3/docs/videos/list",
+        "entry": "videos.list/search.list official query, quota",
+        "qualification": "官方免费额度且用户批准才可选；regionCode并非受众所在地；mostPopular实际分类范围受官方变化。",
+        "packets": [
+          "X03"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "D",
+      "decision": "正式查询/批量统计及资格，原适配保持；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "官方合法数据来源首选之一；权限/额度实际确认"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "YTSEARCH",
+      "name": "YouTube search docs",
+      "original_record": {
+        "id": "YTSEARCH",
+        "name": "YouTube search docs",
+        "url": "https://developers.google.com/youtube/v3/docs/search/list",
+        "documentation": "https://developers.google.com/youtube/v3/docs/search/list",
+        "entry": "regionCode, relevanceLanguage",
+        "qualification": "region是可用性/relevanceLanguage软偏好，不是受众/语言精确过滤。",
+        "packets": [
+          "X03"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "D",
+      "decision": "查询发现非全量Shorts榜，与数据端分责；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "官方发现入口资料，与数据端同服务"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "GOOGLE",
+      "name": "Google AI Ultra / Gemini",
+      "original_record": {
+        "id": "GOOGLE",
+        "name": "Google AI Ultra / Gemini",
+        "url": "https://support.google.com/googleone/",
+        "documentation": "https://discuss.ai.google.dev/t/requesting-connect-with-gemini-oauth-pilot-access-for-miao/213251",
+        "entry": "官方试点公告与回复、Gemini app",
+        "qualification": "试点至2027-01-09，限获准编码agent/个人Ultra；不假定叙光可程序接入或用于任意媒体任务。",
+        "packets": [
+          "X02"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "单订阅资格评估、不能凭会员对应自动API；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "单订阅二选一（或原已授权唯一服务），禁止当API额度"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "OPENAI",
+      "name": "OpenAI ChatGPT/Codex",
+      "original_record": {
+        "id": "OPENAI",
+        "name": "OpenAI ChatGPT/Codex",
+        "url": "https://developers.openai.com/codex/",
+        "documentation": "https://developers.openai.com/codex/app-server/",
+        "entry": "official app server and sign-in options",
+        "qualification": "连接资格及用途真实账号检查；不能保证一般应用订阅调用。",
+        "packets": [
+          "X02"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "C",
+      "decision": "同上，官方准入、真实授权，禁止额外付费；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "单订阅二选一（或原已授权唯一服务），禁止当API额度"
+    },
+    {
+      "namespace": "V4专项",
+      "id": "COMMERCIAL",
+      "name": "商业创意工具对照",
+      "original_record": {
+        "id": "COMMERCIAL",
+        "name": "商业创意工具对照",
+        "url": "https://www.volcengine.com/product/kickart",
+        "documentation": "https://help.creatify.ai/en/articles/15049358-ad-clone",
+        "entry": "feature comparison only",
+        "qualification": "产品需求研究参考；非可复用源码，不能复制专有界面。",
+        "packets": [
+          "X03",
+          "X04",
+          "X05",
+          "X07"
+        ],
+        "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+      },
+      "original_path": "spec/source_register.json",
+      "classification": "K",
+      "decision": "商业功能/研究参考而非付费默认依赖；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "产品标杆证据，不安装或复制专有UI"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "REA",
+      "name": "REA-Video",
+      "original_record": {
+        "id": "REA",
+        "name": "REA-Video",
+        "url": "https://github.com/JuneYaooo/rea-video",
+        "doc": "https://github.com/JuneYaooo/rea-video/blob/main/docs/en/cli.md",
+        "decision": "优先候选",
+        "entry": "rea_video/、pyproject.toml、eval/、CLI decompose/plan、breakdown.json及remake任务；重建与Verify部分、Remix未完整；禁默认付费VLM",
+        "qualification": "授权混合样片：切点/轨道/制作方法/证据，负例未知与缺权限；映射现有分析，不用其全新执行器覆盖原调度",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "S/D",
+      "decision": "完整保留逐镜证据、方法/重建计划、与Capsule现成桥和真实任务；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "逐镜逆向首选实施，真实桥输出到Capsule；V4.1验收"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "VIDEOMD",
+      "name": "VIDEO.md",
+      "original_record": {
+        "id": "VIDEOMD",
+        "name": "VIDEO.md",
+        "url": "https://github.com/videomd/videomd",
+        "doc": "https://github.com/JuneYaooo/rea-video/blob/main/docs/en/videomd.md",
+        "decision": "新增交换候选",
+        "entry": "schema/、conformance/、reader/validator、分层package；非生成器",
+        "qualification": "真实包check/read、篡改/缺字段失败、逐镜读取、原ID/timebase roundtrip",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "D/C",
+      "decision": "原交换/验证器，绑定原ID/PTS/权限，非执行器；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原交换格式与验证器，和REA/Capsule同链，非独立执行引擎"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "CAPSULE",
+      "name": "Capsule Cinema",
+      "original_record": {
+        "id": "CAPSULE",
+        "name": "Capsule Cinema",
+        "url": "https://github.com/JuneYaooo/capsule-cinema",
+        "doc": "https://github.com/JuneYaooo/rea-video/blob/main/docs/en/capsule-cinema.md",
+        "decision": "与现有Hypit对比",
+        "entry": "lib/、scripts/remake_reference.py、capsules/、tests/；默认provider可能收费；禁止保留未授权原片",
+        "qualification": "合法授权的一镜本地provider实际生成/组装/差异；dry-run不算真实推理；无自动接口拒绝",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "D/C",
+      "decision": "真实参考重建/配方/组装/QA/局部改动，与REA互补、Hypit独有保留；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "HYPIT",
+      "name": "Hypit",
+      "original_record": {
+        "id": "HYPIT",
+        "name": "Hypit",
+        "url": "https://github.com/hypit-ai/hypit",
+        "doc": "https://github.com/hypit-ai/hypit/blob/main/docs/quickstart/run.md",
+        "decision": "原候选保留",
+        "entry": "Author/Recipe/Run、build、get、Studio；已有结果选择&局部修订，不能假定本地模型全支持",
+        "qualification": "同一可编辑样例，真实结果复用、局部变更、失败恢复；与Capsule比较，单一主编排",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "S/D",
+      "decision": "可执行配方/变体/程序制作/缓存/局部修订；原真实任务，单主执行；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "专项首选；本地runtime、显式产物复用，不另建中央派单"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "IV",
+      "name": "IV Studio",
+      "original_record": {
+        "id": "IV",
+        "name": "IV Studio",
+        "url": "https://github.com/hollisorg/iv-studio",
+        "doc": "https://github.com/hollisorg/iv-studio/releases",
+        "decision": "原候选保留",
+        "entry": "skill和本地MCP/时间线接口、连续镜头、角色及局部编辑能力；1.2.8发布说明有H3人物替换",
+        "qualification": "验证真实MCP调用/适配、Windows/具体模型资格、角色与锁定；不复制界面、不双项目库",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "S/D",
+      "decision": "完整导演与编辑工作流，真实连续性/粗剪，不仅MCP；§2/5/6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "OD",
+      "name": "OpenDirector",
+      "original_record": {
+        "id": "OD",
+        "name": "OpenDirector",
+        "url": "https://github.com/ThinkFlowLab/OpenDirector",
+        "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+        "decision": "原候选保留",
+        "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+        "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "D/C",
+      "decision": "本地H3及真实工作流/导演能力复用；§5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "【已淘汰并升级】不作为运行依赖；统一升级至 最终开源代码锁定清单.json 中对应高星活跃主力"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "CF",
+      "name": "ComfyUI",
+      "original_record": {
+        "id": "CF",
+        "name": "ComfyUI",
+        "url": "https://github.com/Comfy-Org/ComfyUI",
+        "doc": "https://github.com/Comfy-Org/ComfyUI",
+        "decision": "原核心保留",
+        "entry": "现有节点、workflow、queue/worker适配",
+        "qualification": "原模型与工作流锁定真实文件产物/异常/取消；不重新发明引擎",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "S/D",
+      "decision": "核心执行，复用专业节点；引擎健康对账；§3/5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原核心真实执行器；同源单部署"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "WG",
+      "name": "WanGP",
+      "original_record": {
+        "id": "WG",
+        "name": "WanGP",
+        "url": "https://github.com/deepbeepmeep/WanGP",
+        "doc": "https://github.com/deepbeepmeep/WanGP",
+        "decision": "原候选保留",
+        "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+        "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "S/D",
+      "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "原核心真实执行器；同源单部署"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "TREND",
+      "name": "TrendRadar",
+      "original_record": {
+        "id": "TREND",
+        "name": "TrendRadar",
+        "url": "https://github.com/sansan0/TrendRadar",
+        "doc": "https://github.com/sansan0/TrendRadar/blob/master/README-EN.md",
+        "decision": "发现层候选",
+        "entry": "热点/RSS/定时搜索/提醒；不等于单作品播放统计或全网权限",
+        "qualification": "同一可用公开源增量/断点/去重、错误与失效；保留原始来源",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "D/C",
+      "decision": "发现/热点与订阅，不能冒充真实完整指标；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "合法热点发现首选适配，非全平台真实指标"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "RSSHUB",
+      "name": "RSSHub",
+      "original_record": {
+        "id": "RSSHUB",
+        "name": "RSSHub",
+        "url": "https://github.com/DIYgod/RSSHub",
+        "doc": "https://github.com/DIYgod/RSSHub",
+        "decision": "按需来源候选",
+        "entry": "只复用经许可的路由与feed，不默认全量启用",
+        "qualification": "合法feed数据、时间、来源、失效/限流及去重；不作真实播放计数",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "S/D",
+      "decision": "实际合规路由（B站video.ts），发现/订阅，稳定性待核；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "已有合法RSS路线首选复用；实际路由权限和稳定性"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "YT",
+      "name": "YouTube Data API",
+      "original_record": {
+        "id": "YT",
+        "name": "YouTube Data API",
+        "url": "https://developers.google.com/youtube/data/reference/rest",
+        "doc": "https://developers.google.com/youtube/data/reference/rest/v3/videos/batchGetStats",
+        "decision": "首选正式数据资格验证",
+        "entry": "search/list/batchGetStats；mostPopular非全网Shorts榜；现有免费资格需授权",
+        "qualification": "实际公开或授权账号样本、遗漏ID、指标定义、时间快照、quota；无权限显示限制",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "D",
+      "decision": "官方查询/批量统计/自有授权反馈分层；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "同原YouTube Data API适配；不重复装"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "TIKTOK",
+      "name": "TikTok Creative Center",
+      "original_record": {
+        "id": "TIKTOK",
+        "name": "TikTok Creative Center",
+        "url": "https://ads.tiktok.com/business/creativecenter/",
+        "doc": "https://ads.tiktok.com/resources/help/article/how-to-use-the-top-ads-dashboard?lang=en-0",
+        "decision": "正式来源/用户导入",
+        "entry": "广告精选及地区筛选；非自然流量全网；Research API不对商业用户开放",
+        "qualification": "实际可见或授权导出、时点与范围，不假定综合指标",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "D",
+      "decision": "广告精选，不授权普通商业Research；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "官方公开/授权发现或广告信号，不是全网自然播放数据"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "GTRENDS",
+      "name": "Google Trends",
+      "original_record": {
+        "id": "GTRENDS",
+        "name": "Google Trends",
+        "url": "https://developers.google.com/search/apis/trends",
+        "doc": "https://developers.google.com/search/apis/trends",
+        "decision": "可选信号",
+        "entry": "Alpha资格需申请；搜索趋势非播放数据",
+        "qualification": "实际获准查询或合法导入；无资格禁用接口",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "D",
+      "decision": "Alpha资格限制、搜索需求非播放量；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "条件授权资格的搜索趋势，不作为视频播放统计"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "NAVER",
+      "name": "Naver DataLab",
+      "original_record": {
+        "id": "NAVER",
+        "name": "Naver DataLab",
+        "url": "https://developers.naver.com/products/service-api/datalab/datalab.md",
+        "doc": "https://developers.naver.com/docs/serviceapi/datalab/search/search.md",
+        "decision": "韩国市场可选信号",
+        "entry": "搜索趋势；资格/费用/地域样本按实际核验",
+        "qualification": "合法数据及指标、缺失、非播放计数",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "韩国搜索信号，实际权限，非视频播放；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "公开/授权搜索趋势，非视频播放量"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "REMOTION",
+      "name": "Remotion",
+      "original_record": {
+        "id": "REMOTION",
+        "name": "Remotion",
+        "url": "https://github.com/remotion-dev/remotion",
+        "doc": "https://github.com/remotion-dev/remotion",
+        "decision": "程序动画候选",
+        "entry": "React程序化视频；核对使用授权，非通用NLE",
+        "qualification": "同质量字幕/图表/动画合成、本地实际编码，与已有Hypit/FFmpeg比较",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "程序动画专业用途，和Hypit/FFmpeg同质量比较、非NLE；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "程序动画条件复用，优先现有Hypit集成；审查商用许可证条件"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "FAISS",
+      "name": "FAISS",
+      "original_record": {
+        "id": "FAISS",
+        "name": "FAISS",
+        "url": "https://github.com/facebookresearch/faiss",
+        "doc": "https://github.com/facebookresearch/faiss",
+        "decision": "按需检索候选",
+        "entry": "CPU向量索引；非数据库；已有检索达标不另加",
+        "qualification": "真实资产检索准确率/延迟/更新/删除一致性",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "真实规模收益才用，非第二数据库；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "已有SQLite规模适用时优先复用，PG可择pgvector，单索引权威"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "RAPIDOCR",
+      "name": "RapidOCR",
+      "original_record": {
+        "id": "RAPIDOCR",
+        "name": "RapidOCR",
+        "url": "https://github.com/RapidAI/RapidOCR",
+        "doc": "https://github.com/JuneYaooo/rea-video/blob/main/pyproject.toml",
+        "decision": "轻量候选",
+        "entry": "REA可选依赖，需Windows/runtime/语种验证",
+        "qualification": "同PaddleOCR比较字幕准确率/时间/内存，择优",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "同PaddleOCR中英韩质量/速度比选，不损失难例；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "OCR条件替代或语言互补，实证准确体验，避免冲突依赖"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "PYANNOTE",
+      "name": "pyannote-audio",
+      "original_record": {
+        "id": "PYANNOTE",
+        "name": "pyannote-audio",
+        "url": "https://github.com/pyannote/pyannote-audio",
+        "doc": "https://github.com/pyannote/pyannote-audio/blob/main/README.md",
+        "decision": "按需候选",
+        "entry": "说话人分段；权重可能需授权，离线资格核验",
+        "qualification": "中文/英文/韩文多人段及失败样片，显存/CPU与已有WhisperX比较",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "说话人分段与WhisperX实际权重/授权与质量，非双部署；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "条件说话人模型，实际权限与专业收益；复用现有WhisperX"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "SCENE",
+      "name": "PySceneDetect",
+      "original_record": {
+        "id": "SCENE",
+        "name": "PySceneDetect",
+        "url": "https://github.com/Breakthrough/PySceneDetect",
+        "doc": "https://www.scenedetect.com/docs/",
+        "decision": "原候选",
+        "entry": "镜头切分及淡入淡出，原PTS映射",
+        "qualification": "同一人工标注切镜F1/时码",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "同REA/TransNet测试、实际切点/PTS；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "基础镜头切分首选，先复用已有同源依赖；TransNet难例条件补充"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "TRANSNET",
+      "name": "TransNetV2",
+      "original_record": {
+        "id": "TRANSNET",
+        "name": "TransNetV2",
+        "url": "https://github.com/soCzech/TransNetV2",
+        "doc": "https://github.com/soCzech/TransNetV2",
+        "decision": "原对照候选",
+        "entry": "非必须同时部署",
+        "qualification": "和PySceneDetect同组样片测难例、质量及代价",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "原候选切镜难例，同样片比选；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "条件难例专用；不默认另装"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "ASR",
+      "name": "WhisperX",
+      "original_record": {
+        "id": "ASR",
+        "name": "WhisperX",
+        "url": "https://github.com/m-bain/whisperX",
+        "doc": "https://github.com/m-bain/whisperX",
+        "decision": "原候选",
+        "entry": "字级对齐/说话人依授权及实际模型",
+        "qualification": "同语种WER/时码/显存及错误、与现有ASR对比",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "WhisperX词级时码、原ASR转录共用；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "与原WhisperX统一，转录/对齐专用"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "OCR",
+      "name": "PaddleOCR",
+      "original_record": {
+        "id": "OCR",
+        "name": "PaddleOCR",
+        "url": "https://github.com/PaddlePaddle/PaddleOCR",
+        "doc": "https://github.com/PaddlePaddle/PaddleOCR",
+        "decision": "原候选",
+        "entry": "多语言文字和时间轨",
+        "qualification": "同RapidOCR真实字幕、混字/坏帧",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "PaddleOCR与RapidOCR真实字幕质量；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "语言和准确性优先PaddleOCR或已验证RapidOCR，不默认重复装"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "LIBROSA",
+      "name": "librosa",
+      "original_record": {
+        "id": "LIBROSA",
+        "name": "librosa",
+        "url": "https://github.com/librosa/librosa",
+        "doc": "https://github.com/librosa/librosa",
+        "decision": "原候选",
+        "entry": "节拍、响度、音频特征",
+        "qualification": "同标注音视频时码、静音/无音轨反例",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "声音特征/节奏非语义判断；§6",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "CPU声音、节奏专用，复用现有"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "EMBED",
+      "name": "OpenCLIP",
+      "original_record": {
+        "id": "EMBED",
+        "name": "OpenCLIP",
+        "url": "https://github.com/mlfoundations/open_clip",
+        "doc": "https://github.com/mlfoundations/open_clip",
+        "decision": "原检索候选",
+        "entry": "现有视觉向量检索",
+        "qualification": "合法相似素材/近重复、相似不等于侵权或同内容",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "C",
+      "decision": "OpenCLIP视觉索引与文本EMBED区分；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "文本Sentence Transformers / 视觉OpenCLIP，各自专业职责"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "SKLEARN",
+      "name": "scikit-learn",
+      "original_record": {
+        "id": "SKLEARN",
+        "name": "scikit-learn",
+        "url": "https://github.com/scikit-learn/scikit-learn",
+        "doc": "https://scikit-learn.org/stable/",
+        "decision": "原统计候选",
+        "entry": "分层、时间切分/回测/基线；无需新预测框架",
+        "qualification": "时间泄漏/缺失/回测负例，不捏造概率",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "K/C",
+      "decision": "原真实对照/回测及无泄漏；§7",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "真实统计、对照、聚类、时间回测专用"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "FF",
+      "name": "FFmpeg",
+      "original_record": {
+        "id": "FF",
+        "name": "FFmpeg",
+        "url": "https://github.com/FFmpeg/FFmpeg",
+        "doc": "https://ffmpeg.org/documentation.html",
+        "decision": "原核心",
+        "entry": "媒体标准化、客观探测及渲染",
+        "qualification": "输入异常、可解码成片、同步/时码/质量",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "F/K",
+      "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+    },
+    {
+      "namespace": "V4.1专项",
+      "id": "OTIO",
+      "name": "OpenTimelineIO",
+      "original_record": {
+        "id": "OTIO",
+        "name": "OpenTimelineIO",
+        "url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO",
+        "doc": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO",
+        "decision": "原交换候选",
+        "entry": "原NLE交换，非渲染器",
+        "qualification": "项目及镜头往返、无损时基及依赖",
+        "runtime": "NOT_RUN"
+      },
+      "original_path": "追踪/源码选优登记.json",
+      "classification": "K",
+      "decision": "时间线交换保留，非渲染器；§2",
+      "actual_live_version": "UNVERIFIED",
+      "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+      "final_execution_disposition": "同原OTIO，交换格式非渲染核心"
+    }
+  ],
+  "model_matrix": [
+    {
+      "id": "IMG-GEN",
+      "capability": "图片生成",
+      "sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "WG",
+        "SAGEATTN"
+      ],
+      "candidate": "Qwen-Image / FLUX.1-2（50 系优先 Blackwell 原生 NVFP4，1024² ~8s；GGUF Q6_K 备选）",
+      "evidence_url": "https://blog.comfy.org/p/ideogram-46-open-weights-are-now",
+      "selection_gate": "12-step等仅按官方模板；比较可用FP8/FP4/GGUF版本及encoder",
+      "inputs": "图文、参考、seed、文字产品",
+      "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+      "packet": "P13",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "IMG-EDIT",
+      "capability": "图像编辑/结构",
+      "sources": [
+        "CF",
+        "WFT",
+        "IMG",
+        "SAGEATTN"
+      ],
+      "candidate": "Qwen-Image Edit / FLUX Kontext NVFP4/FP8；官方 Union Control",
+      "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/image/qwen/qwen-image.mdx",
+      "selection_gate": "兼容原生/量化先验证；mask与姿态depth参数必须真实存在",
+      "inputs": "inpaint/outpaint、背景、姿势",
+      "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+      "packet": "P15",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "SAM",
+      "capability": "分割跟踪",
+      "sources": [
+        "CF",
+        "WFT",
+        "SEG"
+      ],
+      "candidate": "Meta SAM 3 (facebookresearch/sam3 ~12.6k★) 兼容 SAM 2；原生 FP16 与 ComfyUI 节点",
+      "evidence_url": "https://github.com/facebookresearch/sam3",
+      "selection_gate": "原生FP16~1.63GB文件（非峰值）；图片和视频分别测",
+      "inputs": "点/框/文字，跟踪mask",
+      "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+      "packet": "P14",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "H3-GGUF",
+      "capability": "高质量视频主候选",
+      "sources": [
+        "CF",
+        "WG",
+        "SAGEATTN"
+      ],
+      "candidate": "【区域受限可选对照】MiniMax H3 W6A8 (~14.9GB) / Q4_K GGUF + FastH3 8-step（社区协议排除美/欧/英/韩商用，默认商业主力用 Wan 2.2 + LTX-2.3/2.5）",
+      "evidence_url": "https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/README.md",
+      "selection_gate": "共享Q4_K_M编码器16.97GiB；阶段卸载，不假定任意loader支持",
+      "inputs": "首尾帧/参考/4–15s/音视频按实际模板",
+      "devices": "5080 / 5070 Ti（16GB，仅非受限区或获授权）",
+      "packet": "P16",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "H3-NATIVE",
+      "capability": "H3高质量对照",
+      "sources": [
+        "CF",
+        "WFT",
+        "SAGEATTN"
+      ],
+      "candidate": "【商业主力新增】HunyuanVideo 1.5 FP8 + Tiling（~8GB 峰值，宽松许可）与 LTX-2.3/2.5 NVFP4 对照",
+      "evidence_url": "https://github.com/Comfy-Org/workflow_templates",
+      "selection_gate": "单独encoder/VAE/LoRA；按OD pin实际试装并与GGUF比",
+      "inputs": "高质量主候选及实际支持的Ref2VA",
+      "devices": "5080 / 5070 Ti（16GB 主力池）",
+      "packet": "P16",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "WAN",
+      "capability": "多条件编辑/视频备选",
+      "sources": [
+        "WG",
+        "CF",
+        "VACE",
+        "WFT",
+        "SAGEATTN"
+      ],
+      "candidate": "【商业主力首选】Wan 2.2 (14B MoE, Apache-2.0) NVFP4/FP8/Q4_K + LightX2V 4-step + SageAttention（5080 ~35–55s / 5070Ti ~45–75s）+ Wan VACE",
+      "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/vace.mdx",
+      "selection_gate": "小模型与高质模型分档；VACE mask/参考/首尾真实模板",
+      "inputs": "R2V/V2V/masked/edit/extend",
+      "devices": "5080 + 4×5070 Ti + 5060 Ti（6×16GB 主力池）",
+      "packet": "P17",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "CAM-MOTION",
+      "capability": "镜头/动画",
+      "sources": [
+        "ANIM",
+        "CF",
+        "VACE",
+        "SAGEATTN"
+      ],
+      "candidate": "Wan 2.2 Animate & Fun Camera（kijai/ComfyUI-WanVideoWrapper ~6.9k★）NVFP4/FP8 + Blender/R3F 深度轨迹",
+      "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/wan2-2-fun-camera.mdx",
+      "selection_gate": "实际运动输入/姿态/预设；有结构控制才标精确",
+      "inputs": "替换人物/运镜/动作迁移",
+      "devices": "5070 Ti / 5080（16GB 主力池）",
+      "packet": "P18",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "LTX",
+      "capability": "Retake/延长/音视频对照",
+      "sources": [
+        "CF",
+        "WG",
+        "WFT",
+        "SAGEATTN"
+      ],
+      "candidate": "【音画一体快出主力】LTX-2 / LTX-2.3 / LTX-2.5 (19B–22B) NVFP4 / FP8 / Q4_K_M + SageAttention（12–14GB 稳锁，5080 ~100–140s / 5070Ti ~125–200s）",
+      "evidence_url": "https://github.com/Lightricks/LTX-Desktop",
+      "selection_gate": "24GB+推荐路径不等于16GB可跑；短段/offload资格门",
+      "inputs": "局部重生成/延长/音视频",
+      "devices": "5080 / 5070 Ti（16GB 主力池）",
+      "packet": "P17",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "TRAIN",
+      "capability": "LoRA训练",
+      "sources": [
+        "TRAIN",
+        "CF"
+      ],
+      "candidate": "ostris/ai-toolkit (~13k★) 16GB 低显存 LoRA 训练（FLUX / Wan 2.2 角色/风格 LoRA）",
+      "evidence_url": "https://github.com/ostris/ai-toolkit",
+      "selection_gate": "16GB训练需低显存配置；失败不得宣称功能通过",
+      "inputs": "授权角色数据集+checkpoint+有效参考",
+      "devices": "5080 / 5060 Ti（16GB 主力池）",
+      "packet": "P19",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "LLM",
+      "capability": "本地导演",
+      "sources": [
+        "LLM",
+        "LITELLM"
+      ],
+      "candidate": "本地补位 llama.cpp (~140k★) GGUF（高阶导演默认走单订阅 LiteLLM 网关；本地模型仅辅助机/CPU 补位，不占 50 系）",
+      "evidence_url": "https://github.com/ggml-org/llama.cpp",
+      "selection_gate": "实际模型/ctx/loader；大模型CPU offload仅质量/速度通过",
+      "inputs": "中文剧本、JSON计划、工具调用",
+      "devices": "辅助机（RX6700/3050/CPU）或外部单订阅",
+      "packet": "P26",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "VLM",
+      "capability": "素材和画质判断",
+      "sources": [
+        "VISION",
+        "LITELLM"
+      ],
+      "candidate": "高阶视频语义默认走单订阅；本地补位 Qwen3-VL 量化仅在辅助机实测准入，不占 50 系",
+      "evidence_url": "https://github.com/huggingface/transformers/blob/main/docs/source/en/model_doc/qwen3_vl.md",
+      "selection_gate": "图片多帧输入与量化实际支持；不把VLM评分当人工",
+      "inputs": "角色/文字/时序/视频审核",
+      "devices": "外部单订阅或辅助机（3050/RX6700）",
+      "packet": "P26",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "TTS",
+      "capability": "配音及对白",
+      "sources": [
+        "TTS",
+        "MOSS"
+      ],
+      "candidate": "Qwen3-TTS 0.6B/1.7B (~15k★) 与 OpenMOSS/MOSS-TTS (~4.5k★)；3050 8GB 流畅跑 0.6B/量化版",
+      "evidence_url": "https://github.com/QwenLM/Qwen3-TTS",
+      "selection_gate": "实际语言、情绪、音色、授权；独立环境",
+      "inputs": "中英声音/旁白/多角色",
+      "devices": "RTX 3050 8GB / 辅助机 / CPU",
+      "packet": "P22",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "MUSIC",
+      "capability": "音乐",
+      "sources": [
+        "ACE"
+      ],
+      "candidate": "ACE-Step 1.5 (~14.4k★, Apache-2.0)，实测 <4GB VRAM，3050 8GB 秒出商业级配乐",
+      "evidence_url": "https://github.com/ACE-Music/ACE-Step-1.5",
+      "selection_gate": "独立API队列；模型内存实测",
+      "inputs": "配乐、歌词/无歌词、节拍",
+      "devices": "RTX 3050 8GB / 辅助机",
+      "packet": "P23",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "FOLEY",
+      "capability": "动作及环境声",
+      "sources": [
+        "MM"
+      ],
+      "candidate": "MMAudio large_44k_v2 (~2.4k★)，8 秒短段视频同步音效（6–10GB，优先辅助机量化/CPU 或 5060 Ti 机动）",
+      "evidence_url": "https://github.com/hkchengrex/MMAudio",
+      "selection_gate": "真实视频条件量化/FP16，8秒短段对照",
+      "inputs": "事件同步，环境",
+      "devices": "RTX 3050 8GB(量化) / 5060 Ti(机动)",
+      "packet": "P23",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "ASR",
+      "capability": "转录及字幕",
+      "sources": [
+        "ASR",
+        "PYANNOTE"
+      ],
+      "candidate": "faster-whisper (~27k★) + WhisperX (~27k★) + pyannote-audio (~10.9k★)",
+      "evidence_url": "https://github.com/SYSTRAN/faster-whisper",
+      "selection_gate": "int8_float16/FP16、CPU int8对照；语言边界",
+      "inputs": "字幕逐词时间戳",
+      "devices": "RTX 3050 8GB / CPU",
+      "packet": "P22",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "LIP",
+      "capability": "口型",
+      "sources": [
+        "LIP"
+      ],
+      "candidate": "MuseTalk 1.5 (~7.3k★, MIT)，4–7GB 显存（3050 8GB 独立单任务或 5060 Ti 机动）",
+      "evidence_url": "https://github.com/TMElyralab/MuseTalk",
+      "selection_gate": "非宣称实时性能；原视频+音频",
+      "inputs": "口型与面部一致",
+      "devices": "RTX 3050 8GB / 5060 Ti(机动)",
+      "packet": "P22",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "SEP-DN",
+      "capability": "分离与降噪",
+      "sources": [
+        "SEP",
+        "AUDIO_SEP",
+        "DENOISE",
+        "FF"
+      ],
+      "candidate": "adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★)",
+      "evidence_url": "https://github.com/adefossez/demucs",
+      "selection_gate": "独立环境，分段/CPU fallback；保留源轨",
+      "inputs": "多stem/噪声/48k声道",
+      "devices": "RTX 3050 8GB / CPU",
+      "packet": "P23",
+      "status": "not_benchmarked"
+    },
+    {
+      "id": "UP-VFI",
+      "capability": "超分及插帧",
+      "sources": [
+        "SEEDVR2",
+        "VFI",
+        "CF"
+      ],
+      "candidate": "numz/ComfyUI-SeedVR2_VideoUpscaler (~3k+★, SeedVR2 3B INT8/FP8 8–14GB) + ComfyUI 原生超分 + RIFE/FILM 补帧",
+      "evidence_url": "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler",
+      "selection_gate": "真实模型并测闪烁/重影；NVENC仅编码",
+      "inputs": "增强4K、插帧、修复",
+      "devices": "5060 Ti / 5070 Ti / 5080（16GB 主力池）",
+      "packet": "P25",
+      "status": "not_benchmarked"
+    }
+  ],
+  "v41_excluded_original": [
+    {
+      "name": "MediaCrawler",
+      "url": "https://github.com/NanmiCoder/MediaCrawler",
+      "reason": "官方仓库声明永久停止维护和分发；历史fork不默认可信或可用"
+    },
+    {
+      "name": "TikTok Research API for commercial creator",
+      "url": "https://developers.tiktok.com/docs/en/research-api-faq/",
+      "reason": "普通商业创作者不具研究资格；不绕资格"
+    }
+  ],
+  "additional_comparators": [
+    {
+      "name": "Temporal",
+      "url": "https://github.com/temporalio/temporal",
+      "classification": "S/D/C",
+      "packets": [
+        "P05",
+        "P06",
+        "P30",
+        "P31",
+        "X01",
+        "X06"
+      ],
+      "decision": "首要中央耐久执行对照；现有部署待核，原权威迁移须授权，显式限重试与GPU回收"
+    },
+    {
+      "name": "Prefect",
+      "url": "https://github.com/PrefectHQ/prefect",
+      "classification": "D/C",
+      "packets": [
+        "P05",
+        "P30"
+      ],
+      "decision": "过程worker/并发/自托管同层第二对照，不与Temporal并列运行主权"
+    },
+    {
+      "name": "PostgreSQL",
+      "url": "https://www.postgresql.org/docs/current/sql-select.htm",
+      "classification": "D/C",
+      "packets": [
+        "P02",
+        "P04",
+        "P05",
+        "X03",
+        "X06"
+      ],
+      "decision": "已有实例待核，和WAL实际并发/数据量/恢复比较"
+    },
+    {
+      "name": "Kdenlive",
+      "url": "https://github.com/KDE/kdenlive",
+      "classification": "S/D/C",
+      "packets": [
+        "P20",
+        "P21",
+        "P33"
+      ],
+      "decision": "实际timeline model/MLT，复用专业命令/语义与合成，Qt不直接嵌Web"
+    },
+    {
+      "name": "OpenCut classic",
+      "url": "https://github.com/OpenCut-app/opencut-classic",
+      "classification": "S/D/C",
+      "packets": [
+        "P20",
+        "P21",
+        "P33"
+      ],
+      "decision": "现有Web组件；归档维护与依赖风险"
+    },
+    {
+      "name": "React Flow",
+      "url": "https://reactflow.dev/",
+      "classification": "C",
+      "packets": [
+        "P32"
+      ],
+      "decision": "仅节点图候选，已有Velorn依赖不证可直接复用业务"
+    },
+    {
+      "name": "LangGraph",
+      "url": "https://docs.langchain.com/oss/python/langgraph/persistence",
+      "classification": "D/C",
+      "packets": [
+        "P26",
+        "P28",
+        "X02"
+      ],
+      "decision": "仅Agent状态子步骤，非全局调度"
+    },
+    {
+      "name": "Scrapy",
+      "url": "https://docs.scrapy.org/",
+      "classification": "C",
+      "packets": [
+        "X03"
+      ],
+      "decision": "授权数据采集基础，不是全球情报方案"
+    },
+    {
+      "name": "Dask",
+      "url": "https://distributed.dask.org/",
+      "classification": "C",
+      "packets": [
+        "P06",
+        "X03"
+      ],
+      "decision": "专门数据计算，仅实际专业用途"
+    },
+    {
+      "name": "Flamenco",
+      "url": "https://flamenco.blender.org/",
+      "classification": "C",
+      "packets": [
+        "P25"
+      ],
+      "decision": "命令型渲染专职，不作中央替代"
+    },
+    {
+      "name": "Taskiq",
+      "url": "https://github.com/taskiq-python/taskiq",
+      "classification": "C",
+      "packets": [
+        "P05"
+      ],
+      "decision": "轻量任务专职，不列中央全面比较"
+    },
+    {
+      "name": "Meta Insights",
+      "url": "https://developers.facebook.com/docs/insights/overview",
+      "classification": "D/C",
+      "packets": [
+        "X03",
+        "X06"
+      ],
+      "decision": "资格及用户授权反馈"
+    },
+    {
+      "name": "抖音开放平台",
+      "url": "https://open.douyin.com/platform/resource/docs/openapi/video-management/douyin/search-video/video-data",
+      "classification": "D/C",
+      "packets": [
+        "X03",
+        "X06"
+      ],
+      "decision": "用户授权/数据口径，不是任意作品"
+    },
+    {
+      "name": "Bilibili开放平台",
+      "url": "https://open.bilibili.com/",
+      "classification": "D/C",
+      "packets": [
+        "X03",
+        "X06"
+      ],
+      "decision": "认证及授权数据回流"
+    },
+    {
+      "name": "tus",
+      "url": "https://tus.io/",
+      "classification": "C",
+      "packets": [
+        "P03"
+      ],
+      "decision": "仅大文件需求/显著收益"
+    },
+    {
+      "name": "WinSW",
+      "url": "https://github.com/winsw/winsw",
+      "classification": "C",
+      "packets": [
+        "P35"
+      ],
+      "decision": "已部署服务不满意才对比"
+    },
+    {
+      "name": "Inno Setup",
+      "url": "https://jrsoftware.org/isinfo.php",
+      "classification": "C",
+      "packets": [
+        "P35"
+      ],
+      "decision": "安装缺口/显著收益"
+    },
+    {
+      "name": "WaveSurfer",
+      "url": "https://wavesurfer.xyz/",
+      "classification": "C",
+      "packets": [
+        "P21",
+        "P23"
+      ],
+      "decision": "波形交互专项"
+    },
+    {
+      "name": "VMAF",
+      "url": "https://github.com/Netflix/vmaf",
+      "classification": "C",
+      "packets": [
+        "P34",
+        "X06"
+      ],
+      "decision": "参考型技术QC，非语义"
+    },
+    {
+      "name": "MediaConch",
+      "url": "https://mediaarea.net/MediaConch",
+      "classification": "C",
+      "packets": [
+        "P34",
+        "P25"
+      ],
+      "decision": "格式/技术QC，与原ffprobe互补"
+    }
+  ],
+  "new_high_value_sources": [
+    {
+      "name": "screenwriting-skills",
+      "url": "https://github.com/jtydhr88/screenwriting-skills",
+      "entry": "plugins/screenwriting/skills/sw-workflow/SKILL.md",
+      "decision": "选择性复用创作工作流、故事圣经和季弧等；不作为全局施工技能安装；核准许可证",
+      "decision_id": "D08",
+      "actual_live_version": "UNVERIFIED"
+    },
+    {
+      "name": "ComfyUI native SeedVR2",
+      "url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_seedvr2_3b_int8_upscale_video.json",
+      "entry": "官方3B INT8视频超分模板；匹配当前ComfyUI原生节点",
+      "decision": "视频时序增强第一候选；实际Win/16GB有优势才使用；不盲升/替换",
+      "decision_id": "D10",
+      "actual_live_version": "UNVERIFIED"
+    },
+    {
+      "name": "pgvector",
+      "url": "https://github.com/pgvector/pgvector",
+      "entry": "PostgreSQL向量扩展，已有PG条件选用",
+      "decision": "有明确收益才替换独立FAISS索引路线，不双权威",
+      "decision_id": "D09",
+      "actual_live_version": "UNVERIFIED"
+    },
+    {
+      "name": "ComfyUI-qwenmultiangle",
+      "url": "https://github.com/jtydhr88/ComfyUI-qwenmultiangle",
+      "entry": "Three.js相机角度节点输出提示词",
+      "decision": "仅参考按需复用；不等于真实3D相机控制",
+      "decision_id": "D07",
+      "actual_live_version": "UNVERIFIED"
+    }
+  ],
+  "locked_mature_bom_ref": "最终开源代码锁定清单.json"
+}

@@ -1,0 +1,103 @@
+name: NARRALUME Anti-Reinvent & Full CI Gates
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+jobs:
+  physical-gates:
+    name: 1. Physical Anti-Reinvent & 584-Feature Spec Gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Pull locked high-star upstream repos
+        run: bash scripts/setup_vendor_repos.sh
+
+      - name: Run Physical Anti-Reinvent & 85-Source Spec Gate
+        run: python3 gates/anti_reinvent_gate.py --mode full
+
+  backend-tests:
+    name: 2. Controller & Worker Contract Tests
+    needs: physical-gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Test Controller (if tests present)
+        run: |
+          if [ -d "services/controller/tests" ]; then
+            cd services/controller
+            uv sync --extra dev
+            uv run pytest -q
+          else
+            echo "Seed stage: controller tests will activate once Remote Agent scaffolds services/controller/tests"
+          fi
+
+      - name: Test Worker (if tests present)
+        run: |
+          if [ -d "services/worker/tests" ]; then
+            cd services/worker
+            uv sync --extra dev
+            uv run pytest -q
+          else
+            echo "Seed stage: worker tests will activate once Remote Agent scaffolds services/worker/tests"
+          fi
+
+  frontend-and-commercial-ui-gate:
+    name: 3. Frontend Build & Commercial UI Zero-Tech-Param Gate
+    needs: physical-gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Pull locked upstream OpenReel core
+        run: bash scripts/setup_vendor_repos.sh
+
+      - name: Build Frontend & Run Playwright Commercial UI Gate (when src exists)
+        run: |
+          if [ -f "apps/web/src/main.tsx" ]; then
+            pnpm install
+            pnpm --filter @narralume/web typecheck
+            pnpm --filter @narralume/web build
+            npx playwright install chromium
+            pnpm --filter @narralume/web preview &
+            SERVER_PID=$!
+            sleep 3
+            pnpm --filter @narralume/web test:e2e
+            kill $SERVER_PID || true
+          else
+            echo "Seed stage: apps/web/src/main.tsx pending Remote Agent Stage-1 full build"
+          fi
+
+      - name: Upload 6-Screen Commercial Visual Audit Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: commercial-ui-visual-audit
+          path: test-results/visual-audit/
+          if-no-files-found: ignore

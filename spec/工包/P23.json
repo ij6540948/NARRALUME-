@@ -1,0 +1,1838 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P23",
+    "stage": "S4",
+    "name": "配乐、环境音和音频后期",
+    "depends_on": [
+      "P21",
+      "P22"
+    ],
+    "paths": [
+      "services/worker/capabilities/audio/",
+      "apps/web/src/audio/mixer/",
+      "packages/audio/"
+    ],
+    "primary_sources": [
+      "ACE",
+      "MM",
+      "SEP",
+      "DENOISE",
+      "FF",
+      "AUDIO_SEP"
+    ],
+    "objective": "配乐、动作音、背景声、人声音乐分离、降噪、节拍、混音/音量包络、ducking。",
+    "gate": "真实多轨输出、loudness/peak、可回退、声画同长度",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P23",
+    "status": "pending",
+    "features": [
+      "A12-07",
+      "A12-08",
+      "A12-09",
+      "A12-10",
+      "A12-11",
+      "A12-14",
+      "A12-15",
+      "A12-16",
+      "A12-17",
+      "A12-18",
+      "A12-21",
+      "A25-12",
+      "A25-13",
+      "A25-14",
+      "A25-15"
+    ],
+    "reuse_first": [
+      "AUDIO_SEP",
+      "SEP"
+    ],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P21",
+    "P22"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A12-07",
+      "module": "A12",
+      "name": "视频环境音",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "MM",
+        "MOSS",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "MMAudio demo.py视频/文本条件，必要短段拼接；听测同步和效果",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "视频条件生成含预期风/街道等音",
+      "test_id": "test_a12_07",
+      "test_command": "python tools/run_gate.py P23 --feature A12-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-08",
+      "module": "A12",
+      "name": "视频动作音效",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "MM",
+        "MOSS",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "MMAudio demo.py视频/文本条件，必要短段拼接；听测同步和效果",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "关键动作音效与时刻对齐",
+      "test_id": "test_a12_08",
+      "test_command": "python tools/run_gate.py P23 --feature A12-08",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-09",
+      "module": "A12",
+      "name": "文字生成音效",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "MM",
+        "MOSS",
+        "FF"
+      ],
+      "reference_candidates": [
+        "MOSS",
+        "CR"
+      ],
+      "implementation": "MMAudio demo.py视频/文本条件，必要短段拼接；听测同步和效果",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "生成指定类型音效并可预览",
+      "test_id": "test_a12_09",
+      "test_command": "python tools/run_gate.py P23 --feature A12-09",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-10",
+      "module": "A12",
+      "name": "背景音乐",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "ACE",
+        "FF",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "ACE",
+        "WG",
+        "CR"
+      ],
+      "implementation": "ACE-Step /release_task /query_result /v1/audio；实际音乐文件与节拍时间轴",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "本地模型生成规定时长，用户试听",
+      "test_id": "test_a12_10",
+      "test_command": "python tools/run_gate.py P23 --feature A12-10",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-11",
+      "module": "A12",
+      "name": "音乐与镜头同步",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "ACE",
+        "FF",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "ACE-Step /release_task /query_result /v1/audio；实际音乐文件与节拍时间轴",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "节拍标记和切点可编辑、可复查",
+      "test_id": "test_a12_11",
+      "test_command": "python tools/run_gate.py P23 --feature A12-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-14",
+      "module": "A12",
+      "name": "波形编辑",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "CORE",
+        "FF",
+        "PYAV"
+      ],
+      "reference_candidates": [
+        "VL",
+        "IV"
+      ],
+      "implementation": "波形缓存、音轨编辑和FFmpeg混音；无破坏性，采样和增益一致",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "波形对齐音频播放头及区间",
+      "test_id": "test_a12_14",
+      "test_command": "python tools/run_gate.py P23 --feature A12-14",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-15",
+      "module": "A12",
+      "name": "音频裁剪拼接",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "CORE",
+        "FF",
+        "PYAV"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "波形缓存、音轨编辑和FFmpeg混音；无破坏性，采样和增益一致",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "采样率自动统一，边界无异常爆音",
+      "test_id": "test_a12_15",
+      "test_command": "python tools/run_gate.py P23 --feature A12-15",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-16",
+      "module": "A12",
+      "name": "音量淡入淡出",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "CORE",
+        "FF",
+        "PYAV"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "波形缓存、音轨编辑和FFmpeg混音；无破坏性，采样和增益一致",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "目标增益和淡化包络导出有效",
+      "test_id": "test_a12_16",
+      "test_command": "python tools/run_gate.py P23 --feature A12-16",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-17",
+      "module": "A12",
+      "name": "人声音乐分离",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "SEP",
+        "FF",
+        "AUDIO_SEP"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "Demucs stem分离独立文件；按视频声长对齐",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "输出多 stem 并可独立试听",
+      "test_id": "test_a12_17",
+      "test_command": "python tools/run_gate.py P23 --feature A12-17",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-18",
+      "module": "A12",
+      "name": "降噪",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "DENOISE",
+        "FF"
+      ],
+      "reference_candidates": [
+        "CR",
+        "WG"
+      ],
+      "implementation": "DeepFilterNet实际Windows支持；FFmpeg降噪明确作为不同等级fallback",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "同一音源处理前后信噪及音质对比",
+      "test_id": "test_a12_18",
+      "test_command": "python tools/run_gate.py P23 --feature A12-18",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A12-21",
+      "module": "A12",
+      "name": "多轨混音",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P23",
+      "primary_sources": [
+        "CORE",
+        "FF",
+        "PYAV"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "波形缓存、音轨编辑和FFmpeg混音；无破坏性，采样和增益一致",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "三个独立音轨合成，峰值无削波",
+      "test_id": "test_a12_21",
+      "test_command": "python tools/run_gate.py P23 --feature A12-21",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A25-12",
+      "module": "A25",
+      "name": "LUFS及真峰值标准化",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P23",
+      "primary_sources": [
+        "FF"
+      ],
+      "reference_candidates": [],
+      "implementation": "配乐、动作音、背景声、人声音乐分离、降噪、节拍、混音/音量包络、ducking。；具体落实本功能的验收断言",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "预设-14 LUFS/-1 dBTP或用户可调，结果≤目标±1 LUFS、峰值不超预设",
+      "test_id": "test_a25_12",
+      "test_command": "python tools/run_gate.py P23 --feature A25-12",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A25-13",
+      "module": "A25",
+      "name": "对白ducking和音量包络",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P23",
+      "primary_sources": [
+        "FF",
+        "CORE"
+      ],
+      "reference_candidates": [],
+      "implementation": "配乐、动作音、背景声、人声音乐分离、降噪、节拍、混音/音量包络、ducking。；具体落实本功能的验收断言",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "对白时音乐按包络衰减，字幕位置不变，导出无削波",
+      "test_id": "test_a25_13",
+      "test_command": "python tools/run_gate.py P23 --feature A25-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A25-14",
+      "module": "A25",
+      "name": "EQ/压缩/声道与采样率",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P23",
+      "primary_sources": [
+        "FF"
+      ],
+      "reference_candidates": [],
+      "implementation": "配乐、动作音、背景声、人声音乐分离、降噪、节拍、混音/音量包络、ducking。；具体落实本功能的验收断言",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "常用滤镜预设真实生效，48kHz stereo导出与音轨预览一致",
+      "test_id": "test_a25_14",
+      "test_command": "python tools/run_gate.py P23 --feature A25-14",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    },
+    {
+      "id": "A25-15",
+      "module": "A25",
+      "name": "音频同步/漂移校正",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P23",
+      "primary_sources": [
+        "FF",
+        "PYAV"
+      ],
+      "reference_candidates": [],
+      "implementation": "配乐、动作音、背景声、人声音乐分离、降噪、节拍、混音/音量包络、ducking。；具体落实本功能的验收断言",
+      "paths": [
+        "services/worker/capabilities/audio/",
+        "apps/web/src/audio/mixer/",
+        "packages/audio/"
+      ],
+      "acceptance": "60秒多轨声画起止误差≤1输出帧，5分钟漂移不超过1帧",
+      "test_id": "test_a25_15",
+      "test_command": "python tools/run_gate.py P23 --feature A25-15",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": []
+    }
+  ],
+  "contracts": [],
+  "sources": [
+    {
+      "id": "ACE",
+      "name": "ACE-Step 1.5",
+      "url": "https://github.com/ACE-Music/ACE-Step-1.5",
+      "detail_url": "https://github.com/ACE-Music/ACE-Step-1.5/blob/main/acestep/api_server.py",
+      "entry": "acestep/inference.py、acestep/api_server.py；POST /release_task、/query_result，GET /v1/audio、/health",
+      "evidence": "真实自带本地音乐推理与HTTP API；适配音乐任务",
+      "caveat": "API in-memory queue，需外部作业持久化；与视频引擎分进程",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "AUDIO_SEP",
+      "name": "Python Audio Separator (BS-RoFormer/MDX/Demucs)",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "url": "https://github.com/nomadkaraoke/python-audio-separator",
+      "detail_url": "https://github.com/nomadkaraoke/python-audio-separator",
+      "entry": "统一 Python API/CLI 音频分离工具，支持 BS-RoFormer、Mel-Band RoFormer、MDX-Net 与 Demucs v4（~1.58k★，MIT，2026 活跃）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "与 adefossez/demucs 协同，优先用 RoFormer 模型获得更干净人声/伴奏分离",
+      "extraction_rule": "升级替代已归档的 facebookresearch/demucs"
+    },
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "DENOISE",
+      "name": "DeepFilterNet",
+      "url": "https://github.com/Rikorose/DeepFilterNet",
+      "detail_url": "",
+      "entry": "Windows兼容CLI/Python运行路径由本地验证；48k语音增强",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "Rikorose/DeepFilterNet (~5.3k★ 2026 活跃)；若 Windows 遇 Rust/maturin 编译问题，以 ONNX 导出推理或 xiph/rnnoise 兜底，不破坏主环境",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "MM",
+      "name": "MMAudio",
+      "url": "https://github.com/hkchengrex/MMAudio",
+      "detail_url": "https://github.com/hkchengrex/MMAudio/blob/main/demo.py",
+      "entry": "demo.py --duration --video --prompt；mmaudio.eval_utils.generate",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "视频条件动作/环境音；模型默认8秒，长片按段处理",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "MOSS",
+      "name": "MOSS-TTS",
+      "url": "https://github.com/OpenMOSS/MOSS-TTS",
+      "detail_url": "https://github.com/OpenMOSS/MOSS-TTS-Nano",
+      "entry": "OpenMOSS/MOSS-TTS (~4.5k★) 与 MOSS-TTS-Nano (~4.8k★)；长语音/多说话人/环境音/立体声停顿控制",
+      "evidence": "2026-12 实证核查：OpenMOSS 官方主仓活跃维护（修正原清单错误仓库路径）",
+      "caveat": "Windows是否需要独立环境、GPU需求、音色与停顿需基准",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "PYAV",
+      "name": "PyAV",
+      "url": "https://github.com/PyAV-Org/PyAV",
+      "detail_url": "",
+      "entry": "av.open / frame pts / audio resample；FFmpeg bindings",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "时间戳严格按 time_base，Windows轮子待检",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "SEP",
+      "name": "Demucs (原作者活跃维护版 adefossez/demucs)",
+      "url": "https://github.com/adefossez/demucs",
+      "detail_url": "https://github.com/adefossez/demucs",
+      "entry": "demucs.separate CLI/API；多轨人声/伴奏/鼓点/贝斯分离（~3.7k★，MIT，活跃维护；搭配 AUDIO_SEP 支持 BS-RoFormer）",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "已彻底淘汰 2025-01-01 归档只读的 facebookresearch/demucs",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A12-07",
+      "name": "视频环境音",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "视频条件生成含预期风/街道等音",
+      "original_test": "test_a12_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-08",
+      "name": "视频动作音效",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "关键动作音效与时刻对齐",
+      "original_test": "test_a12_08",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-09",
+      "name": "文字生成音效",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "生成指定类型音效并可预览",
+      "original_test": "test_a12_09",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-10",
+      "name": "背景音乐",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "本地模型生成规定时长，用户试听",
+      "original_test": "test_a12_10",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-11",
+      "name": "音乐与镜头同步",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "节拍标记和切点可编辑、可复查",
+      "original_test": "test_a12_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-14",
+      "name": "波形编辑",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "波形对齐音频播放头及区间",
+      "original_test": "test_a12_14",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-15",
+      "name": "音频裁剪拼接",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "采样率自动统一，边界无异常爆音",
+      "original_test": "test_a12_15",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-16",
+      "name": "音量淡入淡出",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "目标增益和淡化包络导出有效",
+      "original_test": "test_a12_16",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-17",
+      "name": "人声音乐分离",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "输出多 stem 并可独立试听",
+      "original_test": "test_a12_17",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-18",
+      "name": "降噪",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "同一音源处理前后信噪及音质对比",
+      "original_test": "test_a12_18",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A12-21",
+      "name": "多轨混音",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "三个独立音轨合成，峰值无削波",
+      "original_test": "test_a12_21",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A25-12",
+      "name": "LUFS及真峰值标准化",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "预设-14 LUFS/-1 dBTP或用户可调，结果≤目标±1 LUFS、峰值不超预设",
+      "original_test": "test_a25_12",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A25-13",
+      "name": "对白ducking和音量包络",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "对白时音乐按包络衰减，字幕位置不变，导出无削波",
+      "original_test": "test_a25_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A25-14",
+      "name": "EQ/压缩/声道与采样率",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "常用滤镜预设真实生效，48kHz stereo导出与音轨预览一致",
+      "original_test": "test_a25_14",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A25-15",
+      "name": "音频同步/漂移校正",
+      "scope": "required",
+      "original_packet": "P23",
+      "original_status": "pending",
+      "overlay_packets": "X04;X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "60秒多轨声画起止误差≤1输出帧，5分钟漂移不超过1帧",
+      "original_test": "test_a25_15",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A12-07",
+    "A12-08",
+    "A12-09",
+    "A12-10",
+    "A12-11",
+    "A12-14",
+    "A12-15",
+    "A12-16",
+    "A12-17",
+    "A12-18",
+    "A12-21",
+    "A25-12",
+    "A25-13",
+    "A25-14",
+    "A25-15"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D11: Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
+    "complete_decisions": [
+      {
+        "id": "D11",
+        "packets": [
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P34"
+        ],
+        "primary": "Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
+        "conditional": "DeepFilterNet Windows 若遇 Rust 编译问题用 ONNX/RNNoise 兜底（已彻底淘汰已归档 facebookresearch/demucs）",
+        "action": "轻量音频/ASR/ACE-Step(<4GB)/TTS/分离降噪全在 RTX 3050 8GB 与辅助机并发跑，不抢主力视频生成显存",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原多语言、对白、口型、音乐、环境及混音",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+          "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+          "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+          "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先复用完整导演Skill、粗剪、角色/连续镜头、编辑动作与质量方法；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "VL",
+        "name": "Velorn",
+        "original_record": {
+          "id": "VL",
+          "name": "Velorn",
+          "url": "https://github.com/VelornLabs/velorn",
+          "detail_url": "",
+          "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+          "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+          "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先比较实际timeline组件/commands/preview，核耦合与可拆分；React Flow不是NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "条件编辑命令/业务组件备选，非整套安装，不依赖React Flow推定可移植"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CR",
+        "name": "ComfyReel",
+        "original_record": {
+          "id": "CR",
+          "name": "ComfyReel",
+          "url": "https://github.com/jtydhr88/ComfyReel",
+          "detail_url": "https://comfyreel.org/",
+          "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+          "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+          "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "D/C",
+        "decision": "优先画布/mask/3D/生成专用编辑，完整NLE未证实；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业画布/3D预演/生成控制首选提取，非全功能NLE"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg / ffprobe",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+          "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+          "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+          "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MOSS",
+        "name": "MOSS-TTS",
+        "original_record": {
+          "id": "MOSS",
+          "name": "MOSS-TTS",
+          "url": "https://github.com/nanowindlab/MOSS-TTS",
+          "detail_url": "",
+          "entry": "MossTTSLocal 4B v1.5；SGLang-Omni /v1/audio/speech；长语音/多说话人/环境音",
+          "evidence": "2026-06 v1.5 48kHz立体声及显式停顿；文字音效候选",
+          "caveat": "Windows是否需要独立环境、GPU需求、音色与停顿需基准",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "独有多语/音色能力与TTS对照，不默认全装；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "ACE",
+        "name": "ACE-Step 1.5",
+        "original_record": {
+          "id": "ACE",
+          "name": "ACE-Step 1.5",
+          "url": "https://github.com/ACE-Music/ACE-Step-1.5",
+          "detail_url": "https://github.com/ACE-Music/ACE-Step-1.5/blob/main/acestep/api_server.py",
+          "entry": "acestep/inference.py、acestep/api_server.py；POST /release_task、/query_result，GET /v1/audio、/health",
+          "evidence": "真实自带本地音乐推理与HTTP API；适配音乐任务",
+          "caveat": "API in-memory queue，需外部作业持久化；与视频引擎分进程",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "原配乐候选，按质量/资源合格；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "MM",
+        "name": "MMAudio",
+        "original_record": {
+          "id": "MM",
+          "name": "MMAudio",
+          "url": "https://github.com/hkchengrex/MMAudio",
+          "detail_url": "https://github.com/hkchengrex/MMAudio/blob/main/demo.py",
+          "entry": "demo.py --duration --video --prompt；mmaudio.eval_utils.generate",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "视频条件动作/环境音；模型默认8秒，长片按段处理",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "音画同步音效独立于配乐/TTS，按任务质量；§5/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "SEP",
+        "name": "Demucs",
+        "original_record": {
+          "id": "SEP",
+          "name": "Demucs",
+          "url": "https://github.com/facebookresearch/demucs",
+          "detail_url": "",
+          "entry": "python -m demucs --two-stems=vocals；分轨CLI",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "仓库维护状态及更先进分离模型需比较；隔离依赖",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "音轨分离，非降噪/ASR替代；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "DENOISE",
+        "name": "DeepFilterNet",
+        "original_record": {
+          "id": "DENOISE",
+          "name": "DeepFilterNet",
+          "url": "https://github.com/Rikorose/DeepFilterNet",
+          "detail_url": "",
+          "entry": "Windows兼容CLI/Python运行路径由本地验证；48k语音增强",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "Linux PipeWire demo不用于Windows；fallback FFmpeg afftdn/arnndn按探测",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "降噪保持，避免破坏对白及音质；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "PYAV",
+        "name": "PyAV",
+        "original_record": {
+          "id": "PYAV",
+          "name": "PyAV",
+          "url": "https://github.com/PyAV-Org/PyAV",
+          "detail_url": "",
+          "entry": "av.open / frame pts / audio resample；FFmpeg bindings",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "时间戳严格按 time_base，Windows轮子待检",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "时间戳/PTS/媒体解码，不重新造编解码；§2/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "doc": "https://github.com/hollisorg/iv-studio/releases",
+          "decision": "原候选保留",
+          "entry": "skill和本地MCP/时间线接口、连续镜头、角色及局部编辑能力；1.2.8发布说明有H3人物替换",
+          "qualification": "验证真实MCP调用/适配、Windows/具体模型资格、角色与锁定；不复制界面、不双项目库",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "完整导演与编辑工作流，真实连续性/粗剪，不仅MCP；§2/5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "FF",
+        "name": "FFmpeg",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "doc": "https://ffmpeg.org/documentation.html",
+          "decision": "原核心",
+          "entry": "媒体标准化、客观探测及渲染",
+          "qualification": "输入异常、可解码成片、同步/时码/质量",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "F/K",
+        "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      }
+    ],
+    "model_matrix": [
+      {
+        "id": "MUSIC",
+        "capability": "音乐",
+        "sources": [
+          "ACE"
+        ],
+        "candidate": "ACE-Step 1.5 (~14.4k★, Apache-2.0)，实测 <4GB VRAM，3050 8GB 秒出商业级配乐",
+        "evidence_url": "https://github.com/ACE-Music/ACE-Step-1.5",
+        "selection_gate": "独立API队列；模型内存实测",
+        "inputs": "配乐、歌词/无歌词、节拍",
+        "devices": "RTX 3050 8GB / 辅助机",
+        "packet": "P23",
+        "status": "not_benchmarked"
+      },
+      {
+        "id": "FOLEY",
+        "capability": "动作及环境声",
+        "sources": [
+          "MM"
+        ],
+        "candidate": "MMAudio large_44k_v2 (~2.4k★)，8 秒短段视频同步音效（6–10GB，优先辅助机量化/CPU 或 5060 Ti 机动）",
+        "evidence_url": "https://github.com/hkchengrex/MMAudio",
+        "selection_gate": "真实视频条件量化/FP16，8秒短段对照",
+        "inputs": "事件同步，环境",
+        "devices": "RTX 3050 8GB(量化) / 5060 Ti(机动)",
+        "packet": "P23",
+        "status": "not_benchmarked"
+      },
+      {
+        "id": "SEP-DN",
+        "capability": "分离与降噪",
+        "sources": [
+          "SEP",
+          "AUDIO_SEP",
+          "DENOISE",
+          "FF"
+        ],
+        "candidate": "adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★)",
+        "evidence_url": "https://github.com/adefossez/demucs",
+        "selection_gate": "独立环境，分段/CPU fallback；保留源轨",
+        "inputs": "多stem/噪声/48k声道",
+        "devices": "RTX 3050 8GB / CPU",
+        "packet": "P23",
+        "status": "not_benchmarked"
+      }
+    ],
+    "original_trace_record": {
+      "packet": "P23",
+      "name": "配乐、环境音和音频后期",
+      "depends_on": [
+        "P21",
+        "P22"
+      ],
+      "original_feature_ids": [
+        "A12-07",
+        "A12-08",
+        "A12-09",
+        "A12-10",
+        "A12-11",
+        "A12-14",
+        "A12-15",
+        "A12-16",
+        "A12-17",
+        "A12-18",
+        "A12-21",
+        "A25-12",
+        "A25-13",
+        "A25-14",
+        "A25-15"
+      ],
+      "original_contracts": [],
+      "original_feature_plan_records": [
+        {
+          "id": "A12-07",
+          "scope": "required",
+          "acceptance": "视频条件生成含预期风/街道等音",
+          "test_id": "test_a12_07"
+        },
+        {
+          "id": "A12-08",
+          "scope": "required",
+          "acceptance": "关键动作音效与时刻对齐",
+          "test_id": "test_a12_08"
+        },
+        {
+          "id": "A12-09",
+          "scope": "required",
+          "acceptance": "生成指定类型音效并可预览",
+          "test_id": "test_a12_09"
+        },
+        {
+          "id": "A12-10",
+          "scope": "required",
+          "acceptance": "本地模型生成规定时长，用户试听",
+          "test_id": "test_a12_10"
+        },
+        {
+          "id": "A12-11",
+          "scope": "required",
+          "acceptance": "节拍标记和切点可编辑、可复查",
+          "test_id": "test_a12_11"
+        },
+        {
+          "id": "A12-14",
+          "scope": "required",
+          "acceptance": "波形对齐音频播放头及区间",
+          "test_id": "test_a12_14"
+        },
+        {
+          "id": "A12-15",
+          "scope": "required",
+          "acceptance": "采样率自动统一，边界无异常爆音",
+          "test_id": "test_a12_15"
+        },
+        {
+          "id": "A12-16",
+          "scope": "required",
+          "acceptance": "目标增益和淡化包络导出有效",
+          "test_id": "test_a12_16"
+        },
+        {
+          "id": "A12-17",
+          "scope": "required",
+          "acceptance": "输出多 stem 并可独立试听",
+          "test_id": "test_a12_17"
+        },
+        {
+          "id": "A12-18",
+          "scope": "required",
+          "acceptance": "同一音源处理前后信噪及音质对比",
+          "test_id": "test_a12_18"
+        },
+        {
+          "id": "A12-21",
+          "scope": "required",
+          "acceptance": "三个独立音轨合成，峰值无削波",
+          "test_id": "test_a12_21"
+        },
+        {
+          "id": "A25-12",
+          "scope": "required",
+          "acceptance": "预设-14 LUFS/-1 dBTP或用户可调，结果≤目标±1 LUFS、峰值不超预设",
+          "test_id": "test_a25_12"
+        },
+        {
+          "id": "A25-13",
+          "scope": "required",
+          "acceptance": "对白时音乐按包络衰减，字幕位置不变，导出无削波",
+          "test_id": "test_a25_13"
+        },
+        {
+          "id": "A25-14",
+          "scope": "required",
+          "acceptance": "常用滤镜预设真实生效，48kHz stereo导出与音轨预览一致",
+          "test_id": "test_a25_14"
+        },
+        {
+          "id": "A25-15",
+          "scope": "required",
+          "acceptance": "60秒多轨声画起止误差≤1输出帧，5分钟漂移不超过1帧",
+          "test_id": "test_a25_15"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "ACE",
+        "MM",
+        "SEP",
+        "DENOISE",
+        "FF",
+        "AUDIO_SEP"
+      ],
+      "feature_primary_sources": [
+        "ACE",
+        "CORE",
+        "DENOISE",
+        "FF",
+        "MM",
+        "MOSS",
+        "PYAV",
+        "SEP"
+      ],
+      "reuse_first": [
+        "AUDIO_SEP",
+        "SEP"
+      ],
+      "original_reference_candidates": [
+        "ACE",
+        "CR",
+        "IV",
+        "MOSS",
+        "VL",
+        "WG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [
+        "MUSIC",
+        "FOLEY",
+        "SEP-DN"
+      ],
+      "technical_sections": "5,8",
+      "decision": "D11: Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "5.3",
+        "title": "专业虚拟演员与表演控制",
+        "decisions": [
+          "D05",
+          "D06",
+          "D11"
+        ],
+        "disposition": "一致性、姿态、表演、授权声音；不默认训练",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P32",
+          "P34",
+          "X01",
+          "X05"
+        ]
+      },
+      {
+        "section": "7.1",
+        "title": "专业调色、合成及视觉特效",
+        "decisions": [
+          "D04",
+          "D10",
+          "D11"
+        ],
+        "disposition": "MLT/OCIO与成熟特效组合",
+        "packets": [
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P28",
+          "P33",
+          "P34",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "7.2",
+        "title": "专业声音制作",
+        "decisions": [
+          "D11"
+        ],
+        "disposition": "声音分离、混音、对白和声音质量",
+        "packets": [
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P34"
+        ]
+      },
+      {
+        "section": "7.3",
+        "title": "专业剪辑与AI辅助剪辑",
+        "decisions": [
+          "D04",
+          "D05",
+          "D11"
+        ],
+        "disposition": "专业多轨编辑和ASR对齐",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P33",
+          "P34",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "7.4",
+        "title": "多语言影视本地化",
+        "decisions": [
+          "D08",
+          "D11",
+          "D12"
+        ],
+        "disposition": "语言文化、配音、字幕和镜头本地化",
+        "packets": [
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.1",
+        "title": "专业质量控制",
+        "decisions": [
+          "D10",
+          "D11",
+          "D15"
+        ],
+        "disposition": "客观媒体与真实语义目标质量",
+        "packets": [
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P30",
+          "P31",
+          "P34",
+          "X06",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A12-07",
+        "name": "视频环境音",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "视频条件生成含预期风/街道等音",
+        "original_test": "test_a12_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-08",
+        "name": "视频动作音效",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "关键动作音效与时刻对齐",
+        "original_test": "test_a12_08",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-09",
+        "name": "文字生成音效",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "生成指定类型音效并可预览",
+        "original_test": "test_a12_09",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-10",
+        "name": "背景音乐",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "本地模型生成规定时长，用户试听",
+        "original_test": "test_a12_10",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-11",
+        "name": "音乐与镜头同步",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "节拍标记和切点可编辑、可复查",
+        "original_test": "test_a12_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-14",
+        "name": "波形编辑",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "波形对齐音频播放头及区间",
+        "original_test": "test_a12_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-15",
+        "name": "音频裁剪拼接",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "采样率自动统一，边界无异常爆音",
+        "original_test": "test_a12_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-16",
+        "name": "音量淡入淡出",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "目标增益和淡化包络导出有效",
+        "original_test": "test_a12_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-17",
+        "name": "人声音乐分离",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "输出多 stem 并可独立试听",
+        "original_test": "test_a12_17",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-18",
+        "name": "降噪",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "同一音源处理前后信噪及音质对比",
+        "original_test": "test_a12_18",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A12-21",
+        "name": "多轨混音",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "三个独立音轨合成，峰值无削波",
+        "original_test": "test_a12_21",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A25-12",
+        "name": "LUFS及真峰值标准化",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "预设-14 LUFS/-1 dBTP或用户可调，结果≤目标±1 LUFS、峰值不超预设",
+        "original_test": "test_a25_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A25-13",
+        "name": "对白ducking和音量包络",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "对白时音乐按包络衰减，字幕位置不变，导出无削波",
+        "original_test": "test_a25_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A25-14",
+        "name": "EQ/压缩/声道与采样率",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "常用滤镜预设真实生效，48kHz stereo导出与音轨预览一致",
+        "original_test": "test_a25_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A25-15",
+        "name": "音频同步/漂移校正",
+        "scope": "required",
+        "original_packet": "P23",
+        "original_status": "pending",
+        "overlay_packets": "X04;X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "60秒多轨声画起止误差≤1输出帧，5分钟漂移不超过1帧",
+        "original_test": "test_a25_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [],
+    "packets": [
+      {
+        "id": "P23",
+        "name": "配乐、环境音和音频后期",
+        "overlay_packets": "X04;X06",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

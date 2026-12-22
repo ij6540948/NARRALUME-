@@ -1,0 +1,8 @@
+﻿platform,default_path,source_capability,metrics,limits,official_document,actual_session
+YouTube/Shorts,官方Data API（用户授权/免费额度可选）或手动链接/表格,videos.list id; search.list; chart only music/movies/gaming,views/likes/comments when returned; Shorts starts/replays after 2025-03-31,查询地区不是受众; no global comprehensive Shorts ranking,https://developers.google.com/youtube/data/revision_history,NOT_RUN
+TikTok,Creative Center public/authorized dashboard; manual links & receipts,Top Ads/Trends; Research API not eligible for commercial users,ad metrics/relative frame performance when shown; organic separate,Top Ads curated ads; no whole platform claim,https://ads.tiktok.com/resources/help/article/how-to-use-the-top-ads-dashboard?lang=en-0;https://developers.tiktok.com/docs/en/research-api-faq/,NOT_RUN
+抖音,官方用户授权/申请权限或用户导入,video.data / data.external.item,授权账号的公开视频数据,不能作为全网自动采集接口,https://open.douyin.com/platform/resource/docs/openapi/video-management/douyin/search-video/video-data/,NOT_RUN
+Instagram/Reels,人工导入；有账号授权及正式权限才开connector,待资格核验，不承诺通用全网查询,按实际导入/授权返回字段,账号内指标不等于全网；未知保持null,https://developers.facebook.com/docs/instagram-platform/,NOT_RUN
+B站,合法用户导入；官方资格未验证,未验证正式接口,用户提交可核对指标,不默认自动采集,https://open.bilibili.com/,NOT_RUN
+小红书,合法用户导入；官方资格未验证,未验证正式接口,用户提交可核对指标,不默认全网采集,https://open.xiaohongshu.com/,NOT_RUN
+快手,合法用户导入；官方资格未验证,未验证正式接口,用户提交可核对指标,不默认全网采集,https://open.kuaishou.com/,NOT_RUN

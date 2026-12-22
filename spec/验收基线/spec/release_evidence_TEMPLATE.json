@@ -1,0 +1,1935 @@
+{
+  "schema_version": "3.0",
+  "status": "BLOCKED",
+  "commit": "",
+  "environment": "",
+  "reviewer": "",
+  "reviewed_at": "",
+  "hardware_unverified": [
+    "fill actual unavailable devices"
+  ],
+  "required_provider_unverified": [
+    "fill actual unavailable modes"
+  ],
+  "human_or_operator_review": false,
+  "features": [
+    {
+      "id": "X00-01",
+      "test_id": "test_x00_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X00-02",
+      "test_id": "test_x00_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X00-03",
+      "test_id": "test_x00_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X00-04",
+      "test_id": "test_x00_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X00-05",
+      "test_id": "test_x00_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-01",
+      "test_id": "test_x01_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-02",
+      "test_id": "test_x01_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-03",
+      "test_id": "test_x01_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-04",
+      "test_id": "test_x01_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-05",
+      "test_id": "test_x01_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-06",
+      "test_id": "test_x01_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-07",
+      "test_id": "test_x01_07",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X01-08",
+      "test_id": "test_x01_08",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-01",
+      "test_id": "test_x02_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-02",
+      "test_id": "test_x02_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-03",
+      "test_id": "test_x02_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-04",
+      "test_id": "test_x02_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-05",
+      "test_id": "test_x02_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-06",
+      "test_id": "test_x02_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-07",
+      "test_id": "test_x02_07",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-08",
+      "test_id": "test_x02_08",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X02-09",
+      "test_id": "test_x02_09",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-01",
+      "test_id": "test_x03_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-02",
+      "test_id": "test_x03_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-03",
+      "test_id": "test_x03_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-04",
+      "test_id": "test_x03_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-05",
+      "test_id": "test_x03_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-06",
+      "test_id": "test_x03_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-07",
+      "test_id": "test_x03_07",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X03-08",
+      "test_id": "test_x03_08",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-01",
+      "test_id": "test_x04_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-02",
+      "test_id": "test_x04_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-03",
+      "test_id": "test_x04_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-04",
+      "test_id": "test_x04_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-05",
+      "test_id": "test_x04_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-06",
+      "test_id": "test_x04_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-07",
+      "test_id": "test_x04_07",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-08",
+      "test_id": "test_x04_08",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X04-09",
+      "test_id": "test_x04_09",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X05-01",
+      "test_id": "test_x05_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X05-02",
+      "test_id": "test_x05_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X05-03",
+      "test_id": "test_x05_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X05-04",
+      "test_id": "test_x05_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X05-05",
+      "test_id": "test_x05_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X05-06",
+      "test_id": "test_x05_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X05-07",
+      "test_id": "test_x05_07",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-01",
+      "test_id": "test_x06_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-02",
+      "test_id": "test_x06_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-03",
+      "test_id": "test_x06_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-04",
+      "test_id": "test_x06_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-05",
+      "test_id": "test_x06_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-06",
+      "test_id": "test_x06_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-07",
+      "test_id": "test_x06_07",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-08",
+      "test_id": "test_x06_08",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X06-09",
+      "test_id": "test_x06_09",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X07-01",
+      "test_id": "test_x07_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X07-02",
+      "test_id": "test_x07_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X07-03",
+      "test_id": "test_x07_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X07-04",
+      "test_id": "test_x07_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X07-05",
+      "test_id": "test_x07_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X07-06",
+      "test_id": "test_x07_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X07-07",
+      "test_id": "test_x07_07",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X08-01",
+      "test_id": "test_x08_01",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X08-02",
+      "test_id": "test_x08_02",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X08-03",
+      "test_id": "test_x08_03",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X08-04",
+      "test_id": "test_x08_04",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X08-05",
+      "test_id": "test_x08_05",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    },
+    {
+      "id": "X08-06",
+      "test_id": "test_x08_06",
+      "status": "BLOCKED",
+      "command": "",
+      "exit_code": null,
+      "negative_command": "",
+      "negative_exit_code": null,
+      "observed_result": "",
+      "implementation_paths": [],
+      "source_lock": {
+        "path": "",
+        "sha256": ""
+      },
+      "test_log": {
+        "path": "",
+        "sha256": ""
+      },
+      "artifact_or_observed_trace": {
+        "path": "",
+        "sha256": ""
+      },
+      "negative_test_log": {
+        "path": "",
+        "sha256": ""
+      }
+    }
+  ],
+  "benchmark": {
+    "raw_report": {
+      "path": "",
+      "sha256": ""
+    },
+    "quality_report": {
+      "path": "",
+      "sha256": ""
+    },
+    "long_run_log": {
+      "path": "",
+      "sha256": ""
+    },
+    "paired_runs": [
+      {
+        "baseline_accepted_seconds_per_hour": null,
+        "concurrent_accepted_seconds_per_hour": null,
+        "baseline_p95_generation_s": null,
+        "concurrent_p95_generation_s": null,
+        "baseline_first_pass_rate": null,
+        "concurrent_first_pass_rate": null,
+        "aux_evictions": null,
+        "aux_leases_on_main_gpu": null,
+        "baseline_trace": {
+          "path": "",
+          "sha256": ""
+        },
+        "concurrent_trace": {
+          "path": "",
+          "sha256": ""
+        }
+      },
+      {
+        "baseline_accepted_seconds_per_hour": null,
+        "concurrent_accepted_seconds_per_hour": null,
+        "baseline_p95_generation_s": null,
+        "concurrent_p95_generation_s": null,
+        "baseline_first_pass_rate": null,
+        "concurrent_first_pass_rate": null,
+        "aux_evictions": null,
+        "aux_leases_on_main_gpu": null,
+        "baseline_trace": {
+          "path": "",
+          "sha256": ""
+        },
+        "concurrent_trace": {
+          "path": "",
+          "sha256": ""
+        }
+      },
+      {
+        "baseline_accepted_seconds_per_hour": null,
+        "concurrent_accepted_seconds_per_hour": null,
+        "baseline_p95_generation_s": null,
+        "concurrent_p95_generation_s": null,
+        "baseline_first_pass_rate": null,
+        "concurrent_first_pass_rate": null,
+        "aux_evictions": null,
+        "aux_leases_on_main_gpu": null,
+        "baseline_trace": {
+          "path": "",
+          "sha256": ""
+        },
+        "concurrent_trace": {
+          "path": "",
+          "sha256": ""
+        }
+      }
+    ],
+    "no_repeatable_regression": false,
+    "quality_noninferior": false,
+    "end_to_end_noninferior": false,
+    "steady_state_hours": 0
+  },
+  "original_gate_log": {
+    "path": "",
+    "sha256": ""
+  },
+  "reuse_gate_log": {
+    "path": "",
+    "sha256": ""
+  }
+}

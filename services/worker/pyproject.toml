@@ -1,0 +1,27 @@
+[project]
+name = "narralume-worker"
+version = "1.0.0"
+description = "NARRALUME 叙光轻量化算力机 Worker（自动识别 6×16GB RTX 50 系与 RTX 3050 8GB 辅助机并隔离启动引擎）"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "temporalio>=1.11.0",
+  "httpx>=0.28.1",
+  "websockets>=15.0.1",
+  "pydantic>=2.11.0",
+  "psutil>=7.0.0",
+  "nvidia-ml-py>=12.570.86",
+  "huggingface-hub>=0.31.0",
+]
+
+[project.optional-dependencies]
+packaging = [
+  "pyinstaller>=6.13.0",
+  "velopack>=0.0.1053",
+]
+dev = [
+  "pytest>=8.3.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

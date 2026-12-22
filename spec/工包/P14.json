@@ -1,0 +1,890 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P14",
+    "stage": "S3",
+    "name": "图片画布和智能遮罩",
+    "depends_on": [
+      "P13"
+    ],
+    "paths": [
+      "apps/web/src/editor/image/",
+      "services/worker/capabilities/segmentation/"
+    ],
+    "primary_sources": [
+      "CANVAS",
+      "CF",
+      "SEG",
+      "OPENCV"
+    ],
+    "objective": "自由选择、SAM智能遮罩、hover、画笔、mask存储、撤销、资产化。",
+    "gate": "遮罩像素与变换准确；保留原图、透明度、重开",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P14",
+    "status": "pending",
+    "features": [
+      "A05-02",
+      "A05-03",
+      "A05-04",
+      "A05-05",
+      "A05-06"
+    ],
+    "reuse_first": [
+      "CANVAS",
+      "SEG"
+    ],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P13"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A05-02",
+      "module": "A05",
+      "name": "悬停物体识别",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P14",
+      "primary_sources": [
+        "SEG",
+        "CF",
+        "CANVAS"
+      ],
+      "reference_candidates": [
+        "CR",
+        "SEG"
+      ],
+      "implementation": "SAM3.1兼容工作流，输出mask资产，保存像素坐标及跟踪；画布选区映射",
+      "paths": [
+        "apps/web/src/editor/image/",
+        "services/worker/capabilities/segmentation/"
+      ],
+      "acceptance": "悬停时显示候选区域且可关闭",
+      "test_id": "test_a05_02",
+      "test_command": "python tools/run_gate.py P14 --feature A05-02",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "SEG"
+      ]
+    },
+    {
+      "id": "A05-03",
+      "module": "A05",
+      "name": "点击选择物体",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P14",
+      "primary_sources": [
+        "SEG",
+        "CF",
+        "CANVAS"
+      ],
+      "reference_candidates": [
+        "CR",
+        "SEG"
+      ],
+      "implementation": "SAM3.1兼容工作流，输出mask资产，保存像素坐标及跟踪；画布选区映射",
+      "paths": [
+        "apps/web/src/editor/image/",
+        "services/worker/capabilities/segmentation/"
+      ],
+      "acceptance": "点击目标生成可修正遮罩",
+      "test_id": "test_a05_03",
+      "test_command": "python tools/run_gate.py P14 --feature A05-03",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "SEG"
+      ]
+    },
+    {
+      "id": "A05-04",
+      "module": "A05",
+      "name": "矩形区域选择",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P14",
+      "primary_sources": [
+        "CANVAS",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "CR"
+      ],
+      "implementation": "React Konva画布选区/画笔，原图坐标、软mask和undo",
+      "paths": [
+        "apps/web/src/editor/image/",
+        "services/worker/capabilities/segmentation/"
+      ],
+      "acceptance": "拖框得到与图像坐标一致的遮罩",
+      "test_id": "test_a05_04",
+      "test_command": "python tools/run_gate.py P14 --feature A05-04",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "SEG"
+      ]
+    },
+    {
+      "id": "A05-05",
+      "module": "A05",
+      "name": "画笔遮罩",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P14",
+      "primary_sources": [
+        "CANVAS",
+        "CORE"
+      ],
+      "reference_candidates": [
+        "CR",
+        "KR"
+      ],
+      "implementation": "React Konva画布选区/画笔，原图坐标、软mask和undo",
+      "paths": [
+        "apps/web/src/editor/image/",
+        "services/worker/capabilities/segmentation/"
+      ],
+      "acceptance": "缩放平移后画笔坐标仍正确，可擦除",
+      "test_id": "test_a05_05",
+      "test_command": "python tools/run_gate.py P14 --feature A05-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "SEG"
+      ]
+    },
+    {
+      "id": "A05-06",
+      "module": "A05",
+      "name": "智能分割",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P14",
+      "primary_sources": [
+        "SEG",
+        "CF",
+        "CANVAS"
+      ],
+      "reference_candidates": [
+        "SEG",
+        "CR"
+      ],
+      "implementation": "SAM3.1兼容工作流，输出mask资产，保存像素坐标及跟踪；画布选区映射",
+      "paths": [
+        "apps/web/src/editor/image/",
+        "services/worker/capabilities/segmentation/"
+      ],
+      "acceptance": "多个目标支持选中、取消及导出掩码",
+      "test_id": "test_a05_06",
+      "test_command": "python tools/run_gate.py P14 --feature A05-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "CANVAS",
+        "SEG"
+      ]
+    }
+  ],
+  "contracts": [],
+  "sources": [
+    {
+      "id": "CANVAS",
+      "name": "React Konva",
+      "url": "https://github.com/konvajs/react-konva",
+      "detail_url": "https://github.com/konvajs/konva",
+      "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "画面预览仅代理；导出采用确定性渲染",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CF",
+      "name": "ComfyUI",
+      "url": "https://github.com/Comfy-Org/ComfyUI",
+      "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+      "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+      "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+      "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "OPENCV",
+      "name": "OpenCV",
+      "url": "https://github.com/opencv/opencv",
+      "detail_url": "",
+      "entry": "optical flow、tracking、mask transform、image ops",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "算法辅助，不把光流当生成模型",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "SEG",
+      "name": "Meta SAM 3 / SAM 2 分割跟踪",
+      "url": "https://github.com/facebookresearch/sam3",
+      "detail_url": "https://github.com/facebookresearch/sam2",
+      "entry": "facebookresearch/sam3（~12.6k★，2026 开放词表图文/视频分割跟踪）兼容 sam2（~15k+★）及 ComfyUI 原生分割工作流",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "在 16GB 50 系主力池按需加载",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A05-02",
+      "name": "悬停物体识别",
+      "scope": "required",
+      "original_packet": "P14",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "悬停时显示候选区域且可关闭",
+      "original_test": "test_a05_02",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-03",
+      "name": "点击选择物体",
+      "scope": "required",
+      "original_packet": "P14",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "点击目标生成可修正遮罩",
+      "original_test": "test_a05_03",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-04",
+      "name": "矩形区域选择",
+      "scope": "required",
+      "original_packet": "P14",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "拖框得到与图像坐标一致的遮罩",
+      "original_test": "test_a05_04",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-05",
+      "name": "画笔遮罩",
+      "scope": "required",
+      "original_packet": "P14",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "缩放平移后画笔坐标仍正确，可擦除",
+      "original_test": "test_a05_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A05-06",
+      "name": "智能分割",
+      "scope": "required",
+      "original_packet": "P14",
+      "original_status": "pending",
+      "overlay_packets": "X08",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "多个目标支持选中、取消及导出掩码",
+      "original_test": "test_a05_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A05-02",
+    "A05-03",
+    "A05-04",
+    "A05-05",
+    "A05-06"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+    "complete_decisions": [
+      {
+        "id": "D07",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P27"
+        ],
+        "primary": "React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+        "conditional": "精确几何深度/姿态控制图按需调用 Blender 无头 CLI（已淘汰低星 GPLv3 ComfyReel ~270★）",
+        "action": "2D无限画布/遮罩与3D机位预演直连同一资产ID，需要严格几何控制时由Blender无头输出控制图进ComfyUI",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原相机、走位、控制图、复杂镜头真实生成",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "CR",
+        "name": "ComfyReel",
+        "original_record": {
+          "id": "CR",
+          "name": "ComfyReel",
+          "url": "https://github.com/jtydhr88/ComfyReel",
+          "detail_url": "https://comfyreel.org/",
+          "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+          "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+          "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "D/C",
+        "decision": "优先画布/mask/3D/生成专用编辑，完整NLE未证实；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业画布/3D预演/生成控制首选提取，非全功能NLE"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "detail_url": "https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx",
+          "entry": "server.py、execution.py；POST /prompt、WS /ws、/history/{prompt_id}、/queue、/interrupt、/free、/system_stats、/object_info、/upload/image",
+          "evidence": "离线推理引擎与工作流复用；节点参数/能力可探测",
+          "caveat": "默认界面不暴露给普通用户；官方云端 Agent 不作为本地依赖；隔离自定义节点",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "复用原生执行、节点模板/缓存/状态；核实际worker健康及固定版本事故；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "SEG",
+        "name": "SAM3.1 workflow",
+        "original_record": {
+          "id": "SEG",
+          "name": "SAM3.1 workflow",
+          "url": "https://huggingface.co/Comfy-Org/sam3.1",
+          "detail_url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_video_segment_sam3.json",
+          "entry": "官方图片/视频工作流；文本、点、矩形mask与跟踪",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "核对真实工作流、节点兼容及显存；使用Comfy原生支持",
+          "role": "runtime_specialist",
+          "acquisition": "model_documentation",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "保留原SAM工作流，不推断模型文件大小为峰值；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "KR",
+        "name": "Krita AI Diffusion",
+        "original_record": {
+          "id": "KR",
+          "name": "Krita AI Diffusion",
+          "url": "https://github.com/Acly/krita-ai-diffusion",
+          "detail_url": "",
+          "entry": "Krita 插件内选择、局部编辑及 ComfyUI 调用；不直接复用成 React",
+          "evidence": "专业图像修补、绘画交互参考",
+          "caveat": "桌面插件可作辅助工具，非默认整套依赖",
+          "role": "reference_only",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "画布和遮罩/修复成熟实现优先专项复用，非另开桌面真源；§2/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CANVAS",
+        "name": "React Konva",
+        "original_record": {
+          "id": "CANVAS",
+          "name": "React Konva",
+          "url": "https://github.com/konvajs/react-konva",
+          "detail_url": "https://github.com/konvajs/konva",
+          "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "画面预览仅代理；导出采用确定性渲染",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "图像/绘制控制，配合上游专业逻辑；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WFT",
+        "name": "ComfyUI workflow_templates",
+        "original_record": {
+          "id": "WFT",
+          "name": "ComfyUI workflow_templates",
+          "url": "https://github.com/Comfy-Org/workflow_templates",
+          "detail_url": "https://github.com/Comfy-Org/docs",
+          "entry": "templates/*.json；官方模型工作流；API格式由已锁版本导出并校验",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "UI workflow不能直接当/prompt API JSON；需要编译或真实API export",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "完整Comfy模板/节点组合优先，锁节点和权重；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "OPENCV",
+        "name": "OpenCV",
+        "original_record": {
+          "id": "OPENCV",
+          "name": "OpenCV",
+          "url": "https://github.com/opencv/opencv",
+          "detail_url": "",
+          "entry": "optical flow、tracking、mask transform、image ops",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "算法辅助，不把光流当生成模型",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K/C",
+        "decision": "客观媒体/图像测量，与REA分析模块复用查重；§6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "CF",
+        "name": "ComfyUI",
+        "original_record": {
+          "id": "CF",
+          "name": "ComfyUI",
+          "url": "https://github.com/Comfy-Org/ComfyUI",
+          "doc": "https://github.com/Comfy-Org/ComfyUI",
+          "decision": "原核心保留",
+          "entry": "现有节点、workflow、queue/worker适配",
+          "qualification": "原模型与工作流锁定真实文件产物/异常/取消；不重新发明引擎",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "核心执行，复用专业节点；引擎健康对账；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      }
+    ],
+    "model_matrix": [
+      {
+        "id": "SAM",
+        "capability": "分割跟踪",
+        "sources": [
+          "CF",
+          "WFT",
+          "SEG"
+        ],
+        "candidate": "Meta SAM 3 (facebookresearch/sam3 ~12.6k★) 兼容 SAM 2；原生 FP16 与 ComfyUI 节点",
+        "evidence_url": "https://github.com/facebookresearch/sam3",
+        "selection_gate": "原生FP16~1.63GB文件（非峰值）；图片和视频分别测",
+        "inputs": "点/框/文字，跟踪mask",
+        "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+        "packet": "P14",
+        "status": "not_benchmarked"
+      }
+    ],
+    "original_trace_record": {
+      "packet": "P14",
+      "name": "图片画布和智能遮罩",
+      "depends_on": [
+        "P13"
+      ],
+      "original_feature_ids": [
+        "A05-02",
+        "A05-03",
+        "A05-04",
+        "A05-05",
+        "A05-06"
+      ],
+      "original_contracts": [],
+      "original_feature_plan_records": [
+        {
+          "id": "A05-02",
+          "scope": "required",
+          "acceptance": "悬停时显示候选区域且可关闭",
+          "test_id": "test_a05_02"
+        },
+        {
+          "id": "A05-03",
+          "scope": "required",
+          "acceptance": "点击目标生成可修正遮罩",
+          "test_id": "test_a05_03"
+        },
+        {
+          "id": "A05-04",
+          "scope": "required",
+          "acceptance": "拖框得到与图像坐标一致的遮罩",
+          "test_id": "test_a05_04"
+        },
+        {
+          "id": "A05-05",
+          "scope": "required",
+          "acceptance": "缩放平移后画笔坐标仍正确，可擦除",
+          "test_id": "test_a05_05"
+        },
+        {
+          "id": "A05-06",
+          "scope": "required",
+          "acceptance": "多个目标支持选中、取消及导出掩码",
+          "test_id": "test_a05_06"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "CANVAS",
+        "CF",
+        "SEG",
+        "OPENCV"
+      ],
+      "feature_primary_sources": [
+        "CANVAS",
+        "CF",
+        "CORE",
+        "SEG"
+      ],
+      "reuse_first": [
+        "CANVAS",
+        "SEG"
+      ],
+      "original_reference_candidates": [
+        "CR",
+        "KR",
+        "SEG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [
+        "SAM"
+      ],
+      "technical_sections": "2,5",
+      "decision": "D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "4.4",
+        "title": "Velorn及前端专业组件复用",
+        "decisions": [
+          "D04",
+          "D07"
+        ],
+        "disposition": "Velorn真实组件复用，节点图与时间线分离",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P33",
+          "X04",
+          "X07"
+        ]
+      },
+      {
+        "section": "5.1",
+        "title": "草稿、预演到正式成片的渐进式生产",
+        "decisions": [
+          "D05",
+          "D07",
+          "D15"
+        ],
+        "disposition": "沿原镜头预演、粗剪到成片，按成本决定",
+        "packets": [
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.6",
+        "title": "3D虚拟片场、动态分镜及摄影预演",
+        "decisions": [
+          "D07"
+        ],
+        "disposition": "既有3D预演和真实控制图按需",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P27"
+        ]
+      },
+      {
+        "section": "十",
+        "title": "成熟市场产品及优秀开源实现对照",
+        "decisions": [
+          "D04",
+          "D05",
+          "D07",
+          "D15",
+          "D16"
+        ],
+        "disposition": "成熟产品功能基准，不复制专有UI或假称同等能力",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A05-02",
+        "name": "悬停物体识别",
+        "scope": "required",
+        "original_packet": "P14",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "悬停时显示候选区域且可关闭",
+        "original_test": "test_a05_02",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-03",
+        "name": "点击选择物体",
+        "scope": "required",
+        "original_packet": "P14",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "点击目标生成可修正遮罩",
+        "original_test": "test_a05_03",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-04",
+        "name": "矩形区域选择",
+        "scope": "required",
+        "original_packet": "P14",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "拖框得到与图像坐标一致的遮罩",
+        "original_test": "test_a05_04",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-05",
+        "name": "画笔遮罩",
+        "scope": "required",
+        "original_packet": "P14",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "缩放平移后画笔坐标仍正确，可擦除",
+        "original_test": "test_a05_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A05-06",
+        "name": "智能分割",
+        "scope": "required",
+        "original_packet": "P14",
+        "original_status": "pending",
+        "overlay_packets": "X08",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "多个目标支持选中、取消及导出掩码",
+        "original_test": "test_a05_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [],
+    "packets": [
+      {
+        "id": "P14",
+        "name": "图片画布和智能遮罩",
+        "overlay_packets": "X08",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

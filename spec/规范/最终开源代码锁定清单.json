@@ -1,0 +1,144 @@
+{
+  "version": "2026-12-22-locked-mature-oss",
+  "principle": "全模块锁定热门、高星、2026持续活跃维护的成熟开源代码；彻底剔除已归档、停更、低星不成熟或重写未就绪项目；严格保证原584项功能、86条合同与22项B41专项零弱化（仅升级不降标）。",
+  "hardware_baseline": {
+    "video_primary_pool": "6x 16GB RTX 50-series (1x5080, 4x5070Ti, 1x5060Ti) — 优先 Blackwell 原生 NVFP4 / W6A8 / FP8 + 蒸馏加速 + SageAttention",
+    "aux_pool": "RTX 3050 8GB + 辅助机/CPU — 严禁视频生成，专职 ASR/OCR/切镜/TTS/ACE-Step/降噪分离/代理转码/统计检索"
+  },
+  "eliminated_or_upgraded": [
+    {
+      "removed": "facebookresearch/demucs",
+      "reason": "已于 2025-01-01 正式归档只读（Archived）",
+      "upgraded_to": ["adefossez/demucs (~3.7k★ 原作者活跃分支)", "nomadkaraoke/python-audio-separator (~1.58k★ 含 BS-RoFormer/Mel-RoFormer/MDX-Net/Demucs，分离精度显著升级)"]
+    },
+    {
+      "removed": "xinntao/Real-ESRGAN",
+      "reason": "多年未维护（Unmaintained legacy）",
+      "upgraded_to": ["numz/ComfyUI-SeedVR2_VideoUpscaler (~3k+★，基于 Apache-2.0 IceClear/SeedVR2 ICLR 2026)", "ComfyUI 原生超分加载器（兼容传统静帧超分权重）"]
+    },
+    {
+      "removed": "OpenCut-app/OpenCut & opencut-classic",
+      "reason": "opencut-classic 已归档，Rust 重写版官方明确未达生产可用状态",
+      "upgraded_to": ["Augani/openreel-video (~6.8k★ MIT，React+TS+WebCodecs+WebGPU 多轨 Web NLE)", "Vanilagy/mediabunny (~7.7k★ 纯TS零依赖帧级 WebCodecs 工具)"]
+    },
+    {
+      "removed": "clauderic/dnd-kit",
+      "reason": "文档仓已于 2026 初归档只读，生态向现代方案迁移",
+      "upgraded_to": ["atlassian/pragmatic-drag-and-drop (~12.8k+★ Atlassian 官方主力持续维护)"]
+    },
+    {
+      "removed": "hollisorg/iv-studio (~206★) / ThinkFlowLab/OpenDirector (~876★) / VelornLabs/velorn (~565★ GPLv3) / jtydhr88/ComfyReel (~270★ GPLv3) / JuneYaooo/capsule-cinema (无正式版)",
+      "reason": "星数偏低、尚处早期或存在 GPLv3 / 独立桌面耦合风险；不符合高星成熟门槛",
+      "upgraded_to": [
+        "AI导演与人机审批：langchain-ai/langgraph (~46.5k★) + modelcontextprotocol/python-sdk (~25k★) + BerriAI/litellm (~65.5k★) + jtydhr88/screenwriting-skills (~2.4k★)",
+        "画布与3D预演：konvajs/react-konva (~6.5k★) + pmndrs/react-three-fiber (~34.6k★) + blender/blender（重型3D控制图）",
+        "多轨剪辑：Augani/openreel-video (~6.8k★ MIT) + mltframework/shotcut (~16k★ 无头 melt.exe) + OpenTimelineIO + OpenColorIO",
+        "爆款拆解与配方批量复刻：JuneYaooo/rea-video (~18.9k★ Apache-2.0) + hypit-ai/hypit (~33k+★) + remotion-dev/remotion (~78k★)"
+      ]
+    },
+    {
+      "removed": "minio/minio",
+      "reason": "已于 2026 年初正式归档 EOL（停止社区二进制与维护）",
+      "upgraded_to": ["本地默认：不可变 SHA-256 文件对象库；多机大规模扩展升级：rustfs/rustfs (~37.4k+★ Rust 高性能 S3，活跃)"]
+    },
+    {
+      "removed": "MediaCrawler & TikTok Research API",
+      "reason": "MediaCrawler 永久停维；TikTok Research API 商业创作者无资格",
+      "upgraded_to": ["sansan0/TrendRadar (~64.6k★) + DIYgod/RSSHub (~47.7k★) + scrapy/scrapy (~66k★) + 低成本合法数据API（如 TikHub/Apify）与授权导入"]
+    },
+    {
+      "removed": "soCzech/TransNetV2（旧 TensorFlow 静态仓）& 原清单错误的 nanowindlab/MOSS-TTS 路径",
+      "reason": "TransNetV2 原 TensorFlow 仓已长期静态维护；原清单 MOSS-TTS 仓库地址错误",
+      "upgraded_to": ["切镜主力锁定 2026-12 活跃版 Breakthrough/PySceneDetect v0.7.4 (~5.9k★) + REA-Video (~18.9k★)", "长语音/多角色语音锁定官方活跃仓 OpenMOSS/MOSS-TTS (~4.5k★) 与 MOSS-TTS-Nano (~4.8k★)"]
+    }
+  ],
+  "locked_stack": [
+    {
+      "domain": "1. 前端基础框架与商业级 UI（P10 / P11 / P33 / X07）",
+      "items": [
+        {"role": "前端主框架与构建", "repo": "facebook/react + vitejs/vite + microsoft/TypeScript", "stars": "230k+ / 75k+ / 105k+", "license": "MIT / Apache-2.0", "status": "active_2026"},
+        {"role": "商业级无样式组件与设计系统", "repo": "shadcn-ui/ui (基于 Radix UI)", "stars": "90k+", "license": "MIT", "status": "active_2026"},
+        {"role": "服务端请求缓存与本地状态", "repo": "TanStack/query + pmndrs/zustand", "stars": "45k+ / 55k+", "license": "MIT", "status": "active_2026"},
+        {"role": "跨轨道/资产库拖拽交互（升级替代 dnd-kit）", "repo": "atlassian/pragmatic-drag-and-drop", "stars": "12.8k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "2D 无限画布、遮罩与分镜板", "repo": "konvajs/react-konva", "stars": "6.5k+", "license": "MIT", "status": "active_2026"},
+        {"role": "3D 导演机位预演与走位（升级替代 ComfyReel 3D）", "repo": "pmndrs/react-three-fiber (+ Three.js / 按需 Blender 无头出深度控制图)", "stars": "34.6k+ / 110k+", "license": "MIT / GPL(CLI隔离)", "status": "active_2026"},
+        {"role": "离线地理路径/世界观地图可视化（条件功能）", "repo": "maplibre/maplibre-gl-js", "stars": "12.3k+", "license": "BSD-3-Clause", "status": "active_2026"}
+      ]
+    },
+    {
+      "domain": "2. 专业多轨剪辑 NLE、实时预览、无头合成与并排审片（P20 / P21 / P24 / P25 / X07）",
+      "items": [
+        {"role": "浏览器端多轨 NLE 核心与 WebGPU 预览（升级替代 OpenCut/Velorn）", "repo": "Augani/openreel-video", "stars": "6.8k+", "license": "MIT", "status": "active_2026"},
+        {"role": "浏览器端纯 TS 逐帧 WebCodecs 编解码与双片同步审片底座", "repo": "Vanilagy/mediabunny", "stars": "7.7k+", "license": "MPL-2.0/MIT(核实当前)", "status": "active_2026"},
+        {"role": "专业音轨波形可视化与精确选区", "repo": "katspaugh/wavesurfer.js", "stars": "10.5k+", "license": "BSD-3-Clause", "status": "active_2026"},
+        {"role": "服务端专业多轨无头合成渲染（Windows 预编译 melt.exe）", "repo": "mltframework/shotcut + mltframework/mlt", "stars": "16k+ / 1.9k+", "license": "GPL/LGPL (独立 CLI 子进程调用)", "status": "active_2026"},
+        {"role": "底层音视频编解码、探测、VFR/PTS 精确处理", "repo": "FFmpeg/FFmpeg + PyAV-Org/PyAV", "stars": "50k+ / 3.4k+", "license": "LGPL/GPL / BSD-3-Clause", "status": "active_2026"},
+        {"role": "跨专业剪辑软件时间线无损交换（Premiere/Resolve/FCP）", "repo": "AcademySoftwareFoundation/OpenTimelineIO", "stars": "2.2k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "电影级色彩空间与 LUT 管理", "repo": "AcademySoftwareFoundation/OpenColorIO", "stars": "2.2k+", "license": "BSD-3-Clause", "status": "active_2026"}
+      ]
+    },
+    {
+      "domain": "3. 控制面后端、数据库、持久化队列与多机对象存储（P02–P06 / P30 / X01）",
+      "items": [
+        {"role": "统一 REST + SSE 控制面与强类型契约", "repo": "fastapi/fastapi + pydantic/pydantic", "stars": "85k+ / 25k+", "license": "MIT", "status": "active_2026"},
+        {"role": "ORM 与无损数据库迁移（单机 SQLite WAL / 可选 PostgreSQL）", "repo": "sqlalchemy/sqlalchemy + sqlalchemy/alembic", "stars": "10k+ / 3k+", "license": "MIT", "status": "active_2026"},
+        {"role": "中央耐久 DAG 编排与多机按 GPU Task Queue 派发（主控机 Docker/WSL2 + PG；纯原生 Windows 备选 Prefect 3）", "repo": "temporalio/temporal (+ temporalio/sdk-python) / 条件备选 PrefectHQ/prefect", "stars": "25.2k+ / 24.4k+", "license": "MIT / Apache-2.0", "status": "active_2026"},
+        {"role": "多机大规模 S3 兼容对象存储（可选扩容，升级替代已归档 MinIO）", "repo": "rustfs/rustfs", "stars": "37.4k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "GPU 物理 UUID 监控、显存/温度/进程树回收", "repo": "giampaolo/psutil + NVIDIA/nvidia-ml-py (NVML)", "stars": "11k+ / 官方", "license": "BSD-3-Clause", "status": "active_2026"}
+      ]
+    },
+    {
+      "domain": "4. 本地 6×16GB 50 系生成、加速、微调、分割、超分与插帧（P07–P09 / P13–P19 / P25）",
+      "items": [
+        {"role": "主力通用图/视频/条件控制执行引擎（含官方 API 模板与 Wan VACE/Animate/Qwen-Image）", "repo": "Comfy-Org/ComfyUI + Comfy-Org/workflow_templates + kijai/ComfyUI-WanVideoWrapper + Wan-Video/Wan2.2 + QwenLM/Qwen-Image", "stars": "152k+ / 6.9k+ / 官方", "license": "GPL-3.0 (独立 loopback 服务) / Apache-2.0", "status": "active_2026"},
+        {"role": "16GB 低显存视频模型专优执行引擎（mmgp 显存流式管理）", "repo": "deepbeepmeep/WanGP", "stars": "13.5k+", "license": "Apache-2.0 / 核实组件许可", "status": "active_2026"},
+        {"role": "Blackwell 50 系注意力 2–5x 加速核（配合 NVFP4 / LightX2V 蒸馏）", "repo": "thu-ml/SageAttention", "stars": "4k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "角色/风格 LoRA 16GB 本地训练引擎", "repo": "ostris/ai-toolkit", "stars": "13k+", "license": "MIT", "status": "active_2026"},
+        {"role": "图片/视频开放词表分割与蒙版跟踪", "repo": "facebookresearch/sam3 (兼容 sam2)", "stars": "12.6k+ / 15k+", "license": "Meta SAM License", "status": "active_2026"},
+        {"role": "视频/图像时序一致超分增强（升级替代停更 Real-ESRGAN）", "repo": "numz/ComfyUI-SeedVR2_VideoUpscaler (+ IceClear/SeedVR2)", "stars": "3k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "视频智能补帧（RIFE / FILM）", "repo": "Fannovel16/ComfyUI-Frame-Interpolation", "stars": "1.1k+", "license": "MIT", "status": "active_2026"},
+        {"role": "官方权重可校验断点下载与哈希锁", "repo": "huggingface/huggingface_hub", "stars": "3k+", "license": "Apache-2.0", "status": "active_2026"}
+      ]
+    },
+    {
+      "domain": "5. 音频全链路：配音、配乐、音效、口型、分离、降噪（P22 / P23 / P24）",
+      "items": [
+        {"role": "多语言情绪配音、3 秒音色克隆与长对话立体声停顿控制", "repo": "QwenLM/Qwen3-TTS + OpenMOSS/MOSS-TTS (+ MOSS-TTS-Nano)", "stars": "11k–15.4k+ / 4.5k+ / 4.8k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "商业级多语种配乐/歌曲生成（<4GB VRAM，3050 流畅跑）", "repo": "ACE-Music/ACE-Step-1.5", "stars": "14.4k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "视频画面同步环境声与动作音效（Foley）", "repo": "hkchengrex/MMAudio", "stars": "2.4k+", "license": "MIT", "status": "active_2026"},
+        {"role": "人物对白实时口型同步", "repo": "TMElyralab/MuseTalk", "stars": "7.3k+", "license": "MIT", "status": "active_2026"},
+        {"role": "人声/伴奏/多轨分离（升级替代已归档 facebookresearch/demucs）", "repo": "adefossez/demucs + nomadkaraoke/python-audio-separator (BS-RoFormer/MDX/Demucs)", "stars": "3.7k+ / 1.58k+", "license": "MIT", "status": "active_2026"},
+        {"role": "语音专业降噪", "repo": "Rikorose/DeepFilterNet (Windows 若遇 Rust 编译问题可用 ONNX/RNNoise 兜底)", "stars": "5.3k+", "license": "MIT / Apache-2.0", "status": "active_2026"}
+      ]
+    },
+    {
+      "domain": "6. 视频拆解、ASR/OCR、多模态检索与统计回测（P11 / X03 / X04 / X06）",
+      "items": [
+        {"role": "高速语音转录 + 词级时间戳对齐 + 说话人分离", "repo": "SYSTRAN/faster-whisper + m-bain/whisperX + pyannote/pyannote-audio", "stars": "27k / 27k / 10.9k", "license": "MIT / BSD-2 / MIT", "status": "active_2026"},
+        {"role": "多语言画面字幕与文字识别（OCR）", "repo": "PaddlePaddle/PaddleOCR", "stars": "94k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "专业镜头边界检测（切镜）", "repo": "Breakthrough/PySceneDetect", "stars": "5.9k+ (v0.7.4 2026-12)", "license": "BSD-3-Clause", "status": "active_2026"},
+        {"role": "音频节拍/响度/频谱特征 + 视觉运动/色彩客观测量", "repo": "librosa/librosa + opencv/opencv", "stars": "8k+ / 80k+", "license": "ISC / Apache-2.0", "status": "active_2026"},
+        {"role": "跨项目图文多模态向量与检索（单机 FAISS / PG 时 pgvector）", "repo": "mlfoundations/open_clip + huggingface/sentence-transformers + facebookresearch/faiss + pgvector/pgvector", "stars": "14.3k / 19.1k / 42k / 24k", "license": "MIT / Apache-2.0 / MIT / PostgreSQL", "status": "active_2026"},
+        {"role": "同年龄 Cohort 增长统计、聚类与时间切分回测", "repo": "scikit-learn/scikit-learn", "stars": "62k+", "license": "BSD-3-Clause", "status": "active_2026"}
+      ]
+    },
+    {
+      "domain": "7. AI 导演编排、编剧圣经、爆款拆解、配方复刻与趋势采集（P26–P32 / X02–X06）",
+      "items": [
+        {"role": "有状态 AI 导演工作流、断点恢复与人机确认（升级替代低星导演壳）", "repo": "langchain-ai/langgraph + modelcontextprotocol/python-sdk", "stars": "46.5k+ / 25k+", "license": "MIT", "status": "active_2026"},
+        {"role": "统一模型调用网关、预算限额与日志脱敏 + 本地 LLM/VLM 补位", "repo": "BerriAI/litellm + ggml-org/llama.cpp", "stars": "65.5k+ / 140k+", "license": "MIT", "status": "active_2026"},
+        {"role": "职业编剧、长剧故事圣经、季弧与跨文化本土化方法", "repo": "jtydhr88/screenwriting-skills", "stars": "2.4k+", "license": "开源核实", "status": "active_2026"},
+        {"role": "参考视频逐镜逆向拆解与 VIDEO.md 蓝图生成", "repo": "JuneYaooo/rea-video", "stars": "18.9k+", "license": "Apache-2.0", "status": "active_2026"},
+        {"role": "词级锚定可执行配方、变量批量变体与程序混合成片", "repo": "hypit-ai/hypit + remotion-dev/remotion", "stars": "33k+ / 78k+", "license": "Modified Apache-2.0 (自用/单租户免费) / Remotion License (≤3人免费)", "status": "active_2026"},
+        {"role": "公开热点发现、合法采集与有权素材导入（并支持按需接 TikHub/Apify 等低成本数据 API）", "repo": "sansan0/TrendRadar + DIYgod/RSSHub + scrapy/scrapy + yt-dlp/yt-dlp", "stars": "64.6k / 47.7k / 66k / 217k", "license": "GPL/MIT/BSD/Unlicense", "status": "active_2026"}
+      ]
+    },
+    {
+      "domain": "8. 工程构建、锁包与端到端质量门禁（P00 / P34–P36 / X08）",
+      "items": [
+        {"role": "Python 极速依赖锁与多引擎独立环境隔离", "repo": "astral-sh/uv", "stars": "55k+", "license": "MIT / Apache-2.0", "status": "active_2026"},
+        {"role": "真实浏览器 UI / 四模式端到端回归测试与后端单测", "repo": "microsoft/playwright + pytest-dev/pytest", "stars": "75k+ / 13k+", "license": "Apache-2.0 / MIT", "status": "active_2026"}
+      ]
+    }
+  ]
+}

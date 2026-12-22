@@ -1,0 +1,2643 @@
+{
+  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "packet": {
+    "id": "P21",
+    "stage": "S4",
+    "name": "编辑器预览和确定性渲染",
+    "depends_on": [
+      "P20",
+      "P12"
+    ],
+    "paths": [
+      "packages/render/",
+      "apps/web/src/editor/preview/",
+      "services/worker/capabilities/render/"
+    ],
+    "primary_sources": [
+      "FF",
+      "PYAV",
+      "CORE",
+      "CANVAS",
+      "OCIO",
+      "OPENREEL",
+      "MEDIABUNNY",
+      "SHOTCUT",
+      "MLT"
+    ],
+    "objective": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。",
+    "gate": "golden frames与导出FFmpeg逐帧对照；预览差异受控；音画偏差<=1帧",
+    "scope": "required",
+    "test_command": "python tools/run_gate.py P21",
+    "status": "pending",
+    "features": [
+      "A11-06",
+      "A11-11",
+      "A11-12",
+      "A11-13",
+      "A11-14",
+      "A11-15",
+      "A11-16",
+      "A11-18",
+      "A11-20",
+      "A25-05",
+      "A25-06",
+      "A25-07",
+      "A29-07"
+    ],
+    "reuse_first": [
+      "OPENREEL",
+      "MEDIABUNNY",
+      "SHOTCUT",
+      "MLT"
+    ],
+    "required_evidence": [
+      "code_paths",
+      "test_log",
+      "feature_evidence",
+      "source_lock",
+      "gate_log"
+    ]
+  },
+  "formal_acceptance_dependencies": [
+    "P12",
+    "P20"
+  ],
+  "development": "Use actual technical dependencies and authorized operations; no independent signature required for development.",
+  "features": [
+    {
+      "id": "A11-06",
+      "module": "A11",
+      "name": "完整场景预览",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "预览与导出帧、音频时间轴抽样一致",
+      "test_id": "test_a11_06",
+      "test_command": "python tools/run_gate.py P21 --feature A11-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-11",
+      "module": "A11",
+      "name": "转场效果",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "两素材重叠时转场持续时间正确",
+      "test_id": "test_a11_11",
+      "test_command": "python tools/run_gate.py P21 --feature A11-11",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-12",
+      "module": "A11",
+      "name": "变速倒放",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "视频时长准确；声音处理显式可选",
+      "test_id": "test_a11_12",
+      "test_command": "python tools/run_gate.py P21 --feature A11-12",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-13",
+      "module": "A11",
+      "name": "裁剪旋转",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "预览和最终输出几何一致",
+      "test_id": "test_a11_13",
+      "test_command": "python tools/run_gate.py P21 --feature A11-13",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-14",
+      "module": "A11",
+      "name": "画中画",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "VL",
+        "DS"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "覆盖轨可调位置/尺寸并导出",
+      "test_id": "test_a11_14",
+      "test_command": "python tools/run_gate.py P21 --feature A11-14",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-15",
+      "module": "A11",
+      "name": "关键帧动画",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "VL",
+        "OD"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "至少两个关键帧间参数插值",
+      "test_id": "test_a11_15",
+      "test_command": "python tools/run_gate.py P21 --feature A11-15",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-16",
+      "module": "A11",
+      "name": "颜色及亮度",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "VL",
+        "DS"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "预览和导出视觉效果对照",
+      "test_id": "test_a11_16",
+      "test_command": "python tools/run_gate.py P21 --feature A11-16",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-18",
+      "module": "A11",
+      "name": "成片导出",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "IV",
+        "VL"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "时间线导出 MP4，可解码播放",
+      "test_id": "test_a11_18",
+      "test_command": "python tools/run_gate.py P21 --feature A11-18",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A11-20",
+      "module": "A11",
+      "name": "音视频自动对齐",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": true,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "OTIO",
+        "FF",
+        "DND",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [
+        "WG",
+        "IV"
+      ],
+      "implementation": "统一timeline rational frame/timebase及render plan；UI编辑command+revision；FFmpeg真渲染",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "对白分段与时间码检查，偏离可调整",
+      "test_id": "test_a11_20",
+      "test_command": "python tools/run_gate.py P21 --feature A11-20",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A25-05",
+      "module": "A25",
+      "name": "源PTS与可变帧率正规化",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P21",
+      "primary_sources": [
+        "FF",
+        "PYAV",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [],
+      "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "VFR样片转CFR时保留时间映射，音画误差≤1输出帧",
+      "test_id": "test_a25_05",
+      "test_command": "python tools/run_gate.py P21 --feature A25-05",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A25-06",
+      "module": "A25",
+      "name": "关键帧插值与复合模式",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P21",
+      "primary_sources": [
+        "CORE",
+        "CANVAS",
+        "FF",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [],
+      "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "线性/hold/ease结果与金帧一致，图层透明度和混合正确",
+      "test_id": "test_a25_06",
+      "test_command": "python tools/run_gate.py P21 --feature A25-06",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A25-07",
+      "module": "A25",
+      "name": "代理编辑与母版重链接",
+      "priority": "P1",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P21",
+      "primary_sources": [
+        "FF",
+        "CORE",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [],
+      "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "代理与原片ID一致，磁盘代理清除后可重建；导出读取原片",
+      "test_id": "test_a25_07",
+      "test_command": "python tools/run_gate.py P21 --feature A25-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    },
+    {
+      "id": "A29-07",
+      "module": "A29",
+      "name": "代理时间线流畅拖动",
+      "priority": "P0",
+      "scope": "required",
+      "baseline_v1": false,
+      "packet": "P21",
+      "primary_sources": [
+        "WEB",
+        "FF",
+        "OPENREEL",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "reference_candidates": [],
+      "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
+      "paths": [
+        "packages/render/",
+        "apps/web/src/editor/preview/",
+        "services/worker/capabilities/render/"
+      ],
+      "acceptance": "1080p代理在基准控制机可连续scrub；测P95 seek，目标≤200ms并记录",
+      "test_id": "test_a29_07",
+      "test_command": "python tools/run_gate.py P21 --feature A29-07",
+      "evidence_required": [
+        "test_log",
+        "source_lock",
+        "result_artifact_or_reason"
+      ],
+      "status": "pending",
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ]
+    }
+  ],
+  "contracts": [
+    {
+      "id": "POST /projects/{}/renders",
+      "contract": {
+        "method": "POST",
+        "path": "/projects/{project_id}/renders",
+        "input": "timeline_revision,preset,range,idempotency_key",
+        "output": "Job",
+        "owner": "P21"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "CANVAS",
+      "name": "React Konva",
+      "url": "https://github.com/konvajs/react-konva",
+      "detail_url": "https://github.com/konvajs/konva",
+      "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "画面预览仅代理；导出采用确定性渲染",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CORE",
+      "name": "叙光 NARRALUME 核心平台",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "own",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "DND",
+      "name": "Atlassian Pragmatic Drag and Drop (升级替代 dnd-kit)",
+      "url": "https://github.com/atlassian/pragmatic-drag-and-drop",
+      "detail_url": "https://github.com/atlassian/pragmatic-drag-and-drop",
+      "entry": "packages/core + packages/hitbox；跨资产库/分镜/时间线生产级拖拽（~12.8k+★，Apache-2.0，2026持续活跃）",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "升级替代文档仓已归档的 clauderic/dnd-kit",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "MEDIABUNNY",
+      "name": "Mediabunny",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "url": "https://github.com/Vanilagy/mediabunny",
+      "detail_url": "https://github.com/Vanilagy/mediabunny",
+      "entry": "纯 TypeScript 零依赖浏览器 WebCodecs 音视频解复用/复用与逐帧定位引擎（~7.7k★，2026 活跃）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "核验浏览器 WebCodecs 编解码支持矩阵",
+      "extraction_rule": "用于浏览器逐帧解码、并排同步对比复刻工作台与高速导出底层"
+    },
+    {
+      "id": "MLT",
+      "name": "MLT Framework",
+      "url": "https://github.com/mltframework/mlt",
+      "detail_url": "https://www.mltframework.org/",
+      "entry": "MLT Framework 多轨 XML 与帧服务核心（~1.9k★），在 Windows 统一经由 SHOTCUT 预编译 melt.exe 无头调用，避免硬编译 mlt7 Python 扩展",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "Windows实测后才可启用，不是默认必须依赖",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "OCIO",
+      "name": "OpenColorIO",
+      "url": "https://github.com/AcademySoftwareFoundation/OpenColorIO",
+      "detail_url": "",
+      "entry": "OCIO configs/colorspace/processor；LUT与ACES",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "软件正确处理颜色管理，HDR交付需额外设备实测",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "OPENREEL",
+      "name": "OpenReel Video (packages/core)",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "url": "https://github.com/Augani/openreel-video",
+      "detail_url": "https://github.com/Augani/openreel-video",
+      "entry": "packages/core 无头多轨剪辑引擎（actions/video/audio/graphics/text/export，WebCodecs + WebGPU，~6.8k★ MIT，2026 活跃）",
+      "evidence": "2026-12 实证核查：Monorepo 解耦架构，MIT 许可",
+      "caveat": "浏览器专属着色器走服务端 MLT 导出前须自动栅格化透明轨保所见即所得",
+      "extraction_rule": "直接复用 packages/core 剪辑核心接入叙光原创 UI 壳，不照搬原皮肤"
+    },
+    {
+      "id": "OTIO",
+      "name": "OpenTimelineIO",
+      "url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO",
+      "detail_url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/main/docs/tutorials/architecture.md",
+      "entry": "otio.schema.Timeline/Stack/Track/Clip；RationalTime；adapters",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "仅交换，不当渲染器；自有schema保留effects",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "PYAV",
+      "name": "PyAV",
+      "url": "https://github.com/PyAV-Org/PyAV",
+      "detail_url": "",
+      "entry": "av.open / frame pts / audio resample；FFmpeg bindings",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "时间戳严格按 time_base，Windows轮子待检",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "SHOTCUT",
+      "name": "Shotcut (预编译 Windows melt.exe)",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "url": "https://github.com/mltframework/shotcut",
+      "detail_url": "https://github.com/mltframework/shotcut/releases",
+      "entry": "Windows 官方预编译便携包内置无头 melt.exe CLI 渲染器（~16k★，2026 活跃）",
+      "evidence": "2026-12 实证核查",
+      "caveat": "以独立 CLI 子进程隔离调用渲染 MLT XML，避免 Windows 编译 mlt7 绑定与 GPL 传染",
+      "extraction_rule": "作为服务端专业多轨渲染与批导出执行器"
+    },
+    {
+      "id": "WEB",
+      "name": "React / Vite + TypeScript",
+      "url": "https://github.com/vitejs/vite",
+      "detail_url": "https://github.com/facebook/react",
+      "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    }
+  ],
+  "overlay_trace": [],
+  "original_adjustments": [
+    {
+      "id": "A11-06",
+      "name": "完整场景预览",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "预览与导出帧、音频时间轴抽样一致",
+      "original_test": "test_a11_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-11",
+      "name": "转场效果",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "两素材重叠时转场持续时间正确",
+      "original_test": "test_a11_11",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-12",
+      "name": "变速倒放",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "视频时长准确；声音处理显式可选",
+      "original_test": "test_a11_12",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-13",
+      "name": "裁剪旋转",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "预览和最终输出几何一致",
+      "original_test": "test_a11_13",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-14",
+      "name": "画中画",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "覆盖轨可调位置/尺寸并导出",
+      "original_test": "test_a11_14",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-15",
+      "name": "关键帧动画",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "至少两个关键帧间参数插值",
+      "original_test": "test_a11_15",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-16",
+      "name": "颜色及亮度",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "预览和导出视觉效果对照",
+      "original_test": "test_a11_16",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-18",
+      "name": "成片导出",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "时间线导出 MP4，可解码播放",
+      "original_test": "test_a11_18",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A11-20",
+      "name": "音视频自动对齐",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "对白分段与时间码检查，偏离可调整",
+      "original_test": "test_a11_20",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A25-05",
+      "name": "源PTS与可变帧率正规化",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "VFR样片转CFR时保留时间映射，音画误差≤1输出帧",
+      "original_test": "test_a25_05",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A25-06",
+      "name": "关键帧插值与复合模式",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "线性/hold/ease结果与金帧一致，图层透明度和混合正确",
+      "original_test": "test_a25_06",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A25-07",
+      "name": "代理编辑与母版重链接",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "代理与原片ID一致，磁盘代理清除后可重建；导出读取原片",
+      "original_test": "test_a25_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    },
+    {
+      "id": "A29-07",
+      "name": "代理时间线流畅拖动",
+      "scope": "required",
+      "original_packet": "P21",
+      "original_status": "pending",
+      "overlay_packets": "X06",
+      "explicit_overlay_feature": "",
+      "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+      "original_acceptance": "1080p代理在基准控制机可连续scrub；测P95 seek，目标≤200ms并记录",
+      "original_test": "test_a29_07",
+      "disposition": "完整保留；从零全新实现并独立验收"
+    }
+  ],
+  "related_original_feature_ids": [
+    "A11-06",
+    "A11-11",
+    "A11-12",
+    "A11-13",
+    "A11-14",
+    "A11-15",
+    "A11-16",
+    "A11-18",
+    "A11-20",
+    "A25-05",
+    "A25-06",
+    "A25-07",
+    "A29-07"
+  ],
+  "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
+  "technical_selection": {
+    "decision": "D04: 前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO | D12: REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★) | D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+    "complete_decisions": [
+      {
+        "id": "D04",
+        "packets": [
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P28",
+          "P33",
+          "X04",
+          "X07"
+        ],
+        "primary": "前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO",
+        "conditional": "无（已淘汰归档 OpenCut 与低星 GPLv3 Velorn）",
+        "action": "唯一可编辑时间线；常规快速成片支持 OpenReel 同源导出保100%所见即所得；服务端 MLT 批渲染对浏览器专属特效自动栅格化透明轨，彻底消除预览与导出差异",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原多轨、编辑、同步预览、成片、恢复；先Win真实专业测试",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D12",
+        "packets": [
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31"
+        ],
+        "primary": "REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★)",
+        "conditional": "PySceneDetect v0.7.4 (~5.9k★) + PaddleOCR (~94k★) + librosa (~8k★) + OpenCV (~80k★)（已淘汰无正式版 Capsule Cinema）",
+        "action": "REA 逐镜拆解出 VIDEO.md → Hypit/Remotion 可执行配方与多变体混合制片，统一受中央 Temporal 调度与本地 ComfyUI/WanGP 执行；Windows 强制 PowerShell 7+ 与短路径；注意 Hypit 单租户自用免费、Remotion ≤3人免费许可边界",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "全部原22专项真实任务，含局改、原创及批量",
+        "evidence_level": "S/D/C"
+      },
+      {
+        "id": "D16",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P32",
+          "P33",
+          "X07",
+          "P34",
+          "P36"
+        ],
+        "primary": "React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+        "conditional": "无（已淘汰归档 dnd-kit 文档与未就绪 OpenCut）",
+        "action": "严格落实叙光 6 张原创视觉图与矿物黑/霜瓷白双主题，四入口三模式共享同一 Series/Project 真源，含逐帧双片同步对比复刻工作台",
+        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "existing_acceptance_focus": "原全部专业操作、真实UI、最终交付",
+        "evidence_level": "S/D/C"
+      }
+    ],
+    "source_records": [
+      {
+        "namespace": "V4基础",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+          "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+          "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先直接复用完整H3 runtime、CLI、导演/工作流与编辑能力，核准Windows及节点；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+          "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+          "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+          "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先复用完整导演Skill、粗剪、角色/连续镜头、编辑动作与质量方法；§2/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "VL",
+        "name": "Velorn",
+        "original_record": {
+          "id": "VL",
+          "name": "Velorn",
+          "url": "https://github.com/VelornLabs/velorn",
+          "detail_url": "",
+          "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+          "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+          "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+          "role": "reuse_first",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime",
+          "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先比较实际timeline组件/commands/preview，核耦合与可拆分；React Flow不是NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "条件编辑命令/业务组件备选，非整套安装，不依赖React Flow推定可移植"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "DS",
+        "name": "Drama Studio",
+        "original_record": {
+          "id": "DS",
+          "name": "Drama Studio",
+          "url": "https://github.com/jeffreycayao/Drama-Studio",
+          "detail_url": "",
+          "entry": "本地 MCP http://127.0.0.1:19790/mcp；Ollama/LM Studio 编辑助手；确认后应用",
+          "evidence": "可参考自然语言编辑、预览确认、订阅 CLI 接入能力",
+          "caveat": "核对与 Velorn 代码血缘、具体 CLI 支持、离线功能边界",
+          "role": "reference_only",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "C",
+        "decision": "只比较独有自然语言编辑与确认复用、核与VL血缘及源码，非第二编辑器；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "参考可复用专业模块或方法；不默认安装整个产品"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+          "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+          "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+          "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "S/D",
+        "decision": "优先实际API与成熟生成/驻留、工作流、取消，按具体模型验证；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "FF",
+        "name": "FFmpeg / ffprobe",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg / ffprobe",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+          "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+          "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+          "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit before reuse; no floating runtime"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保留媒体标准化、探测、编码，简单render不当专业NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CORE",
+        "name": "本工程 FilmForge",
+        "original_record": {
+          "id": "CORE",
+          "name": "本工程 FilmForge",
+          "url": "local://filmforge",
+          "detail_url": "",
+          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "evidence": "本交付包拟定合同",
+          "caveat": "禁止用第三方 UI 并列拼接",
+          "role": "own",
+          "acquisition": "none",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "F/K",
+        "decision": "保持领域合同/UI，调度和顺序render缺口按专业源码接入纠正；§2/3",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "仅平台领域规则、接口桥、权限、项目/资产/状态和必要胶水；不自研已有成熟专业核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "WEB",
+        "name": "React / Vite + TypeScript",
+        "original_record": {
+          "id": "WEB",
+          "name": "React / Vite + TypeScript",
+          "url": "https://github.com/vitejs/vite",
+          "detail_url": "https://github.com/facebook/react",
+          "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "原创前端栈，非剪辑内核；§2/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原商业前端栈，不重建，不当专业NLE本体"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "DND",
+        "name": "dnd-kit",
+        "original_record": {
+          "id": "DND",
+          "name": "dnd-kit",
+          "url": "https://github.com/clauderic/dnd-kit",
+          "detail_url": "",
+          "entry": "React sortable / drag sensors；键盘与指针",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "核查当前包API",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "拖放人机交互，不替代编辑命令；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "CANVAS",
+        "name": "React Konva",
+        "original_record": {
+          "id": "CANVAS",
+          "name": "React Konva",
+          "url": "https://github.com/konvajs/react-konva",
+          "detail_url": "https://github.com/konvajs/konva",
+          "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "画面预览仅代理；导出采用确定性渲染",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "图像/绘制控制，配合上游专业逻辑；§8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原运行主选；已有版本合格即继承，仅实际所需节点安装"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "OTIO",
+        "name": "OpenTimelineIO",
+        "original_record": {
+          "id": "OTIO",
+          "name": "OpenTimelineIO",
+          "url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO",
+          "detail_url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/main/docs/tutorials/architecture.md",
+          "entry": "otio.schema.Timeline/Stack/Track/Clip；RationalTime；adapters",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "仅交换，不当渲染器；自有schema保留effects",
+          "role": "runtime_primary",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "交换协议而非合成执行，原复杂效果兼容；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原OTIO，交换格式非渲染核心"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "OCIO",
+        "name": "OpenColorIO",
+        "original_record": {
+          "id": "OCIO",
+          "name": "OpenColorIO",
+          "url": "https://github.com/AcademySoftwareFoundation/OpenColorIO",
+          "detail_url": "",
+          "entry": "OCIO configs/colorspace/processor；LUT与ACES",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "软件正确处理颜色管理，HDR交付需额外设备实测",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K/C",
+        "decision": "色彩管理保留，实际预览成片色彩同义；§2/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4基础",
+        "id": "PYAV",
+        "name": "PyAV",
+        "original_record": {
+          "id": "PYAV",
+          "name": "PyAV",
+          "url": "https://github.com/PyAV-Org/PyAV",
+          "detail_url": "",
+          "entry": "av.open / frame pts / audio resample；FFmpeg bindings",
+          "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+          "caveat": "时间戳严格按 time_base，Windows轮子待检",
+          "role": "runtime_specialist",
+          "acquisition": "git",
+          "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+        },
+        "original_path": "baseline_snapshot/sources.json",
+        "classification": "K",
+        "decision": "时间戳/PTS/媒体解码，不重新造编解码；§2/8",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原专业能力组件；按相关任务/所需专业功能使用，不默认全常驻"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "IV",
+        "name": "IV Studio",
+        "original_record": {
+          "id": "IV",
+          "name": "IV Studio",
+          "url": "https://github.com/hollisorg/iv-studio",
+          "doc": "https://github.com/hollisorg/iv-studio/releases",
+          "decision": "原候选保留",
+          "entry": "skill和本地MCP/时间线接口、连续镜头、角色及局部编辑能力；1.2.8发布说明有H3人物替换",
+          "qualification": "验证真实MCP调用/适配、Windows/具体模型资格、角色与锁定；不复制界面、不双项目库",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "完整导演与编辑工作流，真实连续性/粗剪，不仅MCP；§2/5/6",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "专业导演与编辑方法/命令首选提取，不默认整套桌面服务"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OD",
+        "name": "OpenDirector",
+        "original_record": {
+          "id": "OD",
+          "name": "OpenDirector",
+          "url": "https://github.com/ThinkFlowLab/OpenDirector",
+          "doc": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+          "decision": "原候选保留",
+          "entry": "local H3受管环境、首尾帧与完整参考权重不同；8GB/16GB是文档候选非吞吐结论",
+          "qualification": "真实权重hash、16GB工作流质量/VRAM/延迟，引用/动作/连续能力分别准入",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "D/C",
+        "decision": "本地H3及真实工作流/导演能力复用；§5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "本地专业工作流/CLI首选提取，H3需实际适配"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "WG",
+        "name": "WanGP",
+        "original_record": {
+          "id": "WG",
+          "name": "WanGP",
+          "url": "https://github.com/deepbeepmeep/WanGP",
+          "doc": "https://github.com/deepbeepmeep/WanGP",
+          "decision": "原候选保留",
+          "entry": "量化、卸载、参考/重做依具体模型；与H3独立环境",
+          "qualification": "16GB实测同质量同场景、局部编辑/输出、显存及合格秒/GPU小时",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "S/D",
+        "decision": "低显存参考控制/取消/驻留，真实16GB；§3/5",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "原核心真实执行器；同源单部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "FF",
+        "name": "FFmpeg",
+        "original_record": {
+          "id": "FF",
+          "name": "FFmpeg",
+          "url": "https://github.com/FFmpeg/FFmpeg",
+          "doc": "https://ffmpeg.org/documentation.html",
+          "decision": "原核心",
+          "entry": "媒体标准化、客观探测及渲染",
+          "qualification": "输入异常、可解码成片、同步/时码/质量",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "F/K",
+        "decision": "媒体专业处理、无需再造，简单render非NLE；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原FFmpeg，媒体/探测不重复部署"
+      },
+      {
+        "namespace": "V4.1专项",
+        "id": "OTIO",
+        "name": "OpenTimelineIO",
+        "original_record": {
+          "id": "OTIO",
+          "name": "OpenTimelineIO",
+          "url": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO",
+          "doc": "https://github.com/AcademySoftwareFoundation/OpenTimelineIO",
+          "decision": "原交换候选",
+          "entry": "原NLE交换，非渲染器",
+          "qualification": "项目及镜头往返、无损时基及依赖",
+          "runtime": "NOT_RUN"
+        },
+        "original_path": "追踪/源码选优登记.json",
+        "classification": "K",
+        "decision": "时间线交换保留，非渲染器；§2",
+        "actual_live_version": "UNVERIFIED",
+        "note": "原登记资格及要求完整有效；本记录不意味着本轮全仓审阅或已集成。",
+        "final_execution_disposition": "同原OTIO，交换格式非渲染核心"
+      }
+    ],
+    "model_matrix": [],
+    "original_trace_record": {
+      "packet": "P21",
+      "name": "编辑器预览和确定性渲染",
+      "depends_on": [
+        "P12",
+        "P20"
+      ],
+      "original_feature_ids": [
+        "A11-06",
+        "A11-11",
+        "A11-12",
+        "A11-13",
+        "A11-14",
+        "A11-15",
+        "A11-16",
+        "A11-18",
+        "A11-20",
+        "A25-05",
+        "A25-06",
+        "A25-07",
+        "A29-07"
+      ],
+      "original_contracts": [
+        {
+          "id": "POST /projects/{}/renders",
+          "contract": {
+            "method": "POST",
+            "path": "/projects/{project_id}/renders",
+            "input": "timeline_revision,preset,range,idempotency_key",
+            "output": "Job",
+            "owner": "P21"
+          }
+        }
+      ],
+      "original_feature_plan_records": [
+        {
+          "id": "A11-06",
+          "scope": "required",
+          "acceptance": "预览与导出帧、音频时间轴抽样一致",
+          "test_id": "test_a11_06"
+        },
+        {
+          "id": "A11-11",
+          "scope": "required",
+          "acceptance": "两素材重叠时转场持续时间正确",
+          "test_id": "test_a11_11"
+        },
+        {
+          "id": "A11-12",
+          "scope": "required",
+          "acceptance": "视频时长准确；声音处理显式可选",
+          "test_id": "test_a11_12"
+        },
+        {
+          "id": "A11-13",
+          "scope": "required",
+          "acceptance": "预览和最终输出几何一致",
+          "test_id": "test_a11_13"
+        },
+        {
+          "id": "A11-14",
+          "scope": "required",
+          "acceptance": "覆盖轨可调位置/尺寸并导出",
+          "test_id": "test_a11_14"
+        },
+        {
+          "id": "A11-15",
+          "scope": "required",
+          "acceptance": "至少两个关键帧间参数插值",
+          "test_id": "test_a11_15"
+        },
+        {
+          "id": "A11-16",
+          "scope": "required",
+          "acceptance": "预览和导出视觉效果对照",
+          "test_id": "test_a11_16"
+        },
+        {
+          "id": "A11-18",
+          "scope": "required",
+          "acceptance": "时间线导出 MP4，可解码播放",
+          "test_id": "test_a11_18"
+        },
+        {
+          "id": "A11-20",
+          "scope": "required",
+          "acceptance": "对白分段与时间码检查，偏离可调整",
+          "test_id": "test_a11_20"
+        },
+        {
+          "id": "A25-05",
+          "scope": "required",
+          "acceptance": "VFR样片转CFR时保留时间映射，音画误差≤1输出帧",
+          "test_id": "test_a25_05"
+        },
+        {
+          "id": "A25-06",
+          "scope": "required",
+          "acceptance": "线性/hold/ease结果与金帧一致，图层透明度和混合正确",
+          "test_id": "test_a25_06"
+        },
+        {
+          "id": "A25-07",
+          "scope": "required",
+          "acceptance": "代理与原片ID一致，磁盘代理清除后可重建；导出读取原片",
+          "test_id": "test_a25_07"
+        },
+        {
+          "id": "A29-07",
+          "scope": "required",
+          "acceptance": "1080p代理在基准控制机可连续scrub；测P95 seek，目标≤200ms并记录",
+          "test_id": "test_a29_07"
+        }
+      ],
+      "original_packet_primary_sources": [
+        "FF",
+        "PYAV",
+        "CORE",
+        "CANVAS",
+        "OCIO",
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "feature_primary_sources": [
+        "CANVAS",
+        "CORE",
+        "DND",
+        "FF",
+        "OTIO",
+        "PYAV",
+        "WEB"
+      ],
+      "reuse_first": [
+        "OPENREEL",
+        "MEDIABUNNY",
+        "SHOTCUT",
+        "MLT"
+      ],
+      "original_reference_candidates": [
+        "DS",
+        "IV",
+        "OD",
+        "VL",
+        "WG"
+      ],
+      "overlay_source_register": [],
+      "v41_owner_subchecks": [],
+      "v41_cross_packet_subcheck_ids": [],
+      "model_matrix_ids": [],
+      "technical_sections": "2",
+      "decision": "D04: 前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO | D12: REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★) | D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+    },
+    "deepening_mapping": [
+      {
+        "section": "二",
+        "title": "本次修订的总体目标",
+        "decisions": [
+          "D01",
+          "D04",
+          "D05",
+          "D15"
+        ],
+        "disposition": "完整专业能力与产出收益",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P12",
+          "P13",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.1",
+        "title": "以实际专业能力和生产收益为准",
+        "decisions": [
+          "D01",
+          "D04",
+          "D06",
+          "D15"
+        ],
+        "disposition": "同任务质量、速度、稳定性，不盲升",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.3",
+        "title": "优先完整复用成熟专业能力",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D08",
+          "D12"
+        ],
+        "disposition": "完整专业实现、Skill及工作流优先",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "3.4",
+        "title": "准确识别重复建设",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D12"
+        ],
+        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "4.3",
+        "title": "专业剪辑内核",
+        "decisions": [
+          "D04"
+        ],
+        "disposition": "MLT合成优先，专业编辑命令单主权",
+        "packets": [
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P28",
+          "P33",
+          "X04",
+          "X07"
+        ]
+      },
+      {
+        "section": "4.4",
+        "title": "Velorn及前端专业组件复用",
+        "decisions": [
+          "D04",
+          "D07"
+        ],
+        "disposition": "Velorn真实组件复用，节点图与时间线分离",
+        "packets": [
+          "P14",
+          "P15",
+          "P18",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P33",
+          "X04",
+          "X07"
+        ]
+      },
+      {
+        "section": "4.7",
+        "title": "保留V4.1爆款专项强化",
+        "decisions": [
+          "D12",
+          "D13"
+        ],
+        "disposition": "保留全部V4.1真实任务",
+        "packets": [
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.2",
+        "title": "跨镜头、跨场景统一精准编辑",
+        "decisions": [
+          "D04",
+          "D06",
+          "D12",
+          "D15"
+        ],
+        "disposition": "按原依赖影响范围局改，保护锁定素材",
+        "packets": [
+          "P08",
+          "P09",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "5.8",
+        "title": "自然语言全工程控制",
+        "decisions": [
+          "D04",
+          "D14",
+          "D16"
+        ],
+        "disposition": "实际命令、影响范围、预览和撤销",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X02",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "6.2",
+        "title": "专业工作流自动匹配与复用",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用验证模板、配方、适用范围",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "7.1",
+        "title": "专业调色、合成及视觉特效",
+        "decisions": [
+          "D04",
+          "D10",
+          "D11"
+        ],
+        "disposition": "MLT/OCIO与成熟特效组合",
+        "packets": [
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P28",
+          "P33",
+          "P34",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "7.3",
+        "title": "专业剪辑与AI辅助剪辑",
+        "decisions": [
+          "D04",
+          "D05",
+          "D11"
+        ],
+        "disposition": "专业多轨编辑和ASR对齐",
+        "packets": [
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P31",
+          "P33",
+          "P34",
+          "X04",
+          "X05",
+          "X07"
+        ]
+      },
+      {
+        "section": "7.4",
+        "title": "多语言影视本地化",
+        "decisions": [
+          "D08",
+          "D11",
+          "D12"
+        ],
+        "disposition": "语言文化、配音、字幕和镜头本地化",
+        "packets": [
+          "P19",
+          "P20",
+          "P21",
+          "P22",
+          "P23",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.2",
+        "title": "AI自动构建与复用专用创作工具",
+        "decisions": [
+          "D06",
+          "D12",
+          "D14"
+        ],
+        "disposition": "复用可执行创作配方",
+        "packets": [
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P26",
+          "P27",
+          "P28",
+          "P29",
+          "P30",
+          "P31",
+          "P32",
+          "X01",
+          "X02",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "8.4",
+        "title": "真实经验积累与持续优化",
+        "decisions": [
+          "D12",
+          "D15"
+        ],
+        "disposition": "从真结果积累经验，不将推断当事实",
+        "packets": [
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P34",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.2",
+        "title": "专业审片、版本比较及协作",
+        "decisions": [
+          "D04",
+          "D12",
+          "D16"
+        ],
+        "disposition": "版本、真实对照和锁定/接管",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "9.3",
+        "title": "真实生产链路贯通",
+        "decisions": [
+          "D05",
+          "D12",
+          "D16"
+        ],
+        "disposition": "真实全链贯通，不拿静态或单测替代",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十",
+        "title": "成熟市场产品及优秀开源实现对照",
+        "decisions": [
+          "D04",
+          "D05",
+          "D07",
+          "D15",
+          "D16"
+        ],
+        "disposition": "成熟产品功能基准，不复制专有UI或假称同等能力",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P14",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.1",
+        "title": "不局限于指定项目",
+        "decisions": [
+          "D01",
+          "D04",
+          "D08",
+          "D10"
+        ],
+        "disposition": "不局限候选；有证据纳入更优源码",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P26",
+          "P27",
+          "P28",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X02",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "11.2",
+        "title": "研究深度与证据要求",
+        "decisions": [
+          "D01",
+          "D06",
+          "D12"
+        ],
+        "disposition": "证据强度、真实入口/固定版本",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P08",
+          "P09",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P35",
+          "X00",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X08"
+        ]
+      },
+      {
+        "section": "十二",
+        "title": "独立判断与纠偏边界",
+        "decisions": [
+          "D01",
+          "D03",
+          "D04",
+          "D15"
+        ],
+        "disposition": "正确保留、确认缺陷最小修复、条件候选明确",
+        "packets": [
+          "P00",
+          "P01",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P33",
+          "P34",
+          "P35",
+          "X00",
+          "X01",
+          "X04",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.2",
+        "title": "完整继承原方案全部有效要求",
+        "decisions": [
+          "D01",
+          "D12",
+          "D16"
+        ],
+        "disposition": "原规范完整、真实能力不弱化",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "13.3",
+        "title": "保留统一验收机制",
+        "decisions": [
+          "D12",
+          "D16"
+        ],
+        "disposition": "统一原验收、无新门禁",
+        "packets": [
+          "P10",
+          "P11",
+          "P12",
+          "P20",
+          "P21",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十四",
+        "title": "最终交付与自行复审",
+        "decisions": [
+          "D01",
+          "D15",
+          "D16"
+        ],
+        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "packets": [
+          "P00",
+          "P01",
+          "P07",
+          "P10",
+          "P11",
+          "P12",
+          "P16",
+          "P17",
+          "P19",
+          "P20",
+          "P21",
+          "P27",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P35",
+          "P36",
+          "X00",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      },
+      {
+        "section": "十五",
+        "title": "最终建设目标",
+        "decisions": [
+          "D04",
+          "D05",
+          "D06",
+          "D12",
+          "D15",
+          "D16"
+        ],
+        "disposition": "质量、稳定、效率与真实业务收益",
+        "packets": [
+          "P08",
+          "P09",
+          "P10",
+          "P11",
+          "P12",
+          "P13",
+          "P15",
+          "P16",
+          "P17",
+          "P18",
+          "P19",
+          "P20",
+          "P21",
+          "P24",
+          "P25",
+          "P27",
+          "P28",
+          "P30",
+          "P31",
+          "P32",
+          "P33",
+          "P34",
+          "P36",
+          "X01",
+          "X03",
+          "X04",
+          "X05",
+          "X06",
+          "X07",
+          "X08"
+        ]
+      }
+    ],
+    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+  },
+  "specialist_acceptance": {
+    "owned": [],
+    "cross_packet": []
+  },
+  "applicable_materials": [
+    "施工总则.md",
+    "规范/最终开源代码锁定清单.md",
+    "规范/最终开源代码锁定清单.json",
+    "规范/专业技术与源码定案.md",
+    "规范/专业生产与数据质量.md",
+    "规范/来源与模型.json",
+    "规范/资料索引.json"
+  ],
+  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "related_full_adjustments": {
+    "features": [
+      {
+        "id": "A11-06",
+        "name": "完整场景预览",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "预览与导出帧、音频时间轴抽样一致",
+        "original_test": "test_a11_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-11",
+        "name": "转场效果",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "两素材重叠时转场持续时间正确",
+        "original_test": "test_a11_11",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-12",
+        "name": "变速倒放",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "视频时长准确；声音处理显式可选",
+        "original_test": "test_a11_12",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-13",
+        "name": "裁剪旋转",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "预览和最终输出几何一致",
+        "original_test": "test_a11_13",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-14",
+        "name": "画中画",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "覆盖轨可调位置/尺寸并导出",
+        "original_test": "test_a11_14",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-15",
+        "name": "关键帧动画",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "至少两个关键帧间参数插值",
+        "original_test": "test_a11_15",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-16",
+        "name": "颜色及亮度",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "预览和导出视觉效果对照",
+        "original_test": "test_a11_16",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-18",
+        "name": "成片导出",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "时间线导出 MP4，可解码播放",
+        "original_test": "test_a11_18",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A11-20",
+        "name": "音视频自动对齐",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "对白分段与时间码检查，偏离可调整",
+        "original_test": "test_a11_20",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A25-05",
+        "name": "源PTS与可变帧率正规化",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "VFR样片转CFR时保留时间映射，音画误差≤1输出帧",
+        "original_test": "test_a25_05",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A25-06",
+        "name": "关键帧插值与复合模式",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "线性/hold/ease结果与金帧一致，图层透明度和混合正确",
+        "original_test": "test_a25_06",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A25-07",
+        "name": "代理编辑与母版重链接",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "代理与原片ID一致，磁盘代理清除后可重建；导出读取原片",
+        "original_test": "test_a25_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      },
+      {
+        "id": "A29-07",
+        "name": "代理时间线流畅拖动",
+        "scope": "required",
+        "original_packet": "P21",
+        "original_status": "pending",
+        "overlay_packets": "X06",
+        "explicit_overlay_feature": "",
+        "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
+        "original_acceptance": "1080p代理在基准控制机可连续scrub；测P95 seek，目标≤200ms并记录",
+        "original_test": "test_a29_07",
+        "disposition": "完整保留；从零全新实现并独立验收"
+      }
+    ],
+    "contracts": [
+      {
+        "method": "POST",
+        "path": "/projects/{project_id}/renders",
+        "owner": "P21",
+        "overlay_packets": "X06",
+        "action": "维持兼容；依关联X更新请求、响应、状态、错误码与权限；真实合同测试"
+      }
+    ],
+    "packets": [
+      {
+        "id": "P21",
+        "name": "编辑器预览和确定性渲染",
+        "overlay_packets": "X06",
+        "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
+      }
+    ]
+  }
+}

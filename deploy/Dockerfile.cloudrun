@@ -1,0 +1,28 @@
+# NARRALUME · 叙光 — Google Cloud Run 在线商业界面验收预览容器
+# 可直接使用 Google AI Ultra 赠送的每月 Google Cloud 开发者额度部署私人预览链接，
+# 让您在浏览器中免安装体验全部 6 大商业界面与 86 条主控 API，验收通过后再下载本地 .exe 安装包。
+
+FROM node:22-slim AS web-builder
+WORKDIR /workspace
+RUN corepack enable && corepack prepare pnpm@10 --activate
+COPY pnpm-workspace.yaml ./
+COPY apps/web/package.json apps/web/tsconfig.json ./apps/web/
+COPY vendor/openreel-video/packages/core ./vendor/openreel-video/packages/core
+RUN pnpm install --filter @narralume/web...
+COPY apps/web ./apps/web
+RUN pnpm --filter @narralume/web build
+
+FROM python:3.12-slim AS runtime
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY services/controller/pyproject.toml ./services/controller/
+WORKDIR /app/services/controller
+RUN uv sync --no-dev
+COPY services/controller ./
+COPY --from=web-builder /workspace/apps/web/dist /app/static
+ENV NARRALUME_STATIC_DIR=/app/static
+ENV NARRALUME_MODE=cloud_preview
+ENV PORT=8080
+EXPOSE 8080
+CMD ["uv", "run", "uvicorn", "narralume_controller.main:app", "--host", "0.0.0.0", "--port", "8080"]

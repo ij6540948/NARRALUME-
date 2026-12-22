@@ -1,0 +1,11 @@
+{
+  "brand": {"displayName":"NARRALUME · 叙光","english":"NARRALUME","chinese":"叙光","studio":"NARRALUME STUDIO","tagline":"以光叙事，让想象成为影像"},
+  "dark": {"background":"#17181B","surface":"#202328","surfaceRaised":"#292D34","text":"#F2F4F8","mutedText":"#B7BDC8","border":"#3B414B","accent":"#8295E8","onAccent":"#101522","preview":"#151515"},
+  "light": {"background":"#F2F4F8","surface":"#FFFFFF","surfaceRaised":"#EAEDF3","text":"#202328","mutedText":"#505966","border":"#CDD3DF","accent":"#5066C2","onAccent":"#FFFFFF","preview":"#151515"},
+  "semantic": {"success":"#65A983","warning":"#D99B60","error":"#DE777C","info":"#8295E8"},
+  "radiusPx":{"small":6,"medium":10,"large":14},
+  "spacingPx":[4,8,12,16,24,32,48],
+  "type":{"ui":"modern legible sans with full Chinese coverage","timecode":"tabular numeric"},
+  "rules":["No decorative gold","Neutral preview background","Actual media colors unchanged","Accessible contrast and focus","One shared project across four modes"],
+  "note":"Token values are initial implementation targets; adjust semantic/interactive contrast based on real accessibility tests without changing approved overall palette."
+}
