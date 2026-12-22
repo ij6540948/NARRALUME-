@@ -39,6 +39,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install FFmpeg & pull locked vendor repos
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          bash scripts/setup_vendor_repos.sh
+
       - name: Test Controller (if tests present)
         run: |
           if [ -d "services/controller/tests" ]; then
