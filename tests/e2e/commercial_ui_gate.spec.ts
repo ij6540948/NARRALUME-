@@ -1,4 +1,7 @@
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
+
+const AUDIT_DIR = path.resolve(__dirname, '../../test-results/visual-audit');
 
 /**
  * 叙光 NARRALUME — 商业平台体验与零技术参数红线自动化浏览器门禁
@@ -98,9 +101,41 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18)', () => {
       );
       expect(overflow, `${vp.name} 存在横向布局溢出`).toBeFalsy();
       await page.screenshot({
-        path: `test-results/visual-audit/01-home-${vp.name}.png`,
+        path: path.join(AUDIT_DIR, `01-home-${vp.name}.png`),
         fullPage: false,
       });
     });
   }
+
+  test('N13: 6 大商业核心界面 (00..05) 1920x1080 全量截图与零溢出校验', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+
+    const screens = [
+      { route: '/', file: '01-home-dark.png', light: false },
+      { route: '/', file: '00-home-light.png', light: true },
+      { route: '/guided', file: '02-guided.png', light: false },
+      { route: '/assisted', file: '03-assisted.png', light: false },
+      { route: '/manual', file: '04-manual.png', light: false },
+      { route: '/auto', file: '05-auto.png', light: false },
+    ];
+
+    for (const sc of screens) {
+      await page.goto(`${BASE_URL}${sc.route}`, { waitUntil: 'networkidle' });
+      const currentTheme = await page.evaluate(() => document.documentElement.dataset.theme || 'dark');
+      const wantTheme = sc.light ? 'light' : 'dark';
+      if (currentTheme !== wantTheme) {
+        await page.getByTestId('theme-toggle').click();
+        await page.waitForTimeout(150);
+      }
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      expect(overflow, `${sc.file} 存在横向溢出`).toBeFalsy();
+      await page.screenshot({
+        path: path.join(AUDIT_DIR, sc.file),
+        fullPage: false,
+      });
+    }
+  });
 });
+

@@ -68,7 +68,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12
 
       - uses: actions/setup-node@v4
         with:
@@ -84,7 +84,7 @@ jobs:
             pnpm install
             pnpm --filter @narralume/web typecheck
             pnpm --filter @narralume/web build
-            npx playwright install chromium
+            pnpm --filter @narralume/web exec playwright install chromium
             pnpm --filter @narralume/web preview &
             SERVER_PID=$!
             sleep 3

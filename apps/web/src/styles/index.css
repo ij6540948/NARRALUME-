@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+/*
+ * NARRALUME · 叙光 — Commercial Design Tokens (1:1 spec/验收基线/visual/design-tokens.json)
+ * Strict rule: ZERO decorative gold. Mineral Black (#17181B) & Frost Porcelain (#F2F4F8).
+ */
+:root,
+[data-theme="dark"] {
+  --bg: #17181B;
+  --surface: #202328;
+  --surface-raised: #292D34;
+  --surface-hover: #2E333C;
+  --text: #F2F4F8;
+  --muted: #B7BDC8;
+  --muted-dim: #7C8494;
+  --border: #3B414B;
+  --border-subtle: rgba(183, 189, 200, 0.14);
+  --accent: #8295E8;
+  --accent-strong: #6A7FE0;
+  --accent-soft: rgba(130, 149, 232, 0.16);
+  --on-accent: #FFFFFF;
+  --preview: #151515;
+  --success: #65A983;
+  --warning: #D99B60;
+  --error: #DE777C;
+  --info: #8295E8;
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.32);
+  --glass-bg: rgba(32, 35, 40, 0.78);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #F2F4F8;
+  --surface: #FFFFFF;
+  --surface-raised: #EAEDF3;
+  --surface-hover: #E1E6F0;
+  --text: #202328;
+  --muted: #505966;
+  --muted-dim: #7B8494;
+  --border: #CDD3DF;
+  --border-subtle: rgba(32, 35, 40, 0.1);
+  --accent: #5066C2;
+  --accent-strong: #4357B0;
+  --accent-soft: rgba(80, 102, 194, 0.12);
+  --on-accent: #FFFFFF;
+  --preview: #151515;
+  --success: #3E8B64;
+  --warning: #C07B3B;
+  --error: #C8555B;
+  --info: #5066C2;
+  --shadow-card: 0 8px 24px rgba(23, 24, 27, 0.07);
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.timecode {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  letter-spacing: 0.02em;
+}
+
+/* Custom subtle studio scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(130, 149, 232, 0.24);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(130, 149, 232, 0.44);
+}
+
+/* Studio accent pill button matching 01..05 */
+.btn-iris {
+  background: linear-gradient(180deg, #8B9FF0 0%, #6D82E0 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 4px 16px rgba(109, 130, 224, 0.34);
+  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+}
+
+[data-theme="light"] .btn-iris {
+  background: linear-gradient(180deg, #657CE0 0%, #5066C2 100%);
+  box-shadow: 0 4px 14px rgba(80, 102, 194, 0.28);
+}
+
+.btn-iris:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.btn-iris:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.surface-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+}
+
+.mode-card-active {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent), 0 10px 28px rgba(130, 149, 232, 0.22);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

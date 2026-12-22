@@ -1,0 +1,134 @@
+export type ThemeMode = 'dark' | 'light';
+export type CreationMode = 'guided' | 'assisted' | 'manual' | 'auto';
+
+export interface ShotItem {
+  id: string;
+  project_id: string;
+  scene_id: string;
+  order: number;
+  title: string;
+  duration_frames: number;
+  prompt: string;
+  negative_prompt?: string | null;
+  ref_asset_ids: string[];
+  character_states: Array<Record<string, unknown>>;
+  camera: Record<string, unknown>;
+  selected_take_id?: string | null;
+  locked: boolean;
+  sound_cues: Array<Record<string, unknown>>;
+  preview_url?: string | null;
+  status: string;
+}
+
+export interface TimelineClip {
+  id: string;
+  shot_id?: string;
+  asset_id: string;
+  label: string;
+  text?: string;
+  timeline_start_frame: number;
+  timeline_duration_frames: number;
+  source_pts: number;
+  source_time_base?: { num: number; den: number };
+  speed?: { num: number; den: number; reverse?: boolean };
+  effects: string[];
+  transitions: string[];
+  keyframes: Array<Record<string, unknown>>;
+  preview_url?: string | null;
+}
+
+export interface TimelineTrack {
+  id: string;
+  name: string;
+  kind: 'video' | 'audio' | 'subtitle' | 'graphic';
+  order: number;
+  locked: boolean;
+  muted: boolean;
+  clips: TimelineClip[];
+}
+
+export interface ColorConfig {
+  ocio_profile: string;
+  exposure: number;
+  contrast: number;
+  highlights: number;
+  shadows: number;
+  saturation: number;
+}
+
+export interface TimelineState {
+  id: string;
+  revision_id: string;
+  fps: { num: number; den: number };
+  audio_sample_rate: number;
+  color_config: ColorConfig;
+  markers: Array<{ frame: number; label: string }>;
+  tracks: TimelineTrack[];
+  render_hash?: string;
+}
+
+export interface ProjectRecord {
+  id: string;
+  series_id?: string | null;
+  episode_number: number;
+  title: string;
+  prompt: string;
+  status: string;
+  active_mode: CreationMode;
+  guided_step: number;
+  current_revision: string;
+  settings: {
+    aspect?: string;
+    width?: number;
+    height?: number;
+    duration_seconds?: number;
+    confirm_storyboard_before_generate?: boolean;
+    [k: string]: unknown;
+  };
+  script_data?: {
+    logline?: string;
+    outline?: Array<{ scene_id: string; title: string; summary: string }>;
+  };
+  timeline_data?: TimelineState;
+  cover_url?: string | null;
+  shots?: ShotItem[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DirectorProposal {
+  option_id: string;
+  title: string;
+  camera_plan: string;
+  description: string;
+  duration_frames: number;
+  continuity_locks: string[];
+  source: string;
+  preview_url?: string;
+}
+
+export interface DirectorMessage {
+  role: 'user' | 'director';
+  text: string;
+  plan_id?: string;
+  proposals?: DirectorProposal[];
+  route_source?: string;
+  ts?: string;
+}
+
+export interface WorkflowStep {
+  step_id: string;
+  title: string;
+  subtitle: string;
+  state: string;
+}
+
+export interface WorkflowRunState {
+  id: string;
+  workflow_id: string;
+  project_id: string;
+  state: string;
+  steps: WorkflowStep[];
+  logs: Array<{ ts?: string; level?: string; message: string }>;
+  orchestrator?: Record<string, unknown>;
+}

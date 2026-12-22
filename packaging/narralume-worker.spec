@@ -6,7 +6,7 @@ ROOT = Path(SPECPATH).parent
 
 a = Analysis(
     [str(ROOT / "services" / "worker" / "src" / "narralume_worker" / "worker_entry.py")],
-    pathex=[str(ROOT / "services" / "worker" / "src")],
+    pathex=[str(ROOT / "services" / "worker" / "src"), str(ROOT / "services" / "worker")],
     binaries=[],
     datas=[],
     hiddenimports=[
@@ -16,6 +16,8 @@ a = Analysis(
         "httpx",
         "huggingface_hub",
         "velopack",
+        "adapters.gpu_discovery",
+        "adapters.engine_bridge",
     ],
     hookspath=[],
     hooksconfig={},

@@ -4,7 +4,7 @@
 
 FROM node:22-slim AS web-builder
 WORKDIR /workspace
-RUN corepack enable && corepack prepare pnpm@10 --activate
+RUN corepack enable && corepack prepare pnpm@12 --activate
 COPY pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/tsconfig.json ./apps/web/
 COPY vendor/openreel-video/packages/core ./vendor/openreel-video/packages/core

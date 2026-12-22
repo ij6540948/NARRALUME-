@@ -1,8 +1,8 @@
 # Force consistent LF line endings across Linux & Windows GitHub Actions runners
 # Keep spec/ byte-exact so spec/MANIFEST.sha256 passes 100% on both Windows and Linux
 * text=auto eol=lf
-spec/** -text
 *.ps1 text eol=crlf
 *.iss text eol=crlf
 *.png binary
 *.xlsx binary
+spec/** -text

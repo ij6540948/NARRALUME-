@@ -15,7 +15,7 @@ if DEPLOY_DIR.is_dir():
 
 a = Analysis(
     [str(ROOT / "services" / "controller" / "src" / "narralume_controller" / "desktop_entry.py")],
-    pathex=[str(ROOT / "services" / "controller" / "src")],
+    pathex=[str(ROOT / "services" / "controller" / "src"), str(ROOT / "services" / "controller")],
     binaries=[],
     datas=datas,
     hiddenimports=[
@@ -33,6 +33,17 @@ a = Analysis(
         "litellm",
         "opentimelineio",
         "velopack",
+        "narralume_controller.main",
+        "narralume_controller.routers.core_v1",
+        "narralume_controller.routers.v3_cluster_cognition",
+        "narralume_controller.routers.v3_viral_factory",
+        "adapters.asset_vault",
+        "adapters.director_graph",
+        "adapters.media_engine",
+        "adapters.orchestrator_bridge",
+        "adapters.route_admission",
+        "adapters.timeline_exchange",
+        "adapters.viral_breakdown",
     ],
     hookspath=[],
     hooksconfig={},
