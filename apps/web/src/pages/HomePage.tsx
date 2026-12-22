@@ -28,6 +28,15 @@ export const HomePage: React.FC = () => {
     return p.title.toLowerCase().includes(q) || (p.prompt || '').toLowerCase().includes(q);
   });
 
+  const recentShowcase = search.trim()
+    ? filteredProjects.slice(0, 3)
+    : filteredProjects.reduce<typeof filteredProjects>((acc, item) => {
+        if (acc.length < 3 && !acc.some((x) => x.title === item.title)) {
+          acc.push(item);
+        }
+        return acc;
+      }, []);
+
   const handleStart = async () => {
     if (busy) return;
     setBusy(true);
@@ -174,7 +183,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-            {filteredProjects.slice(0, 3).map((proj) => {
+            {recentShowcase.map((proj) => {
               const completed = proj.status === 'completed';
               return (
                 <div

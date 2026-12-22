@@ -1,19 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import * as Dialog from '@radix-ui/react-dialog';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {
   Box,
   Download,
   Eye,
   EyeOff,
+  FileText,
   Hand,
   Lock,
   Magnet,
   Maximize2,
   MousePointer2,
+  Music,
   Pause,
   Play,
+  Plus,
   Redo2,
   Scissors,
   Search,
@@ -23,30 +25,50 @@ import {
   Trash2,
   Undo2,
   Unlock,
+  Upload,
   Volume2,
   VolumeX,
-  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { ExportModal } from '@/components/ExportModal';
+import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { WaveformTrack } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
-import { computeTimelineZoom, formatTimecode } from '@/lib/nleCore';
+import { computeTimelineZoom, formatShortDuration, formatTimecode } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { TimelineTrack } from '@/lib/types';
 
-const MEDIA_BIN_CLIPS = [
-  { id: 'A001_C003.mov', meta: '4K · 24fps', tc: '00:00:18:07', dur: '00:18', frames: 144, thumb: '/media/coast-closeup.jpg' },
-  { id: 'A001_C004.mov', meta: '4K · 24fps', tc: '00:00:12:16', dur: '00:12', frames: 120, thumb: '/media/coast-waves.jpg' },
-  { id: 'A002_C001.mov', meta: '4K · 24fps', tc: '00:00:09:20', dur: '00:09', frames: 144, thumb: '/media/coast-lighthouse.jpg' },
-  { id: 'B001_C002.mov', meta: '4K · 24fps', tc: '00:00:08:14', dur: '00:08', frames: 168, thumb: '/media/coast-walking.jpg' },
+interface BinItem {
+  id: string;
+  label: string;
+  meta: string;
+  tc: string;
+  dur: string;
+  frames: number;
+  thumb?: string;
+  targetTrack: 'V1' | 'A1' | 'A2';
+}
+
+const STARTER_MEDIA_CLIPS: BinItem[] = [
+  { id: 'A001_C003.mov', label: 'A001_C003.mov', meta: '4K · 24fps', tc: '00:00:18:07', dur: '00:18', frames: 144, thumb: '/media/coast-closeup.jpg', targetTrack: 'V1' },
+  { id: 'A001_C004.mov', label: 'A001_C004.mov', meta: '4K · 24fps', tc: '00:00:12:16', dur: '00:12', frames: 120, thumb: '/media/coast-waves.jpg', targetTrack: 'V1' },
+  { id: 'A002_C001.mov', label: 'A002_C001.mov', meta: '4K · 24fps', tc: '00:00:09:20', dur: '00:09', frames: 144, thumb: '/media/coast-lighthouse.jpg', targetTrack: 'V1' },
+  { id: 'B001_C002.mov', label: 'B001_C002.mov', meta: '4K · 24fps', tc: '00:00:08:14', dur: '00:08', frames: 168, thumb: '/media/coast-walking.jpg', targetTrack: 'V1' },
+];
+
+const MUSIC_BIN_CLIPS: BinItem[] = [
+  { id: 'OST_Coast_Cello.wav', label: '海岸大提琴主旋律.wav', meta: '48kHz · 76 BPM · 配乐', tc: '00:01:24:00', dur: '01:24', frames: 360, targetTrack: 'A2' },
+  { id: 'SFX_Tide_Waves.wav', label: '礁石潮汐氛围声.wav', meta: '48kHz · 立体声 · 环境音', tc: '00:00:45:00', dur: '00:45', frames: 240, targetTrack: 'A2' },
+  { id: 'VO_LinXi_EP01.wav', label: '主角林汐旁白对白.wav', meta: '48kHz · -14 LUFS · 对白', tc: '00:00:16:00', dur: '00:16', frames: 168, targetTrack: 'A1' },
+  { id: 'SFX_Lighthouse_Wind.wav', label: '灯塔悬崖风声.wav', meta: '48kHz · 氛围音效', tc: '00:00:32:00', dur: '00:32', frames: 192, targetTrack: 'A2' },
 ];
 
 const DraggableBinClip: React.FC<{
-  clip: (typeof MEDIA_BIN_CLIPS)[number];
+  clip: BinItem;
   onQuickAdd: () => void;
 }> = ({ clip, onQuickAdd }) => {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -58,9 +80,10 @@ const DraggableBinClip: React.FC<{
       getInitialData: () => ({
         kind: 'bin-clip',
         asset_id: clip.id,
-        label: clip.id,
+        label: clip.label,
         duration_frames: clip.frames,
         preview_url: clip.thumb,
+        targetTrack: clip.targetTrack,
       }),
     });
   }, [clip]);
@@ -69,20 +92,32 @@ const DraggableBinClip: React.FC<{
     <div
       ref={ref}
       onDoubleClick={onQuickAdd}
-      title="拖拽至下方轨道或双击插入视频轨"
-      className="flex cursor-grab items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-2 transition-colors hover:border-[var(--accent)]/60"
+      title="拖拽至下方轨道或点击右侧按钮插入时间线"
+      className="group flex cursor-grab items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-2 transition-colors hover:border-[var(--accent)]/60"
     >
-      <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-md bg-[#151515]">
-        <img src={clip.thumb} alt={clip.id} className="h-full w-full object-cover" />
+      <div className="relative flex h-12 w-18 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#151515]">
+        {clip.thumb ? (
+          <img src={clip.thumb} alt={clip.label} className="h-full w-full object-cover" />
+        ) : (
+          <Music className="h-4.5 w-4.5 text-[var(--accent)]" />
+        )}
         <span className="timecode absolute bottom-0.5 right-1 rounded bg-black/70 px-1 text-[9px] text-white">
           {clip.dur}
         </span>
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[12px] font-medium text-[var(--text)]">{clip.id}</div>
-        <div className="mt-0.5 text-[10.5px] text-[var(--muted-dim)]">{clip.meta}</div>
-        <div className="timecode text-[10.5px] text-[var(--muted)]">{clip.tc}</div>
+        <div className="truncate text-[12px] font-medium text-[var(--text)]">{clip.label}</div>
+        <div className="mt-0.5 truncate text-[10.5px] text-[var(--muted-dim)]">{clip.meta}</div>
+        <div className="timecode text-[10px] text-[var(--muted)]">{clip.tc}</div>
       </div>
+      <button
+        type="button"
+        onClick={onQuickAdd}
+        title={`一键插入 ${clip.targetTrack} 轨道`}
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
     </div>
   );
 };
@@ -151,7 +186,7 @@ const DropTrackLane: React.FC<{
               {track.kind === 'video' && clip.preview_url && (
                 <img src={clip.preview_url} alt="" className="mr-1.5 h-6 w-10 shrink-0 rounded object-cover" />
               )}
-              <span className="truncate font-medium">{clip.label}</span>
+              <span className="truncate font-medium">{clip.text || clip.label}</span>
             </button>
           );
         })
@@ -188,6 +223,10 @@ export const ManualEditorPage: React.FC = () => {
 
   const [binTab, setBinTab] = useState<'media' | 'shots' | 'music'>('media');
   const [binSearch, setBinSearch] = useState('');
+  const [uploadedAssets, setUploadedAssets] = useState<BinItem[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+
   const [inspectorTab, setInspectorTab] = useState<'video' | 'audio' | 'subtitle'>('video');
   const [tool, setTool] = useState<'select' | 'hand' | 'trim'>('select');
   const [snapOn, setSnapOn] = useState(true);
@@ -196,24 +235,59 @@ export const ManualEditorPage: React.FC = () => {
   const [zoomPps, setZoomPps] = useState(32);
   const [playing, setPlaying] = useState(false);
   const [previsOpen, setPrevisOpen] = useState<'none' | '2d' | '3d' | 'map'>('none');
+
+  // Video transform controls
   const [posX, setPosX] = useState(0);
   const [posY, setPosY] = useState(0);
   const [scalePct, setScalePct] = useState(100);
   const [rotation, setRotation] = useState(0);
+
+  // Real Audio Inspector controls
   const [audioGain, setAudioGain] = useState(100);
+  const [fadeInSec, setFadeInSec] = useState(0.5);
+  const [fadeOutSec, setFadeOutSec] = useState(0.8);
+  const [loudnessTarget, setLoudnessTarget] = useState('-14');
+  const [denoiseEnabled, setDenoiseEnabled] = useState(true);
+  const [stemSplitEnabled, setStemSplitEnabled] = useState(false);
+
+  // Real Subtitle Inspector controls (live on preview!)
+  const [subtitleFontSize, setSubtitleFontSize] = useState(15);
+  const [showSafeArea, setShowSafeArea] = useState(false);
+
+  // Shared Commercial ExportModal
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportFormat, setExportFormat] = useState<'otio' | 'mp4_1080p' | 'mp4_4k'>('otio');
+  const [exportDefaultFormat, setExportDefaultFormat] = useState<'otio' | 'mp4_1080p' | 'srt'>('otio');
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
   }, [projectId, selectProject]);
+
+  useEffect(() => {
+    if (!backendOnline || !project?.id) return;
+    narralumeApi
+      .listAssets(project.id)
+      .then((res) => {
+        const mapped: BinItem[] = (res.items || []).map((a) => ({
+          id: String(a.id),
+          label: String(a.filename || a.id),
+          meta: `${String(a.media_type || 'media')} · 已入库`,
+          tc: '00:00:06:00',
+          dur: '00:06',
+          frames: 144,
+          thumb: '/media/coast-lighthouse.jpg',
+          targetTrack: String(a.media_type || '').startsWith('audio') ? 'A2' : 'V1',
+        }));
+        setUploadedAssets(mapped);
+      })
+      .catch(() => {});
+  }, [backendOnline, project?.id]);
 
   const tl = project?.timeline_data;
   const totalFrames = tl
     ? Math.max(960, ...tl.tracks.flatMap((t) => t.clips.map((c) => c.timeline_start_frame + c.timeline_duration_frames)))
     : 960;
 
-  // Real 24fps NLE timeline playback stepping
+  // Real 24fps NLE timeline playback stepping via requestAnimationFrame
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -229,7 +303,7 @@ export const ManualEditorPage: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [playing, totalFrames]);
 
-  // Professional NLE keyboard shortcuts (Space, Ctrl/Cmd+Z, C split, Delete, Left/Right frame step)
+  // Professional NLE keyboard shortcuts (Space, Ctrl/Cmd+Z, C split, Left/Right frame step)
   useEffect(() => {
     if (!project) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -260,11 +334,12 @@ export const ManualEditorPage: React.FC = () => {
   const pxPerFrame = zoomPps / 24;
   const playheadLeftPx = Math.round(playheadFrame * pxPerFrame);
 
-  // Determine topmost video clip under current playhead for real synced preview
+  // Sync preview monitor frame to V1 clip & T1 subtitle track under playheadFrame
   const v1Track = tl.tracks.find((t) => t.id === 'V1');
-  const activeVideoClip = v1Track?.clips.find(
-    (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
-  );
+  const activeVideoClip =
+    v1Track?.clips.find(
+      (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+    ) || v1Track?.clips[0];
   const subtitleTrack = tl.tracks.find((t) => t.kind === 'subtitle');
   const activeSubtitle = subtitleTrack?.clips.find(
     (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
@@ -272,44 +347,97 @@ export const ManualEditorPage: React.FC = () => {
 
   const previewFilter = `brightness(${1 + color.exposure * 0.25}) contrast(${1 + color.contrast * 0.4}) saturate(${1 + color.saturation * 0.5})`;
 
-  const handleDispatchAudioJob = async (capability: string, label: string) => {
-    if (backendOnline) {
-      try {
-        await narralumeApi.createJob(project.id, capability, { gain: audioGain });
-        setToast(`已将「${label}」提交至音频辅助算力队列（48kHz）`);
-        return;
-      } catch {
-        // fallback
+  // Distinct real content per Media Bin tab (素材 / 镜头 / 音乐)
+  const shotBinItems: BinItem[] = (project.shots ?? []).map((s, idx) => ({
+    id: s.id,
+    label: `镜 ${String(idx + 1).padStart(2, '0')} · ${s.title}`,
+    meta: s.locked ? '已锁定满意镜 · 24fps' : '项目分镜 · 24fps',
+    tc: formatTimecode(idx * 144),
+    dur: formatShortDuration(s.duration_frames),
+    frames: s.duration_frames || 144,
+    thumb: s.preview_url || '/media/coast-closeup.jpg',
+    targetTrack: 'V1',
+  }));
+
+  const currentBinItems: BinItem[] =
+    binTab === 'shots'
+      ? shotBinItems
+      : binTab === 'music'
+        ? MUSIC_BIN_CLIPS
+        : [...uploadedAssets, ...STARTER_MEDIA_CLIPS];
+
+  const filteredBinItems = currentBinItems.filter(
+    (c) => !binSearch || c.label.toLowerCase().includes(binSearch.toLowerCase()) || c.meta.toLowerCase().includes(binSearch.toLowerCase()),
+  );
+
+  const handleUploadLocalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      if (backendOnline) {
+        const res = await narralumeApi.uploadAssetFile(file, project.id);
+        const item: BinItem = {
+          id: String(res.id || file.name),
+          label: file.name,
+          meta: `${file.type || '本地素材'} · 已校验入库`,
+          tc: '00:00:06:00',
+          dur: '00:06',
+          frames: 144,
+          thumb: file.type.startsWith('image/') ? URL.createObjectURL(file) : '/media/coast-lighthouse.jpg',
+          targetTrack: file.type.startsWith('audio/') ? 'A2' : 'V1',
+        };
+        setUploadedAssets((prev) => [item, ...prev]);
+        setToast(`已上传素材「${file.name}」至主控内容库并可拖入轨道`);
+      } else {
+        const item: BinItem = {
+          id: `local-${Date.now()}`,
+          label: file.name,
+          meta: '本地预览素材',
+          tc: '00:00:06:00',
+          dur: '00:06',
+          frames: 144,
+          thumb: file.type.startsWith('image/') ? URL.createObjectURL(file) : '/media/coast-lighthouse.jpg',
+          targetTrack: file.type.startsWith('audio/') ? 'A2' : 'V1',
+        };
+        setUploadedAssets((prev) => [item, ...prev]);
+        setToast(`已载入本地素材「${file.name}」，可双击或拖拽插入轨道`);
       }
+    } catch (err) {
+      setToast(`上传提示：${String(err)}`);
+    } finally {
+      setUploading(false);
+      e.target.value = '';
     }
-    setToast(`已登记「${label}」任务，等待音频辅助算力节点上线执行`);
   };
 
-  const handleRunExport = async () => {
-    setExportOpen(false);
+  const handleDispatchAudioJob = async (capability: string, label: string) => {
+    const params = {
+      gain: audioGain,
+      fade_in_sec: fadeInSec,
+      fade_out_sec: fadeOutSec,
+      loudness_lufs: Number(loudnessTarget),
+      denoise: denoiseEnabled,
+      stem_split: stemSplitEnabled,
+    };
     if (backendOnline) {
       try {
-        if (exportFormat === 'otio') {
-          await narralumeApi.exportProject(project.id, 'otio', '1080p_rec709');
-          setToast('已通过 OpenTimelineIO 成功导出 .otio 标准工程文件');
-        } else {
-          await narralumeApi.renderProject(project.id, exportFormat);
-          setToast(`已提交 ${exportFormat.toUpperCase()} 无头渲染任务（MLT/FFmpeg）`);
-        }
+        await narralumeApi.createJob(project.id, capability, params);
+        setToast(`已将「${label}」提交至音频辅助算力队列（48kHz · ${loudnessTarget} LUFS）`);
         return;
       } catch {
         // fallback
       }
     }
-    setToast(`已生成 ${exportFormat.toUpperCase()} 导出方案`);
+    setToast(`已登记「${label}」任务（${loudnessTarget} LUFS），等待音频辅助算力节点上线执行`);
   };
 
   return (
     <AppShell inWorkspace>
       <div className="flex h-full flex-col gap-3 overflow-hidden px-4 py-3">
         {/* Top Half: 3-Column Professional NLE Workspace matching 04_专业剪辑.png */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[248px_1fr_286px]">
-          {/* Left Media Bin (Draggable onto Tracks via Pragmatic DnD) */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[252px_1fr_292px]">
+          {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
             <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
               {[
@@ -320,6 +448,7 @@ export const ManualEditorPage: React.FC = () => {
                 <button
                   key={t.id}
                   type="button"
+                  data-testid={`manual-bin-tab-${t.id}`}
                   onClick={() => setBinTab(t.id as 'media' | 'shots' | 'music')}
                   className={`flex-1 rounded-md py-1 font-medium transition-colors ${
                     binTab === t.id ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
@@ -330,53 +459,94 @@ export const ManualEditorPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="relative mb-2.5">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-dim)]" />
-              <input
-                type="search"
-                value={binSearch}
-                onChange={(e) => setBinSearch(e.target.value)}
-                placeholder="搜索素材"
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-2.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
-              />
+            <div className="mb-2.5 flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-dim)]" />
+                <input
+                  type="search"
+                  value={binSearch}
+                  onChange={(e) => setBinSearch(e.target.value)}
+                  placeholder={binTab === 'shots' ? '搜索分镜' : binTab === 'music' ? '搜索配乐/音效' : '搜索素材'}
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-2.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+                />
+              </div>
+              {binTab === 'media' && (
+                <>
+                  <input
+                    ref={uploadInputRef}
+                    type="file"
+                    accept="video/*,audio/*,image/*"
+                    onChange={handleUploadLocalFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    data-testid="manual-upload-btn"
+                    disabled={uploading}
+                    onClick={() => uploadInputRef.current?.click()}
+                    title="上传本地视频/音频/图片素材"
+                    className="flex h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{uploading ? '上传中' : '导入'}</span>
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
-              {MEDIA_BIN_CLIPS.filter((c) => !binSearch || c.id.toLowerCase().includes(binSearch.toLowerCase())).map(
-                (clip) => (
-                  <DraggableBinClip
-                    key={clip.id}
-                    clip={clip}
-                    onQuickAdd={() =>
-                      appendClipToTrack(project.id, 'V1', {
-                        asset_id: clip.id,
-                        label: clip.id,
-                        duration_frames: clip.frames,
-                        preview_url: clip.thumb,
-                      })
-                    }
-                  />
-                ),
-              )}
+              {filteredBinItems.map((clip) => (
+                <DraggableBinClip
+                  key={clip.id}
+                  clip={clip}
+                  onQuickAdd={() =>
+                    appendClipToTrack(project.id, clip.targetTrack, {
+                      asset_id: clip.id,
+                      label: clip.label,
+                      duration_frames: clip.frames,
+                      preview_url: clip.thumb,
+                    })
+                  }
+                />
+              ))}
             </div>
           </aside>
 
-          {/* Center Neutral Preview Monitor + Collapsible Previs Tools */}
+          {/* Center Neutral Preview Monitor (Synced to playheadFrame + live T1 subtitles + Safe Area) */}
           <section className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
             <div className="relative flex min-h-[210px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
               {previsOpen === 'none' ? (
                 <>
                   <img
+                    data-testid="manual-preview-img"
                     src={activeVideoClip?.preview_url || '/media/coast-closeup.jpg'}
-                    alt="主画面预览"
+                    alt={activeVideoClip?.label || '主画面预览'}
                     style={{
                       filter: previewFilter,
                       transform: `translate(${posX}px, ${posY}px) scale(${scalePct / 100}) rotate(${rotation}deg)`,
                     }}
-                    className="h-full w-full object-cover transition-transform duration-150"
+                    className="h-full w-full object-cover transition-transform duration-100"
                   />
+                  {showSafeArea && (
+                    <div
+                      data-testid="manual-safe-area-guide"
+                      className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-[#A7B8F8]/75"
+                    >
+                      <div className="absolute inset-[6%] border border-dotted border-white/45" />
+                      <span className="absolute right-2 top-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-[#C5D0FF]">
+                        字幕安全区 90% / 80%
+                      </span>
+                    </div>
+                  )}
+                  <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
+                    {activeVideoClip?.label || 'V1 主画面'}
+                  </div>
                   {activeSubtitle?.text && (
-                    <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-lg bg-black/65 px-4 py-1.5 text-[13.5px] font-medium text-white backdrop-blur-sm">
+                    <div
+                      data-testid="manual-live-subtitle"
+                      style={{ fontSize: `${subtitleFontSize}px` }}
+                      className="pointer-events-none absolute bottom-5 left-1/2 max-w-[82%] -translate-x-1/2 rounded-lg bg-black/65 px-4 py-1.5 text-center font-medium text-white backdrop-blur-sm"
+                    >
                       {activeSubtitle.text}
                     </div>
                   )}
@@ -421,9 +591,9 @@ export const ManualEditorPage: React.FC = () => {
               <div className="flex items-center justify-between text-[12px] text-[var(--muted)]">
                 <div className="flex items-center gap-3">
                   <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[11px]">
-                    16:9
+                    {String(project.settings.aspect || '16:9')}
                   </span>
-                  <span className="timecode text-[var(--text)]">
+                  <span data-testid="manual-playhead-tc" className="timecode text-[var(--text)]">
                     {formatTimecode(playheadFrame)} <span className="text-[var(--muted-dim)]">/ {formatTimecode(totalFrames)}</span>
                   </span>
                 </div>
@@ -434,6 +604,7 @@ export const ManualEditorPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    data-testid="manual-play-btn"
                     onClick={() => setPlaying(!playing)}
                     title="播放 / 暂停 (Space)"
                     className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
@@ -446,60 +617,17 @@ export const ManualEditorPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2.5">
-                  <Dialog.Root open={exportOpen} onOpenChange={setExportOpen}>
-                    <Dialog.Trigger asChild>
-                      <button
-                        type="button"
-                        className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
-                      >
-                        <Download className="h-3 w-3" />
-                        <span>渲染导出</span>
-                      </button>
-                    </Dialog.Trigger>
-                    <Dialog.Portal>
-                      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
-                      <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--text)] shadow-2xl">
-                        <div className="flex items-center justify-between">
-                          <Dialog.Title className="text-[17px] font-semibold">导出成片与专业工程</Dialog.Title>
-                          <Dialog.Close className="text-[var(--muted)] hover:text-[var(--text)]">
-                            <X className="h-4 w-4" />
-                          </Dialog.Close>
-                        </div>
-                        <Dialog.Description className="mt-1.5 text-[12.5px] text-[var(--muted)]">
-                          所有浏览器预览与服务端导出共享同一 RenderPlan 与色彩配置，保障所见即所得。
-                        </Dialog.Description>
-                        <div className="mt-4 space-y-2">
-                          {[
-                            { id: 'otio', title: 'OpenTimelineIO (.otio)', desc: '无损导入 Premiere Pro / DaVinci Resolve / FCP' },
-                            { id: 'mp4_1080p', title: 'MP4 1080p 成品渲染', desc: 'Shotcut melt / FFmpeg 48kHz 音频标准母版' },
-                            { id: 'mp4_4k', title: 'MP4 4K 超清母版', desc: '支持先经 SeedVR2 时序超分再输出' },
-                          ].map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setExportFormat(opt.id as 'otio' | 'mp4_1080p' | 'mp4_4k')}
-                              className={`w-full rounded-xl border p-3 text-left ${
-                                exportFormat === opt.id
-                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                                  : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
-                              }`}
-                            >
-                              <div className="text-[13.5px] font-medium">{opt.title}</div>
-                              <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">{opt.desc}</div>
-                            </button>
-                          ))}
-                        </div>
-                        <div className="mt-5 flex justify-end gap-2">
-                          <Dialog.Close className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[13px] text-[var(--muted)]">
-                            取消
-                          </Dialog.Close>
-                          <button type="button" onClick={handleRunExport} className="btn-iris rounded-full px-5 py-1.5 text-[13px] font-medium">
-                            确认导出
-                          </button>
-                        </div>
-                      </Dialog.Content>
-                    </Dialog.Portal>
-                  </Dialog.Root>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportDefaultFormat('otio');
+                      setExportOpen(true);
+                    }}
+                    className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>渲染导出</span>
+                  </button>
                   <Volume2 className="h-4 w-4" />
                   <Maximize2 className="h-4 w-4" />
                 </div>
@@ -507,7 +635,7 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </section>
 
-          {/* Right Inspector Panel (画面 / 声音 / 字幕) */}
+          {/* Right Inspector Panel (画面 / 声音 / 字幕 — all 3 real and live!) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-y-auto p-3.5">
             <div className="mb-3 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
               {[
@@ -518,6 +646,7 @@ export const ManualEditorPage: React.FC = () => {
                 <button
                   key={tab.id}
                   type="button"
+                  data-testid={`manual-inspector-tab-${tab.id}`}
                   onClick={() => setInspectorTab(tab.id as 'video' | 'audio' | 'subtitle')}
                   className={`flex-1 rounded-md py-1 font-medium ${
                     inspectorTab === tab.id ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'
@@ -610,37 +739,136 @@ export const ManualEditorPage: React.FC = () => {
             ) : inspectorTab === 'audio' ? (
               <div className="space-y-3 text-[12px]">
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--muted)]">主增益</span>
+                  <span className="w-12 text-[var(--muted)]">音量</span>
                   <input type="range" min={0} max={150} value={audioGain} onChange={(e) => setAudioGain(Number(e.target.value))} className="flex-1 accent-[var(--accent)]" />
                   <span className="timecode w-10 text-right">{audioGain}%</span>
                 </label>
-                <div className="space-y-2 pt-2">
+                <label className="flex items-center justify-between gap-2">
+                  <span className="w-12 text-[var(--muted)]">淡入</span>
+                  <input type="range" min={0} max={3} step={0.1} value={fadeInSec} onChange={(e) => setFadeInSec(Number(e.target.value))} className="flex-1 accent-[var(--accent)]" />
+                  <span className="timecode w-10 text-right">{fadeInSec.toFixed(1)}s</span>
+                </label>
+                <label className="flex items-center justify-between gap-2">
+                  <span className="w-12 text-[var(--muted)]">淡出</span>
+                  <input type="range" min={0} max={3} step={0.1} value={fadeOutSec} onChange={(e) => setFadeOutSec(Number(e.target.value))} className="flex-1 accent-[var(--accent)]" />
+                  <span className="timecode w-10 text-right">{fadeOutSec.toFixed(1)}s</span>
+                </label>
+
+                <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5">
+                  <span className="text-[var(--muted)]">目标响度</span>
+                  <StudioSelect
+                    value={loudnessTarget}
+                    onValueChange={setLoudnessTarget}
+                    className="min-w-[134px]"
+                    options={[
+                      { value: '-14', label: '-14 LUFS 流媒体' },
+                      { value: '-16', label: '-16 LUFS 短剧' },
+                      { value: '-23', label: '-23 LUFS 广电' },
+                    ]}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[var(--muted)]">智能语音降噪</span>
+                  <StudioSwitch checked={denoiseEnabled} onCheckedChange={setDenoiseEnabled} ariaLabel="智能语音降噪" />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--muted)]">人声与伴奏分轨</span>
+                  <StudioSwitch checked={stemSplitEnabled} onCheckedChange={setStemSplitEnabled} ariaLabel="人声与伴奏分轨" />
+                </div>
+
+                <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDispatchAudioJob('audio.separate', '人声伴奏分离与深度降噪')}
+                    className="btn-iris w-full rounded-xl py-2 text-center font-medium"
+                  >
+                    应用降噪 / 人声伴奏分离
+                  </button>
                   <button type="button" onClick={() => handleDispatchAudioJob('audio.tts', '多语种情绪配音')} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-left hover:border-[var(--accent)]">
                     生成角色情绪配音
                   </button>
                   <button type="button" onClick={() => handleDispatchAudioJob('audio.music', '商业级配乐生成')} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-left hover:border-[var(--accent)]">
                     生成场景原创配乐
                   </button>
-                  <button type="button" onClick={() => handleDispatchAudioJob('audio.mix', '人声分离降噪与 48kHz 混音')} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-left hover:border-[var(--accent)]">
-                    人声分离降噪与响度归一化
-                  </button>
                 </div>
               </div>
             ) : (
               <div className="space-y-3 text-[12px]">
-                {(subtitleTrack?.clips ?? []).map((sub) => (
-                  <div key={sub.id} className="space-y-1 rounded-xl bg-[var(--bg)] p-2.5">
-                    <div className="timecode text-[10.5px] text-[var(--muted-dim)]">
-                      {formatTimecode(sub.timeline_start_frame)}
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={sub.text ?? sub.label}
-                      onChange={(e) => updateSubtitleClip(project.id, sub.id, e.target.value)}
-                      className="w-full resize-none bg-transparent text-[12px] text-[var(--text)] focus:outline-none"
+                <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
+                  <label className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--muted)]">字号</span>
+                    <input
+                      type="range"
+                      min={12}
+                      max={28}
+                      value={subtitleFontSize}
+                      onChange={(e) => setSubtitleFontSize(Number(e.target.value))}
+                      className="flex-1 accent-[var(--accent)]"
+                    />
+                    <span className="timecode w-9 text-right">{subtitleFontSize}px</span>
+                  </label>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--muted)]">显示字幕安全区</span>
+                    <StudioSwitch
+                      testId="manual-safe-area-switch"
+                      checked={showSafeArea}
+                      onCheckedChange={setShowSafeArea}
+                      ariaLabel="显示字幕安全区"
                     />
                   </div>
-                ))}
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-[var(--text)]">T1 字幕轨文案（实时预览）</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      appendClipToTrack(project.id, 'T1', {
+                        asset_id: `sub-${Date.now()}`,
+                        label: '新字幕对白内容',
+                        duration_frames: 120,
+                      })
+                    }
+                    className="flex items-center gap-1 text-[11.5px] text-[var(--accent)] hover:underline"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>新增字幕</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {(subtitleTrack?.clips ?? []).map((sub) => (
+                    <div key={sub.id} className="space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setPlayheadFrame(sub.timeline_start_frame + 6)}
+                        className="timecode text-[10.5px] text-[var(--accent)] hover:underline"
+                      >
+                        {formatTimecode(sub.timeline_start_frame)}（点击定位预览）
+                      </button>
+                      <textarea
+                        rows={2}
+                        data-testid={`subtitle-edit-${sub.id}`}
+                        value={sub.text ?? sub.label}
+                        onChange={(e) => updateSubtitleClip(project.id, sub.id, e.target.value)}
+                        className="w-full resize-none bg-transparent text-[12px] text-[var(--text)] focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportDefaultFormat('srt');
+                    setExportOpen(true);
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2 text-[12px] hover:border-[var(--accent)]"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>导出双语 .srt 字幕</span>
+                </button>
               </div>
             )}
           </aside>
@@ -777,7 +1005,7 @@ export const ManualEditorPage: React.FC = () => {
                         asset_id: String(data.asset_id || 'clip'),
                         label: String(data.label || '新素材'),
                         duration_frames: Number(data.duration_frames || 120),
-                        preview_url: String(data.preview_url || '/media/coast-closeup.jpg'),
+                        preview_url: data.preview_url ? String(data.preview_url) : undefined,
                       })
                     }
                   />
@@ -786,6 +1014,8 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </div>
         </section>
+
+        <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} defaultFormat={exportDefaultFormat} />
       </div>
     </AppShell>
   );

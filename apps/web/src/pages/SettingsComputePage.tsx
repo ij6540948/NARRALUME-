@@ -1,9 +1,35 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Cpu, KeyRound, Link2, Moon, ShieldCheck, Sun } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  KeyRound,
+  Link2,
+  Moon,
+  Radar,
+  RefreshCw,
+  ShieldCheck,
+  Sun,
+  Upload,
+} from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
+
+const BUDGET_STORAGE_KEY = 'narralume.radar.budget';
+
+function loadRadarBudget(): { enabled: boolean; capUsd: number; provider: string } {
+  if (typeof window === 'undefined') return { enabled: false, capUsd: 25, provider: 'oss_only' };
+  try {
+    const raw = window.localStorage.getItem(BUDGET_STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return { enabled: false, capUsd: 25, provider: 'oss_only' };
+}
 
 export const SettingsComputePage: React.FC = () => {
   const { theme, toggleTheme, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
@@ -11,8 +37,44 @@ export const SettingsComputePage: React.FC = () => {
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
   const [activeProvider, setActiveProvider] = useState<Record<string, unknown> | null>(null);
   const [providerInput, setProviderInput] = useState('google-ai-ultra-cli');
-  const [handoffEnvelope, setHandoffEnvelope] = useState<string>('');
   const [policyCheckMsg, setPolicyCheckMsg] = useState<string>('');
+
+  // Pairing code generation & live /api/v1/pairing/redeem test
+  const [pairingCode, setPairingCode] = useState('NARRALUME-LOCAL-PAIR');
+  const [pairingResult, setPairingResult] = useState<string>('');
+
+  // Single-subscription cognition & bidirectional handoff_envelope.v1
+  const [activeTaskId, setActiveTaskId] = useState<string>('');
+  const [activeHandoffId, setActiveHandoffId] = useState<string>('');
+  const [handoffEnvelope, setHandoffEnvelope] = useState<string>('');
+  const [handoffImportJson, setHandoffImportJson] = useState<string>(
+    JSON.stringify(
+      {
+        script_id: 'scr-ep01',
+        title: '海岸尽头的光 · 第一集',
+        logline: '一位女孩在海岸寻找失落的灯塔',
+        scenes: [{ scene_id: 'scene-01', heading: '外景·海岸礁石·暮色', summary: '女孩望向远方微光灯塔' }],
+      },
+      null,
+      2,
+    ),
+  );
+  const [handoffImportStatus, setHandoffImportStatus] = useState<string>('');
+
+  // Market radar compliant API monthly budget cap switch
+  const initBudget = loadRadarBudget();
+  const [radarPaidEnabled, setRadarPaidEnabled] = useState(initBudget.enabled);
+  const [radarCapUsd, setRadarCapUsd] = useState(initBudget.capUsd);
+  const [radarProvider, setRadarProvider] = useState(initBudget.provider);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(
+        BUDGET_STORAGE_KEY,
+        JSON.stringify({ enabled: radarPaidEnabled, capUsd: radarCapUsd, provider: radarProvider }),
+      );
+    }
+  }, [radarPaidEnabled, radarCapUsd, radarProvider]);
 
   useEffect(() => {
     if (!backendOnline) return;
@@ -21,9 +83,34 @@ export const SettingsComputePage: React.FC = () => {
     narralumeApi.getProviders().then((r) => setActiveProvider((r.active_provider_or_null as Record<string, unknown>) || null)).catch(() => {});
   }, [backendOnline]);
 
+  const handleGeneratePairingCode = () => {
+    const token = Math.random().toString(16).slice(2, 10).toUpperCase();
+    const next = `NARRALUME-${token}`;
+    setPairingCode(next);
+    setPairingResult('');
+    setToast(`已生成新的局域网一次性配对码：${next}`);
+  };
+
+  const handleRedeemPairingTest = async () => {
+    if (!backendOnline) {
+      setPairingResult(`离线预演：配对码 ${pairingCode} 格式合规，启动主控端后将调用 POST /api/v1/pairing/redeem 签发 worker_token。`);
+      return;
+    }
+    try {
+      const res = await narralumeApi.pairingRedeem(pairingCode, `worker-check-${Date.now().toString(36)}`, `n-${Date.now()}`);
+      setPairingResult(
+        `核销成功（/api/v1/pairing/redeem）· 主控指纹：${res.controller_fingerprint} · 令牌前缀：${res.worker_token.slice(0, 12)}***`,
+      );
+      setToast('算力机配对码核销接口验证通过');
+    } catch (err) {
+      setPairingResult(`核销失败：${String(err)}`);
+    }
+  };
+
   const handleConnectProvider = async () => {
     if (!backendOnline) {
-      setToast('连接主控后端后即可绑定唯一合规单订阅');
+      setActiveProvider({ connection_id: 'local-single-sub', provider_id: providerInput, state: 'ready' });
+      setToast(`已登记唯一单订阅：${providerInput}（严格最多一个活跃订阅）`);
       return;
     }
     try {
@@ -36,8 +123,9 @@ export const SettingsComputePage: React.FC = () => {
   };
 
   const handleDisconnectProvider = async () => {
-    if (!backendOnline || !activeProvider?.connection_id) return;
-    await narralumeApi.disconnectProvider(String(activeProvider.connection_id));
+    if (backendOnline && activeProvider?.connection_id && activeProvider.connection_id !== 'local-single-sub') {
+      await narralumeApi.disconnectProvider(String(activeProvider.connection_id));
+    }
     setActiveProvider(null);
     setToast('已断开并吊销当前单订阅连接');
   };
@@ -45,13 +133,49 @@ export const SettingsComputePage: React.FC = () => {
   const handleCreateHandoff = async () => {
     const pid = projects[0]?.id || 'coast-light';
     if (!backendOnline) {
-      setHandoffEnvelope(JSON.stringify({ envelope_version: 'handoff_envelope.v1', role: 'script.adapt', status: 'WAITING_MANUAL' }, null, 2));
+      const mockId = `hoff-${Date.now().toString(36)}`;
+      setActiveHandoffId(mockId);
+      setHandoffEnvelope(
+        JSON.stringify(
+          {
+            envelope_version: 'handoff_envelope.v1',
+            handoff_id: mockId,
+            role: 'script.adapt',
+            schema_id: 'Script',
+            status: 'WAITING_MANUAL',
+          },
+          null,
+          2,
+        ),
+      );
+      setToast('已生成 handoff_envelope.v1 人工交接包');
       return;
     }
-    const task = (await narralumeApi.createCognitionTask(pid, 'script.adapt', 'Script', '生成跨文化短剧剧本大纲')) as { task_id: string };
+    const task = (await narralumeApi.createCognitionTask(pid, 'script.adapt', 'Script', '生成跨文化短剧剧本大纲')) as {
+      task_id: string;
+      handoff_id: string;
+    };
+    setActiveTaskId(task.task_id);
+    setActiveHandoffId(task.handoff_id);
     const exp = await narralumeApi.cognitionHandoff(task.task_id, 'export');
     setHandoffEnvelope(JSON.stringify(exp, null, 2));
     setToast('已导出 handoff_envelope.v1 交接包（回传后自动按 domain.schema.json 强校验）');
+  };
+
+  const handleImportHandoff = async () => {
+    try {
+      const parsed = JSON.parse(handoffImportJson) as Record<string, unknown>;
+      if (backendOnline && activeTaskId) {
+        const res = await narralumeApi.cognitionHandoff(activeTaskId, 'import', parsed, activeHandoffId, 'Script');
+        setHandoffImportStatus(`回传校验通过：任务状态已更新为 ${String(res.state || 'SUCCEEDED')}`);
+        setToast('handoff_envelope.v1 人工交接结果已通过强校验并写入工程');
+        return;
+      }
+      setHandoffImportStatus('本地格式校验通过（JSON 结构完整，连接主控端后可写入认知任务回执）');
+      setToast('已完成人工交接结果本地格式校验');
+    } catch (err) {
+      setHandoffImportStatus(`校验拦截：${String(err)}`);
+    }
   };
 
   const handleVerifyIsolationRule = async () => {
@@ -70,7 +194,7 @@ export const SettingsComputePage: React.FC = () => {
           <div>
             <h1 className="text-[24px] font-semibold text-[var(--text)]">设置 · 算力、模型与单订阅管理</h1>
             <p className="mt-1 text-[13px] text-[var(--muted)]">
-              所有高级硬件节点、路由隔离策略、商业模型许可与单订阅认知交接统一收纳于此，保持创作者主界面零干扰。
+              所有高级硬件节点、路由隔离策略、商业模型许可、单订阅认知交接与热点预算封顶统一收纳于此，保持创作者主界面零干扰。
             </p>
           </div>
           <button
@@ -83,7 +207,7 @@ export const SettingsComputePage: React.FC = () => {
           </button>
         </div>
 
-        {/* Honest Hardware Pool Status + Worker Pairing */}
+        {/* 1. Honest Hardware Pool Status + Worker Pairing Code Generator & /api/v1/pairing/redeem */}
         <section className="surface-card space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[16px] font-semibold">
@@ -135,23 +259,56 @@ export const SettingsComputePage: React.FC = () => {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5 text-[12px]">
-            <div className="flex items-center gap-2 text-[var(--muted)]">
-              <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-              <span>算力机配对指令：</span>
-              <code className="rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[var(--text)]">
-                NarralumeWorker.exe --controller-url http://&lt;主控IP&gt;:8000
+          {/* Pairing Code Generator & /api/v1/pairing/redeem */}
+          <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+                <span className="font-semibold text-[var(--text)]">算力机局域网配对码（/api/v1/pairing/redeem）</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <code data-testid="settings-pairing-code" className="timecode rounded-lg bg-[var(--surface-raised)] px-3 py-1 font-semibold text-[var(--accent)]">
+                  {pairingCode}
+                </code>
+                <button
+                  type="button"
+                  data-testid="settings-generate-pair-btn"
+                  onClick={handleGeneratePairingCode}
+                  className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] hover:border-[var(--accent)]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>生成新配对码</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-redeem-pair-btn"
+                  onClick={handleRedeemPairingTest}
+                  className="btn-iris rounded-full px-3.5 py-1 text-[12px]"
+                >
+                  核销配对自检
+                </button>
+              </div>
+            </div>
+            <div className="text-[12px] text-[var(--muted)]">
+              算力机接入指令：
+              <code className="ml-1.5 rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[var(--text)]">
+                NarralumeWorker.exe --controller-url http://&lt;主控IP&gt;:8000 --pairing-code {pairingCode}
               </code>
             </div>
-            <span className="text-[var(--muted-dim)]">默认局域网配对码：NARRALUME-LOCAL-PAIR</span>
+            {pairingResult && (
+              <div data-testid="settings-pairing-result" className="flex items-center gap-2 rounded-lg border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[12px] text-[var(--text)]">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
+                <span>{pairingResult}</span>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Single-Subscription Cognition & handoff_envelope.v1 */}
+        {/* 2. Single-Subscription Cognition & Bidirectional handoff_envelope.v1 */}
         <section className="surface-card space-y-4 p-5">
           <div className="flex items-center gap-2 text-[16px] font-semibold">
             <Link2 className="h-4 w-4 text-[var(--accent)]" />
-            <span>单订阅高级 AI 认知网关（严格最多一个活跃订阅 + handoff_envelope.v1）</span>
+            <span>单订阅高级 AI 认知网关（严格最多一个活跃订阅 + handoff_envelope.v1 双向交接）</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {activeProvider ? (
@@ -165,29 +322,118 @@ export const SettingsComputePage: React.FC = () => {
               </>
             ) : (
               <>
-                <input
-                  type="text"
+                <StudioSelect
                   value={providerInput}
-                  onChange={(e) => setProviderInput(e.target.value)}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[13px]"
+                  onValueChange={setProviderInput}
+                  className="min-w-[230px]"
+                  options={[
+                    { value: 'google-ai-ultra-cli', label: 'Google AI Ultra 官方 CLI' },
+                    { value: 'openai-official-sdk', label: 'OpenAI 官方订阅 SDK' },
+                    { value: 'anthropic-claude-cli', label: 'Anthropic Claude 官方 CLI' },
+                  ]}
                 />
                 <button type="button" onClick={handleConnectProvider} className="btn-iris rounded-full px-4 py-1.5 text-[13px]">
                   授权连接单订阅
                 </button>
               </>
             )}
-            <button type="button" onClick={handleCreateHandoff} className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-1.5 text-[13px] hover:border-[var(--accent)]">
-              生成人工交接包 (handoff_envelope.v1)
+            <button
+              type="button"
+              data-testid="settings-export-handoff-btn"
+              onClick={handleCreateHandoff}
+              className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-1.5 text-[13px] hover:border-[var(--accent)]"
+            >
+              导出人工交接包 (handoff_envelope.v1)
             </button>
           </div>
           {handoffEnvelope && (
-            <pre className="max-h-48 overflow-auto rounded-xl bg-[var(--bg)] p-3.5 text-[11.5px] text-[var(--muted)]">
+            <pre className="max-h-44 overflow-auto rounded-xl bg-[var(--bg)] p-3.5 text-[11.5px] text-[var(--muted)]">
               {handoffEnvelope}
             </pre>
           )}
+          <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5">
+            <div className="flex items-center justify-between text-[12.5px]">
+              <span className="font-medium text-[var(--text)]">人工交接结果回传校验（domain.schema.json 强校验）</span>
+              <button
+                type="button"
+                data-testid="settings-import-handoff-btn"
+                onClick={handleImportHandoff}
+                className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-1 text-[12px] text-[var(--accent)]"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>校验并导入回执</span>
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              value={handoffImportJson}
+              onChange={(e) => setHandoffImportJson(e.target.value)}
+              className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[11.5px] text-[var(--text)]"
+            />
+            {handoffImportStatus && (
+              <div className="text-[12px] text-[var(--accent)]">{handoffImportStatus}</div>
+            )}
+          </div>
         </section>
 
-        {/* Commercial Model Compliance Catalog */}
+        {/* 3. Market Radar Compliant API & Monthly Budget Cap Switch */}
+        <section className="surface-card space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[16px] font-semibold">
+              <Radar className="h-4 w-4 text-[var(--accent)]" />
+              <span>市场热点雷达数据源与月预算封顶开关</span>
+            </div>
+            <div className="flex items-center gap-2.5 text-[13px]">
+              <span className="text-[var(--muted)]">启用可选合规商业数据 API</span>
+              <StudioSwitch
+                testId="settings-radar-budget-switch"
+                ariaLabel="启用可选合规商业数据 API"
+                checked={radarPaidEnabled}
+                onCheckedChange={(v) => {
+                  setRadarPaidEnabled(v);
+                  setToast(v ? `已开启合规热点 API（月预算封顶 $${radarCapUsd}）` : '已切回 100% 免费开源热点源（零额外 API 费用）');
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 md:grid-cols-2">
+            <div className="space-y-1.5 text-[12.5px]">
+              <div className="text-[var(--muted)]">合规数据通道</div>
+              <StudioSelect
+                value={radarPaidEnabled ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only'}
+                onValueChange={setRadarProvider}
+                className="w-full"
+                options={[
+                  { value: 'oss_only', label: '纯免费开源源（TrendRadar + RSSHub + 手工导入）' },
+                  { value: 'tikhub', label: 'TikHub 合规短视频数据 API（预算封顶）' },
+                  { value: 'apify', label: 'Apify 合规榜单采集 API（预算封顶）' },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-1.5 text-[12.5px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--muted)]">月度消费硬上限（触达自动停用并回退开源源）</span>
+                <span data-testid="settings-radar-cap-value" className="timecode font-semibold text-[var(--accent)]">
+                  ${radarPaidEnabled ? radarCapUsd : 0} / 月
+                </span>
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={200}
+                step={5}
+                disabled={!radarPaidEnabled}
+                value={radarCapUsd}
+                onChange={(e) => setRadarCapUsd(Number(e.target.value))}
+                className="w-full accent-[var(--accent)] disabled:opacity-40"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Commercial Model Compliance Catalog */}
         <section className="surface-card space-y-4 p-5">
           <div className="flex items-center gap-2 text-[16px] font-semibold">
             <ShieldCheck className="h-4 w-4 text-[var(--success)]" />

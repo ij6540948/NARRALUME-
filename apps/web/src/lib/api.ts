@@ -69,15 +69,30 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ preset }),
     }),
-  exportProject: (projectId: string, format: string, preset: string) =>
+  exportProject: (
+    projectId: string,
+    format: string,
+    preset: string,
+    extra?: { color_space?: string; loudness_lufs?: number },
+  ) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/exports`, {
       method: 'POST',
-      body: JSON.stringify({ format, preset }),
+      body: JSON.stringify({ format, preset, ...(extra ?? {}) }),
+    }),
+  pairingRedeem: (pairingCode: string, workerPublicId: string, nonce: string) =>
+    apiFetch<{ worker_token: string; controller_fingerprint: string }>('/api/v1/pairing/redeem', {
+      method: 'POST',
+      body: JSON.stringify({ pairing_code: pairingCode, worker_public_id: workerPublicId, nonce }),
     }),
   createShotTake: (projectId: string, shotId: string, expectedRevision?: string) =>
     apiFetch<{ job: Record<string, unknown>; take_id: string }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`, {
       method: 'POST',
       body: JSON.stringify({ expected_revision: expectedRevision, capability: 'video.generate' }),
+    }),
+  selectShotTake: (projectId: string, shotId: string, takeId: string, expectedRevision?: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/select`, {
+      method: 'POST',
+      body: JSON.stringify({ take_id: takeId, expected_revision: expectedRevision }),
     }),
   createJob: (projectId: string, capability: string, params: Record<string, unknown> = {}) =>
     apiFetch<Record<string, unknown>>('/api/v1/jobs', {
@@ -195,10 +210,16 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ project_id: projectId, role, schema_id: schemaId, prompt }),
     }),
-  cognitionHandoff: (taskId: string, action: 'export' | 'import', payload?: Record<string, unknown>) =>
+  cognitionHandoff: (
+    taskId: string,
+    action: 'export' | 'import',
+    payload?: Record<string, unknown>,
+    handoffId?: string,
+    expectedSchema?: string,
+  ) =>
     apiFetch<Record<string, unknown>>(`/api/v3/cognition/tasks/${taskId}/handoff`, {
       method: 'POST',
-      body: JSON.stringify({ action, payload }),
+      body: JSON.stringify({ action, payload, handoff_id: handoffId, expected_schema: expectedSchema }),
     }),
   listTrendCandidates: () => apiFetch<Record<string, unknown>>('/api/v3/trends/candidates'),
   getTrendCohorts: () => apiFetch<Record<string, unknown>>('/api/v3/trends/cohorts'),
@@ -251,9 +272,26 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ plan_id: planId, approval_id: `appr-${Date.now()}` }),
     }),
+  getProductionQuality: (runId: string) =>
+    apiFetch<{
+      technical_checks: Array<Record<string, unknown>>;
+      semantic_checks: Array<Record<string, unknown>>;
+      failed_shots: string[];
+      artifacts: Array<Record<string, unknown>>;
+      unreadable_reason?: string | null;
+    }>(`/api/v3/production/runs/${runId}/quality`),
+  postProductionReview: (runId: string, payload: { finding: Record<string, unknown>; approval_scope?: string; reviewer?: string }) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   postFeedback: (runId: string, payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  getFeedback: (runId: string) =>
+    apiFetch<{ run_id: string; observations: Array<Record<string, unknown>>; unknown_fields_policy: string }>(
+      `/api/v3/production/runs/${runId}/feedback`,
+    ),
 };

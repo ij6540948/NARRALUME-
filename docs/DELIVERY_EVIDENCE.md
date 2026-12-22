@@ -29,16 +29,16 @@
   - `docs/FEATURE_584_MATRIX.json`：584 项需求（516 原基线 + 68 V3 增补，含 12 项条件项）逐条机器映射至真实源码路径并由 pytest 校验路径存在
   - `services/controller` 86 契约 + Alembic `0001_initial_narralume` 迁移 + PyAV/FFmpeg 实测探针 + OTIO 导出 + `route_guard` 硬隔离 + LangGraph + 爆款工厂 pytest 全部通过
   - `services/worker` 50 系 vs 3050 硬隔离 + Temporal 生产任务队列（`narralume-video-50xx` / `narralume-aux-3050`）pytest 全部通过
-  - `apps/web` TypeScript 严检 + Vite 生产打包 + Playwright 10 项商业红线与 6 屏 / 4 分辨率零溢出截图验证（含引导 5 步全交互、AI 辅助可视化方案对比/改前改后差异预览/采纳拒绝/单镜微调/一键撤销回滚、自动成片 5 阶段可视化检视与审批/一键人工接管暂停/单镜锁定保护/局部修改节点失效/继续执行、专业多轨 Pragmatic DnD 拖拽入轨 / 24fps 播放 / 快捷键 / Radix 导出弹窗、跨模式共享版本历史抽屉、4 标签页爆款创意工厂、单订阅 `handoff_envelope.v1`）
+  - `apps/web` TypeScript 严检 + Vite 生产打包 + Playwright 11 项商业红线与 6 屏 / 4 分辨率零溢出截图验证（覆盖全部 7 项独立质检精修：单 Logo 统一与 3 张不重复首页作品卡、商业级 Radix `Select/Switch/ExportModal` + MP4/9:16/`.otio`/`.srt` 真实导出下载、专业手动真逐帧播放/3 分栏素材上传与入轨/声音淡入淡出与降噪分轨/字幕实时安全区、引导 5 步各自独立向导、AI 辅助同步播放条/多 Take 对比/故事圣经与版本历史三栏/差异预览与回滚、自动成片 5 阶段内联介入 + SVML 批量变体 + 质检回流、设置页 `/api/v1/pairing/redeem` 配对核销 + `handoff_envelope.v1` 双向校验 + 市场雷达月预算开关）
 - **待现场实机验证（WAITING_HARDWARE / NOT_REVIEWED）**：
   - 6×16GB RTX 50 系（1×5080、4×5070 Ti、1×5060 Ti）+ RTX 3050 8GB 10GbE 实机推理吞吐、8 小时长稳与真实权重盲评，待安装 GitHub Actions 自动打出的 `Narralume-Controller-Setup.exe` 与 `Narralume-Worker-Setup.exe` 后在现场算力机完成实测。
   - 无显卡节点在线时，系统如实展示 `WAITING_DEVICE / 等待算力机上线`，绝不伪造视频或进度百分比。
 
 ## 3. 6 大商业界面视觉验收归档
 真实 Playwright 1920×1080 渲染截图已归档于 `docs/visual-audit/`：
-- `00-home-light.png`（霜瓷白主题首页）
-- `01-home-dark.png`（默认矿物黑创作首页）
-- `02-guided.png`（引导制作 5 步分镜工作台）
-- `03-assisted.png`（AI 导演对话式创作、可视化方案对比、改前改后差异预览、拒绝与一键回滚）
-- `04-manual.png`（`@openreel/core` + `wavesurfer.js` 专业多轨剪辑）
-- `05-auto.png`（自动成片 5 阶段可视化检视、随时人工接管、单镜锁定与局部修改）
+- `00-home-light.png`（霜瓷白主题首页 · 单 Logo + 3 张不重复作品卡）
+- `01-home-dark.png`（默认矿物黑创作首页 · 单 Logo + 3 张不重复作品卡）
+- `02-guided.png`（引导制作 5 步各自独立向导与 2×2 可锁分镜工作台）
+- `03-assisted.png`（AI 导演同步播放条、多 Take 对比、故事圣经、差异预览与一键回滚）
+- `04-manual.png`（`@openreel/core` + `wavesurfer.js` 真实逐帧预览、3 分栏素材上传与实时字幕安全区）
+- `05-auto.png`（自动成片 Radix 商业控件、内联 5 阶段介入、SVML 批量变体与质检回流）

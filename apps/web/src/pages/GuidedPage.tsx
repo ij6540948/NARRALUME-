@@ -9,14 +9,20 @@ import {
   Film,
   GripHorizontal,
   Lock,
+  MessageSquarePlus,
+  Pause,
   Pencil,
+  Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Unlock,
 } from 'lucide-react';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 
 import { AppShell } from '@/components/AppShell';
+import { ExportModal } from '@/components/ExportModal';
+import { StudioSelect } from '@/components/StudioControls';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
@@ -28,6 +34,14 @@ const STEPS = [
   { num: 4, label: '生成' },
   { num: 5, label: '成片' },
 ];
+
+interface EditableScene {
+  scene_id: string;
+  title: string;
+  location: string;
+  summary: string;
+  dialogues: Array<{ speaker: string; line: string }>;
+}
 
 const DraggableShotCard: React.FC<{
   shot: ShotItem;
@@ -69,7 +83,11 @@ const DraggableShotCard: React.FC<{
     <div
       ref={cardRef}
       className={`overflow-hidden rounded-2xl border bg-[var(--surface)] transition-all ${
-        over ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)]'
+        over
+          ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
+          : shot.locked
+            ? 'border-[var(--accent)]/70'
+            : 'border-[var(--border-subtle)]'
       }`}
     >
       <div className="relative aspect-[16/9] w-full bg-[#151515]">
@@ -78,6 +96,12 @@ const DraggableShotCard: React.FC<{
           alt={shot.title}
           className="h-full w-full object-cover"
         />
+        {shot.locked && (
+          <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#A7B8F8] backdrop-blur-sm">
+            <Lock className="h-3 w-3" />
+            <span>已锁定</span>
+          </span>
+        )}
       </div>
 
       {editing ? (
@@ -113,9 +137,18 @@ const DraggableShotCard: React.FC<{
             <span className="truncate font-medium text-[var(--text)]">{shot.title}</span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3 text-[12px] text-[var(--muted)]">
+          <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-[var(--muted)]">
             <span className="timecode">{formatShortDuration(shot.duration_frames)}</span>
             <span className="h-3.5 w-px bg-[var(--border-subtle)]" />
+            <button
+              type="button"
+              onClick={() => onUpdate({ locked: !shot.locked })}
+              title={shot.locked ? '解锁镜头' : '锁定满意镜头，防误改'}
+              className={`flex items-center gap-1 ${shot.locked ? 'text-[var(--accent)]' : 'hover:text-[var(--text)]'}`}
+            >
+              {shot.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              <span>{shot.locked ? '已锁' : '锁定'}</span>
+            </button>
             <button
               type="button"
               onClick={onToggleEdit}
@@ -152,7 +185,6 @@ export const GuidedPage: React.FC = () => {
     submitShotGenerate,
     updateScriptOutline,
     updateProjectSettings,
-    exportTimelineOtio,
     videoWorkersOnline,
     setToast,
   } = useStudioStore();
@@ -162,13 +194,33 @@ export const GuidedPage: React.FC = () => {
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
   const [tipApplied, setTipApplied] = useState(false);
   const [ideaText, setIdeaText] = useState(project?.prompt || '');
+  const [seriesTitle, setSeriesTitle] = useState('海岸灯塔纪事 · 第一季');
+  const [genre, setGenre] = useState('cinema_short');
   const [mood, setMood] = useState('冷调电影感');
-  const [scenes, setScenes] = useState(
-    project?.script_data?.outline || [
-      { scene_id: 'scene-01', title: '第一场 · 海岸启程', summary: '女孩身着深锈棕色连帽大衣站在礁石崖畔，望向远处暮色中的灯塔。' },
-      { scene_id: 'scene-02', title: '第二场 · 靠近光束', summary: '海风骤起，她沿着潮湿岩径走向灯塔，镜头逐步推进至人物内心情绪特写。' },
-    ],
-  );
+  const [exportOpen, setExportOpen] = useState(false);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewFrame, setPreviewFrame] = useState(0);
+
+  const [scenes, setScenes] = useState<EditableScene[]>([
+    {
+      scene_id: 'scene-01',
+      title: '第一场 · 海岸启程',
+      location: '外景 · 礁石崖畔 · 暮色',
+      summary: '女孩身着深锈棕色连帽大衣站在礁石崖畔，望向远处暮色中的灯塔，风吹起发丝。',
+      dialogues: [
+        { speaker: '林汐（旁白）', line: '所有人都说那座灯塔早就熄灭了，可我昨晚又看见了它的光。' },
+      ],
+    },
+    {
+      scene_id: 'scene-02',
+      title: '第二场 · 靠近光束',
+      location: '外景 · 海岸岩径 · 涨潮',
+      summary: '海风骤起，她沿着潮湿岩径走向灯塔，镜头逐步推进至人物内心情绪特写。',
+      dialogues: [
+        { speaker: '林汐', line: '只要在潮水漫过礁石前到达，就能找到答案。' },
+      ],
+    },
+  ]);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
@@ -178,10 +230,43 @@ export const GuidedPage: React.FC = () => {
     if (project?.prompt) setIdeaText(project.prompt);
   }, [project?.id, project?.prompt]);
 
+  const shots = project?.shots ?? [];
+  const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
+
+  useEffect(() => {
+    if (!previewPlaying) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      if (now - last >= 1000 / 24) {
+        last = now;
+        setPreviewFrame((f) => (f + 1 >= totalFrames ? 0 : f + 1));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [previewPlaying, totalFrames]);
+
   if (!project) return null;
 
   const step = project.guided_step || 3;
-  const shots = project.shots ?? [];
+  const aspect = String(project.settings.aspect || '16:9');
+  const durationSec = String(project.settings.duration_seconds || 60);
+
+  // Resolve current preview shot in Step 5 from previewFrame
+  let accF = 0;
+  let previewShot = shots[0];
+  let previewShotIdx = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const dur = shots[i].duration_frames || 144;
+    if (previewFrame >= accF && previewFrame < accF + dur) {
+      previewShot = shots[i];
+      previewShotIdx = i;
+      break;
+    }
+    accF += dur;
+  }
 
   const handleDropReorder = (fromId: string, toId: string) => {
     const ids = shots.map((s) => s.id);
@@ -208,18 +293,26 @@ export const GuidedPage: React.FC = () => {
 
   const handleConfirmNext = async () => {
     if (step === 1) {
-      await updateProjectSettings(project.id, { style_mood: mood });
+      await updateProjectSettings(project.id, { style_mood: mood, genre, series_title: seriesTitle });
       await updateGuidedStep(project.id, 2);
       return;
     }
     if (step === 2) {
-      await updateScriptOutline(project.id, ideaText || project.title, scenes);
+      await updateScriptOutline(
+        project.id,
+        ideaText || project.title,
+        scenes.map((sc) => ({
+          scene_id: sc.scene_id,
+          title: `${sc.title}（${sc.location}）`,
+          summary: `${sc.summary}${sc.dialogues.length ? ` | 台词：${sc.dialogues.map((d) => `${d.speaker}「${d.line}」`).join(' ')}` : ''}`,
+        })),
+      );
       await updateGuidedStep(project.id, 3);
       return;
     }
     if (step === 3) {
       await updateGuidedStep(project.id, 4);
-      if (shots[0]) await submitShotGenerate(project.id, shots[0].id);
+      if (shots[0] && !shots[0].locked) await submitShotGenerate(project.id, shots[0].id);
       return;
     }
     if (step === 4) {
@@ -241,6 +334,7 @@ export const GuidedPage: React.FC = () => {
               <React.Fragment key={s.num}>
                 <button
                   type="button"
+                  data-testid={`guided-step-${s.num}`}
                   onClick={() => updateGuidedStep(project.id, s.num)}
                   className={`flex items-center gap-2.5 rounded-full px-4 py-1.5 text-[14px] font-medium transition-all ${
                     current
@@ -275,13 +369,71 @@ export const GuidedPage: React.FC = () => {
           })}
         </div>
 
-        {/* Step 1: Idea & Visual Tone */}
+        {/* Step 1: Idea, Series & Genre Settings */}
         {step === 1 && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_340px]">
             <div className="surface-card space-y-4 p-6">
-              <h2 className="text-[18px] font-semibold text-[var(--text)]">核心创意与故事梗概</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[18px] font-semibold text-[var(--text)]">1. 核心创意与系列题材设定</h2>
+                <span className="rounded-full bg-[var(--accent-soft)] px-3 py-0.5 text-[12px] text-[var(--accent)]">
+                  第 {project.episode_number || 1} 集
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <label className="space-y-1 text-[12px] text-[var(--muted)]">
+                  <span>所属系列 / 短剧名称</span>
+                  <input
+                    type="text"
+                    value={seriesTitle}
+                    onChange={(e) => setSeriesTitle(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)]"
+                  />
+                </label>
+                <div className="space-y-1 text-[12px] text-[var(--muted)]">
+                  <span>作品题材</span>
+                  <StudioSelect
+                    value={genre}
+                    onValueChange={setGenre}
+                    className="w-full"
+                    options={[
+                      { value: 'cinema_short', label: '电影感剧情短片' },
+                      { value: 'short_drama', label: '多集竖屏短剧' },
+                      { value: 'documentary', label: '自然人文纪实' },
+                      { value: 'brand_film', label: '商业品牌短片' },
+                    ]}
+                  />
+                </div>
+                <div className="space-y-1 text-[12px] text-[var(--muted)]">
+                  <span>输出画幅与时长</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <StudioSelect
+                      value={aspect}
+                      onValueChange={(v) => updateProjectSettings(project.id, { aspect: v })}
+                      className="w-full"
+                      options={[
+                        { value: '16:9', label: '16:9 横屏' },
+                        { value: '9:16', label: '9:16 竖屏' },
+                        { value: '1:1', label: '1:1 方屏' },
+                      ]}
+                    />
+                    <StudioSelect
+                      value={durationSec}
+                      onValueChange={(v) => updateProjectSettings(project.id, { duration_seconds: Number(v) })}
+                      className="w-full"
+                      options={[
+                        { value: '30', label: '30 秒' },
+                        { value: '60', label: '60 秒' },
+                        { value: '90', label: '90 秒' },
+                        { value: '180', label: '3 分钟' },
+                      ]}
+                    />
+                  </div>
+                </div>
+              </div>
+
               <textarea
-                rows={6}
+                rows={5}
                 value={ideaText}
                 onChange={(e) => setIdeaText(e.target.value)}
                 placeholder="用自然语言描述你想拍的故事、情绪与核心画面……"
@@ -308,42 +460,113 @@ export const GuidedPage: React.FC = () => {
               </div>
             </div>
             <aside className="surface-card space-y-4 p-5">
-              <div className="text-[15px] font-semibold text-[var(--text)]">故事圣经预览</div>
+              <div className="text-[15px] font-semibold text-[var(--text)]">故事圣经与跨集连续性</div>
               <img src="/media/coast-lighthouse.jpg" alt="视觉氛围" className="aspect-[16/9] w-full rounded-xl object-cover" />
-              <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
-                确定创意后，叙光将保留角色服装与美术基调，平滑过渡至多场次剧本、分镜与多轨成片。
+              <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
+                <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
+                <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect}</div>
+                <div><strong className="text-[var(--text)]">角色锁：</strong>主角 · 锈棕连帽大衣</div>
+              </div>
+              <p className="text-[12px] leading-relaxed text-[var(--muted)]">
+                确定创意后，叙光将全程保留角色服装、光影与美术基调，平滑过渡至剧本、分镜与多轨成片。
               </p>
             </aside>
           </div>
         )}
 
-        {/* Step 2: Editable Multi-Scene Script */}
+        {/* Step 2: Editable Multi-Scene & Dialogue Script Editor */}
         {step === 2 && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_280px]">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_290px]">
             <div className="space-y-3.5">
               {scenes.map((sc, idx) => (
-                <div key={sc.scene_id} className="surface-card space-y-2.5 p-5">
-                  <div className="flex items-center justify-between">
+                <div key={sc.scene_id} className="surface-card space-y-3 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <input
                       type="text"
                       value={sc.title}
                       onChange={(e) =>
                         setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it)))
                       }
-                      className="flex-1 bg-transparent text-[15px] font-semibold text-[var(--text)] focus:outline-none"
+                      className="min-w-[200px] flex-1 bg-transparent text-[15.5px] font-semibold text-[var(--text)] focus:outline-none"
                     />
-                    <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                      场次 {idx + 1}
-                    </span>
+                    <input
+                      type="text"
+                      value={sc.location}
+                      onChange={(e) =>
+                        setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, location: e.target.value } : it)))
+                      }
+                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--muted)]"
+                    />
                   </div>
                   <textarea
-                    rows={3}
+                    rows={2}
                     value={sc.summary}
                     onChange={(e) =>
                       setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, summary: e.target.value } : it)))
                     }
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[13px] leading-relaxed text-[var(--muted)]"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[13px] leading-relaxed text-[var(--text)]"
                   />
+
+                  {/* Dialogue Lines Editor */}
+                  <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 p-3">
+                    <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+                      <span>场次对白 / 旁白</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScenes((prev) =>
+                            prev.map((it, i) =>
+                              i === idx
+                                ? { ...it, dialogues: [...it.dialogues, { speaker: '林汐', line: '新台词内容……' }] }
+                                : it,
+                            ),
+                          )
+                        }
+                        className="flex items-center gap-1 text-[var(--accent)] hover:underline"
+                      >
+                        <MessageSquarePlus className="h-3.5 w-3.5" />
+                        <span>添加台词</span>
+                      </button>
+                    </div>
+                    {sc.dialogues.map((dlg, dIdx) => (
+                      <div key={dIdx} className="grid grid-cols-1 gap-2 sm:grid-cols-[120px_1fr]">
+                        <input
+                          type="text"
+                          value={dlg.speaker}
+                          onChange={(e) =>
+                            setScenes((prev) =>
+                              prev.map((it, i) =>
+                                i === idx
+                                  ? {
+                                      ...it,
+                                      dialogues: it.dialogues.map((d, j) => (j === dIdx ? { ...d, speaker: e.target.value } : d)),
+                                    }
+                                  : it,
+                              ),
+                            )
+                          }
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text)]"
+                        />
+                        <input
+                          type="text"
+                          value={dlg.line}
+                          onChange={(e) =>
+                            setScenes((prev) =>
+                              prev.map((it, i) =>
+                                i === idx
+                                  ? {
+                                      ...it,
+                                      dialogues: it.dialogues.map((d, j) => (j === dIdx ? { ...d, line: e.target.value } : d)),
+                                    }
+                                  : it,
+                              ),
+                            )
+                          }
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] text-[var(--text)]"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ))}
               <button
@@ -351,7 +574,13 @@ export const GuidedPage: React.FC = () => {
                 onClick={() =>
                   setScenes((prev) => [
                     ...prev,
-                    { scene_id: `scene-0${prev.length + 1}`, title: `第 ${prev.length + 1} 场 · 情感高潮`, summary: '延续前场因果逻辑与角色造型，推向视觉高潮。' },
+                    {
+                      scene_id: `scene-0${prev.length + 1}`,
+                      title: `第 ${prev.length + 1} 场 · 情感高潮`,
+                      location: '外景 · 灯塔光束下 · 夜晚',
+                      summary: '延续前场因果逻辑与角色造型，推向视觉高潮。',
+                      dialogues: [{ speaker: '林汐', line: '原来这束光一直在等我回来。' }],
+                    },
                   ])
                 }
                 className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--text)] hover:border-[var(--accent)]"
@@ -363,13 +592,17 @@ export const GuidedPage: React.FC = () => {
             <aside className="surface-card space-y-3 p-5">
               <h2 className="text-[15px] font-semibold">编剧连续性检查</h2>
               <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
-                剧本修改会自动同步到当前工程版本历史；若后续仅改动单场台词，已锁定的其他镜头不会被误删或重跑。
+                剧本场次与对白修改会自动同步到当前工程版本历史；若后续仅改动单场台词，已锁定的其他镜头不会被误删或重跑。
               </p>
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px] text-[var(--muted)]">
+                <div>当前场次：{scenes.length} 场</div>
+                <div className="mt-1">总台词句数：{scenes.reduce((n, s) => n + s.dialogues.length, 0)} 句</div>
+              </div>
             </aside>
           </div>
         )}
 
-        {/* Step 3: 1:1 Storyboard matching reference 02_引导制作.png */}
+        {/* Step 3: 1:1 Storyboard matching reference 02_引导制作.png + Per-Shot Lock */}
         {step === 3 && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_270px]">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -413,14 +646,14 @@ export const GuidedPage: React.FC = () => {
               <div className="mt-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5 text-[12px] text-[var(--muted)]">
                 <div className="font-medium text-[var(--text)]">当前阶段：{STEPS[step - 1]?.label}</div>
                 <p className="mt-1 leading-relaxed">
-                  共 {shots.length} 个分镜，支持拖拽卡片排序与随时切换至 AI 辅助或专业手动继续编辑。
+                  共 {shots.length} 个分镜（已锁定 {shots.filter((s) => s.locked).length} 镜），支持拖拽排序、单镜锁定与随时切换至 AI 辅助或专业手动。
                 </p>
               </div>
             </aside>
           </div>
         )}
 
-        {/* Step 4: Honest Per-Shot Generation & Lock Queue */}
+        {/* Step 4: Honest Per-Shot Generation Monitor & Lock Queue */}
         {step === 4 && (
           <div className="space-y-4">
             <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4">
@@ -455,7 +688,7 @@ export const GuidedPage: React.FC = () => {
                         {idx + 1}. {shot.title}
                       </span>
                       <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                        {shot.status === 'waiting_device' ? '等待算力机上线' : '待生成'}
+                        {shot.locked ? '已锁定受保护' : shot.status === 'waiting_device' ? '等待算力机上线' : '待生成'}
                       </span>
                     </div>
                     <p className="line-clamp-1 text-[12px] text-[var(--muted)]">{shot.prompt}</p>
@@ -464,9 +697,10 @@ export const GuidedPage: React.FC = () => {
                         type="button"
                         disabled={shot.locked}
                         onClick={() => submitShotGenerate(project.id, shot.id)}
-                        className="rounded-lg border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40"
+                        className="flex items-center gap-1 rounded-lg border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40"
                       >
-                        提交生成版本
+                        <RotateCcw className="h-3 w-3" />
+                        <span>{shot.status === 'waiting_device' ? '重新入队' : '提交生成'}</span>
                       </button>
                       <button
                         type="button"
@@ -484,27 +718,55 @@ export const GuidedPage: React.FC = () => {
           </div>
         )}
 
-        {/* Step 5: Final Assembly & Export Hub */}
+        {/* Step 5: Playable Sequence Preview & Commercial Export Hub */}
         {step === 5 && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.2fr_1fr]">
-            <div className="surface-card overflow-hidden p-4">
-              <img src="/media/coast-closeup.jpg" alt="成片预览" className="aspect-[16/9] w-full rounded-xl object-cover" />
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.25fr_1fr]">
+            <div className="surface-card flex flex-col gap-3 overflow-hidden p-4">
+              <div className="relative aspect-[16/9] overflow-hidden rounded-xl bg-[#151515]">
+                <img
+                  src={previewShot?.preview_url || '/media/coast-closeup.jpg'}
+                  alt={previewShot?.title || '成片预览'}
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm">
+                  镜头 {previewShotIdx + 1} / {shots.length} · {previewShot?.title}
+                </div>
+              </div>
+              <div className="flex items-center gap-3 text-[12px] text-[var(--muted)]">
+                <button
+                  type="button"
+                  onClick={() => setPreviewPlaying((p) => !p)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
+                >
+                  {previewPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                </button>
+                <span className="timecode">{formatShortDuration(previewFrame)} / {formatShortDuration(totalFrames)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={totalFrames}
+                  value={previewFrame}
+                  onChange={(e) => setPreviewFrame(Number(e.target.value))}
+                  aria-label="成片预演进度"
+                  className="flex-1 accent-[var(--accent)]"
+                />
+              </div>
             </div>
             <div className="surface-card flex flex-col justify-between gap-4 p-6">
               <div className="space-y-2">
-                <h2 className="text-[20px] font-semibold text-[var(--text)]">成片合流与标准工程导出</h2>
+                <h2 className="text-[20px] font-semibold text-[var(--text)]">成片预演与多格式商业导出</h2>
                 <p className="text-[13px] leading-relaxed text-[var(--muted)]">
-                  当前工程包含 {shots.length} 个镜头与完整 5 轨时间线（画面、叠加、字幕、对白、配乐），可直接导出标准时间线工程文件或进入专业手动模式继续精剪。
+                  当前工程包含 {shots.length} 个镜头与完整 5 轨时间线（画面、叠加、字幕、对白、配乐），可直接导出 MP4 母版、9:16 竖屏短剧、Premiere/达芬奇 `.otio` 工程包或双语 `.srt` 字幕。
                 </p>
               </div>
               <div className="flex flex-col gap-2.5">
                 <button
                   type="button"
-                  onClick={() => exportTimelineOtio(project.id)}
+                  onClick={() => setExportOpen(true)}
                   className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
                 >
                   <Download className="h-4 w-4" />
-                  <span>导出标准多轨时间线工程文件</span>
+                  <span>打开商业级导出面板</span>
                 </button>
                 <button
                   type="button"
@@ -539,6 +801,8 @@ export const GuidedPage: React.FC = () => {
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
+
+        <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />
       </div>
     </AppShell>
   );

@@ -1301,7 +1301,18 @@ class ExportReq(BaseModel):
     timeline_revision: str | None = None
     format: str = "otio"
     preset: str = "1080p_rec709"
+    color_space: str = "Rec.709"
+    loudness_lufs: float = -14.0
     idempotency_key: str | None = None
+
+
+def _frames_to_srt_ts(frames: int, fps: int = 24) -> str:
+    ms_total = max(0, int(round((frames / max(1, fps)) * 1000)))
+    hrs = ms_total // 3600000
+    mins = (ms_total % 3600000) // 60000
+    secs = (ms_total % 60000) // 1000
+    ms = ms_total % 1000
+    return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
 
 
 @router.post("/projects/{project_id}/exports")
@@ -1310,20 +1321,59 @@ def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     vault = _vault()
-    if req.format.lower() in {"otio", "edl", "fcpxml", "resolve", "premiere"}:
+    fmt = req.format.lower()
+    if fmt in {"otio", "edl", "fcpxml", "resolve", "premiere"}:
         out_otio = vault.exports_dir / f"{project_id}.otio"
         otio_res = export_otio_file(proj.title, proj.timeline_data or {}, out_otio)
         job = JobModel(
             project_id=project_id,
             kind="render.final",
-            params={"format": req.format, "preset": req.preset, "otio": otio_res},
+            params={
+                "format": req.format,
+                "preset": req.preset,
+                "color_space": req.color_space,
+                "loudness_lufs": req.loudness_lufs,
+                "otio": otio_res,
+            },
             state="succeeded",
             progress=1.0,
             idempotency_key=req.idempotency_key or str(uuid.uuid4()),
         )
         db.add(job)
         db.commit()
-        return _serialize_job(job)
+        payload = _serialize_job(job)
+        payload["download_filename"] = f"{project_id}.otio"
+        payload["download_mime"] = "application/json"
+        payload["download_content"] = out_otio.read_text(encoding="utf-8") if out_otio.exists() else ""
+        return payload
+    if fmt == "srt":
+        tracks = (proj.timeline_data or {}).get("tracks", [])
+        sub_tracks = [t for t in tracks if t.get("kind") == "subtitle"]
+        clips = sub_tracks[0].get("clips", []) if sub_tracks else []
+        lines: list[str] = []
+        for idx, clip in enumerate(clips or [{"timeline_start_frame": 0, "timeline_duration_frames": 120, "text": proj.title}], start=1):
+            start_f = int(clip.get("timeline_start_frame", 0))
+            dur_f = int(clip.get("timeline_duration_frames", 120))
+            text = str(clip.get("text") or clip.get("label") or proj.title)
+            lines.append(f"{idx}\n{_frames_to_srt_ts(start_f)} --> {_frames_to_srt_ts(start_f + dur_f)}\n{text}\n")
+        srt_text = "\n".join(lines)
+        out_srt = vault.exports_dir / f"{project_id}.srt"
+        out_srt.write_text(srt_text, encoding="utf-8")
+        job = JobModel(
+            project_id=project_id,
+            kind="render.final",
+            params={"format": "srt", "preset": req.preset, "path": str(out_srt), "subtitle_count": len(lines)},
+            state="succeeded",
+            progress=1.0,
+            idempotency_key=req.idempotency_key or str(uuid.uuid4()),
+        )
+        db.add(job)
+        db.commit()
+        payload = _serialize_job(job)
+        payload["download_filename"] = f"{project_id}.srt"
+        payload["download_mime"] = "text/plain;charset=utf-8"
+        payload["download_content"] = srt_text
+        return payload
     return create_render(project_id, RenderReq(timeline_revision=req.timeline_revision, preset=req.preset, idempotency_key=req.idempotency_key), db=db)
 
 
