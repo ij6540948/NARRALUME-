@@ -365,6 +365,49 @@ test('两个本地视频引擎：设置里看各管什么、能装；环节里�
   await page.waitForLoadState('networkidle'); // 存完再走，别影响后面的检查
 });
 
+test('模型：能关能开，从官方模型库挑一个加进来，再更新和去掉，电脑上的能删', async ({ page, request }) => {
+  const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
+  const id = 'gpu-models';
+  const { worker_token } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code, worker_public_id: id, nonce: '1' } })).json();
+  const recipes = (await (await request.get('/api/v1/models')).json()).items.find((m: { id: string }) => m.id === 'wan-2.2').recipes as string[];
+  const live_engines = { comfyui: { installed: true, ready: [['video.generate', 'wan-2.2']], missing: {}, files: Object.fromEntries(recipes.map((r) => [r, [{ folder: 'vae', filename: 'wan_only.safetensors' }]])) } };
+  const machine = { worker_id: id, capability_manifest: { pool: 'video', role: '出片显卡', live_engines }, hardware: { pool: 'video', gpu_name: 'NVIDIA GeForce RTX 5070 Ti', gpu_uuid: id, vram_bytes: 16 * 2 ** 30 } };
+  expect((await request.post('/api/v1/workers/register', { headers: { Authorization: `Bearer ${worker_token}` }, data: machine })).ok()).toBe(true);
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('/settings?at=models');
+  const onOff = page.getByTestId('model-wan-2.2').getByRole('switch');
+  await onOff.click();
+  await expect(onOff).toHaveAttribute('aria-checked', 'false');
+  await page.reload();
+  await expect(onOff).toHaveAttribute('aria-checked', 'false');
+  await onOff.click();
+  await expect(onOff).toHaveAttribute('aria-checked', 'true');
+
+  await page.getByTestId('open-library').click();
+  const library = page.getByTestId('model-library');
+  await expect(library.getByTestId('library-item').first()).toBeVisible({ timeout: 40_000 });
+  await library.getByLabel('搜模型').fill('图生视频');
+  await expect.poll(() => library.locator('img').first().evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { timeout: 40_000 }).toBe(true);
+  await page.waitForLoadState('networkidle');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '50-官方模型库.png') });
+  await library.getByRole('button', { name: /^加上/ }).first().click();
+  await expect(library.getByText('已经加了').first()).toBeVisible({ timeout: 40_000 });
+  await library.getByLabel('关上').click();
+
+  const mine = page.getByTestId('added-model');
+  await expect(mine).toHaveCount(1);
+  await mine.getByRole('button', { name: '更新' }).click();
+  await expect(page.getByText('已经是最新的')).toBeVisible({ timeout: 40_000 });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '51-模型开关.png'), fullPage: true });
+  await mine.getByRole('button', { name: '去掉' }).click();
+  await expect(mine).toHaveCount(0);
+  const remove = page.getByRole('button', { name: /^删掉 / });
+  await remove.first().click();
+  await expect(page.getByText('正在删模型')).toBeVisible();
+  await remove.first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '52-电脑上的模型.png') });
+});
+
 test('设置：配对码能换，新项目默认画幅会存下来', async ({ page }) => {
   await page.goto('/settings?at=machines');
   const code = page.getByTestId('settings-pairing-code');

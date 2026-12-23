@@ -76,10 +76,6 @@ def _catalog_args(url: str, work_dir: Path) -> list[str]:
     return ["--input", str(dest)]
 
 
-def missing_models(url: str, template: Path) -> list[dict[str, Any]]:
-    return [m for m in model_files(url, template) if m["status"] != "present"]
-
-
 def model_files(url: str, template: Path) -> list[dict[str, Any]]:
     """一份配方要用的全部模型文件，以及这台电脑有没有。"""
     return call("workflow", "models", str(template), *_server_args(url))["models"]
@@ -97,16 +93,17 @@ def remove_models(url: str, files: list[dict[str, str]], on_event: Callable[[flo
     for i, f in enumerate(files):
         on_event(i / len(files), f["filename"])
         for home in (h for h in folders.get(f["folder"], []) if (h / f["filename"]).is_file()):
-            call("--workspace", str(home.parent), "model", "remove", "--relative-path", home.name, "--model-names", f["filename"], "--confirm")
+            # 这条官方命令只打印一行字，不给结构化结果，所以看文件还在不在
+            res = subprocess.run(_command("--workspace", str(home.parent), "model", "remove", "--relative-path", home.name, "--model-names", f["filename"], "--confirm"), capture_output=True, text=True, encoding="utf-8", env=_env(), timeout=300)
             if (home / f["filename"]).is_file():
-                raise ComfyCliError(f"{f['filename']} 没有删掉，可能正在用")
+                raise ComfyCliError(f"{f['filename']} 没有删掉，可能正在用。{(res.stderr or res.stdout)[-300:]}")
 
 
 def recognize(url: str, workflow: Path, work_dir: Path) -> dict[str, Any]:
     """用官方命令行认一份工作流：哪些位置能填内容、这台电脑还缺哪些模型。"""
     slots = call("workflow", "slots", str(workflow), *_catalog_args(url, work_dir))["slots"]
-    missing = [{k: m.get(k) for k in ("filename", "folder", "url")} for m in missing_models(url, workflow)]
-    return {"graph": json.loads(workflow.read_text(encoding="utf-8")), "slots": slots, "missing": missing}
+    files = [({k: m.get(k) for k in ("filename", "folder", "url")}, m["status"] == "present") for m in model_files(url, workflow)]
+    return {"graph": json.loads(workflow.read_text(encoding="utf-8")), "slots": slots, "models": [f for f, _ in files], "missing": [f for f, here in files if not here]}
 
 
 def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[float | None, str], None], stop: threading.Event) -> None:

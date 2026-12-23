@@ -1289,6 +1289,80 @@ def test_two_local_video_engines(client: TestClient, tmp_path: Path):
     assert client.post("/api/v1/workers/gpu-second/engines/nope/install").status_code == 404
 
 
+def test_models_can_be_added_switched_renewed_and_removed(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """官方模型库：加进环节、关掉就不再挑、有新版存新的能退回；删文件时别的模型也要用的留下，缺什么跟着变。"""
+    from narralume_controller import model_library
+
+    box, graph = "/api/v1/toolbox", {"nodes": [{"id": 1}]}
+    official = {"name": "new_flf", "title": "首尾帧新模型", "description": "两张图中间补出动作", "mediaSubtype": "webp", "tags": ["首尾帧视频"], "models": ["新"], "date": "2026-12-01", "openSource": True, "size": 5 << 30}
+    monkeypatch.setattr(model_library, "_catalog", lambda: [official])
+    monkeypatch.setattr(model_library, "_get", lambda name: json.loads(json.dumps(graph)))
+    look = lambda q="": client.get("/api/v1/models/library", params={"stage": "video.generate", "query": q}).json()["items"]  # noqa: E731
+    assert look("首尾")[0]["added"] == "" and look("没有这个") == []
+
+    head = _pair(client, "gpu-shelf")
+    shared, own, mine = ({"folder": "vae", "filename": n} for n in ("shared.safetensors", "own.safetensors", "mine.safetensors"))
+    flows = model_library.load_config("generation_workflows.json")["capabilities"]["video.generate"]
+    h3, wan = (next(e["template"] for e in flows if e["model"] == m and "engine" not in e) for m in ("minimax-h3", "wan-2.2"))
+    live = {"comfyui": {"installed": True, "ready": [["video.generate", "minimax-h3"], ["video.generate", "wan-2.2"]], "files": {h3: [shared], wan: [shared, own, mine]}}}
+    client.post("/api/v1/workers/register", headers=head, json={"worker_id": "gpu-shelf", "capability_manifest": {"pool": "video", "live_engines": live}, "hardware": {"pool": "video", "gpu_name": "RTX 5080", "gpu_uuid": "GPU-SHELF", "vram_bytes": 16 << 30}})
+    machine = next(w for w in client.get("/api/v1/cluster").json()["workers"] if w["id"] == "gpu-shelf")
+    assert {m["id"]: m["files"] for m in machine["models"]} == {"minimax-h3": 1, "wan-2.2": 3}
+
+    item = client.post(f"{box}/stages/video.generate/library", json={"template": "new_flf"}).json()
+    assert item["official"] and look()[0]["added"] == item["id"]
+    assert client.post(f"{box}/stages/video.generate/library", json={"template": "new_flf"}).json()["id"] == item["id"]  # 加过的不重复加
+
+    def finish(job: dict, metrics: dict | None = None) -> None:
+        lease = client.post("/api/v1/workers/gpu-shelf/lease", json={"job_id": job["id"]}, headers=head)
+        assert lease.status_code == 200, lease.text
+        done = client.post(f"/api/v1/workers/gpu-shelf/jobs/{job['id']}/commit", json={"attempt_id": lease.json()["attempt_id"], "fence": lease.json()["fence"], "metrics": metrics or {}}, headers=head)
+        assert done.status_code == 200, done.text
+
+    from narralume_controller import db, toolbox
+    from narralume_controller.models import JobModel, ToolboxItemModel
+
+    linked = {**mine, "url": "https://huggingface.co/a/mine.safetensors"}
+    with db.SessionLocal() as s:  # 显卡电脑认完交回来的样子
+        job = JobModel(id="shelf-check", project_id="toolbox", kind="workflow.check", params={"item": item["id"], "version": 0})
+        toolbox.on_job_done(s, job, {"worker_id": "gpu-shelf", "found": {"graph": graph, "slots": [{"address": "1.text", "name": "text", "type": "STRING", "node_type": "CLIPTextEncode"}], "models": [linked], "missing": []}})
+        s.commit()
+        assert s.get(ToolboxItemModel, item["id"]).versions[0]["models"] == [linked]
+
+    # 自己加的也在用 mine，共用的 shared 也留下，只删 own
+    job = client.post("/api/v1/models/remove", json={"worker_id": "gpu-shelf", "model": "wan-2.2"}).json()
+    assert job["kind"] == "model.remove" and job["params"]["files"] == [own]
+    assert client.post("/api/v1/models/remove", json={"worker_id": "gpu-shelf", "model": "minimax-h3"}).json()["detail"]["code"] == "nothing_to_remove"
+    assert client.post("/api/v1/models/remove", json={"item": item["id"]}).json()["detail"]["code"] == "nothing_to_remove"
+
+    # 它的文件没别人用时能删，删完显示缺、能再下，下完又齐
+    live["comfyui"]["files"][wan] = [shared, own]
+    client.post("/api/v1/workers/register", headers=head, json={"worker_id": "gpu-shelf", "capability_manifest": {"pool": "video", "live_engines": live}, "hardware": {"pool": "video", "gpu_name": "RTX 5080", "gpu_uuid": "GPU-SHELF", "vram_bytes": 16 << 30}})
+    for task in ("model.remove", "model.download"):
+        assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-SHELF", "pool": "video", "task_type": task, "model_lock": "default", "evidence_hash": "0" * 64}, headers=head).status_code == 200
+    finish(client.post("/api/v1/models/remove", json={"item": item["id"]}).json())
+    assert client.get(f"{box}/items/{item['id']}").json()["missing"] == [linked]
+    fetching = client.post(f"{box}/items/{item['id']}/download").json()["job_id"]
+    finish({"id": fetching})
+    assert client.get(f"{box}/items/{item['id']}").json()["missing"] == []
+
+    # 更新存成新一版，旧版能退回
+    assert client.post(f"{box}/items/{item['id']}/renew").json()["changed"] is False
+    graph["nodes"].append({"id": 2})
+    newer = client.post(f"{box}/items/{item['id']}/renew").json()
+    assert newer["changed"] and newer["current"] == 1 and not newer["recognized"]
+    assert client.post(f"{box}/items/{item['id']}/restore", json={"version": 0}).json()["recognized"]
+    client.delete(f"{box}/items/{item['id']}")
+
+    # 关掉：自动挑选不再用它，环节里也选不到；打开就恢复
+    pid = client.post("/api/v1/projects", json={"title": "换模型"}).json()["id"]
+    ask = lambda: client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": "河边"}}).json()["params"].get("not_models")  # noqa: E731
+    assert client.put("/api/v1/models/minimax-h3", json={"on": False}).json()["off"] == ["minimax-h3"] and ask() == ["minimax-h3"]
+    assert "minimax-h3" not in {m["id"] for m in client.get(f"{box}/stages/video.generate").json()["models"]}
+    assert client.put("/api/v1/models/minimax-h3", json={"on": True}).json()["off"] == [] and ask() is None
+    assert client.put("/api/v1/models/nope", json={"on": False}).status_code == 404
+
+
 def test_arrange_library(client: TestClient, tmp_path: Path):
     """素材能改名、贴标签、收藏、进回收站；彻底删掉时，片子里在用的留下并说明在哪里用。"""
     ids = []

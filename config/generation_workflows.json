@@ -119,6 +119,9 @@
     }
   },
   "model_names": {
+    "sam3": "SAM 3 抠主体",
+    "depth-anything-3": "Depth Anything 3 测远近",
+    "sdpose": "SDPose 认动作",
     "minimax-h3": "MiniMax H3",
     "minimax-h3-ref": "MiniMax H3 多图参考",
     "wan-2.2": "Wan 2.2",

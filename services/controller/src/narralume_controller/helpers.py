@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import uuid
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -61,6 +62,9 @@ def emit_event(db: Session, event_type: str, payload: dict[str, Any], project_id
     return ev
 
 
+_preferences = threading.Lock()  # 正在存的时候别人不能读到半截，两处同时存也不会互相冲掉
+
+
 def _preference_file(name: str) -> Path:
     return settings.resolved_data_dir() / "preferences" / name
 
@@ -72,13 +76,15 @@ def _merge(base: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
 def load_config(name: str) -> dict[str, Any]:
     """随软件带的配置，加上用户在设置里改过的；升级软件不会冲掉用户的选择。"""
     base, mine = json.loads(find_resource("config", name).read_text(encoding="utf-8")), _preference_file(name)
-    return _merge(base, json.loads(mine.read_text(encoding="utf-8"))) if mine.is_file() else base
+    with _preferences:
+        return _merge(base, json.loads(mine.read_text(encoding="utf-8"))) if mine.is_file() else base
 
 
 def save_preference(name: str, change: dict[str, Any]) -> None:
     file = _preference_file(name)
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(_merge(json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}, change), ensure_ascii=False, indent=2), encoding="utf-8")
+    with _preferences:
+        file.write_text(json.dumps(_merge(json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}, change), ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def project_fps(project: ProjectModel) -> Fraction:

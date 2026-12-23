@@ -33,13 +33,13 @@ def _item(db: Session, item_id: str) -> ToolboxItemModel:
 
 def _card(item: ToolboxItemModel) -> dict[str, Any]:
     v = toolbox.now(item)
-    state = {"recognized": bool(v.get("slots")), "missing": v.get("missing") or [], "official": any(x.get("from") for x in item.versions)} if item.kind == "workflow" else {}
-    return {"id": item.id, "kind": item.kind, "name": item.name, "updated_at": item.updated_at.isoformat(), "versions": len(item.versions), **state}
+    state = {"recognized": bool(v.get("slots")), "missing": v.get("missing") or [], "official": any(x.get("from") for x in item.versions), "files": len(v.get("models") or []) - len(v.get("missing") or [])} if item.kind == "workflow" else {}
+    return {"id": item.id, "kind": item.kind, "name": item.name, "updated_at": item.updated_at.isoformat(), "versions": len(item.versions), "current": item.current, **state}
 
 
 def _full(db: Session, item: ToolboxItemModel) -> dict[str, Any]:
     v = toolbox.now(item)
-    out = {**_card(item), "stage": item.stage, "current": item.current, "history": [{"version": i, "at": x["at"], "note": x["note"]} for i, x in enumerate(item.versions)]}
+    out = {**_card(item), "stage": item.stage, "history": [{"version": i, "at": x["at"], "note": x["note"]} for i, x in enumerate(item.versions)]}
     if item.kind == "lora":
         return {**out, "lora": v["body"]}
     if item.kind != "workflow":

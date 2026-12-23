@@ -68,6 +68,7 @@ from ..models import (
     SeriesModel,
     ShotModel,
     TakeModel,
+    ToolboxItemModel,
     UploadSessionModel,
     WorkerModel,
     WorkflowDefModel,
@@ -805,8 +806,8 @@ def list_models(capability: str | None = None, device: str | None = None, query:
         if (capability and kind != capability) or (device and device not in allowed_pools_for_task(kind)):
             continue
         for e in entries:
-            one = sets.setdefault(e["model"], {"id": e["model"], "family": config["model_names"].get(e["model"], e["model"]), "on": e["model"] not in config["off"], "stages": [], "engines": [], "recipes": []})
-            for field, value in (("stages", names.get(kind)), ("engines", config["engines"][e.get("engine", "comfyui")]["name"]), ("recipes", e["template"])):
+            one = sets.setdefault(e["model"], {"id": e["model"], "family": config["model_names"].get(e["model"], e["model"]), "on": e["model"] not in config["off"], "stages": [], "tasks": [], "engines": [], "recipes": []})
+            for field, value in (("stages", names.get(kind)), ("tasks", kind), ("engines", config["engines"][e.get("engine", "comfyui")]["name"]), ("recipes", e["template"])):
                 if value and value not in one[field]:
                     one[field].append(value)
     models = list(sets.values())
@@ -921,20 +922,24 @@ def model_library_page(stage: str = "", query: str = "", db: Session = Depends(g
 
 
 class ModelRemoveReq(BaseModel):
-    worker_id: str
-    model: str
+    worker_id: str = ""
+    model: str = ""
+    item: str = ""  # 自己加进来的那一份；从认过它的那台电脑上删
 
 
 @router.post("/models/remove")
 async def remove_model(req: ModelRemoveReq, db: Session = Depends(get_db)):
     """从一台电脑上删掉一套模型，别的模型也要用的文件留着。"""
-    w = db.get(WorkerModel, req.worker_id)
+    item = db.get(ToolboxItemModel, req.item) if req.item else None
+    w = db.get(WorkerModel, toolbox.now(item).get("worker_id") or "" if item else req.worker_id)
     here = ((w.capability_manifest or {}).get("live_engines", {}).get("comfyui") or {}).get("files", {}) if w else {}
     entries = [e for es in production.load_config("generation_workflows.json")["capabilities"].values() for e in es if "engine" not in e]
     used: dict[bool, dict[tuple[str, str], Any]] = {True: {}, False: {}}
     for e in entries:
         used[e["model"] == req.model] |= {(f["folder"], f["filename"]): f for f in here.get(e["template"], [])}
-    files = [f for key, f in used[True].items() if key not in used[False]]
+    for flow in toolbox.of_kind(db, "workflow") if w else []:
+        used[flow.id == req.item] |= toolbox.model_files(flow, w.id)
+    files = [{"folder": f["folder"], "filename": f["filename"]} for key, f in used[True].items() if key not in used[False]]
     if not files:
         raise HTTPException(status_code=409, detail={"code": "nothing_to_remove", "message": "这台电脑上没有只给它用的文件，剩下的别的模型还在用"})
     job = production.add_job(db, "system", "model.remove", {"worker_id": w.id, "files": files}, budget={"gpu_seconds": 3600})

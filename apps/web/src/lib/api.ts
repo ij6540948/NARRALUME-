@@ -1,4 +1,4 @@
-import type { BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { LibraryModel, ModelEntry, BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -223,6 +223,12 @@ export const narralumeApi = {
     apiFetch<Record<string, unknown>>(`/api/v1/characters/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   installEngine: (worker_id: string, engine: string) => apiFetch<JobRecord>(`/api/v1/workers/${worker_id}/engines/${engine}/install`, { method: 'POST' }),
   downloadModels: (worker_id: string, templates: string[] = []) => apiFetch<JobRecord>('/api/v1/models/download', { method: 'POST', body: JSON.stringify({ worker_id, templates }) }),
+  listModels: () => apiFetch<{ items: ModelEntry[] }>('/api/v1/models'),
+  switchModel: (id: string, on: boolean) => apiFetch<{ off: string[] }>(`/api/v1/models/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ on }) }),
+  modelLibrary: (stage: string, query: string) => apiFetch<{ stages: Array<{ id: string; name: string }>; items: LibraryModel[] }>(`/api/v1/models/library?${new URLSearchParams({ stage, query })}`),
+  addFromLibrary: (stage: string, template: string) => apiFetch<KitItem>(`/api/v1/toolbox/stages/${stage}/library`, { method: 'POST', body: JSON.stringify({ template }) }),
+  renewKitItem: (id: string) => apiFetch<KitItem & { changed: boolean }>(`/api/v1/toolbox/items/${id}/renew`, { method: 'POST', body: '{}' }),
+  removeModel: (what: { worker_id: string; model: string } | { item: string }) => apiFetch<JobRecord>('/api/v1/models/remove', { method: 'POST', body: JSON.stringify(what) }),
   getCluster: () => apiFetch<{ workers: ClusterWorker[]; active_jobs: JobRecord[] }>('/api/v1/cluster'),
   preferences: () => apiFetch<Preferences>('/api/v1/platform/preferences'),
   savePreferences: (change: { ai?: string; ai_model?: string; defaults?: Record<string, unknown> }) =>

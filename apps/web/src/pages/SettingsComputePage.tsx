@@ -5,6 +5,7 @@ import { Check, Copy, Loader2, Moon, RefreshCw, Sun } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Backup } from '@/components/Backup';
+import { ModelShelf } from '@/components/ModelShelf';
 import { StageList } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -164,11 +165,16 @@ const Engines: React.FC<{ worker: ClusterWorker; jobs: JobRecord[] }> = ({ worke
 };
 
 /** 一台电脑上的模型：哪套备齐了、哪套还缺，缺的一键下。 */
-const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; installing: JobRecord[] }> = ({ worker, job, installing }) => {
+const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobRecord; installing: JobRecord[] }> = ({ worker, job, removing, installing }) => {
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
   const command = useMutation({
     mutationFn: async (templates: string[] | null) => void (templates ? await narralumeApi.downloadModels(worker.id, templates) : await narralumeApi.cancelJob(job!.id)),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ['cluster'] }),
+    onError: (err) => setToast(err.message),
+  });
+  const remove = useMutation({
+    mutationFn: (model: string) => narralumeApi.removeModel({ worker_id: worker.id, model }),
     onSuccess: () => cache.invalidateQueries({ queryKey: ['cluster'] }),
     onError: (err) => setToast(err.message),
   });
@@ -193,6 +199,7 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; installing: Job
       </div>
       {worker.engines.length > 0 && <Engines worker={worker} jobs={installing} />}
       {job && <JobLine name="正在下载" job={job} />}
+      {removing && <JobLine name="正在删模型" job={removing} />}
       {worker.models.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">这台电脑还没有报告过模型。装好“叙光算力机”并开着，就能看到。</p>}
       <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
         {worker.models.map((m) => (
@@ -202,6 +209,7 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; installing: Job
                 {m.name}
                 <span className="ml-2 text-[12.5px] text-[var(--muted)]">{m.stages.join('、')}</span>
               </span>
+              <span className="flex shrink-0 items-center gap-3">
               {m.missing.length === 0 ? (
                 <span className="shrink-0 text-[12.5px] text-[var(--success)]">能用</span>
               ) : m.missing.some((f) => f.url) ? (
@@ -211,6 +219,12 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; installing: Job
               ) : (
                 <span className="shrink-0 text-[12.5px] text-[var(--muted)]">不能自动下</span>
               )}
+              {m.files > 0 && (
+                <button type="button" aria-label={`删掉 ${m.name}`} disabled={Boolean(job ?? removing) || remove.isPending || worker.health !== 'online'} onClick={() => window.confirm(`从这台电脑上删掉“${m.name}”的模型文件？别的模型也要用的会留下。以后想用要重新下载。`) && remove.mutate(m.id)} className={BUTTON}>
+                  删掉
+                </button>
+              )}
+              </span>
             </div>
             {m.missing.length > 0 && (
               <details className="mt-1 text-[12.5px] text-[var(--muted)]">
@@ -291,8 +305,9 @@ export const SettingsComputePage: React.FC = () => {
 
         {at === 'models' && (
           <Section title="引擎和模型" hint="出片有两个本地引擎，按镜头的情况自动分着用，也可以在各环节里指定。模型装在各台显卡电脑上，从官方地址下载，断了会接着下，不经过主控。">
+            <ModelShelf />
             {workers.filter((w) => w.vram_bytes > 0).map((w) => (
-              <Models key={w.id} worker={w} job={jobOf(w, 'model.download')} installing={(machines.data?.active_jobs ?? []).filter((j) => j.kind === 'engine.install' && j.params.worker_id === w.id)} />
+              <Models key={w.id} worker={w} job={jobOf(w, 'model.download')} removing={jobOf(w, 'model.remove')} installing={(machines.data?.active_jobs ?? []).filter((j) => j.kind === 'engine.install' && j.params.worker_id === w.id)} />
             ))}
             {machines.data && !workers.some((w) => w.vram_bytes > 0) && <p className="text-[13.5px] text-[var(--muted)]">还没有接入带显卡的电脑。</p>}
           </Section>

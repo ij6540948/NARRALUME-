@@ -139,8 +139,9 @@ def apply_writing(db: Session, project_id: str, config: dict[str, Any]) -> dict[
 
 def dress(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str]) -> tuple[dict[str, Any], list[str]]:
     """生成任务提交时，按这个环节选用的模型、提示词、工作流来做。原来的描述另外留着，随时能对照。"""
-    if model_ids == ["default"] and flows(capability) and (off := load_config("generation_workflows.json")["off"]):
-        params = {**params, "not_models": off}
+    flows_config = load_config("generation_workflows.json")
+    if model_ids == ["default"] and flows_config["off"] and capability in flows_config["capabilities"]:
+        params = {**params, "not_models": flows_config["off"]}
     if not any(s["id"] == capability for g in groups() for s in g["stages"]):
         return params, model_ids
     picked, automatic = choice(db, project_id, capability), model_ids == ["default"]
@@ -289,7 +290,9 @@ def _guess(stage_id: str, slots: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def on_job_done(db: Session, job: JobModel, metrics: dict[str, Any]) -> None:
-    """显卡电脑认完一份工作流：能填的位置、缺的模型都记到那一版上。"""
+    """显卡电脑认完一份工作流：能填的位置、缺的模型都记到那一版上。下好或删掉模型后，缺什么也跟着变。"""
+    if job.kind in {"model.download", "model.remove"}:
+        return _files_moved(db, job)
     found = metrics.pop("found", None)
     item = db.get(ToolboxItemModel, job.params.get("item", "")) if found else None
     if item is None:
@@ -298,8 +301,25 @@ def on_job_done(db: Session, job: JobModel, metrics: dict[str, Any]) -> None:
     v = versions[job.params["version"]]
     keep = ("address", "name", "type", "current_value", "node_type", "linked_from")
     slots = [{k: s.get(k) for k in keep} for s in found["slots"]]
-    v |= {"body": found["graph"], "slots": slots, "missing": found["missing"], "worker_id": metrics.get("worker_id"), "fill": v.get("fill") or _guess(item.stage, slots)}
+    v |= {"body": found["graph"], "slots": slots, "models": found.get("models", []), "missing": found["missing"], "worker_id": metrics.get("worker_id"), "fill": v.get("fill") or _guess(item.stage, slots)}
     item.versions = versions
+
+
+def model_files(item: ToolboxItemModel, worker_id: str) -> dict[tuple[str, str], dict[str, Any]]:
+    """这份工作流在这台电脑上要用的模型文件，能退回去的旧版也算。"""
+    return {(m["folder"], m["filename"]): m for v in item.versions if v.get("worker_id") == worker_id for m in v.get("models") or []}
+
+
+def _files_moved(db: Session, job: JobModel) -> None:
+    moved = {(f["folder"], f["filename"]) for f in job.params["files"]}
+    for item in of_kind(db, "workflow"):
+        versions = [dict(v) for v in item.versions]
+        for v in (v for v in versions if v.get("worker_id") == job.params["worker_id"]):
+            v["missing"] = [m for m in v.get("missing") or [] if (m["folder"], m["filename"]) not in moved]
+            if job.kind == "model.remove":
+                v["missing"] += [m for m in v.get("models") or [] if (m["folder"], m["filename"]) in moved]
+        if versions != item.versions:
+            item.versions = versions
 
 
 def refill(item: ToolboxItemModel, slots: dict[str, str], inputs: dict[str, list[str]]) -> None:
@@ -307,7 +327,7 @@ def refill(item: ToolboxItemModel, slots: dict[str, str], inputs: dict[str, list
     known = {s["address"] for s in v.get("slots", [])}
     if not {*slots.values(), *(a for x in inputs.values() for a in x)} <= known or not set(slots) <= set(fields(item.stage)):
         raise _refuse("unknown_slot", "工作流里没有这个位置")
-    save(item, v["body"], "改了填内容的位置", **{k: v[k] for k in ("slots", "missing", "worker_id")}, fill={**(v.get("fill") or {}), "slots": slots, "inputs": {k: x for k, x in inputs.items() if x}})
+    save(item, v["body"], "改了填内容的位置", **{k: v[k] for k in ("slots", "models", "missing", "worker_id") if k in v}, fill={**(v.get("fill") or {}), "slots": slots, "inputs": {k: x for k, x in inputs.items() if x}})
 
 
 def of_kind(db: Session, kind: str) -> list[ToolboxItemModel]:

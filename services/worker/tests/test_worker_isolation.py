@@ -111,6 +111,22 @@ def test_catalog_picks_official_template_by_media_and_model():
     assert comfy.choose(catalog, "video.generate", "wan-2.2", image)["template"] == "video_wan2_2_14B_i2v"
     with pytest.raises(comfy.ComfyCliError):
         comfy.choose(catalog, "enhance.video", "default", {})
+    first = comfy.choose(catalog, "video.generate", "default", image)["model"]
+    assert comfy.choose(catalog, "video.generate", "default", image, off=[first])["model"] != first  # 停用的不再自动挑到
+
+
+def test_official_command_really_deletes_a_model(tmp_path, monkeypatch):
+    """用官方命令行真删一个假文件：只删点名的，旁边的不动。"""
+    from adapters import comfy_cli_bridge as comfy
+
+    comfy.load_catalog(config_path("generation_workflows.json"))
+    home = tmp_path / "models/vae"
+    home.mkdir(parents=True)
+    for name in ("a.safetensors", "b.safetensors"):
+        (home / name).write_bytes(b"x")
+    monkeypatch.setattr(comfy, "_folders", lambda url: {"vae": [home]})
+    comfy.remove_models("", [{"folder": "vae", "filename": "a.safetensors"}], lambda *_: None)
+    assert [f.name for f in home.iterdir()] == ["b.safetensors"]
 
 
 def test_second_engine_takes_over_only_when_it_should():

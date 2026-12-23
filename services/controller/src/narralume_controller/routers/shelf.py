@@ -80,7 +80,7 @@ def wall(
         "next_cursor": f"{rows[-1].created_at.isoformat()}|{rows[-1].id}" if more else None,
         "counts": counts,
         "tags": sorted(db.scalars(select(distinct(func.jsonb_array_elements_text(SOURCE["tags"]))).where(*mine))),
-        "people": sorted(set(db.scalars(select(func.jsonb_array_elements_text(cast(ShotModel.camera, JSONB)["references"])).where(ShotModel.id.in_(select(TakeModel.shot_id))))) - set(db.scalars(select(AssetModel.id)))),
+        "people": sorted(set(db.scalars(select(func.jsonb_array_elements_text(cast(ShotModel.camera, JSONB)["references"])).where(ShotModel.id.in_(select(TakeModel.shot_id)), *([ShotModel.project_id == project_id] if project_id else [])))) - set(db.scalars(select(AssetModel.id)))),
         "origins": [{"id": o["id"], "name": o["name"]} for o in cfg["origins"]],
         "any": bool(db.scalar(select(AssetModel.id).where(*mine).limit(1))),
     }

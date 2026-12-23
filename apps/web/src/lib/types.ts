@@ -441,7 +441,7 @@ export interface ClusterWorker {
   role: string;
   ram_bytes: number;
   disk_free_bytes: number;
-  models: Array<{ id: string; templates: string[]; name: string; stages: string[]; missing: Array<MissingFile & { error?: string }> }>;
+  models: Array<{ id: string; templates: string[]; name: string; stages: string[]; missing: Array<MissingFile & { error?: string }>; files: number }>;
   engines: Array<EngineInfo & { installed: boolean; problem: string }>;
 }
 /** 一个本地视频引擎：叫什么、管哪些情况。 */
@@ -645,11 +645,31 @@ export interface KitCard {
   name: string;
   updated_at: string;
   versions: number;
+  current: number;
   recognized?: boolean;
   missing?: MissingFile[];
+  /** 从官方模型库加进来的。 */
+  official?: boolean;
+  /** 显卡电脑上已经有几个它的文件。 */
+  files?: number;
+}
+/** 平台登记过的一个模型。 */
+export interface ModelEntry {
+  id: string;
+  family: string;
+  on: boolean;
+  tasks: string[];
+}
+/** 官方模型库里的一份。 */
+export interface LibraryModel {
+  template: string;
+  title: string;
+  about: string;
+  size: number;
+  picture: string;
+  added: string;
 }
 export interface KitItem extends KitCard {
-  current: number;
   history: Array<{ version: number; at: string; note: string }>;
   body?: string;
   slots?: Array<{ address: string; name: string; type: string; current_value: unknown; node_type: string }>;
