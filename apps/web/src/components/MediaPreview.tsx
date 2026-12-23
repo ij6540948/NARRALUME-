@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Film } from 'lucide-react';
 
 interface MediaPreviewProps {
   src?: string | null;
@@ -14,29 +15,30 @@ interface MediaPreviewProps {
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|#|$)/i;
 
 /**
- * Unified commercial media previewer supporting BOTH real generated videos (<video>)
- * and image keyframes (<img>). Automatically falls back from <video> to <img> for
- * extensionless `/api/v1/assets/{id}/content` URLs when the asset is actually an image.
+ * Unified commercial media previewer supporting real generated videos (<video>) and images (<img>).
+ * When no real media URL exists yet, renders an honest neutral studio empty-frame slate (ZERO fake stock images).
  */
 export const MediaPreview: React.FC<MediaPreviewProps> = ({
   src,
   mime,
-  alt = '媒体预览',
+  alt = '待生成媒体',
   playing = false,
   muted = true,
   controls = false,
   className = 'h-full w-full object-cover',
   style,
 }) => {
-  const url = src || '/media/coast-closeup.jpg';
+  const url = (src || '').trim();
   const explicitVideo = Boolean(
-    (mime && mime.startsWith('video/')) || VIDEO_EXT_RE.test(url) || url.startsWith('/api/v1/assets/'),
+    url && ((mime && mime.startsWith('video/')) || VIDEO_EXT_RE.test(url) || url.startsWith('/api/v1/assets/')),
   );
   const [fallbackImage, setFallbackImage] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     setFallbackImage(false);
+    setImgFailed(false);
   }, [url, mime]);
 
   useEffect(() => {
@@ -48,6 +50,19 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
       el.pause();
     }
   }, [playing, url]);
+
+  if (!url || imgFailed) {
+    return (
+      <div
+        style={style}
+        aria-label={alt}
+        className={`flex flex-col items-center justify-center gap-1.5 bg-[#1B1D22] text-[#7D8596] ${className}`}
+      >
+        <Film className="h-5 w-5 opacity-60" />
+        <span className="max-w-[90%] truncate px-2 text-[11px]">{alt || '待生成 / 待上传媒体'}</span>
+      </div>
+    );
+  }
 
   if (explicitVideo && !fallbackImage && !(mime && mime.startsWith('image/'))) {
     return (
@@ -65,5 +80,5 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
     );
   }
 
-  return <img src={url} alt={alt} style={style} className={className} />;
+  return <img src={url} alt={alt} style={style} className={className} onError={() => setImgFailed(true)} />;
 };

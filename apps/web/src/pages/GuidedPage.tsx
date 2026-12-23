@@ -95,7 +95,7 @@ const DraggableShotCard: React.FC<{
     >
       <div className="relative aspect-[16/9] w-full bg-[#151515]">
         <MediaPreview
-          src={shot.preview_url || '/media/coast-lighthouse.jpg'}
+          src={shot.preview_url}
           alt={shot.title}
           className="h-full w-full object-cover"
         />
@@ -611,7 +611,7 @@ export const GuidedPage: React.FC = () => {
             </div>
             <aside className="surface-card space-y-4 p-5">
               <div className="text-[15px] font-semibold text-[var(--text)]">故事圣经与跨集连续性</div>
-              <MediaPreview src={project.cover_url || '/media/coast-lighthouse.jpg'} alt="视觉氛围" className="aspect-[16/9] w-full rounded-xl object-cover" />
+              <MediaPreview src={project.cover_url} alt="视觉氛围" className="aspect-[16/9] w-full rounded-xl object-cover" />
               <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
                 <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
                 <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect}</div>

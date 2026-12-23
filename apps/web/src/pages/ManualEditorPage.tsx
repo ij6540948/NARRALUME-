@@ -40,7 +40,7 @@ import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { WaveformTrack } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
-import { computeTimelineZoom, formatShortDuration, formatTimecode } from '@/lib/nleCore';
+import { computeTimelineZoom, formatShortDuration, formatTimecode, probeMediaWithMediabunny } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { TimelineTrack } from '@/lib/types';
 
@@ -54,20 +54,6 @@ interface BinItem {
   thumb?: string;
   targetTrack: 'V1' | 'A1' | 'A2';
 }
-
-const STARTER_MEDIA_CLIPS: BinItem[] = [
-  { id: 'A001_C003.mov', label: 'A001_C003.mov', meta: '4K · 24fps', tc: '00:00:18:07', dur: '00:18', frames: 144, thumb: '/media/coast-closeup.jpg', targetTrack: 'V1' },
-  { id: 'A001_C004.mov', label: 'A001_C004.mov', meta: '4K · 24fps', tc: '00:00:12:16', dur: '00:12', frames: 120, thumb: '/media/coast-waves.jpg', targetTrack: 'V1' },
-  { id: 'A002_C001.mov', label: 'A002_C001.mov', meta: '4K · 24fps', tc: '00:00:09:20', dur: '00:09', frames: 144, thumb: '/media/coast-lighthouse.jpg', targetTrack: 'V1' },
-  { id: 'B001_C002.mov', label: 'B001_C002.mov', meta: '4K · 24fps', tc: '00:00:08:14', dur: '00:08', frames: 168, thumb: '/media/coast-walking.jpg', targetTrack: 'V1' },
-];
-
-const MUSIC_BIN_CLIPS: BinItem[] = [
-  { id: 'OST_Coast_Cello.wav', label: '海岸大提琴主旋律.wav', meta: '48kHz · 76 BPM · 配乐', tc: '00:01:24:00', dur: '01:24', frames: 360, targetTrack: 'A2' },
-  { id: 'SFX_Tide_Waves.wav', label: '礁石潮汐氛围声.wav', meta: '48kHz · 立体声 · 环境音', tc: '00:00:45:00', dur: '00:45', frames: 240, targetTrack: 'A2' },
-  { id: 'VO_LinXi_EP01.wav', label: '主角林汐旁白对白.wav', meta: '48kHz · -14 LUFS · 对白', tc: '00:00:16:00', dur: '00:16', frames: 168, targetTrack: 'A1' },
-  { id: 'SFX_Lighthouse_Wind.wav', label: '灯塔悬崖风声.wav', meta: '48kHz · 氛围音效', tc: '00:00:32:00', dur: '00:32', frames: 192, targetTrack: 'A2' },
-];
 
 const DraggableBinClip: React.FC<{
   clip: BinItem;
@@ -411,7 +397,7 @@ export const ManualEditorPage: React.FC = () => {
     tc: formatTimecode(idx * 144),
     dur: formatShortDuration(s.duration_frames),
     frames: s.duration_frames || 144,
-    thumb: s.preview_url || '/media/coast-closeup.jpg',
+    thumb: s.preview_url || undefined,
     targetTrack: 'V1',
   }));
 
@@ -421,12 +407,8 @@ export const ManualEditorPage: React.FC = () => {
     binTab === 'shots'
       ? shotBinItems
       : binTab === 'music'
-        ? backendOnline
-          ? realAudioAssets
-          : [...realAudioAssets, ...MUSIC_BIN_CLIPS]
-        : backendOnline
-          ? realVisualAssets
-          : [...realVisualAssets, ...STARTER_MEDIA_CLIPS];
+        ? realAudioAssets
+        : realVisualAssets;
 
   const filteredBinItems = currentBinItems.filter(
     (c) => !binSearch || c.label.toLowerCase().includes(binSearch.toLowerCase()) || c.meta.toLowerCase().includes(binSearch.toLowerCase()),
@@ -437,16 +419,20 @@ export const ManualEditorPage: React.FC = () => {
     if (!file) return;
     setUploading(true);
     try {
+      const mbProbe = file.type.startsWith('video/') || file.type.startsWith('audio/') ? await probeMediaWithMediabunny(file) : null;
+      const probedFrames = mbProbe?.duration_s ? Math.max(24, Math.round(mbProbe.duration_s * 24)) : 144;
+      const probedDim = mbProbe?.width && mbProbe?.height ? `${mbProbe.width}×${mbProbe.height} · ` : '';
+      const localObjUrl = file.type.startsWith('image/') || file.type.startsWith('video/') ? URL.createObjectURL(file) : undefined;
       if (backendOnline) {
         const res = await narralumeApi.uploadAssetFile(file, project.id);
         const item: BinItem = {
           id: String(res.id || file.name),
           label: file.name,
-          meta: `${file.type || '本地素材'} · 已校验入库`,
-          tc: '00:00:06:00',
-          dur: '00:06',
-          frames: 144,
-          thumb: file.type.startsWith('image/') ? URL.createObjectURL(file) : '/media/coast-lighthouse.jpg',
+          meta: `${probedDim}${file.type || '本地素材'} · 已校验入库`,
+          tc: formatTimecode(probedFrames),
+          dur: formatShortDuration(probedFrames),
+          frames: probedFrames,
+          thumb: `/api/v1/assets/${String(res.id)}/content`,
           targetTrack: file.type.startsWith('audio/') ? 'A2' : 'V1',
         };
         setUploadedAssets((prev) => [item, ...prev]);
@@ -455,11 +441,11 @@ export const ManualEditorPage: React.FC = () => {
         const item: BinItem = {
           id: `local-${Date.now()}`,
           label: file.name,
-          meta: '本地预览素材',
-          tc: '00:00:06:00',
-          dur: '00:06',
-          frames: 144,
-          thumb: file.type.startsWith('image/') ? URL.createObjectURL(file) : '/media/coast-lighthouse.jpg',
+          meta: `${probedDim}本地媒体（Mediabunny 实测）`,
+          tc: formatTimecode(probedFrames),
+          dur: formatShortDuration(probedFrames),
+          frames: probedFrames,
+          thumb: localObjUrl,
           targetTrack: file.type.startsWith('audio/') ? 'A2' : 'V1',
         };
         setUploadedAssets((prev) => [item, ...prev]);
@@ -580,7 +566,7 @@ export const ManualEditorPage: React.FC = () => {
               {previsOpen === 'none' ? (
                 <>
                   <MediaPreview
-                    src={activeVideoClip?.preview_url || '/media/coast-closeup.jpg'}
+                    src={activeVideoClip?.preview_url}
                     alt={activeVideoClip?.label || '主画面预览'}
                     playing={playing}
                     style={{

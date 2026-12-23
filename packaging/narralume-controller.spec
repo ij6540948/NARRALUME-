@@ -35,6 +35,42 @@ hiddenimports = [
     "prefect.flows",
     "prefect.tasks",
     "prefect.server.api.server",
+    "alembic",
+    "amplitude",
+    "annotated_doc",
+    "asyncpg",
+    "beartype",
+    "burner_redis",
+    "cachetools",
+    "cronsim",
+    "exceptiongroup",
+    "h2",
+    "hpack",
+    "httptools",
+    "hyperframe",
+    "jinja2_humanize_extension",
+    "jsonpointer",
+    "key_value",
+    "mako",
+    "dateparser",
+    "whenever",
+    "ruamel.yaml",
+    "readchar",
+    "semver",
+    "cyclopts",
+    "jsonpatch",
+    "pluggy",
+    "python_multipart",
+    "redis",
+    "rfc3339_validator",
+    "opentelemetry",
+    "prometheus_client",
+    "pathspec",
+    "graphviz",
+    "pydantic_extra_types",
+    "uncalled_for",
+    "watchfiles",
+    "xxhash",
     "coolname",
     "griffe",
     "cloudpickle",
@@ -69,7 +105,10 @@ hiddenimports = [
     "narralume_controller.routers.workbench_v3",
     "adapters.account_vault",
     "adapters.agent_registry",
+    "adapters.agent_runner",
+    "adapters.ai_qc_triage",
     "adapters.asset_vault",
+    "adapters.auto_audio_dispatch",
     "adapters.auto_pipeline",
     "adapters.brand_motion",
     "adapters.capability_registry",
@@ -82,27 +121,32 @@ hiddenimports = [
     "adapters.director_graph",
     "adapters.director_proposals",
     "adapters.dpapi_vault",
+    "adapters.face_identity_bridge",
     "adapters.google_cloud_bridge",
     "adapters.media_engine",
     "adapters.media_qc",
+    "adapters.mlt_exporter",
     "adapters.model_registry",
     "adapters.motion_qc",
+    "adapters.openreel_bridge",
     "adapters.orchestrator_bridge",
+    "adapters.originality_audit",
     "adapters.playbook_loader",
+    "adapters.rea_video_bridge",
     "adapters.route_admission",
     "adapters.run_progression",
     "adapters.script_storyboard",
     "adapters.smart_reframe",
-    "adapters.timeline_audio",
+    "adapters.studio_config",
     "adapters.timeline_compositor",
     "adapters.timeline_exchange",
-    "adapters.timeline_filters",
     "adapters.trend_collector",
     "adapters.vector_index",
     "adapters.viral_adapt_svml",
     "adapters.viral_breakdown",
     "adapters.viral_cohorts_io",
     "adapters.viral_factory_exec",
+    "adapters.viral_master_compiler",
     "adapters.workbench_library",
 ]
 
@@ -110,9 +154,12 @@ hiddenimports = [
 if WEB_DIST.is_dir():
     datas.append((str(WEB_DIST), "static"))
 
-# 2. Docker Compose / Cloud deployment manifests
+# 2. Docker Compose / Cloud deployment manifests & External Editable Studio Config / Workflow Templates
 if DEPLOY_DIR.is_dir():
     datas.append((str(DEPLOY_DIR), "deploy"))
+CONFIG_DIR = ROOT / "config"
+if CONFIG_DIR.is_dir():
+    datas.append((str(CONFIG_DIR), "config"))
 
 # 3. Runtime spec policies, hardware route_guard.py, domain.schema.json & model_matrix.json
 for sub in ("验收基线", "规范"):
@@ -122,11 +169,20 @@ for sub in ("验收基线", "规范"):
 if (SPEC_DIR / "施工总则.md").is_file():
     datas.append((str(SPEC_DIR / "施工总则.md"), "spec"))
 
-# 4. Locked upstream vendor repositories used at runtime
+# 4. Locked upstream vendor repositories used at runtime (prune .git/node_modules/caches via os.walk!)
+import os as _os
+_VENDOR_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "dist", "build", ".svml-cache"}
 for vname in ("screenwriting-skills", "rea-video", "hypit"):
     vp = VENDOR_DIR / vname
     if vp.is_dir():
-        datas.append((str(vp), f"vendor/{vname}"))
+        for dirpath, dirnames, filenames in _os.walk(vp, followlinks=False):
+            dirnames[:] = [d for d in dirnames if d not in _VENDOR_SKIP_DIRS]
+            rel_dir = Path(dirpath).relative_to(vp).as_posix()
+            dst_dir = f"vendor/{vname}" if rel_dir == "." else f"vendor/{vname}/{rel_dir}"
+            for fname in filenames:
+                fp = Path(dirpath) / fname
+                if fp.is_file():
+                    datas.append((str(fp), dst_dir))
 openreel_core = VENDOR_DIR / "openreel-video" / "packages" / "core" / "src"
 if openreel_core.is_dir():
     datas.append((str(openreel_core), "vendor/openreel-video/packages/core/src"))
@@ -139,6 +195,8 @@ if ALEMBIC_INI.is_file():
 if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
+    if (SCRIPTS_DIR / "openreel_edit_bridge.mjs").is_file():
+        datas.append((str(SCRIPTS_DIR / "openreel_edit_bridge.mjs"), "scripts"))
 if AGENTS_SKILLS_DIR.is_dir():
     datas.append((str(AGENTS_SKILLS_DIR), "agents/skills"))
 
@@ -148,7 +206,18 @@ for pkg in (
     "tiktoken",
     "tiktoken_ext",
     "prefect",
+    "alembic",
+    "mako",
+    "jinja2_humanize_extension",
+    "dateparser",
+    "whenever",
     "docket",
+    "key_value",
+    "burner_redis",
+    "cronsim",
+    "uncalled_for",
+    "beartype",
+    "redis",
     "apprise",
     "humanize",
     "pytz",
@@ -180,13 +249,12 @@ for pkg in (
     try:
         d = collect_data_files(pkg, include_py_files=True)
         if pkg == "prefect":
-            # Exclude Prefect server DB migration scripts (>140-char rel paths hit Windows MAX_PATH in Inno Setup);
-            # frozen NarralumeController.exe executes Prefect 3 tasks in-process (`prefect_frozen_inproc`).
-            d = [item for item in d if "_migrations" not in str(item[1]).replace("\\", "/")]
+            # Keep SQLite migrations for native frozen Prefect 3 DB init; exclude PostgreSQL migrations for Windows MAX_PATH safety.
+            d = [item for item in d if "_migrations/versions/postgresql" not in str(item[1]).replace("\\", "/")]
         b = collect_dynamic_libs(pkg)
         h = collect_submodules(pkg, on_error="ignore")
         if pkg == "prefect":
-            h = [m for m in h if "._migrations." not in m]
+            h = [m for m in h if "._migrations.versions.postgresql" not in m]
         print(f"[SPEC] collected {pkg}: datas={len(d)} bins={len(b)} hidden={len(h)}")
         datas.extend(d)
         binaries.extend(b)

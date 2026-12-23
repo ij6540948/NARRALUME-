@@ -1,0 +1,25 @@
+{
+  "id": "pipeline_auto_film_v1",
+  "name": "全自动漫剧主线工作流 (auto-film-v1)",
+  "kind": "pipeline_dag",
+  "description": "可自由增删改节点与拓扑连线的标准自动制片 DAG（创意 -> 剧本 -> 分镜 -> 可选人工审批 -> 多卡音视频派发 -> 质检 -> 多轨母版导出）",
+  "schema_version": "narralume-dag/v1",
+  "unified_canonical": true,
+  "nodes": [
+    {"id": "idea", "kind": "idea", "title": "创意解析"},
+    {"id": "script", "kind": "script", "title": "AI 剧本"},
+    {"id": "storyboard", "kind": "storyboard", "title": "AI 分镜"},
+    {"id": "approval", "kind": "approval", "title": "分镜人工审批", "optional_flag": "confirm_before"},
+    {"id": "video_gen", "kind": "video_gen", "title": "多卡视频与音轨派发"},
+    {"id": "qc", "kind": "qc", "title": "技术+外接AI质检"},
+    {"id": "export", "kind": "export", "title": "多轨母版导出"}
+  ],
+  "edges": [
+    {"from": "idea", "to": "script"},
+    {"from": "script", "to": "storyboard"},
+    {"from": "storyboard", "to": "approval"},
+    {"from": "approval", "to": "video_gen"},
+    {"from": "video_gen", "to": "qc"},
+    {"from": "qc", "to": "export"}
+  ]
+}

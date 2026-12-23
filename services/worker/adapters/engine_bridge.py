@@ -1,8 +1,4 @@
-"""Loopback ComfyUI / WanGP / HuggingFace Hub bridge for NARRALUME Worker.
-
-Enforces Blackwell sm_120 KJNodes `Patch Sage Attention` (`sageattn_qk_int8_pv_fp16_cuda`)
-in workflow JSON rather than forbidden global `--use-sage-attention` CLI flags.
-"""
+"""Loopback ComfyUI / WanGP / HuggingFace Hub bridge for NARRALUME Worker (zero hardcoded workflow JSONs)."""
 from __future__ import annotations
 
 import hashlib
@@ -15,6 +11,7 @@ import httpx
 from huggingface_hub import hf_hub_download
 
 from .comfy_runner import discover_comfyui
+from .workflow_loader import load_worker_studio_settings, load_workflow_template, render_template_obj
 
 
 def run_wangp_probe() -> dict[str, Any]:
@@ -31,40 +28,25 @@ def run_wangp_probe() -> dict[str, Any]:
 
 def build_blackwell_comfyui_workflow(
     prompt: str,
-    model_id: str = "wan-2.2-14b-nvfp4-lightx2v",
+    model_id: str = "default",
     width: int = 1280,
     height: int = 720,
     frames: int = 81,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Build ComfyUI API workflow JSON with KJNodes SageAttention patch for RTX 50-series."""
-    return {
-        "1": {
-            "class_type": "UNETLoader",
-            "inputs": {"unet_name": f"{model_id}.safetensors", "weight_dtype": "nvfp4"},
-        },
-        "2": {
-            "class_type": "PathchSageAttentionKJ",
-            "inputs": {
-                "model": ["1", 0],
-                "sage_attention": "sageattn_qk_int8_pv_fp16_cuda",
-            },
-        },
-        "3": {
-            "class_type": "KSampler",
-            "inputs": {
-                "model": ["2", 0],
-                "seed": seed,
-                "steps": 4 if "lightx2v" in model_id else 20,
-                "cfg": 1.0 if "lightx2v" in model_id else 5.0,
-                "sampler_name": "euler",
-                "scheduler": "simple",
-                "denoise": 1.0,
-                "prompt_meta": prompt,
-                "resolution": f"{width}x{height}@{frames}f",
-            },
-        },
-    }
+    """Instantiate external `config/workflow_templates/comfyui_blackwell_sage.json` template."""
+    cfg = load_worker_studio_settings().get("comfyui_defaults") or {}
+    tpl = load_workflow_template("comfyui_blackwell_sage")
+    is_distilled = "lightx2v" in model_id.lower()
+    return render_template_obj(tpl["workflow"], {
+        "__UNET_NAME__": f"{model_id}.safetensors",
+        "__SAGE_MODE__": str(cfg.get("sage_attention_mode") or "sageattn_qk_int8_pv_fp16_cuda"),
+        "__SEED__": int(seed),
+        "__STEPS__": 4 if is_distilled else 20,
+        "__CFG__": 1.0 if is_distilled else 5.0,
+        "__PROMPT__": prompt,
+        "__RESOLUTION__": f"{width}x{height}@{frames}f",
+    })
 
 
 def probe_loopback_comfyui(base_url: str | None = None) -> dict[str, Any]:

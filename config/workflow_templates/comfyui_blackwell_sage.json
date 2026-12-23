@@ -1,0 +1,24 @@
+{
+  "id": "comfyui_blackwell_sage",
+  "name": "Blackwell sm_120 NVFP4 + KJNodes SageAttention 基准模板",
+  "kind": "comfyui_workflow",
+  "capability": "video.generate",
+  "workflow": {
+    "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "__UNET_NAME__", "weight_dtype": "nvfp4"}},
+    "2": {"class_type": "PathchSageAttentionKJ", "inputs": {"model": ["1", 0], "sage_attention": "__SAGE_MODE__"}},
+    "3": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": ["2", 0],
+        "seed": "__SEED__",
+        "steps": "__STEPS__",
+        "cfg": "__CFG__",
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0,
+        "prompt_meta": "__PROMPT__",
+        "resolution": "__RESOLUTION__"
+      }
+    }
+  }
+}

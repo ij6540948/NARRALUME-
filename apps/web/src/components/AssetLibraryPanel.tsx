@@ -39,15 +39,6 @@ interface AssetLibraryPanelProps {
   onAddToRefPack?: (asset: LibraryAsset) => void;
 }
 
-const OFFLINE_STARTER_ASSETS: LibraryAsset[] = [
-  { id: 'demo-coast-closeup', original_name: '海岸特写主视觉.jpg', mime: 'image/jpeg', content_url: '/media/coast-closeup.jpg', thumb_url: '/media/coast-closeup.jpg', tags: ['人物人像', '冷色调'], collection: '人物参考', favorite: true },
-  { id: 'demo-coast-lighthouse', original_name: '暮色灯塔远景.jpg', mime: 'image/jpeg', content_url: '/media/coast-lighthouse.jpg', thumb_url: '/media/coast-lighthouse.jpg', tags: ['横屏16:9', '场景参考'], collection: '场景参考', favorite: false },
-  { id: 'demo-coast-walking', original_name: '沿岸背影跟拍.jpg', mime: 'image/jpeg', content_url: '/media/coast-walking.jpg', thumb_url: '/media/coast-walking.jpg', tags: ['人物人像', '自然光'], collection: '人物参考', favorite: false },
-  { id: 'demo-coast-waves', original_name: '礁石海浪空镜.jpg', mime: 'image/jpeg', content_url: '/media/coast-waves.jpg', thumb_url: '/media/coast-waves.jpg', tags: ['空镜', '冷色调'], collection: '场景参考', favorite: false },
-  { id: 'demo-valley', original_name: '山谷晨雾航拍.jpg', mime: 'image/jpeg', content_url: '/media/valley-echo.jpg', thumb_url: '/media/valley-echo.jpg', tags: ['自然纪实', '横屏16:9'], collection: '场景参考', favorite: false },
-  { id: 'demo-city', original_name: '跨江黄昏城市.jpg', mime: 'image/jpeg', content_url: '/media/city-dusk.jpg', thumb_url: '/media/city-dusk.jpg', tags: ['暖色调', '都市'], collection: '场景参考', favorite: false },
-];
-
 /**
  * Commercial Asset Library Panel (A01-03/05/06/07/11, A02-04/07, A03-01..07/15/16, A26-03/05/06, A29-04).
  */
@@ -77,8 +68,8 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
 
   const loadAssets = async () => {
     if (!backendOnline) {
-      setAssets(OFFLINE_STARTER_ASSETS);
-      onAssetsLoaded?.(OFFLINE_STARTER_ASSETS);
+      setAssets([]);
+      onAssetsLoaded?.([]);
       return;
     }
     try {

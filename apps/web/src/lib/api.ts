@@ -964,4 +964,41 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ capability: capability || null }),
     }),
+  // External Editable Studio Settings & Workflow Templates (ZERO hardcoding)
+  getStudioSettings: () =>
+    apiFetch<{ settings: Record<string, unknown> }>('/api/v1/studio/settings'),
+  patchStudioSettings: (patch: Record<string, unknown>) =>
+    apiFetch<{ settings: Record<string, unknown> }>('/api/v1/studio/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ patch }),
+    }),
+  resetStudioSettings: () =>
+    apiFetch<{ settings: Record<string, unknown> }>('/api/v1/studio/settings/reset', {
+      method: 'POST',
+      body: '{}',
+    }),
+  listWorkflowTemplates: () =>
+    apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/studio/workflow-templates'),
+  getWorkflowTemplate: (templateId: string) =>
+    apiFetch<{ template_id: string; content: Record<string, unknown> }>(
+      `/api/v1/studio/workflow-templates/${encodeURIComponent(templateId)}`,
+    ),
+  saveWorkflowTemplate: (templateId: string, content: Record<string, unknown>) =>
+    apiFetch<{ template_id: string; content: Record<string, unknown> }>(
+      `/api/v1/studio/workflow-templates/${encodeURIComponent(templateId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ content }),
+      },
+    ),
+  deleteWorkflowTemplate: (templateId: string) =>
+    apiFetch<{ template_id: string; deleted: boolean }>(
+      `/api/v1/studio/workflow-templates/${encodeURIComponent(templateId)}`,
+      { method: 'DELETE' },
+    ),
+  resetWorkflowTemplates: () =>
+    apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/studio/workflow-templates/reset', {
+      method: 'POST',
+      body: '{}',
+    }),
 };

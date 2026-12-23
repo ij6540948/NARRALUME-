@@ -1,0 +1,419 @@
+{
+  "schema_version": "narralume-capability-registry/v1",
+  "active_pipeline_preset": "studio_fast_draft_upscale",
+  "slot_meta": {
+    "video.generate": {"label": "视频生成", "pool": "video", "default_mime": "video/mp4"},
+    "video.retake": {"label": "视频局部重绘 / 编辑", "pool": "video", "default_mime": "video/mp4"},
+    "image.generate": {"label": "图像 / 关键帧生成", "pool": "video", "default_mime": "image/png"},
+    "image.edit": {"label": "图像局部编辑 / 重绘", "pool": "video", "default_mime": "image/png"},
+    "enhance.video": {"label": "视频超分 / AI 补帧", "pool": "video", "default_mime": "video/mp4"},
+    "audio.lip": {"label": "人物口型同步", "pool": "aux_cuda", "default_mime": "video/mp4"},
+    "audio.tts": {"label": "多角色配音 (TTS)", "pool": "aux_cuda", "default_mime": "audio/wav"},
+    "audio.music": {"label": "背景音乐生成", "pool": "aux_cuda", "default_mime": "audio/wav"},
+    "audio.sfx": {"label": "画面同步音效 (Foley)", "pool": "aux_cuda", "default_mime": "audio/wav"},
+    "audio.mix": {"label": "人声分离 / 降噪 / 混音", "pool": "aux_cuda", "default_mime": "audio/wav"},
+    "asr.transcribe": {"label": "语音识别与字幕对齐 (ASR)", "pool": "aux_cuda", "default_mime": "application/json"},
+    "ocr.extract": {"label": "画面文字提取 (OCR)", "pool": "aux_cuda", "default_mime": "application/json"},
+    "lora.train": {"label": "角色专属 LoRA 训练", "pool": "video", "default_mime": "application/json"}
+  },
+  "engines_by_capability": {
+    "video.generate": [
+      {
+        "id": "wan-2.2-14b-nvfp4-lightx2v",
+        "name": "Wan 2.2 14B LightX2V (ComfyUI)",
+        "capability": "video.generate",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "comfyui_wan22",
+        "workflow_template_id": "comfyui_video_wan22_i2v",
+        "output_mime": "video/mp4",
+        "default_params": {"engine": "comfyui"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "minimax-h3-nvfp4",
+        "name": "MiniMax H3 音画同步 [美/欧/英/韩商用受限对照] (ComfyUI)",
+        "capability": "video.generate",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "comfyui_minimax_h3",
+        "workflow_template_id": "comfyui_video_minimax_h3",
+        "output_mime": "video/mp4",
+        "default_params": {"engine": "minimax_h3"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "ltx-2.3-nvfp4",
+        "name": "LTX-2.3 / 2.5 极速商用许可视频引擎 (ComfyUI / WanGP)",
+        "capability": "video.generate",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "wangp",
+        "output_mime": "video/mp4",
+        "default_params": {"engine": "wangp", "wangp_model": "ltx2.3"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "hunyuanvideo-1.5",
+        "name": "HunyuanVideo 1.5 商用许可视频引擎 (WanGP / ComfyUI)",
+        "capability": "video.generate",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "wangp",
+        "output_mime": "video/mp4",
+        "default_params": {"engine": "wangp", "wangp_model": "hunyuan1.5"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "wangp-wan2.2-i2v",
+        "name": "WanGP 独立推理引擎 (Wan 2.2 / LTX / Hunyuan)",
+        "capability": "video.generate",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "wangp",
+        "output_mime": "video/mp4",
+        "default_params": {"engine": "wangp", "wangp_model": "wan2.2_i2v"},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "video.retake": [
+      {
+        "id": "wan-2.2-fl2v-retake",
+        "name": "Wan 2.2 FL2V / VACE 区间局部重绘",
+        "capability": "video.retake",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "comfyui_video_retake",
+        "workflow_template_id": "comfyui_video_wan_vace",
+        "output_mime": "video/mp4",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "image.generate": [
+      {
+        "id": "flux-qwen-image-nvfp4",
+        "name": "FLUX.1 / Qwen-Image 主图引擎 (ComfyUI)",
+        "capability": "image.generate",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "comfyui_flux",
+        "workflow_template_id": "comfyui_image_flux",
+        "output_mime": "image/png",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "image.edit": [
+      {
+        "id": "qwen-image-edit-2511",
+        "name": "Qwen-Image-Edit 2511 多参考/遮罩改图",
+        "capability": "image.edit",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "comfyui_qwen_edit",
+        "workflow_template_id": "comfyui_image_edit_qwen",
+        "output_mime": "image/png",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "enhance.video": [
+      {
+        "id": "seedvr2-3b-int8",
+        "name": "SeedVR2 3B 时序一致视频超分增强 (ComfyUI, Apache-2.0)",
+        "capability": "enhance.video",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "seedvr2",
+        "workflow_template_id": "comfyui_enhance_seedvr2",
+        "output_mime": "video/mp4",
+        "default_params": {"mode": "upscale", "engine": "seedvr2", "scale_factor": 2.0},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "comfyui-upscale-loader",
+        "name": "ComfyUI 原生超分模型加载器（自由指定已装权重）",
+        "capability": "enhance.video",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "comfyui_upscale_loader",
+        "workflow_template_id": "comfyui_enhance_video_upscale",
+        "output_mime": "video/mp4",
+        "default_params": {"mode": "upscale", "scale_factor": 2.0},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "rife-v4.26",
+        "name": "RIFE v4.26 AI 智能补帧 (ComfyUI-Frame-Interpolation)",
+        "capability": "enhance.video",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "rife",
+        "workflow_template_id": "comfyui_enhance_rife",
+        "output_mime": "video/mp4",
+        "default_params": {"mode": "interpolate", "multiplier": 2},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "audio.lip": [
+      {
+        "id": "musetalk-v1.5",
+        "name": "MuseTalk v1.5 (内置辅助节点适配)",
+        "capability": "audio.lip",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "musetalk",
+        "output_mime": "video/mp4",
+        "default_params": {"engine": "musetalk"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "latentsync-1.6",
+        "name": "LatentSync 1.6 (可自由修改 CLI 命令模板)",
+        "capability": "audio.lip",
+        "pool": "aux_cuda",
+        "runner_kind": "cli_template",
+        "command_template": ["{python}", "-m", "scripts.inference", "--video_path", "{video}", "--audio_path", "{audio}", "--video_out_path", "{out}"],
+        "working_dir": "",
+        "output_mime": "video/mp4",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "liveportrait-lip",
+        "name": "LivePortrait / Sonic 口型驱动 (可自由修改 CLI 模板)",
+        "capability": "audio.lip",
+        "pool": "aux_cuda",
+        "runner_kind": "cli_template",
+        "command_template": ["{python}", "inference.py", "--source", "{video}", "--driving_audio", "{audio}", "--output", "{out}"],
+        "working_dir": "",
+        "output_mime": "video/mp4",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "comfyui-lipsync-workflow",
+        "name": "ComfyUI 自定义口型工作流 (LatentSync / Sonic / Hallo 节点)",
+        "capability": "audio.lip",
+        "pool": "video",
+        "runner_kind": "comfyui_workflow",
+        "workflow_json": {},
+        "output_mime": "video/mp4",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "audio.tts": [
+      {
+        "id": "qwen3-tts-0.6b",
+        "name": "Qwen3-TTS 0.6B 多语种配音",
+        "capability": "audio.tts",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "qwen3_tts",
+        "output_mime": "audio/wav",
+        "default_params": {"engine": "qwen3-tts"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "moss-tts",
+        "name": "OpenMOSS MOSS-TTS 情感配音",
+        "capability": "audio.tts",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "moss_tts",
+        "output_mime": "audio/wav",
+        "default_params": {"engine": "moss-tts"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "fish-speech-http",
+        "name": "Fish-Speech / CosyVoice / IndexTTS 本地 HTTP API",
+        "capability": "audio.tts",
+        "pool": "aux_cuda",
+        "runner_kind": "http_api",
+        "endpoint_url": "http://127.0.0.1:8080/v1/tts",
+        "http_method": "POST",
+        "payload_template": {"text": "{text}", "speaker": "{speaker}", "language": "{language}", "format": "wav"},
+        "response_mode": "binary",
+        "output_mime": "audio/wav",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "audio.music": [
+      {
+        "id": "ace-step-1.5",
+        "name": "ACE-Step 1.5 本地配乐 (<4GB VRAM)",
+        "capability": "audio.music",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "acestep",
+        "output_mime": "audio/wav",
+        "default_params": {"engine": "ace-step"},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "audio.sfx": [
+      {
+        "id": "mmaudio",
+        "name": "MMAudio 视频画面同步音效 (Foley)",
+        "capability": "audio.sfx",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "mmaudio",
+        "output_mime": "audio/wav",
+        "default_params": {"engine": "mmaudio"},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "audio.mix": [
+      {
+        "id": "demucs-roformer-deepfilter",
+        "name": "Demucs / BS-RoFormer / DeepFilterNet",
+        "capability": "audio.mix",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "audio_mix",
+        "output_mime": "audio/wav",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "asr.transcribe": [
+      {
+        "id": "faster-whisper-base",
+        "name": "faster-whisper / WhisperX 语音转字幕（可配置模型档位）",
+        "capability": "asr.transcribe",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "faster_whisper",
+        "output_mime": "application/json",
+        "default_params": {"whisper_model": "base", "compute_type": "int8"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "faster-whisper-large-v3",
+        "name": "faster-whisper large-v3 高精度多语种 ASR",
+        "capability": "asr.transcribe",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "faster_whisper",
+        "output_mime": "application/json",
+        "default_params": {"whisper_model": "large-v3", "compute_type": "float16"},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "ocr.extract": [
+      {
+        "id": "paddleocr-ch",
+        "name": "PaddleOCR 画面字幕/文字提取（可切换语言）",
+        "capability": "ocr.extract",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "paddleocr",
+        "output_mime": "application/json",
+        "default_params": {"ocr_lang": "ch"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
+        "id": "paddleocr-en",
+        "name": "PaddleOCR 英文/海外市场画面文字提取",
+        "capability": "ocr.extract",
+        "pool": "aux_cuda",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "paddleocr",
+        "output_mime": "application/json",
+        "default_params": {"ocr_lang": "en"},
+        "enabled": true,
+        "builtin": true
+      }
+    ],
+    "lora.train": [
+      {
+        "id": "ostris-ai-toolkit",
+        "name": "ostris/ai-toolkit 角色 LoRA 训练",
+        "capability": "lora.train",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "ostris_ai_toolkit",
+        "output_mime": "application/json",
+        "default_params": {},
+        "enabled": true,
+        "builtin": true
+      }
+    ]
+  },
+  "pipeline_presets": [
+    {
+      "id": "studio_fast_draft_upscale",
+      "name": "工作室默认：快速草稿出片 + SeedVR2 后期时序超分",
+      "description": "Wan 2.2 (Apache-2.0) 低清草稿极速出片 → 多角色 Qwen3-TTS → MuseTalk 口型 → SeedVR2 3B 后期高清增强",
+      "slots": {
+        "video.generate": "wan-2.2-14b-nvfp4-lightx2v",
+        "image.generate": "flux-qwen-image-nvfp4",
+        "enhance.video": "seedvr2-3b-int8",
+        "audio.tts": "qwen3-tts-0.6b",
+        "audio.lip": "musetalk-v1.5",
+        "audio.music": "ace-step-1.5",
+        "audio.sfx": "mmaudio"
+      },
+      "builtin": true
+    },
+    {
+      "id": "sync_av_cinema",
+      "name": "原生音画同步电影流 (MiniMax H3 + SeedVR2)",
+      "description": "MiniMax H3 原生音画同出 [非受限区/对照] → MOSS-TTS 精修旁白 → LatentSync 口型 → SeedVR2 专业画质增强",
+      "slots": {
+        "video.generate": "minimax-h3-nvfp4",
+        "image.generate": "flux-qwen-image-nvfp4",
+        "enhance.video": "seedvr2-3b-int8",
+        "audio.tts": "moss-tts",
+        "audio.lip": "latentsync-1.6",
+        "audio.music": "ace-step-1.5",
+        "audio.sfx": "mmaudio"
+      },
+      "builtin": true
+    },
+    {
+      "id": "anime_stylized_drama",
+      "name": "二次元 / 漫剧批量组合 (WanGP + Fish-Speech + LivePortrait)",
+      "description": "适合风格化漫剧：WanGP 灵活切模 → Fish-Speech HTTP 配音 → LivePortrait 口型 → ComfyUI 原生超分",
+      "slots": {
+        "video.generate": "wangp-wan2.2-i2v",
+        "image.generate": "flux-qwen-image-nvfp4",
+        "enhance.video": "comfyui-upscale-loader",
+        "audio.tts": "fish-speech-http",
+        "audio.lip": "liveportrait-lip",
+        "audio.music": "ace-step-1.5",
+        "audio.sfx": "mmaudio"
+      },
+      "builtin": true
+    }
+  ]
+}

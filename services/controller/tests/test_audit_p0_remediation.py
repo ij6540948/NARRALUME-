@@ -213,8 +213,9 @@ def test_p0_5_originality_audit_never_false_passes_and_samples_multiframe_dhash(
     assert len(hashes) >= 4
 
 
-def test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml(audit_client: TestClient, tmp_path: Path):
-    """P0-6: Real multi-language localization sharing GPU plates, hard budget 422 stop, benchmark cost & Hypit SVML."""
+def test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml(audit_client: TestClient, tmp_path: Path, monkeypatch):
+    """P0-6: Real AI multi-language localization + honest handoff when offline (ZERO canned fake lines), hard budget 422 & Hypit SVML."""
+    import adapters.agent_registry as ar
     from adapters.viral_adapt_svml import expand_svml_variants
 
     scenes = [
@@ -222,12 +223,35 @@ def test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml(a
         {"scene_id": "sc-02", "purpose": "body", "dialogue": ["Walk away now."], "language": "en-US", "estimated_seconds": 3.0},
         {"scene_id": "sc-03", "purpose": "cta", "dialogue": ["Watch Episode 2."], "language": "en-US", "estimated_seconds": 3.0},
     ]
-    variants, reuse_ratio = expand_svml_variants("rec-ml", {"language": ["en-US", "es-ES", "ja-JP"]}, max_variants=3, scenes=scenes, source_language="en-US")
+
+    # 1. Offline without AI provider -> MUST NOT fake canned translation; MUST honestly emit NEEDS_LOCALIZATION_HANDOFF!
+    off_vars, reuse_off = expand_svml_variants("rec-ml-off", {"language": ["en-US", "es-ES"]}, max_variants=2, scenes=scenes, source_language="en-US", active_provider=None)
+    assert reuse_off == round(3 / 6, 4)
+    es_off_loc = off_vars[1]["slot_bindings"][0]["localization"]
+    assert es_off_loc["localized"] is False
+    assert es_off_loc["localization_status"] == "NEEDS_LOCALIZATION_HANDOFF"
+    assert es_off_loc["handoff_envelope"]["schema"] == "handoff_envelope.v1"
+    assert off_vars[1]["slot_bindings"][0]["dialogue"] == scenes[0]["dialogue"][0]
+
+    # 2. With active AI provider -> genuine per-line cultural localization sharing visual plates (6/9 reused)!
+    def _fake_loc_brain(sys_p, user_p, **kwargs):
+        if "es-ES" in user_p:
+            return {"ok": True, "route_source": "test_ai_loc", "data": {"localized_line": "Escondiste la cláusula en la página nueve.", "cultural_note": "ES-drama"}}
+        if "ja-JP" in user_p:
+            return {"ok": True, "route_source": "test_ai_loc", "data": {"localized_line": "9ページ目の条項を隠したわね。", "cultural_note": "JP-drama"}}
+        return {"ok": True, "route_source": "test_ai_loc", "data": {"localized_line": "localized", "cultural_note": "ok"}}
+
+    monkeypatch.setattr(ar, "invoke_cognition_json", _fake_loc_brain)
+    variants, reuse_ratio = expand_svml_variants(
+        "rec-ml", {"language": ["en-US", "es-ES", "ja-JP"]}, max_variants=3, scenes=scenes,
+        source_language="en-US", active_provider={"provider_id": "test-ai"},
+    )
     assert len(variants) == 3
     assert reuse_ratio == round(6 / 9, 4), "All 3 languages MUST share the same 3 visual plates (6/9 slots reused)!"
     es_dlg = variants[1]["slot_bindings"][0]["dialogue"]
     ja_dlg = variants[2]["slot_bindings"][0]["dialogue"]
     assert es_dlg != scenes[0]["dialogue"][0] and "página" in es_dlg.lower()
+    assert variants[1]["slot_bindings"][0]["localization"]["localization_status"] == "LOCALIZED_BY_AI"
     assert ja_dlg != scenes[0]["dialogue"][0] and "ページ" in ja_dlg
     assert '<?svml using="@hypit/markup@1"?>' in variants[0]["svml_template"]
     assert '<?svml using="@hypit/markup/run@1"?>' in variants[0]["svrun_manifest"]

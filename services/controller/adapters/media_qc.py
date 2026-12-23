@@ -41,8 +41,16 @@ def technical_qc(
     require_audio: bool = False,
     strict_frame_tolerance: bool = False,
 ) -> list[dict[str, Any]]:
-    """Run real PyAV + FFmpeg blackdetect/freezedetect/duration/audio QC on ANY media file or extensionless vault blob."""
+    """Run real PyAV + FFmpeg blackdetect/freezedetect/duration/audio QC using thresholds from `config/studio_settings.json`."""
     from adapters.media_engine import analyze_audio_features, find_ffmpeg_binary, probe_media
+    from adapters.studio_config import load_studio_settings
+
+    qc_cfg = (load_studio_settings().get("qc_thresholds") or {})
+    strict_frames_tol = max(1, int(qc_cfg.get("strict_frame_tolerance_frames", 1)))
+    pass_ratio = float(qc_cfg.get("shot_duration_pass_ratio", 0.08))
+    warn_ratio = float(qc_cfg.get("shot_duration_warn_ratio", 0.15))
+    blk_min_s = float(qc_cfg.get("black_frame_min_s", 0.5))
+    blk_pix_th = float(qc_cfg.get("black_frame_pix_th", 0.08))
 
     probe = probe_media(path)
     findings: list[dict[str, Any]] = []
@@ -60,14 +68,13 @@ def technical_qc(
         else:
             delta_s = abs(float(dur_s) - float(expected_duration_s))
             fps_v = _parse_fps_str((probe.get("video") or {}).get("fps"))
-            frame_tol = (1.0 / fps_v) + 0.006  # Strict A28-09 ±1 frame tolerance
+            frame_tol = (float(strict_frames_tol) / fps_v) + 0.006
             if strict_frame_tolerance:
                 st = "PASS" if delta_s <= frame_tol else "FAIL"
-                tol_note = f"严格 ±1 帧容差 ({frame_tol:.3f}s)"
+                tol_note = f"严格 ±{strict_frames_tol} 帧容差 ({frame_tol:.3f}s)"
             else:
-                # Tight shot-level tolerance (accommodates Wan 4k+1 16fps rounding ~0.25s; rejects 3.75s vs 5.0s!)
-                pass_tol = max(0.25, float(expected_duration_s) * 0.08)
-                warn_tol = max(0.50, float(expected_duration_s) * 0.15)
+                pass_tol = max(0.25, float(expected_duration_s) * pass_ratio)
+                warn_tol = max(0.50, float(expected_duration_s) * warn_ratio)
                 if delta_s <= pass_tol:
                     st = "PASS"
                 elif delta_s <= warn_tol:
@@ -95,7 +102,7 @@ def technical_qc(
 
         # Stream-based scan: works identically on extensionless SHA-256 AssetVault blobs AND .mp4/.mov/.webm files!
         if ffmpeg and not still_img and file_size > 256:
-            r_blk = subprocess.run([ffmpeg, "-i", str(path), "-vf", "blackdetect=d=0.5:pix_th=0.08", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
+            r_blk = subprocess.run([ffmpeg, "-i", str(path), "-vf", f"blackdetect=d={blk_min_s}:pix_th={blk_pix_th}", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
             has_black = "black_start:" in (r_blk.stderr or "")
             findings.append({"check": "video.black_frame_scan", "status": "WARN" if has_black else "PASS", "detail": "检测到连续黑场片段" if has_black else "无异常黑场", "engine_lock": "ffmpeg-blackdetect"})
 

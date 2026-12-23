@@ -397,11 +397,11 @@ export const MediaViralPage: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="overflow-hidden rounded-xl bg-[#151515]">
-                  <MediaPreview src={refKeyframeUrl || '/media/coast-lighthouse.jpg'} alt="参考片段" className="aspect-[16/9] w-full object-cover" />
+                  <MediaPreview src={refKeyframeUrl} alt="参考片段（上传后实测提取）" className="aspect-[16/9] w-full object-cover" />
                   <div className="px-2.5 py-1.5 text-[11px] text-[#B7BDC8]">参考时间轴（仅提炼抽象节奏）</div>
                 </div>
                 <div className="overflow-hidden rounded-xl bg-[#151515]">
-                  <MediaPreview src={projects[0]?.shots?.[0]?.preview_url || '/media/coast-walking.jpg'} alt="原创改编预览" className="aspect-[16/9] w-full object-cover" />
+                  <MediaPreview src={projects[0]?.shots?.[0]?.preview_url} alt="原创改编预览" className="aspect-[16/9] w-full object-cover" />
                   <div className="px-2.5 py-1.5 text-[11px] text-[#B7BDC8]">原创分镜同步对照</div>
                 </div>
               </div>

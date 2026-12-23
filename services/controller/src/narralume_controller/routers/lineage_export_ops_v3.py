@@ -605,3 +605,88 @@ def list_benchmarks(limit: int = 50, db: Session = Depends(get_db)):
         ],
         "job_duration_summary": job_stats,
     }
+
+
+# 7. Editable External Studio Settings & Workflow Templates CRUD (ZERO hardcoding)
+class StudioSettingsPatchReq(BaseModel):
+    patch: dict[str, Any] = Field(default_factory=dict)
+
+
+class WorkflowTemplateUpsertReq(BaseModel):
+    content: dict[str, Any]
+
+
+@router.get("/studio/settings")
+def get_studio_settings_api():
+    from adapters.studio_config import load_studio_settings
+
+    return {"settings": load_studio_settings()}
+
+
+@router.patch("/studio/settings")
+def patch_studio_settings_api(req: StudioSettingsPatchReq, db: Session = Depends(get_db)):
+    from adapters.studio_config import update_studio_settings
+
+    updated = update_studio_settings(req.patch)
+    emit_event(db, "studio.settings_updated", {"keys": sorted(req.patch.keys())})
+    db.commit()
+    return {"settings": updated}
+
+
+@router.post("/studio/settings/reset")
+def reset_studio_settings_api(db: Session = Depends(get_db)):
+    from adapters.studio_config import reset_studio_settings
+
+    fresh = reset_studio_settings()
+    emit_event(db, "studio.settings_reset", {})
+    db.commit()
+    return {"settings": fresh}
+
+
+@router.get("/studio/workflow-templates")
+def list_workflow_templates_api():
+    from adapters.studio_config import list_workflow_templates
+
+    return {"items": list_workflow_templates()}
+
+
+@router.post("/studio/workflow-templates/reset")
+def reset_workflow_templates_api(db: Session = Depends(get_db)):
+    from adapters.studio_config import reset_workflow_templates
+
+    items = reset_workflow_templates()
+    emit_event(db, "workflow.templates_reset", {"count": len(items)})
+    db.commit()
+    return {"items": items}
+
+
+@router.get("/studio/workflow-templates/{template_id}")
+def get_workflow_template_api(template_id: str):
+    from adapters.studio_config import get_workflow_template
+
+    tpl = get_workflow_template(template_id)
+    if not tpl:
+        raise HTTPException(status_code=404, detail=f"未找到工作流模板：{template_id}")
+    return {"template_id": template_id, "content": tpl}
+
+
+@router.put("/studio/workflow-templates/{template_id}")
+def upsert_workflow_template_api(template_id: str, req: WorkflowTemplateUpsertReq, db: Session = Depends(get_db)):
+    from adapters.studio_config import upsert_workflow_template
+
+    payload = {**(req.content or {}), "id": template_id}
+    saved = upsert_workflow_template(payload)
+    emit_event(db, "workflow.template_saved", {"template_id": template_id})
+    db.commit()
+    return {"template_id": template_id, "content": saved}
+
+
+@router.delete("/studio/workflow-templates/{template_id}")
+def delete_workflow_template_api(template_id: str, db: Session = Depends(get_db)):
+    from adapters.studio_config import delete_workflow_template
+
+    res = delete_workflow_template(template_id)
+    deleted = bool(res.get("deleted")) if isinstance(res, dict) else bool(res)
+    emit_event(db, "workflow.template_deleted", {"template_id": template_id, "deleted": deleted})
+    db.commit()
+    return {"template_id": template_id, "deleted": deleted}

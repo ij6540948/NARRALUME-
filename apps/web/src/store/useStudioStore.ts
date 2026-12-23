@@ -32,284 +32,37 @@ export function applyThemeToDom(theme: ThemeMode): void {
   document.body.style.backgroundColor = theme === 'light' ? '#F2F4F8' : '#17181B';
 }
 
-const DEFAULT_SHOT_MEDIA = [
-  '/media/coast-lighthouse.jpg',
-  '/media/coast-walking.jpg',
-  '/media/coast-closeup.jpg',
-  '/media/coast-waves.jpg',
-];
-
-function buildLocalStarterProjects(): ProjectRecord[] {
-  const makeShots = (projectId: string): ShotItem[] => [
-    {
-      id: `${projectId}-shot-1`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 1,
-      title: '开场 · 海岸远景',
-      duration_frames: 144,
-      prompt: '海岸峭壁与薄雾中的灯塔远景，冷调海浪拍打礁石，建立孤独与守望的电影基调。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'wide', movement: 'slow_pan' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-lighthouse.jpg',
-      status: 'storyboard_ready',
-    },
-    {
-      id: `${projectId}-shot-2`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 2,
-      title: '行走 · 沿岸前行',
-      duration_frames: 192,
-      prompt: '中景背后跟随女孩身穿深锈棕色连帽大衣沿海岸礁石小径走向灯塔，突出旅程感。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'medium', movement: 'tracking' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-walking.jpg',
-      status: 'storyboard_ready',
-    },
-    {
-      id: `${projectId}-shot-3`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 3,
-      title: '特写 · 仰望海天',
-      duration_frames: 120,
-      prompt: '人物特写，海风吹起发丝，她抬头凝望暮色云层，突出人物内心期待与克制情绪。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'closeup', movement: 'push_in' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-closeup.jpg',
-      status: 'storyboard_ready',
-    },
-    {
-      id: `${projectId}-shot-4`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 4,
-      title: '远景 · 灯塔与霞光',
-      duration_frames: 168,
-      prompt: '远景海浪翻涌与灯塔光束在暮色云层下缓缓亮起，呼应全片主题。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'wide', movement: 'static' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-waves.jpg',
-      status: 'storyboard_ready',
-    },
-  ];
-
-  const makeTimeline = (projectId: string, revId: string, shots: ShotItem[]): TimelineState => {
-    let cursor = 0;
-    const v1Clips = shots.map((s, idx) => {
-      const c = {
-        id: `clip-v1-${idx + 1}`,
-        shot_id: s.id,
-        asset_id: `A001_C00${idx + 1}.mov`,
-        label: s.title,
-        timeline_start_frame: cursor,
-        timeline_duration_frames: s.duration_frames,
-        source_pts: 0,
-        source_time_base: { num: 1, den: 24 },
-        speed: { num: 1, den: 1, reverse: false },
-        effects: [],
-        transitions: [],
-        keyframes: [],
-        preview_url: s.preview_url,
-      };
-      cursor += s.duration_frames;
-      return c;
-    });
-    return {
-      id: `tl-${projectId}`,
+function createEmptyWorkspaceShell(id = 'workspace-default', title = '新建叙光项目', prompt = '', mode: CreationMode = 'guided'): ProjectRecord {
+  const revId = `rev-${Date.now().toString(36)}`;
+  return {
+    id,
+    episode_number: 1,
+    title,
+    prompt,
+    status: 'in_progress',
+    active_mode: mode,
+    guided_step: 1,
+    current_revision: revId,
+    settings: { aspect: '16:9', width: 1920, height: 1080, duration_seconds: 60, confirm_storyboard_before_generate: true },
+    cover_url: undefined,
+    shots: [],
+    timeline_data: {
+      id: `tl-${id}`,
       revision_id: revId,
       fps: { num: 24, den: 1 },
       audio_sample_rate: 48000,
-      color_config: {
-        ocio_profile: 'ACEScg-Rec709',
-        exposure: 0,
-        contrast: 0.1,
-        highlights: -0.2,
-        shadows: 0.15,
-        saturation: 0.05,
-      },
+      color_config: { ocio_profile: 'ACEScg-Rec709', exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0 },
       markers: [],
       tracks: [
-        {
-          id: 'V2',
-          name: '叠加轨',
-          kind: 'graphic',
-          order: 0,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-v2-1',
-              asset_id: 'fx-mist',
-              label: '海雾层.mp4',
-              timeline_start_frame: 72,
-              timeline_duration_frames: 192,
-              source_pts: 0,
-              effects: ['screen_blend'],
-              transitions: [],
-              keyframes: [],
-            },
-            {
-              id: 'clip-v2-2',
-              asset_id: 'fx-glow',
-              label: '光晕.mov',
-              timeline_start_frame: 420,
-              timeline_duration_frames: 168,
-              source_pts: 0,
-              effects: ['optical_flare'],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
-        { id: 'V1', name: '视频轨', kind: 'video', order: 1, locked: false, muted: false, clips: v1Clips },
-        {
-          id: 'T1',
-          name: '字幕轨',
-          kind: 'subtitle',
-          order: 2,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-t1-1',
-              asset_id: 'sub-1',
-              label: '一位女孩在海岸寻找失落的灯塔……',
-              text: '一位女孩在海岸寻找失落的灯塔……',
-              timeline_start_frame: 24,
-              timeline_duration_frames: 216,
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-            {
-              id: 'clip-t1-2',
-              asset_id: 'sub-2',
-              label: '直到海岸的尽头，光再次亮起。',
-              text: '直到海岸的尽头，光再次亮起。',
-              timeline_start_frame: 360,
-              timeline_duration_frames: 216,
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
-        {
-          id: 'A1',
-          name: '对话轨',
-          kind: 'audio',
-          order: 3,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-a1-1',
-              asset_id: 'audio-dialogue',
-              label: '旁白与角色对白',
-              timeline_start_frame: 0,
-              timeline_duration_frames: Math.max(cursor, 624),
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
-        {
-          id: 'A2',
-          name: '音乐轨',
-          kind: 'audio',
-          order: 4,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-a2-1',
-              asset_id: 'audio-score',
-              label: '海岸弦乐配乐',
-              timeline_start_frame: 0,
-              timeline_duration_frames: Math.max(cursor, 624),
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
+        { id: 'V2', name: '叠加轨', kind: 'graphic', order: 0, locked: false, muted: false, clips: [] },
+        { id: 'V1', name: '视频轨', kind: 'video', order: 1, locked: false, muted: false, clips: [] },
+        { id: 'T1', name: '字幕轨', kind: 'subtitle', order: 2, locked: false, muted: false, clips: [] },
+        { id: 'A1', name: '对话轨', kind: 'audio', order: 3, locked: false, muted: false, clips: [] },
+        { id: 'A2', name: '音乐轨', kind: 'audio', order: 4, locked: false, muted: false, clips: [] },
       ],
-    };
+    },
+    updated_at: '刚刚',
   };
-
-  const p1Shots = makeShots('coast-light');
-  return [
-    {
-      id: 'coast-light',
-      episode_number: 1,
-      title: '海岸尽头的光',
-      prompt: '一位女孩在海岸寻找失落的灯塔，在冷调海风与暮色云层之间重拾记忆的光束。',
-      status: 'in_progress',
-      active_mode: 'guided',
-      guided_step: 3,
-      current_revision: 'rev-coast-1',
-      settings: {
-        aspect: '16:9',
-        width: 1920,
-        height: 1080,
-        duration_seconds: 60,
-        confirm_storyboard_before_generate: true,
-      },
-      cover_url: '/media/coast-closeup.jpg',
-      shots: p1Shots,
-      timeline_data: makeTimeline('coast-light', 'rev-coast-1', p1Shots),
-      updated_at: '12 分钟前',
-    },
-    {
-      id: 'valley-echo',
-      episode_number: 1,
-      title: '山谷的回声',
-      prompt: '清晨薄雾笼罩群山，记录一场跨越季节的自然纪实短片。',
-      status: 'completed',
-      active_mode: 'assisted',
-      guided_step: 5,
-      current_revision: 'rev-valley-1',
-      settings: { aspect: '16:9', width: 1920, height: 1080, duration_seconds: 480 },
-      cover_url: '/media/valley-echo.jpg',
-      shots: makeShots('valley-echo'),
-      timeline_data: makeTimeline('valley-echo', 'rev-valley-1', makeShots('valley-echo')),
-      updated_at: '成片 8 分钟',
-    },
-    {
-      id: 'between-cities',
-      episode_number: 1,
-      title: '城市之间',
-      prompt: '黄昏的跨江天际线与穿梭人群，呈现现代都市的细腻切片。',
-      status: 'in_progress',
-      active_mode: 'manual',
-      guided_step: 4,
-      current_revision: 'rev-city-1',
-      settings: { aspect: '16:9', width: 1920, height: 1080, duration_seconds: 90 },
-      cover_url: '/media/city-dusk.jpg',
-      shots: makeShots('between-cities'),
-      timeline_data: makeTimeline('between-cities', 'rev-city-1', makeShots('between-cities')),
-      updated_at: '3 小时前',
-    },
-  ];
 }
 
 function formatRelativeZh(iso?: string): string {
@@ -325,34 +78,26 @@ function formatRelativeZh(iso?: string): string {
   return `已编辑 ${Math.floor(diffHr / 24)} 天前`;
 }
 
-function pickSemanticCover(title: string, idx: number): string {
-  if (title.includes('山谷') || title.includes('森')) return '/media/valley-echo.jpg';
-  if (title.includes('城市') || title.includes('都市')) return '/media/city-dusk.jpg';
-  if (title.includes('海岸') || title.includes('灯塔')) return '/media/coast-closeup.jpg';
-  const covers = ['/media/coast-closeup.jpg', '/media/valley-echo.jpg', '/media/city-dusk.jpg'];
-  return covers[idx % covers.length];
-}
-
-function hydrateProjectMedia(p: ProjectRecord, idx = 0): ProjectRecord {
-  const shots = (p.shots ?? []).map((s, si) => ({
+function hydrateProjectMedia(p: ProjectRecord, _idx = 0): ProjectRecord {
+  const shots = (p.shots ?? []).map((s) => ({
     ...s,
-    preview_url: s.preview_url || DEFAULT_SHOT_MEDIA[si % DEFAULT_SHOT_MEDIA.length],
+    preview_url: s.preview_url || undefined,
   }));
   const timeline = p.timeline_data
     ? {
         ...p.timeline_data,
         tracks: p.timeline_data.tracks.map((trk) => ({
           ...trk,
-          clips: trk.clips.map((c, ci) => ({
+          clips: trk.clips.map((c) => ({
             ...c,
-            preview_url: c.preview_url || (trk.kind === 'video' ? DEFAULT_SHOT_MEDIA[ci % DEFAULT_SHOT_MEDIA.length] : undefined),
+            preview_url: c.preview_url || undefined,
           })),
         })),
       }
     : undefined;
   return {
     ...p,
-    cover_url: p.cover_url || pickSemanticCover(p.title || '', idx),
+    cover_url: p.cover_url || shots.find((s) => Boolean(s.preview_url))?.preview_url || undefined,
     updated_at: formatRelativeZh(p.updated_at),
     shots,
     timeline_data: timeline,
@@ -414,7 +159,7 @@ interface StudioState {
   exportTimelineOtio: (projectId: string) => Promise<string>;
 }
 
-const initialProjects = buildLocalStarterProjects();
+const initialProjects: ProjectRecord[] = [createEmptyWorkspaceShell()];
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
@@ -426,37 +171,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   activeProjectId: initialProjects[0].id,
   activeMode: 'guided',
   agentSessionIds: {},
-  directorMessages: {
-    'coast-light': [
-      { role: 'user', text: '下一镜头让她走向灯塔，保持人物和服装一致。' },
-      {
-        role: 'director',
-        text: '可以的。我为你提供两个可选的镜头方案，都保持人物、服装与本片风格一致：',
-        proposals: [
-          {
-            option_id: 'opt-a',
-            title: '方案一 · 中景跟随',
-            camera_plan: '中景背后跟随',
-            description: '从后方跟随她沿海岸小径走向灯塔，突出旅程感。',
-            duration_frames: 144,
-            continuity_locks: ['主角 · 锈棕连帽大衣'],
-            source: 'director',
-            preview_url: '/media/coast-walking.jpg',
-          },
-          {
-            option_id: 'opt-b',
-            title: '方案二 · 侧面推进',
-            camera_plan: '侧面平滑推进',
-            description: '侧向跟随她向灯塔行进，同时保留海岸与灯塔环境。',
-            duration_frames: 120,
-            continuity_locks: ['主角 · 锈棕连帽大衣'],
-            source: 'director',
-            preview_url: '/media/coast-closeup.jpg',
-          },
-        ],
-      },
-    ],
-  },
+  directorMessages: {},
   workflowRuns: {},
   timelineUndoStack: [],
   timelineRedoStack: [],
@@ -560,17 +275,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         throw err;
       }
       const id = `proj-${Date.now().toString(36)}`;
-      const template = buildLocalStarterProjects()[0];
-      const localProj: ProjectRecord = {
-        ...template,
-        id,
-        title,
-        prompt: cleanPrompt,
-        active_mode: mode,
-        current_revision: `rev-${Date.now().toString(36)}`,
-        shots: (template.shots ?? []).map((s, idx) => ({ ...s, id: `${id}-shot-${idx + 1}`, project_id: id })),
-        updated_at: '刚刚',
-      };
+      const localProj: ProjectRecord = createEmptyWorkspaceShell(id, title, cleanPrompt, mode);
       set((s) => ({
         projects: [localProj, ...s.projects],
         activeProjectId: localProj.id,
@@ -649,7 +354,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       camera: { shot_size: 'medium', movement: 'tracking' },
       locked: false,
       sound_cues: [],
-      preview_url: DEFAULT_SHOT_MEDIA[(nextOrder - 1) % DEFAULT_SHOT_MEDIA.length],
+      preview_url: undefined,
       status: 'storyboard_ready',
     };
     set((s) => ({
@@ -758,9 +463,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }
         const res = await narralumeApi.sendAgentMessage(sessId, clean, planningDepth);
         const msg = res.message as unknown as DirectorMessage;
-        const proposals = (msg.proposals ?? []).map((pr, idx) => ({
+        const proposals = (msg.proposals ?? []).map((pr) => ({
           ...pr,
-          preview_url: pr.preview_url || (idx === 0 ? '/media/coast-walking.jpg' : '/media/coast-closeup.jpg'),
+          preview_url: pr.preview_url || undefined,
         }));
         set((s) => ({
           directorMessages: {
@@ -798,7 +503,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           duration_frames: 144,
           continuity_locks: ['人物服装一致'],
           source: 'director',
-          preview_url: '/media/coast-walking.jpg',
+          preview_url: undefined,
         },
         {
           option_id: 'opt-b',
@@ -808,7 +513,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           duration_frames: 120,
           continuity_locks: ['人物服装一致'],
           source: 'director',
-          preview_url: '/media/coast-closeup.jpg',
+          preview_url: undefined,
         },
       ],
     };

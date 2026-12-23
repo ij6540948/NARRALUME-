@@ -246,7 +246,7 @@ export const AssistedPage: React.FC = () => {
           id: t.id,
           label: `${t.label} · ${t.job_state === 'succeeded' ? '已出片' : t.job_state}`,
           note: t.wait_reason || (t.model_lock_ids?.length ? `引擎：${t.model_lock_ids[0]}` : '实测候选版本'),
-          preview_url: t.preview_url || activeShot?.preview_url || '/media/coast-closeup.jpg',
+          preview_url: t.preview_url || activeShot?.preview_url || '',
         }))
       : activeShot
         ? [
@@ -254,13 +254,7 @@ export const AssistedPage: React.FC = () => {
               id: `${activeShot.id}-take-1`,
               label: 'Take 1 · 当前版本',
               note: '当前镜头预览（点击右上角「+ 拍新候选 Take」生成更多真实版本）',
-              preview_url: activeShot.preview_url || '/media/coast-closeup.jpg',
-            },
-            {
-              id: `${activeShot.id}-take-2`,
-              label: 'Take 2 · 备选景别预演',
-              note: '离线预演对照（连入算力机后显示真实生成 Take）',
-              preview_url: safeIdx % 2 === 0 ? '/media/coast-walking.jpg' : '/media/coast-lighthouse.jpg',
+              preview_url: activeShot.preview_url || '',
             },
           ]
         : [];
@@ -431,7 +425,7 @@ export const AssistedPage: React.FC = () => {
                 >
                   <button type="button" onClick={() => jumpToShot(idx)} className="h-full w-full">
                     <MediaPreview
-                      src={shot.preview_url || '/media/coast-closeup.jpg'}
+                      src={shot.preview_url}
                       alt={shot.title}
                       className="h-full w-full object-cover"
                     />
@@ -927,7 +921,7 @@ export const AssistedPage: React.FC = () => {
                                 }`}
                               >
                                 <MediaPreview
-                                  src={opt.preview_url || '/media/coast-walking.jpg'}
+                                  src={opt.preview_url}
                                   alt={opt.title}
                                   className="h-14 w-22 shrink-0 rounded-lg object-cover"
                                 />
@@ -1201,7 +1195,7 @@ export const AssistedPage: React.FC = () => {
               <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
                   <div className="mb-2 text-[12px] font-medium text-[var(--muted)]">修改前（当前序列 · {shots.length} 镜）</div>
-                  <MediaPreview src={activeShot?.preview_url || '/media/coast-closeup.jpg'} alt="修改前" className="aspect-[16/9] w-full rounded-lg object-cover" />
+                  <MediaPreview src={activeShot?.preview_url} alt="修改前" className="aspect-[16/9] w-full rounded-lg object-cover" />
                   <div className="mt-2 text-[13px] font-medium">{activeShot?.title}</div>
                   <div className="timecode mt-1 text-[11.5px] text-[var(--muted)]">
                     当前总时长：{formatShortDuration(totalFrames)}
@@ -1213,7 +1207,7 @@ export const AssistedPage: React.FC = () => {
                     修改后（拟新增镜头 · {shots.length + 1} 镜）
                   </div>
                   <MediaPreview
-                    src={chosenProposal?.preview_url || '/media/coast-walking.jpg'}
+                    src={chosenProposal?.preview_url}
                     alt="修改后"
                     className="aspect-[16/9] w-full rounded-lg object-cover"
                   />
@@ -1280,7 +1274,7 @@ export const AssistedPage: React.FC = () => {
                   idx === safeIdx ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)]'
                 }`}
               >
-                <MediaPreview src={shot.preview_url || '/media/coast-closeup.jpg'} alt={shot.title} className="h-full w-full object-cover" />
+                <MediaPreview src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
                 <span className="timecode absolute bottom-1 left-1.5 text-[10px] text-white drop-shadow">
                   {String(idx + 1).padStart(2, '0')} · {formatShortDuration(shot.duration_frames)}
                 </span>

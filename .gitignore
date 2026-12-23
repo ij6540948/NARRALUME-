@@ -16,6 +16,7 @@ playwright-report/
 vendor/
 
 # Local runtime state & secrets
+.agents/
 .env
 .env.*
 !.env.example

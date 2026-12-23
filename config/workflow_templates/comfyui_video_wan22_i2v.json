@@ -1,0 +1,63 @@
+{
+  "id": "comfyui_video_wan22_i2v",
+  "name": "ComfyUI Wan 2.2 14B 视频生成工作流 (I2V / FL2V / Camera / LoRA)",
+  "kind": "comfyui_workflow",
+  "capability": "video.generate",
+  "model_selectors": {
+    "unets": ["wan2.2_i2v_low_noise", "wan2.2_i2v_high_noise", "wan2.2"],
+    "clips": ["umt5_xxl"],
+    "vaes": ["wan_2.1_vae", "wan2_1_vae"],
+    "loras_low": ["wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise", "lightx2v"],
+    "loras_high": ["wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise", "lightx2v"]
+  },
+  "optional_nodes": {
+    "distill_lora": {"node_id": "11", "class_type": "LoraLoaderModelOnly", "inputs": {"model": "__MODEL_REF__", "lora_name": "__DISTILL_LORA__", "strength_model": 1.0}},
+    "char_lora": {"node_id": "15", "class_type": "LoraLoaderModelOnly", "inputs": {"model": "__MODEL_REF__", "lora_name": "__CHAR_LORA__", "strength_model": 0.85}},
+    "sage_kj": {"node_id": "12", "class_type": "PathchSageAttentionKJ", "inputs": {"model": "__MODEL_REF__", "sage_attention": "__SAGE_MODE__"}},
+    "start_image": {"node_id": "13", "class_type": "LoadImage", "inputs": {"image": "__START_IMAGE__"}},
+    "end_image": {"node_id": "14", "class_type": "LoadImage", "inputs": {"image": "__END_IMAGE__"}},
+    "camera_embed": {"node_id": "16", "class_type": "WanCameraEmbedding", "inputs": {"camera_pose": "__CAMERA_POSE__", "width": "__WIDTH__", "height": "__HEIGHT__", "length": "__FRAMES__", "speed": "__CAMERA_SPEED__"}}
+  },
+  "video_cond_nodes": {
+    "i2v": "WanImageToVideo",
+    "fl2v": "WanFirstLastFrameToVideo",
+    "camera": "WanCameraImageToVideo"
+  },
+  "workflow": {
+    "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "__UNET__", "weight_dtype": "fp8_e4m3fn"}},
+    "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "__CLIP__", "type": "wan"}},
+    "3": {"class_type": "VAELoader", "inputs": {"vae_name": "__VAE__"}},
+    "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "__PROMPT__", "clip": ["2", 0]}},
+    "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "__NEGATIVE_PROMPT__", "clip": ["2", 0]}},
+    "6": {
+      "class_type": "__VIDEO_COND_NODE__",
+      "inputs": {
+        "positive": ["4", 0],
+        "negative": ["5", 0],
+        "vae": ["3", 0],
+        "width": "__WIDTH__",
+        "height": "__HEIGHT__",
+        "length": "__FRAMES__",
+        "batch_size": 1
+      }
+    },
+    "7": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": "__FINAL_MODEL_REF__",
+        "positive": ["6", 0],
+        "negative": ["6", 1],
+        "latent_image": ["6", 2],
+        "seed": "__SEED__",
+        "steps": "__STEPS__",
+        "cfg": "__CFG__",
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0
+      }
+    },
+    "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
+    "9": {"class_type": "CreateVideo", "inputs": {"images": ["8", 0], "fps": "__FPS__"}},
+    "10": {"class_type": "SaveVideo", "inputs": {"video": ["9", 0], "filename_prefix": "__FILENAME_PREFIX__", "format": "auto", "codec": "auto"}}
+  }
+}

@@ -17,6 +17,7 @@ hiddenimports = [
     "velopack",
     "adapters.gpu_discovery",
     "adapters.engine_bridge",
+    "adapters.comfy_http",
     "adapters.comfy_runner",
     "adapters.comfy_advanced",
     "adapters.wangp_runner",
@@ -25,10 +26,10 @@ hiddenimports = [
     "adapters.aux_engines",
     "adapters.aux_audio_vision",
     "adapters.pluggable_executor",
+    "adapters.workflow_loader",
     "adapters.temporal_worker",
-    "adapters.timeline_audio",
+    "adapters.mlt_exporter",
     "adapters.timeline_compositor",
-    "adapters.timeline_filters",
 ]
 
 if SCRIPTS_DIR.is_dir():
@@ -38,6 +39,12 @@ if SCRIPTS_DIR.is_dir():
 RUNNERS_DIR = ROOT / "services" / "worker" / "engine_runners"
 if RUNNERS_DIR.is_dir():
     datas.append((str(RUNNERS_DIR), "engine_runners"))
+
+CONFIG_DIR = ROOT / "config"
+if (CONFIG_DIR / "studio_settings.json").is_file():
+    datas.append((str(CONFIG_DIR / "studio_settings.json"), "config"))
+if (CONFIG_DIR / "workflow_templates").is_dir():
+    datas.append((str(CONFIG_DIR / "workflow_templates"), "config/workflow_templates"))
 
 for pkg in ("temporalio", "certifi", "imageio_ffmpeg"):
     try:

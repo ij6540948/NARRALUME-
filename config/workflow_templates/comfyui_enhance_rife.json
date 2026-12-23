@@ -1,0 +1,21 @@
+{
+  "id": "comfyui_enhance_rife",
+  "name": "ComfyUI RIFE v4.26 / FILM 智能补帧工作流",
+  "kind": "comfyui_workflow",
+  "capability": "enhance.video",
+  "model_selectors": {
+    "rife": ["rife_v4.26.safetensors", "rife", "film"],
+    "film": ["film", "rife"]
+  },
+  "optional_nodes": {
+    "math_fps": {"node_id": "5", "class_type": "ComfyMathExpression", "inputs": {"expression": "a * b", "values.a": ["2", 2], "values.b": "__MULTIPLIER__"}}
+  },
+  "workflow": {
+    "1": {"class_type": "LoadVideo", "inputs": {"file": "__INPUT_VIDEO__"}},
+    "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
+    "3": {"class_type": "FrameInterpolationModelLoader", "inputs": {"model_name": "__INTERP_MODEL__"}},
+    "4": {"class_type": "FrameInterpolate", "inputs": {"interp_model": ["3", 0], "images": ["2", 0], "multiplier": "__MULTIPLIER__"}},
+    "6": {"class_type": "CreateVideo", "inputs": {"images": ["4", 0], "audio": ["2", 1], "fps": "__FPS_INPUT__"}},
+    "7": {"class_type": "SaveVideo", "inputs": {"video": ["6", 0], "filename_prefix": "video/narralume_rife_vfi", "format": "auto", "codec": "auto"}}
+  }
+}

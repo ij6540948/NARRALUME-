@@ -17,6 +17,7 @@ import { AppShell } from '@/components/AppShell';
 import { CloudAccountsPanel } from '@/components/CloudAccountsPanel';
 import { ModelsQueueOpsPanel } from '@/components/ModelsQueueOpsPanel';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
+import { StudioSettingsTemplatesPanel } from '@/components/StudioSettingsTemplatesPanel';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -496,46 +497,41 @@ export const SettingsComputePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {(models.length > 0
-              ? models
-              : [
-                  { id: 'wan-2.2-14b-nvfp4-lightx2v', family: 'Wan 2.2 (Apache-2.0)', default_commercial: true, quantization: 'NVFP4 + LightX2V 4-step + KJNodes SageAttention' },
-                  { id: 'ltx-2.3-nvfp4', family: 'LTX-2.3 / 2.5', default_commercial: true, quantization: 'NVFP4 / FP8 (12–14GB 稳锁)' },
-                  { id: 'hunyuanvideo-1.5-fp8', family: 'HunyuanVideo 1.5', default_commercial: true, quantization: 'FP8 + Tiling (~8GB VRAM)' },
-                  {
-                    id: 'minimax-h3-w6a8-optional',
-                    family: 'MiniMax H3（可选对照）',
-                    default_commercial: false,
-                    license_warning: '社区协议明文排除美/欧/英/韩商用，未获单独授权前禁止用于受限区商业发行',
-                    quantization: 'W6A8 + FastH3 8-step',
-                  },
-                ]
-            ).map((m) => (
-              <div
-                key={String(m.id)}
-                className={`rounded-xl border p-4 ${
-                  m.license_warning ? 'border-[var(--error)]/60 bg-[var(--error)]/8' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[var(--text)]">{String(m.family)}</span>
-                  {m.license_warning ? (
-                    <span className="flex items-center gap-1 rounded-full bg-[var(--error)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--error)]">
-                      <AlertTriangle className="h-3 w-3" />
-                      美/欧/英/韩商用受限
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-[var(--success)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
-                      商业主力默认
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 text-[12px] text-[var(--muted)]">{String(m.quantization || '')}</div>
-                {Boolean(m.license_warning) && <p className="mt-1.5 text-[12px] text-[var(--error)]">{String(m.license_warning)}</p>}
+            {models.length === 0 ? (
+              <div className="col-span-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px] text-[var(--muted)]">
+                暂无已加载模型目录（请启动本地控制端以实时读取 `config/commercial_model_catalog.json` 及自定义模型注册表）。
               </div>
-            ))}
+            ) : (
+              models.map((m) => (
+                <div
+                  key={String(m.id)}
+                  className={`rounded-xl border p-4 ${
+                    m.license_warning ? 'border-[var(--error)]/60 bg-[var(--error)]/8' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--text)]">{String(m.family)}</span>
+                    {m.license_warning ? (
+                      <span className="flex items-center gap-1 rounded-full bg-[var(--error)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--error)]">
+                        <AlertTriangle className="h-3 w-3" />
+                        美/欧/英/韩商用受限
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-[var(--success)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
+                        商业主力默认
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 text-[12px] text-[var(--muted)]">{String(m.quantization || '')}</div>
+                  {Boolean(m.license_warning) && <p className="mt-1.5 text-[12px] text-[var(--error)]">{String(m.license_warning)}</p>}
+                </div>
+              ))
+            )}
           </div>
         </section>
+
+        {/* External Editable Studio Settings & Workflow Templates Center */}
+        <StudioSettingsTemplatesPanel />
 
         {/* Wave 4: Custom Models CRUD/Rollback, Hardware Match, Queue Priority, Rerun & Benchmark Analytics */}
         <ModelsQueueOpsPanel />

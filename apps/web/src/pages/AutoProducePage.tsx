@@ -36,14 +36,6 @@ import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
 
-const STAGE_THUMBS = [
-  '/media/coast-lighthouse.jpg',
-  '/media/coast-walking.jpg',
-  '/media/coast-waves.jpg',
-  '/media/coast-closeup.jpg',
-  '/media/city-dusk.jpg',
-];
-
 export const AutoProducePage: React.FC = () => {
   const navigate = useNavigate();
   const { projectId } = useParams<{ projectId?: string }>();
@@ -735,8 +727,8 @@ export const AutoProducePage: React.FC = () => {
                       onClick={() => setInspectedStageId(selected ? null : st.step_id)}
                       className="mb-3 aspect-[16/9.5] overflow-hidden rounded-lg bg-[#151515]"
                     >
-                      <img
-                        src={STAGE_THUMBS[idx % STAGE_THUMBS.length]}
+                      <MediaPreview
+                        src={shots[idx]?.preview_url}
                         alt={st.title}
                         className={`h-full w-full object-cover ${done || active ? 'opacity-95' : 'opacity-55'}`}
                       />
@@ -1006,7 +998,7 @@ export const AutoProducePage: React.FC = () => {
                   >
                     <div className="relative aspect-[16/9.5] overflow-hidden bg-[#151515]">
                       <MediaPreview
-                        src={shot.preview_url || STAGE_THUMBS[idx % STAGE_THUMBS.length]}
+                        src={shot.preview_url}
                         alt={shot.title}
                         className="h-full w-full object-cover"
                       />

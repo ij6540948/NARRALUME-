@@ -97,6 +97,12 @@ def find_agent_skills_dir() -> Path | None:
     return p if (p and p.is_dir()) else None
 
 
+def find_config_dir() -> Path | None:
+    """Locate bundled editable configuration directory (`config/`)."""
+    p = find_resource("config")
+    return p if (p and p.is_dir()) else None
+
+
 def find_alembic_dir() -> Path | None:
     for rel in (("alembic",), ("services", "controller", "alembic")):
         p = find_resource(*rel)

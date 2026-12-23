@@ -1,0 +1,46 @@
+{
+  "schema_version": "narralume-localization-templates/v1",
+  "note": "Optional editable cultural fallback templates used ONLY when no external AI subscription is connected (always marked needs_native_review=true). Edit freely or add any ISO language code.",
+  "languages": {
+    "es": {
+      "hook": "Ocultaste la cláusula real en la página nueve… y creíste que no la revisaría.",
+      "body": "Retírate ahora mismo, o todos arriba escucharán la segunda grabación.",
+      "cta": "Esto fue solo el primer asalto — mira el siguiente episodio ahora."
+    },
+    "ja": {
+      "hook": "契約書の9ページ目に本当の条件を隠したな…気づかないと思ったのか？",
+      "body": "今すぐ手を引け。さもないと上の階全員がこの録音を聞くことになる。",
+      "cta": "これはまだ序章だ――続きのエピソードで真相を見届けろ。"
+    },
+    "ko": {
+      "hook": "계약서 9페이지에 진짜 조항을 숨겼더군… 내가 못 볼 줄 알았나?",
+      "body": "지금 물러서. 그렇지 않으면 위층 모두가 두 번째 녹음을 듣게 될 거야.",
+      "cta": "이건 시작에 불과해 — 다음 에피소드에서 결말을 확인해."
+    },
+    "fr": {
+      "hook": "Tu as caché la vraie clause en page neuf… et tu pensais que je ne vérifierais pas.",
+      "body": "Recule maintenant, ou tout le monde en haut entendra le second enregistrement.",
+      "cta": "Ce n'était que la première manche — regarde l'épisode suivant."
+    },
+    "de": {
+      "hook": "Du hast die echte Klausel auf Seite neun versteckt – und dachtest, ich prüfe nicht nach.",
+      "body": "Tritt jetzt zurück, sonst hört jeder oben die zweite Aufnahme.",
+      "cta": "Das war erst Runde eins – schau jetzt die nächste Folge."
+    },
+    "pt": {
+      "hook": "Você escondeu a cláusula real na página nove… achou que eu não iria conferir?",
+      "body": "Desista agora, ou todos lá em cima vão ouvir a segunda gravação.",
+      "cta": "Isso foi só o primeiro round — assista ao próximo episódio."
+    },
+    "en": {
+      "hook": "You hid the real clause on page nine—and thought I wouldn't check.",
+      "body": "Walk away now, or everyone upstairs hears the second recording.",
+      "cta": "That was only round one—watch the next episode for the reveal."
+    },
+    "zh": {
+      "hook": "你把真正的底牌藏在协议第九页，以为我不会核对？",
+      "body": "现在退出还来得及，否则楼上所有人都会听到第二份录音。",
+      "cta": "这只是第一回合，追更下一集解锁最终反转。"
+    }
+  }
+}

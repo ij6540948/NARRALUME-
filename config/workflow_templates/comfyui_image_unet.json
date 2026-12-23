@@ -1,0 +1,36 @@
+{
+  "id": "comfyui_image_unet",
+  "name": "ComfyUI UNET 图像生成工作流 (Z-Image / Qwen-Image / FLUX UNET)",
+  "kind": "comfyui_workflow",
+  "capability": "image.generate",
+  "model_selectors": {
+    "unets": ["z_image", "qwen_image", "flux"],
+    "clips": ["qwen_3", "qwen_2.5", "clip"],
+    "vaes": ["ae.safetensors", "qwen_image_vae", "qwen_image_2.1_vae"]
+  },
+  "workflow": {
+    "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "__UNET__", "weight_dtype": "default"}},
+    "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "__CLIP__", "type": "__CLIP_TYPE__"}},
+    "3": {"class_type": "VAELoader", "inputs": {"vae_name": "__VAE__"}},
+    "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "__PROMPT__", "clip": ["2", 0]}},
+    "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "__NEGATIVE_PROMPT__", "clip": ["2", 0]}},
+    "6": {"class_type": "EmptySD3LatentImage", "inputs": {"width": "__WIDTH__", "height": "__HEIGHT__", "batch_size": 1}},
+    "7": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": ["1", 0],
+        "positive": ["4", 0],
+        "negative": ["5", 0],
+        "latent_image": ["6", 0],
+        "seed": "__SEED__",
+        "steps": 8,
+        "cfg": 1.0,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0
+      }
+    },
+    "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
+    "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "narralume_keyframe"}}
+  }
+}

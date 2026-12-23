@@ -2,21 +2,62 @@
  * Real Locked High-Star OSS NLE Core Bridge
  * -----------------------------------------
  * Directly invokes editing primitives from locked upstream `vendor/openreel-video/packages/core`
- * (`@openreel/core`, MIT) and `mediabunny` (WebCodecs frame-accurate demux/sync).
+ * (`@openreel/core`, MIT) and frame-accurate browser demux/probe via `mediabunny` (`Input`, `UrlSource`, `ALL_FORMATS`).
  */
 import { applyTimelineToolEdits } from '@openreel/core/editing/timeline-tool-edit';
-import { planRippleDelete } from '@openreel/core/editing/ripple-delete';
+import { planRemoveGaps, planRippleDelete } from '@openreel/core/editing/ripple-delete';
 import { prepareClipSplit } from '@openreel/core/editing/clip-fragments';
+import { planClipSpeedEdit } from '@openreel/core/editing/clip-speed-edit';
 import { zoomAtPoint, type ViewState } from '@openreel/core/editing/timeline-view';
 import type { Project as OpenReelProject } from '@openreel/core/types';
-import * as mediabunny from 'mediabunny';
+import { ALL_FORMATS, BlobSource, Input, UrlSource } from 'mediabunny';
 
 import type { TimelineClip, TimelineTrack } from './types';
 
 export const NLE_ENGINES = {
   openreelCore: true,
-  mediabunnyExports: Object.keys(mediabunny).length,
+  mediabunnyInputFormats: ALL_FORMATS.length,
 };
+
+export interface MediabunnyProbeResult {
+  engine: 'mediabunny';
+  duration_s: number | null;
+  width: number | null;
+  height: number | null;
+  video_codec: string | null;
+  audio_codec: string | null;
+  sample_rate: number | null;
+  channels: number | null;
+}
+
+/**
+ * Real frame-accurate in-browser media probing via `mediabunny` (`Input` + `UrlSource` / `BlobSource`).
+ */
+export async function probeMediaWithMediabunny(source: string | Blob): Promise<MediabunnyProbeResult | null> {
+  const input = new Input({
+    formats: ALL_FORMATS,
+    source: typeof source === 'string' ? new UrlSource(source) : new BlobSource(source),
+  });
+  try {
+    const duration = await input.computeDuration().catch(() => null);
+    const vTrack = await input.getPrimaryVideoTrack().catch(() => null);
+    const aTrack = await input.getPrimaryAudioTrack().catch(() => null);
+    return {
+      engine: 'mediabunny',
+      duration_s: typeof duration === 'number' && Number.isFinite(duration) ? Number(duration.toFixed(3)) : null,
+      width: vTrack ? vTrack.displayWidth : null,
+      height: vTrack ? vTrack.displayHeight : null,
+      video_codec: vTrack ? String(vTrack.codec || '') : null,
+      audio_codec: aTrack ? String(aTrack.codec || '') : null,
+      sample_rate: aTrack ? aTrack.sampleRate : null,
+      channels: aTrack ? aTrack.numberOfChannels : null,
+    };
+  } catch {
+    return null;
+  } finally {
+    input.dispose();
+  }
+}
 
 function toOpenReelProject(tracks: TimelineTrack[], fps: number): OpenReelProject {
   return {
@@ -24,13 +65,7 @@ function toOpenReelProject(tracks: TimelineTrack[], fps: number): OpenReelProjec
     name: 'NARRALUME',
     createdAt: 0,
     modifiedAt: 0,
-    settings: {
-      width: 1920,
-      height: 1080,
-      frameRate: fps,
-      sampleRate: 48000,
-      channels: 2,
-    },
+    settings: { width: 1920, height: 1080, frameRate: fps, sampleRate: 48000, channels: 2 },
     mediaLibrary: { items: [] },
     timeline: {
       duration: 600,
@@ -55,13 +90,7 @@ function toOpenReelProject(tracks: TimelineTrack[], fps: number): OpenReelProjec
           outPoint: (c.source_pts + c.timeline_duration_frames) / fps,
           effects: [],
           audioEffects: [],
-          transform: {
-            position: { x: 0, y: 0 },
-            scale: { x: 1, y: 1 },
-            rotation: 0,
-            anchor: { x: 0.5, y: 0.5 },
-            opacity: 1,
-          },
+          transform: { position: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, rotation: 0, anchor: { x: 0.5, y: 0.5 }, opacity: 1 },
           volume: 1,
           keyframes: [],
         })),
@@ -70,16 +99,10 @@ function toOpenReelProject(tracks: TimelineTrack[], fps: number): OpenReelProjec
   } as unknown as OpenReelProject;
 }
 
-function fromOpenReelProject(
-  orProj: OpenReelProject,
-  originalTracks: TimelineTrack[],
-  fps: number,
-): TimelineTrack[] {
+function fromOpenReelProject(orProj: OpenReelProject, originalTracks: TimelineTrack[], fps: number): TimelineTrack[] {
   const origClipMap = new Map<string, TimelineClip>();
   for (const t of originalTracks) {
-    for (const c of t.clips) {
-      origClipMap.set(c.id, c);
-    }
+    for (const c of t.clips) origClipMap.set(c.id, c);
   }
   return originalTracks.map((origTrack) => {
     const updatedTrack = orProj.timeline.tracks.find((ut) => ut.id === origTrack.id);
@@ -90,12 +113,7 @@ function fromOpenReelProject(
       const durFrames = Math.max(1, Math.round(oc.duration * fps));
       const srcPts = Math.max(0, Math.round((oc.inPoint ?? 0) * fps));
       if (base) {
-        return {
-          ...base,
-          timeline_start_frame: startFrame,
-          timeline_duration_frames: durFrames,
-          source_pts: srcPts,
-        };
+        return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts };
       }
       const fallbackMeta = origTrack.clips.find((c) => c.asset_id === oc.mediaId);
       return {
@@ -115,15 +133,7 @@ function fromOpenReelProject(
   });
 }
 
-/**
- * Split a clip at the current playhead frame via real `@openreel/core` `prepareClipSplit` + `applyTimelineToolEdits`.
- */
-export function splitTrackClipWithOpenReel(
-  tracks: TimelineTrack[],
-  clipId: string,
-  playheadFrame: number,
-  fps = 24,
-): TimelineTrack[] {
+export function splitTrackClipWithOpenReel(tracks: TimelineTrack[], clipId: string, playheadFrame: number, fps = 24): TimelineTrack[] {
   const splitSec = playheadFrame / fps;
   try {
     const orProj = toOpenReelProject(tracks, fps);
@@ -135,19 +145,9 @@ export function splitTrackClipWithOpenReel(
   }
 }
 
-/**
- * Delete (or ripple-delete) a clip via real `@openreel/core` `planRippleDelete` + `applyTimelineToolEdits`.
- */
-export function deleteTrackClipWithOpenReel(
-  tracks: TimelineTrack[],
-  clipId: string,
-  ripple: boolean,
-  fps = 24,
-): TimelineTrack[] {
+export function deleteTrackClipWithOpenReel(tracks: TimelineTrack[], clipId: string, ripple: boolean, fps = 24): TimelineTrack[] {
   if (!ripple) {
-    return tracks.map((t) =>
-      t.locked ? t : { ...t, clips: t.clips.filter((c) => c.id !== clipId) },
-    );
+    return tracks.map((t) => (t.locked ? t : { ...t, clips: t.clips.filter((c) => c.id !== clipId) }));
   }
   try {
     const orProj = toOpenReelProject(tracks, fps);
@@ -155,15 +155,32 @@ export function deleteTrackClipWithOpenReel(
     const nextProj = applyTimelineToolEdits(orProj, plan.edits);
     return fromOpenReelProject(nextProj, tracks, fps);
   } catch {
-    return tracks.map((t) =>
-      t.locked ? t : { ...t, clips: t.clips.filter((c) => c.id !== clipId) },
-    );
+    return tracks.map((t) => (t.locked ? t : { ...t, clips: t.clips.filter((c) => c.id !== clipId) }));
   }
 }
 
-/**
- * Compute zoomed timeline viewport via real `@openreel/core` `zoomAtPoint`.
- */
+export function removeTrackGapsWithOpenReel(tracks: TimelineTrack[], trackId: string, fps = 24): TimelineTrack[] {
+  try {
+    const orProj = toOpenReelProject(tracks, fps);
+    const plan = planRemoveGaps(orProj, trackId, `remove-gaps-${Date.now()}`);
+    const nextProj = applyTimelineToolEdits(orProj, plan.edits);
+    return fromOpenReelProject(nextProj, tracks, fps);
+  } catch {
+    return tracks;
+  }
+}
+
+export function retimeClipWithOpenReel(tracks: TimelineTrack[], clipId: string, speedRate: number, fps = 24): TimelineTrack[] {
+  try {
+    const orProj = toOpenReelProject(tracks, fps);
+    const plan = planClipSpeedEdit(orProj, [clipId], { speed: speedRate }, { ripple: false }, `speed-${Date.now()}`);
+    const nextProj = applyTimelineToolEdits(orProj, plan.edits);
+    return fromOpenReelProject(nextProj, tracks, fps);
+  } catch {
+    return tracks;
+  }
+}
+
 export function computeTimelineZoom(currentZoom: number, factor: number): number {
   const view: ViewState = { pixelsPerSecond: currentZoom, scrollX: 0 };
   const next = zoomAtPoint(view, 0, factor, { min: 14, max: 160 });

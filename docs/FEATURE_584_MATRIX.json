@@ -9,7 +9,7 @@
       "docs/test_evidence/junit_controller.xml",
       "docs/test_evidence/junit_worker.xml"
     ],
-    "passed_test_cases": 68,
+    "passed_test_cases": 71,
     "failed_test_cases": 0
   },
   "live_gpu_evidence_files": [
@@ -4629,14 +4629,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4655,14 +4656,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4685,14 +4687,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4711,14 +4714,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4741,14 +4745,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4768,14 +4773,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4795,14 +4801,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4825,14 +4832,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4855,14 +4863,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4885,14 +4894,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4915,14 +4925,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4945,14 +4956,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -4975,14 +4987,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5005,14 +5018,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5035,14 +5049,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5065,14 +5080,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5095,14 +5111,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5125,14 +5142,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5151,14 +5169,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5179,14 +5198,15 @@
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
         "apps/web/src/lib/nleCore.ts",
+        "services/controller/adapters/openreel_bridge.py",
         "services/controller/adapters/timeline_compositor.py",
-        "services/controller/adapters/timeline_filters.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "splitTrackClipWithOpenReel",
-        "composite_multitrack_ffmpeg",
-        "stitch_v1_with_transitions",
-        "apply_overlay_tracks_ffmpeg"
+        "apply_openreel_timeline_command",
+        "composite_multitrack_mlt",
+        "export_mlt_xml"
       ]
     },
     {
@@ -5208,11 +5228,11 @@
       "verification_basis": "实机真实语音合成 WAV 48kHz 入轨 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: Marcus/Maya/Huihui)",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5234,11 +5254,11 @@
       "verification_basis": "实机中英跨语种语音合成与本地化输出 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: David/Zira + Huihui)",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5260,11 +5280,11 @@
       "verification_basis": "实机多人物独立声线顺序 A1 对白合流 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: Marcus@0f + Maya@38f)",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5280,11 +5300,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5300,11 +5320,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5320,11 +5340,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5340,11 +5360,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5360,11 +5380,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5380,11 +5400,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5400,11 +5420,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5420,11 +5440,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5446,11 +5466,11 @@
       "verification_basis": "实机中文旁白合成与 -14 LUFS 商业母版混音 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json)",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5472,11 +5492,11 @@
       "verification_basis": "RTX 5070 Ti 实机 A1中文旁白对白闪避(sidechaincompress) + 广播EQ + -14 LUFS 合成",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5495,11 +5515,11 @@
       "verification_basis": "WaveformTrack wavesurfer.js 真实波形渲染 [CI/Playwright门禁覆盖: live_backend_e2e.spec.ts, commercial_ui_gate.spec.ts]",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5517,11 +5537,11 @@
       "verification_basis": "A1/A2/A3 音频片段选中、裁剪与持久化 (live_backend_e2e.spec.ts)",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5543,11 +5563,11 @@
       "verification_basis": "音频片段增益/淡入淡出包络持久化与混音 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5563,11 +5583,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5589,11 +5609,11 @@
       "verification_basis": "实机 FFmpeg afftdn + librosa 音频降噪 RMS 实测验证 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 0.0200->0.0137)",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5609,11 +5629,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5629,11 +5649,11 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5655,11 +5675,11 @@
       "verification_basis": "多轨专业混音 + 对白闪避 + EQ/压限 + -14 LUFS 标准化 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/worker/adapters/aux_audio_vision.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py"
       ],
       "verified_symbols": [
         "execute_audio_vision_aux",
-        "build_pro_audio_filtergraph"
+        "export_mlt_xml"
       ]
     },
     {
@@ -5726,7 +5746,7 @@
         "test_storyboard_nle_exports_brand_director_and_revisions"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "timeline_filters.py fade_in/fade_slide_up/slide_left/zoom_in 确定性 Logo 动效合成 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
+      "verification_basis": "mlt_exporter.py affine 关键帧几何 + brand_motion.py 确定性 Logo 动效合成 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/controller/adapters/brand_motion.py",
         "services/controller/src/narralume_controller/routers/brand_pro_v3.py",
@@ -6966,7 +6986,7 @@
       "verification_basis": "RTX 5070 Ti 实机 RealESRGAN_x2plus 2x 神经超分视频放大 640x384->1280x768 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: 21.37s)",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -6974,7 +6994,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -6999,7 +7019,7 @@
       "verification_basis": "RTX 5070 Ti 实机 1080p NVENC 母版 + RealESRGAN_x2plus 2x 神经超分 (6.3s)",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7007,7 +7027,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7028,7 +7048,7 @@
       "verification_basis": "4K 导出预设与编码器校验（不冒充原生 4K） [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7036,7 +7056,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7061,7 +7081,7 @@
       "verification_basis": "RTX 5070 Ti 实机 RIFE v4.26 AI 补帧 16fps->32fps (47f, 2.3s)",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7069,7 +7089,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7087,10 +7107,10 @@
         "test_storyboard_nle_exports_brand_director_and_revisions"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "timeline_filters.py hqdn3d 空间时间去噪滤镜 + ManualEditorPage 开关 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
+      "verification_basis": "mlt_exporter.py avfilter.denoise (hqdn3d) MLT 空间时间去噪滤镜 + ManualEditorPage 开关 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7098,7 +7118,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7116,10 +7136,10 @@
         "test_storyboard_nle_exports_brand_director_and_revisions"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "timeline_filters.py deshake 视频防抖滤镜 + ManualEditorPage 开关 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
+      "verification_basis": "mlt_exporter.py avfilter.stabilize (deshake) MLT 视频防抖滤镜 + ManualEditorPage 开关 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7127,7 +7147,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7148,7 +7168,7 @@
       "verification_basis": "视频色彩校正滤镜 (eq) 与 Rec.709 输出 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7156,7 +7176,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7181,7 +7201,7 @@
       "verification_basis": "RTX 5070 Ti 实机横屏 16:9 转竖屏 9:16 1080x1920 (05_smart_reframe_9x16.mp4, 73帧+同步立体声)",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7189,7 +7209,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7214,7 +7234,7 @@
       "verification_basis": "RTX 5070 Ti 实机 OpenCV YuNet 人脸追踪智能构图重构 (cx=0.609 精准锁定右侧人物)",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7222,7 +7242,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7243,7 +7263,7 @@
       "verification_basis": "CRF / 码率编码压缩预设 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7251,7 +7271,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7272,7 +7292,7 @@
       "verification_basis": "MP4 / MOV / WebM 封装格式导出支持 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7280,7 +7300,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7305,7 +7325,7 @@
       "verification_basis": "RTX 5070 Ti 实机独立音频母版无损提取 (06_extracted_master_audio.wav, 584KB 非静音真实音频)",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7313,7 +7333,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7334,7 +7354,7 @@
       "verification_basis": "SRT / VTT / ASS 独立字幕文件导出 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7342,7 +7362,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7365,7 +7385,7 @@
       "verification_basis": "POST /projects/{id}/exports/batch 一键批量多格式交付 + ExportModal UI (test_waves_1_to_7_full_coverage.py) [JUnit实跑套件通过: 3 用例]",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7373,7 +7393,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -7398,7 +7418,7 @@
       "verification_basis": "RTX 5070 Ti 实机 h264_nvenc GPU 硬编码实测通过",
       "implementation_paths": [
         "services/worker/adapters/visual_enhance.py",
-        "services/controller/adapters/timeline_audio.py",
+        "services/controller/adapters/mlt_exporter.py",
         "services/controller/adapters/smart_reframe.py",
         "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"
       ],
@@ -7406,7 +7426,7 @@
         "build_seedvr2_video_workflow",
         "build_rife_vfi_workflow",
         "build_video_gan_upscale_workflow",
-        "probe_nvenc_encoders",
+        "mlt_consumer_codec_args",
         "smart_reframe_video",
         "extract_audio_only",
         "export_batch_multi_format"
@@ -11467,14 +11487,14 @@
       "verification_basis": "OpenTimelineIO (OTIO) 双向导入导出 (test_contracts_86.py) [JUnit实跑通过: test_p1_13_v1_track_gap_and_lossless_otio_roundtrip, test_vector_search_otio_roundtrip_and_mcp_server]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11492,14 +11512,14 @@
       "verification_basis": "ManualEditorPage 磁性吸附与波纹编辑操作 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11517,14 +11537,14 @@
       "verification_basis": "ManualEditorPage 时间线标记添加/展示与轨道锁定 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11544,14 +11564,14 @@
       "verification_basis": "POST /timeline/compound-clip 非破坏嵌套复合片段 + flatten_compound_clips 渲染展开 (test_closure_waves_9_to_12.py) [JUnit实跑套件通过: 3 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11571,14 +11591,14 @@
       "verification_basis": "源素材入出点与时间基正规化 (test_v3_remediation.py) [JUnit实跑通过: test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml, test_p1_13_v1_track_gap_and_lossless_otio_roundtrip, test_phase2_pro_multitrack_compositor_and_aux_offload]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11600,14 +11620,14 @@
       "verification_basis": "关键帧插值与 V2 复合叠加渲染 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11625,14 +11645,14 @@
       "verification_basis": "代理编辑切换 + 最终导出自动重链接高清母版原件 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11652,14 +11672,14 @@
       "verification_basis": "PATCH /timeline/color-space ACEScg->Rec.709/Rec.2020/P3 色彩空间与 setparams 传递管线 (test_closure_waves_9_to_12.py) [JUnit实跑套件通过: 3 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11681,14 +11701,14 @@
       "verification_basis": "RTX 5070 Ti 实机标准 Adobe .cube 3D LUT (FFmpeg lut3d) 专业调色渲染验证 (evidence_closure_v32.json)",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11703,17 +11723,17 @@
         "test_storyboard_nle_exports_brand_director_and_revisions"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "timeline_audio.py WebM yuva420p / ProRes 4444 透明通道输出 + ExportModal 选项 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
+      "verification_basis": "mlt_exporter.py WebM yuva420p / ProRes 4444 MLT 透明通道消费参数 + ExportModal 选项 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11733,14 +11753,14 @@
       "verification_basis": "POST /exports/batch 规范化版本命名批量交付 (test_waves_1_to_7_full_coverage.py) [JUnit实跑套件通过: 3 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11762,14 +11782,14 @@
       "verification_basis": "EBU R128 LUFS 与真峰值标准化 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11791,14 +11811,14 @@
       "verification_basis": "对白 sidechaincompress 自动闪避与音量包络 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11820,14 +11840,14 @@
       "verification_basis": "人声 EQ / 动态压缩 / 48kHz 声道标准化 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11842,17 +11862,17 @@
         "test_storyboard_nle_exports_brand_director_and_revisions"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "timeline_audio.py aresample=48000:async=1:first_pts=0 音频漂移同步校正 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
+      "verification_basis": "mlt_exporter.py MLT 48kHz 统一时基音画同步与 avfilter.loudnorm 响度校正 [JUnit实跑通过: test_storyboard_nle_exports_brand_director_and_revisions]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11874,14 +11894,14 @@
       "verification_basis": "字幕硬烧录与独立 SRT/ASS 文件导出 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11901,14 +11921,14 @@
       "verification_basis": "POST /exports/font-bundle 字幕排版清单与系统字体可移植 ZIP 打包导出 (test_closure_waves_9_to_12.py) [JUnit实跑套件通过: 3 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -11928,14 +11948,14 @@
       "verification_basis": "PATCH /shots/{id}/metadata 镜头焦距/光圈/ISO/跟焦元数据持久化 (test_closure_waves_9_to_12.py) [JUnit实跑套件通过: 3 用例]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/timeline_filters.py",
-        "services/controller/adapters/timeline_audio.py"
+        "services/controller/adapters/mlt_exporter.py",
+        "services/controller/adapters/timeline_compositor.py"
       ],
       "verified_symbols": [
         "export_otio_file",
         "import_otio_file",
         "export_mlt_xml",
-        "build_pro_audio_filtergraph"
+        "composite_multitrack_mlt"
       ]
     },
     {
@@ -14422,12 +14442,13 @@
       "verification_basis": "实机运行上游 vendor/rea-video decompose（生成 3240B VIDEO.md + 9镜头摄影取证）",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14446,12 +14467,13 @@
       "verification_basis": "PySceneDetect + rea-video 真实镜头边界检测 (test_v3_remediation.py) [JUnit实跑通过: test_p0_8_breakdown_partial_batch_marked_partial_and_binds_by_shot_id, test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory]",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14467,12 +14489,13 @@
       "verification_basis": "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14490,12 +14513,13 @@
       "verification_basis": "librosa 音频节拍与声画节奏拆解 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14513,12 +14537,13 @@
       "verification_basis": "rea-video 摄影景别/运镜/布光/调色全片分析 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14536,12 +14561,13 @@
       "verification_basis": "VIDEO.md 三幕叙事/钩子结构蓝图 + 跨文化改编分场结构面板 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14559,12 +14585,13 @@
       "verification_basis": "结构化爆款配方 Recipe 与 VIDEO.md 可视化 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14582,12 +14609,13 @@
       "verification_basis": "MediaViralPage 多参考融合 analyzedRefIds -> createRecipe 聚合多条拆解配方 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14609,12 +14637,13 @@
       "verification_basis": "禁止零视频伪造 0-3s/3-9s 假分析门禁 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/viral_breakdown.py",
+        "services/controller/adapters/rea_video_bridge.py",
         "services/controller/adapters/viral_cohorts_io.py"
       ],
       "verified_symbols": [
         "analyze_reference_media",
         "merge_reference_aux_result",
-        "_run_rea_video_decompose"
+        "run_rea_video_decompose"
       ]
     },
     {
@@ -14631,7 +14660,8 @@
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "三模式原创改编工作流入口 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
-        "services/controller/adapters/viral_adapt_svml.py"
+        "services/controller/adapters/viral_adapt_svml.py",
+        "services/controller/adapters/originality_audit.py"
       ],
       "verified_symbols": [
         "adapt_recipe_cross_market",
@@ -14652,7 +14682,8 @@
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "目标市场与多语言剧本适配 [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml]",
       "implementation_paths": [
-        "services/controller/adapters/viral_adapt_svml.py"
+        "services/controller/adapters/viral_adapt_svml.py",
+        "services/controller/adapters/originality_audit.py"
       ],
       "verified_symbols": [
         "adapt_recipe_cross_market",
@@ -14673,7 +14704,8 @@
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "结构化故事与多幕剧本改编 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
-        "services/controller/adapters/viral_adapt_svml.py"
+        "services/controller/adapters/viral_adapt_svml.py",
+        "services/controller/adapters/originality_audit.py"
       ],
       "verified_symbols": [
         "adapt_recipe_cross_market",
@@ -14694,7 +14726,8 @@
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "改编分镜导演计划输出 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
-        "services/controller/adapters/viral_adapt_svml.py"
+        "services/controller/adapters/viral_adapt_svml.py",
+        "services/controller/adapters/originality_audit.py"
       ],
       "verified_symbols": [
         "adapt_recipe_cross_market",
@@ -14715,7 +14748,8 @@
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "MediaViralPage 可视化多维原创性相似度徽章与查重状态展示 [JUnit实跑通过: test_p0_5_originality_audit_never_false_passes_and_samples_multiframe_dhash]",
       "implementation_paths": [
-        "services/controller/adapters/viral_adapt_svml.py"
+        "services/controller/adapters/viral_adapt_svml.py",
+        "services/controller/adapters/originality_audit.py"
       ],
       "verified_symbols": [
         "adapt_recipe_cross_market",
@@ -14738,7 +14772,8 @@
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "PATCH /adaptations/{id} 改编剧本单场/主线增量编辑 + MediaViralPage UI (test_waves_1_to_7_full_coverage.py) [JUnit实跑套件通过: 3 用例]",
       "implementation_paths": [
-        "services/controller/adapters/viral_adapt_svml.py"
+        "services/controller/adapters/viral_adapt_svml.py",
+        "services/controller/adapters/originality_audit.py"
       ],
       "verified_symbols": [
         "adapt_recipe_cross_market",
@@ -14759,7 +14794,8 @@
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "MediaViralPage BLOCKED_SIMILARITY 原创性硬门禁前端拦截提示 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
-        "services/controller/adapters/viral_adapt_svml.py"
+        "services/controller/adapters/viral_adapt_svml.py",
+        "services/controller/adapters/originality_audit.py"
       ],
       "verified_symbols": [
         "adapt_recipe_cross_market",
@@ -14783,6 +14819,7 @@
       "verification_basis": "SVML 变体展开与可执行 DAG 派发 (test_v3_remediation.py) [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution, test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14806,6 +14843,7 @@
       "verification_basis": "多因子变体矩阵与成本预估 [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14830,6 +14868,7 @@
       "verification_basis": "镜头级内容哈希缓存与真实计算复用率统计 (test_v3_remediation.py) [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14853,6 +14892,7 @@
       "verification_basis": "本地 50 系 GPU 批量视频任务分派 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14880,6 +14920,7 @@
       "verification_basis": "变体多镜自动合流进统一 NLE 渲染母版 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14903,6 +14944,7 @@
       "verification_basis": "POST /exports/batch 一源多平台规格批量变体导出 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14930,6 +14972,7 @@
       "verification_basis": "生产运行自动质检与失败镜头追踪 (test_v3_remediation.py) [JUnit实跑套件通过: 6 用例]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14953,6 +14996,7 @@
       "verification_basis": "MediaViralPage 真实发布表现 24h 播放回流录入绑定面板 [JUnit实跑通过: test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [
@@ -14976,6 +15020,7 @@
       "verification_basis": "批跑运行记录与断点恢复控制闭环 [JUnit实跑通过: test_models_quantization_policies_governance_cognition_and_viral_lifecycle]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
+        "services/controller/adapters/viral_master_compiler.py",
         "services/controller/adapters/viral_adapt_svml.py"
       ],
       "verified_symbols": [

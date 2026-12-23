@@ -1,0 +1,134 @@
+"""Thin External AI multimodal QC & contact-sheet batch QC bridge (delegates to LangGraph `qc_inspector`)."""
+from __future__ import annotations
+
+import math
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from adapters.asset_vault import AssetVault
+from narralume_controller.models import AssetModel, CharacterBibleModel
+
+
+def project_character_ref_paths(db: Session, project_id: str, vault: AssetVault) -> list[Path]:
+    out: list[Path] = []
+    for ch in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all():
+        for aid in ch.ref_asset_ids or []:
+            if (a := db.get(AssetModel, aid)) and (rp := vault.object_path(a.sha256)).is_file():
+                out.append(rp)
+                if len(out) >= 2:
+                    return out
+    return out
+
+
+def external_ai_multimodal_qc(
+    db: Session,
+    media_path: Any,
+    shot_prompt: str,
+    ref_paths: list[Any] | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
+    import cv2
+
+    from adapters.agent_registry import run_specialist_agent
+    from adapters.face_identity_bridge import sample_bgr_frames
+    from narralume_controller import config as ctrl_config
+    from narralume_controller.helpers import resolve_active_cognition_provider
+
+    if ctrl_config.settings.offline_mode or not (ai_prov := resolve_active_cognition_provider(db, role="qc_inspector")):
+        return [], None
+    frames = sample_bgr_frames(Path(media_path), max_frames=2)
+    if not frames:
+        return [], None
+    tmp_imgs: list[Path] = []
+    try:
+        for fr in frames[:2]:
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+                tp = Path(tf.name)
+            cv2.imwrite(str(tp), fr)
+            tmp_imgs.append(tp)
+        attach = [*tmp_imgs, *[Path(rp) for rp in (ref_paths or [])[:1] if Path(rp).is_file()]]
+        res = run_specialist_agent(
+            "qc_inspector", f"镜头剧本与提示词：{shot_prompt}", db=db, active_provider=ai_prov, image_paths=attach,
+            required_keys=["verdict", "score"],
+            validator=lambda d: (["判定 FAIL 时必须给出可执行 retune_prompt_hint"] if str(d.get("verdict", "")).upper() == "FAIL" and not str(d.get("retune_prompt_hint") or "").strip() else []),
+            timeout_s=20.0,
+        )
+        if not res.get("ok") or not isinstance(res.get("data"), dict):
+            return [], None
+        d = res["data"]
+        verdict = str(d.get("verdict") or "PASS").upper()
+        verdict = verdict if verdict in {"PASS", "WARN", "FAIL"} else "WARN"
+        triage = str(d.get("triage_action") or ("PROMOTE_UPSCALE" if verdict == "PASS" else ("REGENERATE_RETUNE" if verdict == "FAIL" else "KEEP_WITH_WARN"))).upper()
+        issues = [str(x) for x in (d.get("issues") or []) if x]
+        hint = str(d.get("retune_prompt_hint") or "").strip() or None
+        return [{
+            "check": "ai.external_multimodal_qc", "status": verdict, "triage_action": triage, "score": d.get("score"),
+            "detail": "；".join(issues) if issues else f"外接AI质检通过（{res.get('route_source')} · 调度建议={triage}）",
+            "engine_lock": str(res.get("route_source") or "external-ai-qc"),
+        }], (hint if verdict == "FAIL" or triage == "LOCAL_RETAKE" else None)
+    finally:
+        for tp in tmp_imgs:
+            tp.unlink(missing_ok=True)
+
+
+def external_ai_batch_contact_sheet_qc(db: Session, video_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tile up to 9 shot keyframes onto a labeled JPEG contact sheet so 1 External AI call audits 4–9 shots."""
+    import cv2
+    import numpy as np
+
+    from adapters.agent_registry import run_specialist_agent
+    from adapters.face_identity_bridge import sample_bgr_frames
+    from narralume_controller import config as ctrl_config
+    from narralume_controller.helpers import resolve_active_cognition_provider
+
+    if ctrl_config.settings.offline_mode or not video_items or not (ai_prov := resolve_active_cognition_provider(db, role="qc_inspector")):
+        return []
+    tiles: list[tuple[dict[str, Any], Any]] = []
+    for item in video_items[:9]:
+        if (frames := sample_bgr_frames(Path(item["path"]), max_frames=1)):
+            tile = cv2.resize(frames[0], (480, 270), interpolation=cv2.INTER_AREA)
+            cv2.rectangle(tile, (0, 0), (260, 28), (15, 18, 25), -1)
+            cv2.putText(tile, f"#{len(tiles)+1} {str(item.get('shot_id') or item.get('job_id') or '')[:10]}", (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 1, cv2.LINE_AA)
+            tiles.append((item, tile))
+    if not tiles:
+        return []
+    cols = 2 if len(tiles) <= 4 else 3
+    canvas = np.zeros((math.ceil(len(tiles) / cols) * 270, cols * 480, 3), dtype=np.uint8)
+    for idx, (_, tile) in enumerate(tiles):
+        r, c = divmod(idx, cols)
+        canvas[r * 270 : (r + 1) * 270, c * 480 : (c + 1) * 480] = tile
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+        sheet_path = Path(tf.name)
+    try:
+        cv2.imwrite(str(sheet_path), canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+        manifest = "\n".join(f"#{i+1} (job={it.get('job_id')}, shot={it.get('shot_id')}): {str(it.get('prompt') or '')[:120]}" for i, (it, _) in enumerate(tiles))
+        res = run_specialist_agent(
+            "qc_inspector",
+            f"这是一张包含 {len(tiles)} 个镜头的编号联审拼图（#1..#{len(tiles)}）。请逐格审核并返回严格JSON："
+            '{"items":[{"index":1,"verdict":"PASS|WARN|FAIL","triage_action":"PROMOTE_UPSCALE|LOCAL_RETAKE|REGENERATE_RETUNE","score":0.85,"issues":[]}]}\n\n'
+            f"各格剧本提示词：\n{manifest}",
+            db=db, active_provider=ai_prov, image_paths=[sheet_path], required_keys=["items"], timeout_s=30.0,
+        )
+        if not res.get("ok") or not isinstance((res.get("data") or {}).get("items"), list):
+            return []
+        by_idx = {int(x.get("index", 0)): x for x in res["data"]["items"] if isinstance(x, dict)}
+        findings: list[dict[str, Any]] = []
+        for i, (it, _) in enumerate(tiles, start=1):
+            if not (row := by_idx.get(i)):
+                continue
+            verdict = str(row.get("verdict") or "PASS").upper()
+            verdict = verdict if verdict in {"PASS", "WARN", "FAIL"} else "WARN"
+            findings.append({
+                "job_id": it.get("job_id"), "shot_id": it.get("shot_id"), "asset_id": it.get("asset_id"),
+                "check": "ai.external_batch_contact_sheet_qc", "status": verdict,
+                "triage_action": str(row.get("triage_action") or ("PROMOTE_UPSCALE" if verdict == "PASS" else "REGENERATE_RETUNE")).upper(),
+                "score": row.get("score"),
+                "detail": "；".join(str(x) for x in (row.get("issues") or []) if x) or f"九宫格联审通过（单次调用审 {len(tiles)} 镜，{res.get('route_source')}）",
+                "engine_lock": str(res.get("route_source") or "external-ai-contact-sheet"),
+            })
+        return findings
+    finally:
+        sheet_path.unlink(missing_ok=True)

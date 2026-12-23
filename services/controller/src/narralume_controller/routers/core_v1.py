@@ -1620,41 +1620,13 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
         tracks = p["tracks"]
     elif req.command == "update_color" and isinstance(p.get("color_config"), dict):
         tl["color_config"] = {**tl.get("color_config", {}), **p["color_config"]}
-    elif req.command == "split_clip":
-        cid = p.get("clip_id")
-        split_frame = int(p.get("split_frame", 0))
-        for trk in tracks:
-            new_clips = []
-            for clip in trk["clips"]:
-                s0 = clip["timeline_start_frame"]
-                dur = clip["timeline_duration_frames"]
-                if clip["id"] == cid and s0 < split_frame < s0 + dur:
-                    left_dur = split_frame - s0
-                    right_dur = dur - left_dur
-                    left = {**clip, "timeline_duration_frames": left_dur}
-                    right = {**clip, "id": f"{clip['id']}-b", "timeline_start_frame": split_frame, "timeline_duration_frames": right_dur, "source_pts": clip.get("source_pts", 0) + left_dur}
-                    new_clips.extend([left, right])
-                else:
-                    new_clips.append(clip)
-            trk["clips"] = new_clips
-    elif req.command == "delete_clip":
-        cid = p.get("clip_id")
-        ripple = bool(p.get("ripple", False))
-        for trk in tracks:
-            removed_dur = 0
-            removed_start = None
-            kept = []
-            for clip in trk["clips"]:
-                if clip["id"] == cid:
-                    removed_dur = clip["timeline_duration_frames"]
-                    removed_start = clip["timeline_start_frame"]
-                    continue
-                kept.append(clip)
-            if ripple and removed_start is not None:
-                for clip in kept:
-                    if clip["timeline_start_frame"] > removed_start:
-                        clip["timeline_start_frame"] = max(0, clip["timeline_start_frame"] - removed_dur)
-            trk["clips"] = kept
+    elif req.command in {"split_clip", "delete_clip"}:
+        from adapters.openreel_bridge import apply_openreel_timeline_command
+
+        fps_obj = tl.get("fps") or {"num": 24, "den": 1}
+        fps_val = float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1))) if isinstance(fps_obj, dict) else 24.0
+        tracks, _nle_eng = apply_openreel_timeline_command(req.command, tracks, p, fps=fps_val)
+        tl["nle_edit_engine"] = _nle_eng
     elif req.command == "toggle_track":
         tid = p.get("track_id")
         for trk in tracks:
@@ -1882,7 +1854,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         payload["download_content"] = sub_text
         return payload
     if fmt == "mlt":
-        from adapters.timeline_filters import export_mlt_xml
+        from adapters.mlt_exporter import export_mlt_xml
 
         assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
         resolver = {a.id: vault.object_path(a.sha256) for a in assets}

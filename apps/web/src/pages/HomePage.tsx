@@ -66,10 +66,13 @@ export const HomePage: React.FC = () => {
           className="pointer-events-none absolute inset-x-0 top-0 h-[220px] overflow-hidden"
         >
           <div
-            style={{ backgroundImage: 'url(/media/coast-lighthouse.jpg)' }}
-            className={`h-full w-full bg-cover bg-center transition-opacity ${
-              theme === 'dark' ? 'opacity-25' : 'opacity-10'
-            }`}
+            style={{
+              background:
+                theme === 'dark'
+                  ? 'radial-gradient(ellipse 80% 100% at 50% 0%, rgba(130,149,232,0.22) 0%, rgba(23,24,27,0.85) 65%, #17181B 100%)'
+                  : 'radial-gradient(ellipse 80% 100% at 50% 0%, rgba(130,149,232,0.18) 0%, rgba(242,244,248,0.92) 70%, #F2F4F8 100%)',
+            }}
+            className="h-full w-full"
           />
           <div
             className="absolute inset-0"
@@ -197,7 +200,7 @@ export const HomePage: React.FC = () => {
                   className="group relative aspect-[16/9.4] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#151515] text-left shadow-[var(--shadow-card)] transition-transform hover:-translate-y-0.5 hover:border-[var(--accent)]"
                 >
                   <MediaPreview
-                    src={proj.cover_url || '/media/coast-closeup.jpg'}
+                    src={proj.cover_url}
                     alt={proj.title}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />

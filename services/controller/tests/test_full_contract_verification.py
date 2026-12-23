@@ -178,15 +178,18 @@ def test_storyboard_nle_exports_brand_director_and_revisions(full_client, tmp_pa
         sub_r = client.post(f"/api/v1/projects/{pid}/exports", json={"format": fmt, "preset": "subtitles"})
         assert sub_r.status_code == 200 and sub_r.json()["state"] == "succeeded"
 
-    from adapters.timeline_audio import container_codec_args
-    from adapters.timeline_filters import build_clip_effects
+    from adapters.mlt_exporter import export_mlt_xml, mlt_consumer_codec_args
 
-    ef = build_clip_effects({"effects": ["denoise", "stabilize"]})
-    assert "hqdn3d=4:3:6:4.5" in ef and "deshake=rx=16:ry=16" in ef
-    args_webm, enc_webm = container_codec_args("ffmpeg", tmp_path / "alpha.webm", preset="transparent_alpha", prefer_nvenc=False)
-    assert "yuva420p" in args_webm and enc_webm == "libvpx-vp9"
-    args_mov, _ = container_codec_args("ffmpeg", tmp_path / "pro.mov", preset="4k_prores", prefer_nvenc=False)
-    assert "prores_ks" in args_mov
+    mlt_out = tmp_path / "ef_test.mlt"
+    dummy_mp4 = tmp_path / "dummy.mp4"
+    dummy_mp4.write_bytes(b"00")
+    export_mlt_xml({"id": "ef", "fps": {"num": 24, "den": 1}, "tracks": [{"id": "V1", "kind": "video", "order": 1, "clips": [{"id": "c1", "asset_id": "a1", "timeline_start_frame": 0, "timeline_duration_frames": 24, "effects": ["denoise", "stabilize"]}]}]}, {"a1": dummy_mp4}, mlt_out)
+    mlt_txt = mlt_out.read_text(encoding="utf-8")
+    assert "avfilter.denoise" in mlt_txt and "avfilter.stabilize" in mlt_txt
+    args_webm, enc_webm = mlt_consumer_codec_args(tmp_path / "alpha.webm", preset="transparent_alpha", prefer_nvenc=False)
+    assert "pix_fmt=yuva420p" in args_webm and enc_webm == "libvpx-vp9"
+    args_mov, _ = mlt_consumer_codec_args(tmp_path / "pro.mov", preset="4k_prores", prefer_nvenc=False)
+    assert "vcodec=prores_ks" in args_mov
 
     # Brand dynamic text overlay & typography (A13-03/04/06/12)
     kit = client.post(f"/api/v1/projects/{pid}/brand-kits", json={"name": "叙光主视觉", "primary_color": "#8295E8"}).json()

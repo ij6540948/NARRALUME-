@@ -281,7 +281,7 @@ export const ProjectsPage: React.FC = () => {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {filteredProjects.map((p) => (
               <div key={p.id} className="surface-card overflow-hidden">
-                <MediaPreview src={p.cover_url || '/media/coast-closeup.jpg'} alt={p.title} className="aspect-[16/9] w-full object-cover" />
+                <MediaPreview src={p.cover_url} alt={p.title} className="aspect-[16/9] w-full object-cover" />
                 <div className="space-y-3 p-4">
                   <div>
                     <div className="flex items-center justify-between gap-2">

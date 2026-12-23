@@ -1,0 +1,17 @@
+{
+  "id": "comfyui_sam3_video",
+  "name": "ComfyUI SAM 3 视频多目标跟踪遮罩工作流",
+  "kind": "comfyui_workflow",
+  "capability": "enhance.video",
+  "workflow": {
+    "1": {"class_type": "LoadVideo", "inputs": {"file": "__INPUT_VIDEO__"}},
+    "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
+    "3": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "__SAM_CKPT__"}},
+    "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "__PROMPT__", "clip": ["3", 1]}},
+    "5": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["2", 0], "model": ["3", 0], "conditioning": ["4", 0], "detection_threshold": "__THRESHOLD__", "max_objects": 5, "detect_interval": 10}},
+    "6": {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["5", 0], "object_indices": "0"}},
+    "7": {"class_type": "MaskToImage", "inputs": {"mask": ["6", 0]}},
+    "8": {"class_type": "CreateVideo", "inputs": {"images": ["7", 0], "fps": ["2", 2]}},
+    "9": {"class_type": "SaveVideo", "inputs": {"video": ["8", 0], "filename_prefix": "video/narralume_sam3_track_mask", "format": "auto", "codec": "auto"}}
+  }
+}

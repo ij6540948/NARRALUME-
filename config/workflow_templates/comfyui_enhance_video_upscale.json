@@ -1,0 +1,14 @@
+{
+  "id": "comfyui_enhance_video_upscale",
+  "name": "ComfyUI 视频神经超分工作流 (LoadVideo + UpscaleModelLoader)",
+  "kind": "comfyui_workflow",
+  "capability": "enhance.video",
+  "workflow": {
+    "1": {"class_type": "LoadVideo", "inputs": {"file": "__INPUT_VIDEO__"}},
+    "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
+    "3": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "__UPSCALE_MODEL__"}},
+    "4": {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["3", 0], "image": ["2", 0]}},
+    "5": {"class_type": "CreateVideo", "inputs": {"images": ["4", 0], "audio": ["2", 1], "fps": ["2", 2]}},
+    "6": {"class_type": "SaveVideo", "inputs": {"video": ["5", 0], "filename_prefix": "video/narralume_gan_upscale", "format": "auto", "codec": "auto"}}
+  }
+}

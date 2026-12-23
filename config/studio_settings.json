@@ -1,0 +1,143 @@
+{
+  "schema_version": "narralume-studio-settings/v1",
+  "resolution_presets": {
+    "fast_draft_then_upscale": {
+      "label": "极速低清草稿 + 后期 SeedVR2 超分（工作室默认）",
+      "16:9": [640, 384],
+      "9:16": [384, 640],
+      "1:1": [512, 512],
+      "4:3": [640, 480],
+      "21:9": [768, 320]
+    },
+    "standard_480p": {
+      "label": "标准 480p 均衡生成",
+      "16:9": [832, 480],
+      "9:16": [480, 832],
+      "1:1": [640, 640],
+      "4:3": [768, 576],
+      "21:9": [896, 384]
+    },
+    "direct_hd": {
+      "label": "直出高清 720p（耗时长，适合关键特写）",
+      "16:9": [1280, 720],
+      "9:16": [720, 1280],
+      "1:1": [960, 960],
+      "4:3": [1024, 768],
+      "21:9": [1344, 576]
+    }
+  },
+  "timeline_defaults": {
+    "project_fps": 24.0,
+    "gen_fps": 16.0,
+    "frame_cadence": 4,
+    "min_frames": 17,
+    "max_single_pass_frames": 81,
+    "default_shot_frames": 144,
+    "default_resolution_mode": "fast_draft_then_upscale",
+    "default_loudness_lufs": -14.0,
+    "subtitle_font_name": "Microsoft YaHei",
+    "subtitle_font_size": 22
+  },
+  "qc_thresholds": {
+    "black_frame_min_seconds": 0.4,
+    "black_pixel_threshold": 0.1,
+    "freeze_noise_db": -60.0,
+    "freeze_min_seconds": 1.2,
+    "strict_frame_tolerance_fps": 24.0,
+    "strict_frame_tolerance_frames": 1.2,
+    "duration_min_ratio_fail": 0.5,
+    "duration_min_ratio_warn": 0.85,
+    "duration_max_ratio_warn": 1.2,
+    "silence_mean_volume_warn_db": -55.0,
+    "character_consistency_threshold": 0.55
+  },
+  "comfyui_defaults": {
+    "ports": [8188, 8189, 8190, 8180],
+    "default_negative_prompt": "blurry, distorted, low quality, artifacts, watermark, text",
+    "sage_attention_mode": "sageattn_qk_int8_pv_fp16_cuda",
+    "default_lora_base_model": "black-forest-labs/FLUX.1-schnell",
+    "camera_pose_to_wan": {
+      "static": "Static",
+      "pan_up": "Pan Up",
+      "tilt_up": "Pan Up",
+      "pan_down": "Pan Down",
+      "tilt_down": "Pan Down",
+      "pan_left": "Pan Left",
+      "pan_right": "Pan Right",
+      "push_in": "Zoom In",
+      "dolly_in": "Zoom In",
+      "zoom_in": "Zoom In",
+      "pull_out": "Zoom Out",
+      "zoom_out": "Zoom Out",
+      "orbit": "ClockWise (CW)",
+      "cw": "ClockWise (CW)",
+      "acw": "Anti Clockwise (ACW)"
+    },
+    "camera_prompt_map": {
+      "wide": "wide establishing shot, expansive cinematic composition",
+      "medium": "medium narrative shot, natural cinematic framing",
+      "closeup": "intimate close-up portrait, subtle facial expression detail",
+      "over_shoulder": "over-the-shoulder shot, strong depth layering",
+      "tracking": "smooth stabilized tracking camera movement",
+      "push_in": "slow deliberate dolly push-in camera movement",
+      "dolly_in": "smooth dolly push-in camera movement",
+      "orbit": "cinematic orbital arc camera movement around subject",
+      "overhead": "high-angle overhead bird's-eye camera perspective",
+      "static": "locked-off tripod cinematic framing"
+    }
+  },
+  "nle_presets": {
+    "prefer_mlt_melt": true,
+    "effect_filter_map": {
+      "blur": "gblur=sigma=4",
+      "gaussian_blur": "gblur=sigma=4",
+      "sharpen": "unsharp=5:5:1.0:5:5:0.0",
+      "vignette": "vignette=PI/4",
+      "bw": "hue=s=0",
+      "grayscale": "hue=s=0",
+      "noir": "hue=s=0,eq=contrast=1.18",
+      "sepia": "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+      "cinematic_warm": "colorbalance=rs=.08:gs=.02:bs=-.06",
+      "cinematic_cool": "colorbalance=rs=-.06:gs=.02:bs=.08",
+      "film_grain": "noise=alls=8:allf=t+u",
+      "flip_h": "hflip",
+      "flip_v": "vflip",
+      "optical_flare": "eq=brightness=0.06:contrast=1.08:saturation=1.12",
+      "denoise": "hqdn3d=4:3:6:4.5",
+      "stabilize": "deshake=rx=16:ry=16"
+    },
+    "valid_xfades": [
+      "fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight",
+      "wipeup", "wipedown", "slideleft", "slideright", "smoothleft", "smoothright",
+      "circleopen", "circleclose", "radial", "pixelize", "diagtl", "diagtr"
+    ]
+  },
+  "cognition_router": {
+    "local_llm_candidates": [
+      ["http://127.0.0.1:8080/v1", "llama.cpp"],
+      ["http://127.0.0.1:11434/v1", "ollama"],
+      ["http://127.0.0.1:1234/v1", "lmstudio"],
+      ["http://127.0.0.1:8001/v1", "vllm"]
+    ],
+    "official_cli_map": {
+      "claude": ["claude", ["-p"]],
+      "anthropic": ["claude", ["-p"]],
+      "codex": ["codex", ["exec"]],
+      "openai": ["codex", ["exec"]],
+      "gemini": ["gemini", ["-p"]],
+      "google": ["gemini", ["-p"]]
+    }
+  },
+  "face_identity_models": {
+    "yunet": {
+      "file": "face_detection_yunet_2023mar.onnx",
+      "url": "https://github.com/opencv/opencv_zoo/raw/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+    },
+    "sface": {
+      "file": "face_recognition_sface_2021dec.onnx",
+      "url": "https://github.com/opencv/opencv_zoo/raw/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+      "sha256": "0ba9fbfa01b5270c96627c4ff784da859931e02f04419c829e83484087c34e79"
+    }
+  }
+}

@@ -1,0 +1,145 @@
+"""Thin ComfyUI HTTP discovery, upload, /prompt submit, /history poll & /view download transport bridge."""
+from __future__ import annotations
+
+import hashlib
+import mimetypes
+import os
+import time
+import uuid
+from typing import Any, Callable
+
+import httpx
+
+from .workflow_loader import load_worker_studio_settings
+
+
+def _comfy_cfg() -> dict[str, Any]:
+    return dict((load_worker_studio_settings().get("comfyui_defaults") or {}))
+
+
+def _extract_combo_list(obj_info: dict[str, Any], node_name: str, field: str) -> list[str]:
+    spec = (obj_info.get(node_name) or {}).get("input", {}).get("required", {}).get(field)
+    if isinstance(spec, list) and spec:
+        if isinstance(spec[0], list):
+            return [str(x) for x in spec[0]]
+        if spec[0] == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict) and isinstance(spec[1].get("options"), list):
+            return [str(x) for x in spec[1]["options"]]
+    return []
+
+
+def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
+    """Discover live local ComfyUI server and inspect installed models/nodes (V1 & V3 schema)."""
+    ports = tuple(_comfy_cfg().get("ports") or (8188, 8189, 8190, 8180))
+    candidates: list[str] = []
+    for raw in (preferred_url, os.getenv("NARRALUME_COMFYUI_URL")):
+        if raw and raw.strip():
+            candidates.append(raw.strip().rstrip("/"))
+    for port in ports:
+        if (url := f"http://127.0.0.1:{int(port)}") not in candidates:
+            candidates.append(url)
+
+    for url in candidates:
+        try:
+            with httpx.Client(timeout=2.5) as client:
+                r = client.get(f"{url}/system_stats")
+                if r.status_code != 200:
+                    continue
+                stats = r.json()
+                info_r = client.get(f"{url}/object_info", timeout=8.0)
+                obj_info = info_r.json() if info_r.status_code == 200 else {}
+                checkpoints = _extract_combo_list(obj_info, "CheckpointLoaderSimple", "ckpt_name")
+                unets = _extract_combo_list(obj_info, "UNETLoader", "unet_name")
+                clips = _extract_combo_list(obj_info, "CLIPLoader", "clip_name")
+                vaes = _extract_combo_list(obj_info, "VAELoader", "vae_name")
+                loras = _extract_combo_list(obj_info, "LoraLoaderModelOnly", "lora_name") or _extract_combo_list(obj_info, "LoraLoader", "lora_name")
+                upscale_models = _extract_combo_list(obj_info, "UpscaleModelLoader", "model_name")
+                interp_models = _extract_combo_list(obj_info, "FrameInterpolationModelLoader", "model_name")
+                has_native_interp = "FrameInterpolate" in obj_info and "FrameInterpolationModelLoader" in obj_info
+                rife_legacy = next((k for k in obj_info if "rife" in k.lower() and "vfi" in k.lower()), None)
+                has_seedvr2_nodes = all(k in obj_info for k in ("SeedVR2Preprocess", "SeedVR2Conditioning", "SeedVR2PostProcessing"))
+                seedvr2_unet = next((u for u in unets if "seedvr2" in u.lower()), None)
+                seedvr2_vae = next((v for v in vaes if "seedvr2" in v.lower()), None)
+                sam3_ckpt = next((c for c in checkpoints if "sam3" in c.lower()), None)
+                return {
+                    "reachable": True, "url": url, "stats": stats, "node_count": len(obj_info),
+                    "has_sage_kj": "PathchSageAttentionKJ" in obj_info,
+                    "has_seedvr2_nodes": has_seedvr2_nodes, "has_seedvr2": bool(has_seedvr2_nodes and seedvr2_unet and seedvr2_vae),
+                    "seedvr2_unet": seedvr2_unet, "seedvr2_vae": seedvr2_vae,
+                    "has_frame_interpolate": bool(has_native_interp and interp_models),
+                    "has_rife": bool((has_native_interp and interp_models) or rife_legacy),
+                    "rife_node": "FrameInterpolate" if has_native_interp else rife_legacy,
+                    "frame_interpolation_models": interp_models,
+                    "has_sam3_nodes": "SAM3_Detect" in obj_info,
+                    "has_sam3_video": "SAM3_VideoTrack" in obj_info and "SAM3_TrackToMask" in obj_info,
+                    "has_sam3": bool("SAM3_Detect" in obj_info and sam3_ckpt),
+                    "sam3_checkpoint": sam3_ckpt, "sam3_node": "SAM3_Detect" if "SAM3_Detect" in obj_info else None,
+                    "video_load_node": next((k for k in ("LoadVideo", "VHS_LoadVideo") if k in obj_info), None),
+                    "has_get_video_components": "GetVideoComponents" in obj_info,
+                    "has_wan_i2v": "WanImageToVideo" in obj_info, "has_wan_fl2v": "WanFirstLastFrameToVideo" in obj_info,
+                    "has_wan_camera": "WanCameraEmbedding" in obj_info and "WanCameraImageToVideo" in obj_info,
+                    "camera_poses": _extract_combo_list(obj_info, "WanCameraEmbedding", "camera_pose"),
+                    "has_wan_vace": "WanVaceToVideo" in obj_info,
+                    "has_wan_move_track": "WanMoveTrackToVideo" in obj_info and "WanMoveTracksFromCoords" in obj_info,
+                    "has_wan_animate": "WanAnimateToVideo" in obj_info or "WanAnimate2ToVideo" in obj_info,
+                    "has_outpaint": "ImagePadForOutpaint" in obj_info, "has_composite_masked": "ImageCompositeMasked" in obj_info,
+                    "has_qwen_edit": "TextEncodeQwenImageEditPlus" in obj_info,
+                    "has_minimax_h3": "MiniMaxH3ImageToVideo" in obj_info, "has_minimax_h3_ref": "MiniMaxH3ReferenceToVideo" in obj_info,
+                    "has_minimax_add_guide": "MiniMaxH3AddGuide" in obj_info, "has_separate_av": "LTXVSeparateAVLatent" in obj_info,
+                    "has_minimax_remover": any("remover" in u.lower() for u in unets),
+                    "has_save_video": "SaveVideo" in obj_info, "has_create_video": "CreateVideo" in obj_info,
+                    "checkpoints": checkpoints, "unets": unets, "clips": clips, "vaes": vaes, "loras": loras, "upscale_models": upscale_models,
+                }
+        except Exception:
+            continue
+    return {"reachable": False, "url": candidates[0] if candidates else "http://127.0.0.1:8188", "checkpoints": [], "unets": [], "clips": [], "vaes": [], "loras": [], "upscale_models": [], "frame_interpolation_models": []}
+
+
+def upload_image_to_comfyui(base_url: str, filename: str, raw_bytes: bytes) -> str:
+    with httpx.Client(timeout=30.0) as client:
+        r = client.post(f"{base_url.rstrip('/')}/upload/image", files={"image": (filename, raw_bytes, mimetypes.guess_type(filename)[0] or "image/png")}, data={"overwrite": "true"})
+        r.raise_for_status()
+        return str(r.json().get("name", filename))
+
+
+def upload_video_to_comfyui(base_url: str, filename: str, raw_bytes: bytes) -> str:
+    return upload_image_to_comfyui(base_url, filename, raw_bytes)
+
+
+def submit_and_wait_comfyui(base_url: str, workflow: dict[str, Any], on_progress: Callable[[float, str], None] | None = None, timeout_s: float = 900.0) -> list[dict[str, Any]]:
+    """Submit workflow to ComfyUI `/prompt`, poll `/history/{id}`, and fetch output bytes via `/view`."""
+    root, client_id = base_url.rstrip("/"), f"narralume-{uuid.uuid4().hex[:10]}"
+    with httpx.Client(timeout=30.0) as client:
+        r = client.post(f"{root}/prompt", json={"prompt": workflow, "client_id": client_id})
+        if r.status_code != 200:
+            raise RuntimeError(f"ComfyUI /prompt rejected ({r.status_code}): {r.text[:500]}")
+        prompt_id = r.json()["prompt_id"]
+        if on_progress:
+            on_progress(0.1, f"ComfyUI 已受理任务 prompt_id={prompt_id}")
+        deadline, tick = time.time() + timeout_s, 0
+        while time.time() < deadline:
+            tick += 1
+            hr = client.get(f"{root}/history/{prompt_id}")
+            if hr.status_code == 200 and (entry := hr.json().get(prompt_id)):
+                status_obj = entry.get("status") or {}
+                if status_obj.get("status_str") == "error":
+                    raise RuntimeError(f"ComfyUI execution error: {status_obj.get('messages')}")
+                artifacts: list[dict[str, Any]] = []
+                for out_block in (entry.get("outputs") or {}).values():
+                    for bucket in ("videos", "gifs", "images", "audio"):
+                        for item in out_block.get(bucket) or []:
+                            fname = item.get("filename")
+                            if not fname or item.get("type", "output") != "output":
+                                continue
+                            vr = client.get(f"{root}/view", params={"filename": fname, "subfolder": item.get("subfolder", ""), "type": "output"}, timeout=120.0)
+                            vr.raise_for_status()
+                            raw = vr.content
+                            mime = mimetypes.guess_type(fname)[0] or ("video/mp4" if fname.endswith(".mp4") else "image/png")
+                            artifacts.append({"filename": fname, "mime": mime, "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw), "comfy_prompt_id": prompt_id})
+                if artifacts:
+                    if on_progress:
+                        on_progress(0.95, f"ComfyUI 出片完成，产出 {len(artifacts)} 个真实媒体文件")
+                    return artifacts
+            if on_progress and tick % 5 == 0:
+                on_progress(min(0.85, 0.15 + tick * 0.015), f"ComfyUI 显卡推理中 ({tick}s)...")
+            time.sleep(1.0)
+    raise TimeoutError(f"ComfyUI execution timed out after {timeout_s}s for prompt_id={prompt_id}")
