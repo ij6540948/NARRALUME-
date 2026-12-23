@@ -10,7 +10,7 @@ repos:
         args: [--branch, main]
       - id: check-merge-conflict
       - id: detect-private-key
-      - id: check-added-large-files  # 旧系统把安装包、数据库都塞进了仓库
+      - id: check-added-large-files  # 安装包、数据库不进仓库
         args: [--maxkb=2048]
   - repo: local
     hooks:
