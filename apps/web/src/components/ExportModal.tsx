@@ -23,7 +23,7 @@ const save = (url: string, name?: string) => {
 };
 
 export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean) => void; project: ProjectRecord }> = ({ open, onOpenChange, project }) => {
-  const { jobs, watchRun } = useStudioStore();
+  const { jobs, watchRun, setPublishing } = useStudioStore();
   const options = usePlatformOptions();
   const [format, setFormat] = useState('');
   const [aspect, setAspect] = useState('');
@@ -107,6 +107,19 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
               {film && (
                 <button type="button" onClick={() => save(`/api/v1/assets/${film}/content`, `${project.title}.mp4`)} className="shrink-0 text-[var(--accent)] underline underline-offset-2">
                   保存到电脑
+                </button>
+              )}
+              {film && (
+                <button
+                  type="button"
+                  data-testid="export-publish"
+                  onClick={() => {
+                    onOpenChange(false);
+                    setPublishing({ title: project.title, assetId: film, projectId: project.id });
+                  }}
+                  className="shrink-0 text-[var(--accent)] underline underline-offset-2"
+                >
+                  发布到平台
                 </button>
               )}
             </div>

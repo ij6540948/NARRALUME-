@@ -37,6 +37,7 @@ hiddenimports = [
     "narralume_controller.routers.desk",
     "narralume_controller.routers.assist",
     "narralume_controller.routers.touchup",
+    "narralume_controller.routers.publish",
     "narralume_controller.routers.library",
     "narralume_controller.routers.core_v1",
     "narralume_controller.routers.v3_cluster_cognition",

@@ -66,7 +66,7 @@ def run(
     inputs: list[Path],
     work_dir: Path,
     path: str,
-    on_event: Callable[[float | None, str], None],
+    on_event: Callable[..., None],
     stop: threading.Event,
 ) -> tuple[str, list[Path]]:
     tool = _choose(catalog, task, {**params, "input": bool(inputs)})
@@ -76,7 +76,7 @@ def run(
         if source:
             shutil.copy(config_dir / source, out / target)
     out.mkdir(exist_ok=True)
-    values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix()} | ({"input": inputs[0].as_posix()} if inputs else {})
+    values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix()} | {"input" if i == 0 else f"input{i + 1}": p.as_posix() for i, p in enumerate(inputs)}
     if "source" in tool:
         home = LocalEngine(tool["dir"], tool)
         if not home.python():
@@ -92,8 +92,14 @@ def run(
         text=True, encoding="utf-8", errors="replace",
     )
 
+    shown = {p.name for p in home.dir.glob(tool["picture"].format_map(values))} if "picture" in tool else set()
+
     def watch() -> None:
         while proc.poll() is None:
+            for p in home.dir.glob(tool["picture"].format_map(values)) if "picture" in tool else []:
+                if p.name not in shown:  # 登录二维码：工具画出来一张，就送到用户眼前一张
+                    shown.add(p.name)
+                    on_event(None, "用手机扫一扫", p)
             if stop.wait(0.5):
                 root = psutil.Process(proc.pid)
                 for child in [*root.children(recursive=True), root]:
@@ -110,13 +116,13 @@ def run(
         # 分好几步的工具，每一步都从 0 走到 100，当整体进度显示会骗人；只有登记为整体进度的才取
         percent = re.search(r"(\d{1,3})(?:\.\d+)?%", line) if tool.get("progress") == "whole" else None
         mark = percent[1] if percent else line
-        if mark != last:
+        if mark != last and not tool.get("quiet"):  # 有的工具往外打的是字符画，不往界面送
             last = mark
             on_event(min(100, int(percent[1])) / 100 if percent else None, line[:300])
     code = proc.wait()
     if "stdout" in tool:
         stdout.close()
     found = [p for pattern in tool["outputs"] for p in sorted(out.glob(pattern)) if p.stat().st_size]
-    if code != 0 or not found:
+    if code != 0 or (tool["outputs"] and not found):
         raise ToolError(f"{tool['name']} 没有完成（{code}）：" + "\n".join(tail)[-1200:])
     return tool["name"], found

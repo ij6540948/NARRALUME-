@@ -549,6 +549,7 @@ export interface WordLine {
   start: number;
   end: number;
   text: string;
+  words?: Array<{ text: string; start: number; end: number }>;
 }
 /** AI 从长片里挑出来的一段。 */
 export interface HighlightClip {
@@ -558,4 +559,34 @@ export interface HighlightClip {
   end: number;
   title: string;
   why: string;
+}
+
+/** 能发布的平台。title 是标题最多几个字。 */
+export interface PublishPlatform {
+  id: string;
+  name: string;
+  app: string;
+  title: number;
+  schedule: boolean;
+}
+export interface PublishAccount {
+  id: string;
+  platform: string;
+  name: string;
+  state: 'new' | 'waiting' | 'ready' | 'expired';
+  code: string | null;
+  doing: string | null;
+}
+export interface PublishPost extends JobRecord {
+  asset_id: string;
+  platform: string;
+  account_name: string;
+  title: string;
+  schedule: string | null;
+}
+/** 正要发布的那条片子。 */
+export interface Publishing {
+  title: string;
+  assetId: string;
+  projectId?: string;
 }

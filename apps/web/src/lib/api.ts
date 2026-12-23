@@ -1,4 +1,4 @@
-import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -288,9 +288,16 @@ export const narralumeApi = {
   deleteSeries: (id: string) => apiFetch<unknown>(`/api/v1/series/${id}`, { method: 'DELETE' }),
   touchupOptions: () => apiFetch<{ groups: Array<{ name: string; items: TouchupTool[] }> }>('/api/v1/touchup/options'),
   touchUp: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup', { method: 'POST', body: JSON.stringify(body) }),
-  words: (assetId: string) => apiFetch<{ lines: WordLine[]; job: JobRecord | null; duration_s: number | null; ask: { count: number[]; seconds: number[] } }>(`/api/v1/touchup/words?asset_id=${assetId}`),
+  words: (assetId: string) => apiFetch<{ lines: WordLine[]; job: JobRecord | null; duration_s: number | null; ask: { count: number[]; seconds: number[] }; languages: string[] }>(`/api/v1/touchup/words?asset_id=${assetId}`),
   translate: (body: { language: string; lines: WordLine[]; want: string }) => apiFetch<{ lines: string[] }>('/api/v1/touchup/translate', { method: 'POST', body: JSON.stringify(body) }),
   highlights: (body: { asset_id: string; count: number; seconds: number; want: string }) => apiFetch<{ clips: HighlightClip[] }>('/api/v1/touchup/highlights', { method: 'POST', body: JSON.stringify(body) }),
+  publishOverview: () => apiFetch<{ platforms: PublishPlatform[]; accounts: PublishAccount[]; posts: PublishPost[] }>('/api/v1/publish'),
+  addPublishAccount: (body: { platform: string; name: string }) => apiFetch<PublishAccount>('/api/v1/publish/accounts', { method: 'POST', body: JSON.stringify(body) }),
+  publishLogin: (id: string) => apiFetch<PublishAccount>(`/api/v1/publish/accounts/${id}/login`, { method: 'POST' }),
+  removePublishAccount: (id: string) => apiFetch<unknown>(`/api/v1/publish/accounts/${id}`, { method: 'DELETE' }),
+  publishCopy: (body: { project_id: string; account_ids: string[] }) => apiFetch<{ title: string; desc: string; tags: string[] }>('/api/v1/publish/copy', { method: 'POST', body: JSON.stringify(body) }),
+  publishCover: (asset_id: string, at: number) => apiFetch<{ asset_id: string }>('/api/v1/publish/cover', { method: 'POST', body: JSON.stringify({ asset_id, at }) }),
+  publish: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/publish', { method: 'POST', body: JSON.stringify(body) }),
   touchupResults: (assetId: string) => apiFetch<{ items: TouchupResult[] }>(`/api/v1/touchup/results?asset_id=${assetId}`),
   listAssetTrash: () => apiFetch<{ items: AssetRecord[] }>('/api/v1/assets?filters=trash'),
   arrangeAssets: (asset_ids: string[], change: { name?: string; add_tags?: string[]; remove_tags?: string[]; starred?: boolean; trashed?: boolean }) => apiFetch<unknown>('/api/v1/assets/arrange', { method: 'POST', body: JSON.stringify({ asset_ids, ...change }) }),

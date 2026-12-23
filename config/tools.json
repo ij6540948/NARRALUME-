@@ -526,6 +526,241 @@
           "speech.wav"
         ]
       }
+    ],
+    "publish.video": [
+      {
+        "name": "social-auto-upload",
+        "dir": "social-auto-upload",
+        "source": {
+          "url": "https://codeload.github.com/dreammis/social-auto-upload/tar.gz/{revision}",
+          "revision": "ea113097bd14956975129f0008ecccd221d02218"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "copy",
+            "/y",
+            "conf.example.py",
+            "conf.py"
+          ],
+          [
+            "uv",
+            "sync",
+            "--python",
+            "3.12"
+          ],
+          [
+            "{dir}/.venv/Scripts/patchright.exe",
+            "install",
+            "chromium"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "env": {
+          "PLAYWRIGHT_BROWSERS_PATH": "0"
+        },
+        "outputs": [],
+        "when": {
+          "mode": "login"
+        },
+        "command": [
+          "{home}/sau_cli.py",
+          "{platform}",
+          "login",
+          "--account",
+          "{account}",
+          "--headless"
+        ],
+        "picture": "cookies/{platform}_{account}_login_qrcode_*.png",
+        "quiet": true
+      },
+      {
+        "name": "social-auto-upload",
+        "dir": "social-auto-upload",
+        "source": {
+          "url": "https://codeload.github.com/dreammis/social-auto-upload/tar.gz/{revision}",
+          "revision": "ea113097bd14956975129f0008ecccd221d02218"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "copy",
+            "/y",
+            "conf.example.py",
+            "conf.py"
+          ],
+          [
+            "uv",
+            "sync",
+            "--python",
+            "3.12"
+          ],
+          [
+            "{dir}/.venv/Scripts/patchright.exe",
+            "install",
+            "chromium"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "env": {
+          "PLAYWRIGHT_BROWSERS_PATH": "0"
+        },
+        "outputs": [],
+        "when": {
+          "mode": "check"
+        },
+        "command": [
+          "{home}/sau_cli.py",
+          "{platform}",
+          "check",
+          "--account",
+          "{account}"
+        ],
+        "quiet": true
+      },
+      {
+        "name": "social-auto-upload",
+        "dir": "social-auto-upload",
+        "source": {
+          "url": "https://codeload.github.com/dreammis/social-auto-upload/tar.gz/{revision}",
+          "revision": "ea113097bd14956975129f0008ecccd221d02218"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "copy",
+            "/y",
+            "conf.example.py",
+            "conf.py"
+          ],
+          [
+            "uv",
+            "sync",
+            "--python",
+            "3.12"
+          ],
+          [
+            "{dir}/.venv/Scripts/patchright.exe",
+            "install",
+            "chromium"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "env": {
+          "PLAYWRIGHT_BROWSERS_PATH": "0"
+        },
+        "outputs": [],
+        "when": {
+          "mode": "forget"
+        },
+        "command": [
+          "-c",
+          "import pathlib,sys; [p.unlink() for p in pathlib.Path(sys.argv[1]).glob(sys.argv[2])]",
+          "{home}/cookies",
+          "{platform}_{account}*"
+        ],
+        "quiet": true
+      },
+      {
+        "name": "social-auto-upload",
+        "dir": "social-auto-upload",
+        "source": {
+          "url": "https://codeload.github.com/dreammis/social-auto-upload/tar.gz/{revision}",
+          "revision": "ea113097bd14956975129f0008ecccd221d02218"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "copy",
+            "/y",
+            "conf.example.py",
+            "conf.py"
+          ],
+          [
+            "uv",
+            "sync",
+            "--python",
+            "3.12"
+          ],
+          [
+            "{dir}/.venv/Scripts/patchright.exe",
+            "install",
+            "chromium"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "env": {
+          "PLAYWRIGHT_BROWSERS_PATH": "0"
+        },
+        "outputs": [],
+        "when": {
+          "mode": "post"
+        },
+        "command": [
+          "{home}/sau_cli.py",
+          "{platform}",
+          "upload-video",
+          "--account",
+          "{account}",
+          "--file",
+          "{input}",
+          "--title",
+          "{title}",
+          [
+            "--desc",
+            "{desc}"
+          ],
+          [
+            "--tags",
+            "{tags}"
+          ],
+          [
+            "--schedule",
+            "{schedule}"
+          ],
+          [
+            "--thumbnail",
+            "{input2}"
+          ]
+        ],
+        "quiet": true
+      }
     ]
   }
 }

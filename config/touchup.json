@@ -941,7 +941,93 @@
             "video",
             "audio"
           ],
-          "capability": "asr.transcribe"
+          "capability": "asr.transcribe",
+          "choices": [
+            {
+              "id": "language",
+              "name": "说的是",
+              "items": [
+                {
+                  "name": "中文",
+                  "params": {
+                    "language": "zh"
+                  }
+                },
+                {
+                  "name": "英语",
+                  "params": {
+                    "language": "en"
+                  }
+                },
+                {
+                  "name": "日语",
+                  "params": {
+                    "language": "ja"
+                  }
+                },
+                {
+                  "name": "韩语",
+                  "params": {
+                    "language": "ko"
+                  }
+                },
+                {
+                  "name": "西班牙语",
+                  "params": {
+                    "language": "es"
+                  }
+                },
+                {
+                  "name": "葡萄牙语",
+                  "params": {
+                    "language": "pt"
+                  }
+                },
+                {
+                  "name": "法语",
+                  "params": {
+                    "language": "fr"
+                  }
+                },
+                {
+                  "name": "德语",
+                  "params": {
+                    "language": "de"
+                  }
+                },
+                {
+                  "name": "俄语",
+                  "params": {
+                    "language": "ru"
+                  }
+                },
+                {
+                  "name": "阿拉伯语",
+                  "params": {
+                    "language": "ar"
+                  }
+                },
+                {
+                  "name": "印地语",
+                  "params": {
+                    "language": "hi"
+                  }
+                },
+                {
+                  "name": "越南语",
+                  "params": {
+                    "language": "vi"
+                  }
+                },
+                {
+                  "name": "印尼语",
+                  "params": {
+                    "language": "id"
+                  }
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "by_words",

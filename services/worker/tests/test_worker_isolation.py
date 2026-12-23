@@ -1,6 +1,7 @@
 """Unit tests for NARRALUME Worker hardware auto-detection & RTX 50xx vs RTX 3050 isolation."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
@@ -182,3 +183,10 @@ def test_dub_command_uses_its_own_python_and_lines(tmp_path):
     tool = tool_runner._choose(tool_runner.load(config_path("tools.json")), "asr.transcribe", {"mode": "dub"})
     args = tool_runner._command(tool, {"home": tmp_path, "input": "a.mp4", "out": "o", "from": "zh-cn", "to": "en", "voice": "en-US-GuyNeural", "subtitles": 1})
     assert args[0] == str(tmp_path / tool["python"]) and args[args.index("--target_language_code") + 1] == "en" and args[args.index("--subtitle_type") + 1] == "1"
+
+
+def test_every_extra_route_has_a_machine_that_takes_it():
+    """派活表说哪类机器做，那类机器自己的能做清单里就得有，不然任务永远等不到人。"""
+    pools = json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))
+    missing = [(rule["profile"]["pool"], task) for task, where in pools["extra_routes"].items() if isinstance(where, list) for rule in pools["rules"] if rule["profile"]["pool"] in where and task not in rule["profile"]["allow_tasks"]]
+    assert not missing

@@ -77,13 +77,16 @@ def _shape(asset: AssetModel) -> str:
     return min(options, key=lambda a: abs(int(a.split(":")[0]) / int(a.split(":")[1]) - v["width"] / v["height"]))
 
 
-def _last_frame(db: Session, asset: AssetModel) -> AssetModel:
+def take_frame(db: Session, asset: AssetModel, at: float | None = None) -> AssetModel:
+    """从视频里取一帧存成图；不说第几秒就取最后一帧。"""
+    where = ["-sseof", "-0.5"] if at is None else ["-ss", f"{at:.3f}"]
+    once = ["-update", "1"] if at is None else ["-frames:v", "1", "-update", "1"]
     vault = _vault()
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "last.png"
-        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-sseof", "-0.5", "-i", str(vault.object_path(asset.sha256)), "-update", "1", str(out)], check=True, timeout=120)
+        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", *where, "-i", str(vault.object_path(asset.sha256)), *once, str(out)], check=True, timeout=120)
         _, size, digest = vault.store_bytes(out.read_bytes())
-    frame = AssetModel(project_id=asset.project_id, sha256=digest, size=size, mime="image/png", media_info={"bytes": size}, source={"origin": "touchup", "from": asset.id}, original_name=f"{Path(asset.original_name).stem} 最后一帧.png")
+    frame = AssetModel(project_id=asset.project_id, sha256=digest, size=size, mime="image/png", media_info={"bytes": size}, source={"origin": "touchup", "from": asset.id}, original_name=f"{Path(asset.original_name).stem} {"最后一帧" if at is None else "封面"}.png")
     db.add(frame)
     db.flush()
     return frame
@@ -146,7 +149,7 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
         extra = [_asset(db, req.with_id, [tool["with"]["kind"]])]
     jobs = []
     for asset in [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]:
-        start = _last_frame(db, asset) if tool.get("last_frame") else asset
+        start = take_frame(db, asset) if tool.get("last_frame") else asset
         params = _params(tool, req, asset) | {"touchup": tool["id"], "source_asset": asset.id}
         if tool.get("seconds_of_with"):
             params["duration_s"] = (extra[0].media_info or {}).get("duration_s")
@@ -167,7 +170,7 @@ def _lines(db: Session, asset_id: str) -> tuple[JobModel | None, list[dict[str, 
         asset = db.get(AssetModel, asset_id)
         if asset and asset.original_name.endswith(".json"):
             said = json.loads(_vault().object_path(asset.sha256).read_text(encoding="utf-8"))["segments"]
-            return done, [{"start": round(s["start"], 2), "end": round(s["end"], 2), "text": s["text"].strip()} for s in said]
+            return done, [{"start": round(s["start"], 2), "end": round(s["end"], 2), "text": s["text"].strip(), "words": [{"text": w["word"], "start": round(w["start"], 2), "end": round(w["end"], 2)} for w in s.get("words", []) if "start" in w]} for s in said]
     return done, []
 
 
@@ -176,10 +179,10 @@ def words(asset_id: str, db: Session = Depends(get_db)):
     """按文字剪、挑精彩段用的台词稿。"""
     asset = _asset(db, asset_id, ["video", "audio"])
     job, lines = _lines(db, asset_id)
-    return {"lines": lines, "job": _serialize_job(job) if job and not lines else None, "duration_s": (asset.media_info or {}).get("duration_s"), "ask": load_config("touchup.json")["highlights"]}
+    return {"lines": lines, "job": _serialize_job(job) if job and not lines else None, "duration_s": (asset.media_info or {}).get("duration_s"), "ask": load_config("touchup.json")["highlights"], "languages": [x["name"] for x in _tools()["transcribe"]["choices"][0]["items"]]}
 
 
-def _ask_ai(name: str, context: Any, want: str, **fields: str) -> dict[str, Any]:
+def ask_ai(name: str, context: Any, want: str, **fields: str) -> dict[str, Any]:
     d = production.director("toolbox")
     with tempfile.TemporaryDirectory() as tmp:
         try:
@@ -198,7 +201,7 @@ class TranslateReq(BaseModel):
 def translate(req: TranslateReq):
     """AI 把台词逐句译好，给用户看着改。"""
     script = {i: f"限 {x['end'] - x['start']:.1f} 秒：{x['text']}" for i, x in enumerate(req.lines, 1)}
-    done = {x["n"]: x["text"] for x in _ask_ai("translate_lines", script, req.want, language=req.language)["lines"]}
+    done = {x["n"]: x["text"] for x in ask_ai("translate_lines", script, req.want, language=req.language)["lines"]}
     return {"lines": [done.get(i, "") for i in script]}
 
 
@@ -216,7 +219,7 @@ def highlights(req: HighlightsReq, db: Session = Depends(get_db)):
     if not lines:
         raise HTTPException(status_code=409, detail={"code": "no_words", "message": "先识别出台词，才能挑段"})
     script = {i: f"{s['start']:.0f}秒 {s['text']}" for i, s in enumerate(lines, 1)}
-    clips = _ask_ai("highlights", script, req.want, count=str(req.count), seconds=str(req.seconds))["clips"]
+    clips = ask_ai("highlights", script, req.want, count=str(req.count), seconds=str(req.seconds))["clips"]
     return {"clips": [{**c, "start": lines[c["first"] - 1]["start"], "end": lines[c["last"] - 1]["end"]} for c in clips if c["first"] <= c["last"] <= len(lines)]}
 
 

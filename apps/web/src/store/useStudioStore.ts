@@ -5,6 +5,7 @@ import type {
   ColorConfig,
   CreationMode,
   Mentioned,
+  Publishing,
   Touching,
   JobRecord,
   ProjectRecord,
@@ -59,6 +60,8 @@ interface StudioState {
   setToast: (msg: string) => void;
   touching: Touching | null;
   setTouching: (touching: Touching | null) => void;
+  publishing: Publishing | null;
+  setPublishing: (publishing: Publishing | null) => void;
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
   setActiveMode: (mode: CreationMode) => void;
@@ -162,6 +165,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     asking: {},
     touching: null,
     setTouching: (touching) => set({ touching }),
+    publishing: null,
+    setPublishing: (publishing) => set({ publishing }),
     workflowRuns: {},
     jobs: {},
 

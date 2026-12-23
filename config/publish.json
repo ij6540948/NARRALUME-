@@ -1,0 +1,58 @@
+{
+  "说明": "能发到哪些平台。id 是发布工具里的平台名；app 是扫码要用的手机应用；title 是标题最多几个字；schedule 为 true 就能定时发。",
+  "platforms": [
+    {
+      "id": "douyin",
+      "name": "抖音",
+      "app": "抖音",
+      "title": 30,
+      "schedule": true
+    },
+    {
+      "id": "kuaishou",
+      "name": "快手",
+      "app": "快手",
+      "title": 30,
+      "schedule": true
+    },
+    {
+      "id": "xiaohongshu",
+      "name": "小红书",
+      "app": "小红书",
+      "title": 20,
+      "schedule": true
+    },
+    {
+      "id": "tencent",
+      "name": "视频号",
+      "app": "微信",
+      "title": 30,
+      "schedule": true
+    },
+    {
+      "id": "weibo",
+      "name": "微博",
+      "app": "微博",
+      "title": 30,
+      "schedule": false
+    },
+    {
+      "id": "baijiahao",
+      "name": "百家号",
+      "app": "百度",
+      "title": 30,
+      "schedule": false
+    },
+    {
+      "id": "alipay",
+      "name": "支付宝生活号",
+      "app": "支付宝",
+      "title": 30,
+      "schedule": false
+    }
+  ],
+  "schedule": {
+    "after_hours": 2,
+    "within_days": 14
+  }
+}

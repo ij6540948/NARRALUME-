@@ -19,17 +19,23 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
   const asset = touching!.assets[0];
   const key = ['words', asset.id];
   const { data } = useQuery({ queryKey: key, queryFn: () => narralumeApi.words(asset.id), refetchInterval: (q) => (q.state.data?.job ? 3000 : false) });
-  const [gone, setGone] = useState<number[]>([]);
+  const [gone, setGone] = useState<string[]>([]);
+  const [spoken, setSpoken] = useState(0);
+  const [again, setAgain] = useState(false);
   const [count, setCount] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [want, setWant] = useState('');
   const [clips, setClips] = useState<Array<HighlightClip & { on: boolean }>>([]);
   const lines = data?.lines ?? [];
+  /** 一句话拆成一个个能点的字词；没有逐字时间的，整句算一个。 */
+  const parts = lines.map((s, i) => (s.words?.length ? s.words : [s]).map((w, n, all) => ({ id: `${i}-${n}`, text: w.text, start: n ? w.start : s.start, end: all[n + 1]?.start ?? s.end })));
+  const every = parts.flat();
+  const out = every.filter((w) => gone.includes(w.id));
   const end = data?.duration_s ?? lines.at(-1)?.end ?? 0;
   const where = { asset_ids: [asset.id], project_id: touching!.projectId ?? '', shot_id: touching!.shotId ?? '' };
   const failed = { onError: (err: Error) => setToast(err.message) };
 
-  const listen = useMutation({ mutationFn: () => narralumeApi.touchUp({ id: 'transcribe', ...where, shot_id: '' }), onSuccess: () => cache.invalidateQueries({ queryKey: key }), ...failed });
+  const listen = useMutation({ mutationFn: () => narralumeApi.touchUp({ id: 'transcribe', ...where, shot_id: '', choices: { language: spoken } }), onSuccess: () => (setAgain(false), setGone([]), setClips([]), cache.invalidateQueries({ queryKey: key })), ...failed });
   const pick = useMutation({
     mutationFn: () => narralumeApi.highlights({ asset_id: asset.id, count: count || data!.ask.count[0], seconds: seconds || data!.ask.seconds[1], want }),
     onSuccess: (r) => setClips(r.clips.map((c) => ({ ...c, on: true }))),
@@ -37,7 +43,7 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
   });
   const cut = useMutation({
     mutationFn: async () => {
-      if (tool.words === 'drop') return void (await narralumeApi.touchUp({ id: tool.id, ...where, cuts: gone.map((i) => [lines[i].start, lines[i].end] as [number, number]) }));
+      if (tool.words === 'drop') return void (await narralumeApi.touchUp({ id: tool.id, ...where, cuts: out.map((w) => [w.start, w.end] as [number, number]) }));
       for (const c of clips.filter((x) => x.on)) await narralumeApi.touchUp({ id: tool.id, ...where, shot_id: '', cuts: outside(c.start, c.end, end), title: c.title });
     },
     onSuccess: () => {
@@ -46,8 +52,9 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
     },
     ...failed,
   });
-  const removed = gone.reduce((n, i) => n + lines[i].end - lines[i].start, 0);
-  const toggle = (i: number) => setGone((now) => (now.includes(i) ? now.filter((x) => x !== i) : [...now, i]));
+  const removed = out.reduce((n, w) => n + w.end - w.start, 0);
+  /** 全都剪掉了就留回来，不然全剪掉。 */
+  const toggle = (ids: string[]) => setGone((now) => (ids.every((x) => now.includes(x)) ? now.filter((x) => !ids.includes(x)) : [...new Set([...now, ...ids])]));
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
@@ -57,7 +64,14 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
       </button>
       <div>
         <h3 className="text-[18px] font-semibold">{tool.name}</h3>
-        <p className="mt-1 text-[13.5px] text-[var(--muted)]">{tool.what}</p>
+        <p className="mt-1 text-[13.5px] text-[var(--muted)]">
+          {tool.what}
+          {lines.length > 0 && !again && (
+            <button type="button" onClick={() => setAgain(true)} className="ml-3 text-[var(--accent)] underline underline-offset-2">
+              听错了，重听一遍
+            </button>
+          )}
+        </p>
       </div>
       {!data ? (
         <Spin />
@@ -66,13 +80,18 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
           <Ring value={data.job.progress ? Math.round(data.job.progress * 100) : null} label="听台词" />
           {data.job.state === 'WAITING_DEVICE' ? '等能识别声音的电脑上线' : '正在听台词，听完就能剪'}
         </p>
-      ) : !lines.length ? (
+      ) : !lines.length || again ? (
         <div className="space-y-3">
-          <p className="text-[13.5px] text-[var(--muted)]">{data.job ? '这段里没有听到说话。换一段有台词的试试。' : '先把里面说的话听出来，大约和片子一样长的时间。'}</p>
+          <p className="text-[13.5px] text-[var(--muted)]">{data.job ? '这段里没有听到说话。换一段有台词的，或者换种语言再听。' : '先把里面说的话听出来，大约要和片子一样长的时间。'}</p>
+          <div className="flex items-center gap-3">
+            <Choice label="说的是" value={data.languages[spoken]}>
+              {(close) => data.languages.map((n, i) => <Option key={n} on={i === spoken} onClick={() => (setSpoken(i), close())}>{n}</Option>)}
+            </Choice>
           <button type="button" data-testid="listen" disabled={listen.isPending} onClick={() => listen.mutate()} className={PRIMARY}>
             {listen.isPending ? <Spin /> : <Sparkles className="h-4 w-4" />}
-            {data.job ? '再听一遍' : '听台词'}
+            {data.job || again ? '再听一遍' : '听台词'}
           </button>
+          </div>
         </div>
       ) : tool.words === 'translate' ? (
         <WordsDub tool={tool} lines={lines} where={where} onStarted={onStarted} onSeek={onSeek} />
@@ -85,21 +104,28 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
                   <Play className="h-3 w-3" />
                   {formatSeconds(s.start)}
                 </button>
-                <button type="button" aria-pressed={gone.includes(i)} title={gone.includes(i) ? '留下这句' : '剪掉这句'} onClick={() => toggle(i)} className={`flex-1 text-left text-[14px] leading-relaxed ${gone.includes(i) ? 'text-[var(--muted-dim)] line-through' : ''}`}>
-                  {s.text}
+                <p className="flex-1 text-[14.5px] leading-relaxed">
+                  {parts[i].map((w) => (
+                    <button key={w.id} type="button" aria-pressed={gone.includes(w.id)} onClick={() => toggle([w.id])} className="rounded-[3px] hover:bg-[var(--accent-soft)] aria-pressed:text-[var(--muted-dim)] aria-pressed:line-through">
+                      {/^[\x20-\x7e]+$/.test(w.text) ? `${w.text}\u00a0` : w.text}
+                    </button>
+                  ))}
+                </p>
+                <button type="button" aria-label={`整句剪掉或留下：${s.text}`} title="整句剪掉或留下" onClick={() => toggle(parts[i].map((w) => w.id))} className="mt-0.5 rounded-full p-1 text-[var(--muted)] opacity-0 hover:text-[var(--text)] focus-visible:opacity-100 group-hover:opacity-100">
+                  <Scissors className="h-3.5 w-3.5" />
                 </button>
               </li>
             ))}
           </ul>
           <div className="flex items-center gap-3">
-            <p className="mr-auto text-[13px] text-[var(--muted)]">{gone.length ? `剪掉 ${gone.length} 句，短 ${removed.toFixed(1)} 秒` : '点一句话就是剪掉它，再点一下留回来。'}</p>
+            <p className="mr-auto text-[13px] text-[var(--muted)]">{gone.length ? `会短 ${removed.toFixed(1)} 秒` : '点哪个字就剪掉哪个，再点一下留回来；整句用右边的剪刀。'}</p>
             {gone.length > 0 && (
               <button type="button" onClick={() => setGone([])} className={PILL}>
                 <RotateCcw className="h-3.5 w-3.5" />
                 全留回来
               </button>
             )}
-            <button type="button" data-testid="cut-words" disabled={!gone.length || gone.length === lines.length || cut.isPending} onClick={() => cut.mutate()} className={PRIMARY}>
+            <button type="button" data-testid="cut-words" disabled={!gone.length || gone.length === every.length || cut.isPending} onClick={() => cut.mutate()} className={PRIMARY}>
               {cut.isPending ? <Spin /> : <Scissors className="h-4 w-4" />}
               剪出来
             </button>

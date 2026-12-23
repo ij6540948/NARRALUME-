@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Check, Download as DownloadIcon, FilePlus2, FolderInput, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Search, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
+import { Check, Download as DownloadIcon, FilePlus2, FolderInput, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -64,7 +64,7 @@ const Sound: React.FC<{ asset: AssetRecord }> = ({ asset }) => {
 
 /** 我的素材：自己传的、生成出来的都在一面墙上，拖进来就上传，选几个就能放进片子或另开一部。 */
 export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) => void }> = ({ find = '', onStudy }) => {
-  const { projects, setToast, setTouching, createProjectFromPrompt } = useStudioStore();
+  const { projects, setToast, setTouching, setPublishing, createProjectFromPrompt } = useStudioStore();
   const cache = useQueryClient();
   const navigate = useNavigate();
   const [bin, setBin] = useState(false);
@@ -192,6 +192,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           { label: '处理', icon: SlidersHorizontal, run: () => touch([a]) },
           { label: '到画布上改', icon: WandSparkles, off: isKind(a, 'audio/'), run: () => void retouch([a]) },
           ...(isKind(a, 'video/') ? [{ label: '逐镜拆解', icon: ScanSearch, run: () => void study(a) }] : []),
+          ...(isKind(a, 'video/') ? [{ label: '发布到平台', icon: Send, run: () => setPublishing({ title: a.original_name.replace(/\.\w+$/, ''), assetId: a.id, projectId: projects.find((p) => p.id === a.project_id)?.id }) }] : []),
           { label: a.starred ? '取消收藏' : '收藏', icon: Star, run: () => void arrange([a.id], { starred: !a.starred }) },
           { label: '改名', icon: Pencil, run: () => setNaming(a.id) },
           { label: '存到电脑', icon: DownloadIcon, run: () => Object.assign(document.createElement('a'), { href: content(a), download: a.original_name }).click() },

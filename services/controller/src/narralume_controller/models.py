@@ -328,6 +328,16 @@ class CognitionTaskModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class PublishAccountModel(Base):
+    """发布用的平台账号。登录状态留在登录的那台电脑上，这里只记名字。"""
+    __tablename__ = "publish_accounts"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    platform: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    worker_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 class TrendImportModel(Base):
     __tablename__ = "trend_imports"
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)

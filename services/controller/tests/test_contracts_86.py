@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -650,13 +650,13 @@ def test_cut_and_dub_by_words(client, tmp_path, monkeypatch):
     heard = client.post(url, json={"id": "transcribe", "asset_ids": [asset]}).json()["items"][0]
     assert client.get(f"{url}/words?asset_id={asset}").json()["job"]["id"] == heard["id"]
     said = tmp_path / "long.json"
-    said.write_text(json.dumps({"segments": [{"start": 0.0, "end": 2.004, "text": " 上船喽"}, {"start": 2.5, "end": 4.0, "text": "雾要变天"}]}), encoding="utf-8")
+    said.write_text(json.dumps({"segments": [{"start": 0.0, "end": 2.004, "text": " 上船喽", "words": [{"word": "上", "start": 0.0, "end": 0.5}, {"word": "3"}]}, {"start": 2.5, "end": 4.0, "text": "雾要变天"}]}), encoding="utf-8")
     with SessionLocal() as db:
         job = db.get(JobModel, heard["id"])
         job.state, job.outputs = "succeeded", [_upload(client, said)["id"]]
         db.commit()
     lines = client.get(f"{url}/words?asset_id={asset}").json()["lines"]
-    assert lines == [{"start": 0.0, "end": 2.0, "text": "上船喽"}, {"start": 2.5, "end": 4.0, "text": "雾要变天"}]
+    assert lines == [{"start": 0.0, "end": 2.0, "text": "上船喽", "words": [{"text": "上", "start": 0.0, "end": 0.5}]}, {"start": 2.5, "end": 4.0, "text": "雾要变天", "words": []}]
 
     asked = []
     answers = [{"clips": [{"first": 2, "last": 2, "title": "变天", "why": "悬念"}, {"first": 2, "last": 9, "title": "编的", "why": "x"}]}, {"lines": [{"n": 1, "text": "All aboard"}, {"n": 2, "text": "The fog is turning"}]}]
@@ -672,6 +672,58 @@ def test_cut_and_dub_by_words(client, tmp_path, monkeypatch):
     dub = client.post(url, json={"id": "dub", "asset_ids": [asset], "choices": {"who": 1}, "lines": [{**x, "to": t} for x, t in zip(lines, to)]}).json()["items"][0]["params"]
     assert (dub["from"], dub["to"], dub["voice"], dub["subtitles"]) == ("zh-cn", "en", "en-US-JennyNeural", 1)
     assert "00:00:02,500 --> 00:00:04,000\nThe fog is turning" in dub["srt_to"] and "上船喽" in dub["srt_from"]
+
+
+def test_publish_only_when_asked_and_only_once(client, tmp_path):
+    """发布：扫码登录才能发；标题超长、不能定时的、发过的都拦下；只做一遍不自动重试；登录过期会说。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel
+
+    url = "/api/v1/publish"
+    raw = tmp_path / "film.mp4"
+    subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x180:rate=24", str(raw)], check=True)
+    film = _upload(client, raw)["id"]
+    headers = _pair(client, "publisher")
+    client.post("/api/v1/workers/register", json={"worker_id": "publisher", "hardware": {"pool": "cpu", "gpu_uuid": "CPU-PUB", "gpu_name": "cpu", "vram_bytes": 0}}, headers=headers)
+    client.post("/api/v3/cluster/qualifications", json={"device_uuid": "CPU-PUB", "pool": "cpu", "task_type": "publish.video", "model_lock": "default", "evidence_hash": "d" * 64}, headers=headers)
+
+    def end(job_id: str, state: str, why: str = "", **event) -> None:
+        with SessionLocal() as db:
+            job = db.get(JobModel, job_id)
+            job.state, job.wait_reason, job.events = state, why, [*(job.events or []), {"state": state, **event}]
+            db.commit()
+
+    def last(mode: str) -> JobModel:
+        with SessionLocal() as db:
+            return next(j for j in db.query(JobModel).order_by(JobModel.created_at.desc()) if j.kind == "publish.video" and j.params["mode"] == mode)
+
+    accounts = {p: client.post(f"{url}/accounts", json={"platform": p, "name": "叙光"}).json() for p in ("douyin", "weibo")}
+    assert accounts["douyin"]["state"] == "waiting" and client.post(f"{url}/accounts", json={"platform": "nope", "name": "x"}).status_code == 422
+    post = {"asset_id": film, "posts": [{"account_id": accounts["douyin"]["id"], "title": "渡口", "tags": ["#悬疑", "短剧"]}]}
+    assert client.post(url, json=post).json()["detail"]["code"] == "not_logged_in"
+    login = last("login")
+    assert login.params["platform"] == "weibo" and login.budget == {"retries": 1}
+    end(login.id, "running", picture="data:image/png;base64,AA==")
+    assert next(a for a in client.get(url).json()["accounts"] if a["platform"] == "weibo")["code"] == "data:image/png;base64,AA=="
+    with SessionLocal() as db:
+        for j in db.query(JobModel).filter(JobModel.kind == "publish.video"):
+            j.state = "succeeded"
+        db.commit()
+    assert {a["state"] for a in client.get(url).json()["accounts"]} == {"ready"}
+
+    assert client.post(url, json={**post, "posts": [{**post["posts"][0], "title": "字" * 31}]}).json()["detail"]["code"] == "title_too_long"
+    later = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+    assert client.post(url, json={**post, "schedule": later, "posts": [{"account_id": accounts["weibo"]["id"], "title": "渡口"}]}).json()["detail"]["code"] == "no_schedule"
+    assert client.post(url, json={**post, "schedule": datetime.now().strftime("%Y-%m-%dT%H:%M")}).json()["detail"]["code"] == "bad_time"
+    cover = client.post(f"{url}/cover", json={"asset_id": film, "at": 1}).json()["asset_id"]
+    sent = client.post(url, json={**post, "schedule": later, "cover_id": cover}).json()["items"][0]
+    assert (sent["params"]["tags"], sent["params"]["schedule"], sent["input_assets"]) == ("悬疑,短剧", later.replace("T", " "), [film, cover])
+    assert client.post(url, json=post).json()["detail"]["code"] == "already_sent"
+    end(sent["id"], "failed", "Douyin cookie is missing or expired")
+    assert next(a for a in client.get(url).json()["accounts"] if a["platform"] == "douyin")["state"] == "expired"
+    client.delete(f"{url}/accounts/{accounts['douyin']['id']}")
+    assert last("forget").params["account"] == accounts["douyin"]["id"] and len(client.get(url).json()["accounts"]) == 1
 
 
 def test_cast_studio(client: TestClient, tmp_path, monkeypatch):

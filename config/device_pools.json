@@ -132,7 +132,8 @@
           "video.depth",
           "video.pose",
           "workflow.check",
-          "engine.install"
+          "engine.install",
+          "publish.video"
         ],
         "deny_tasks": [
           "video.generate",
@@ -167,7 +168,8 @@
           "ocr.extract",
           "audio.mix",
           "render.final",
-          "quality.technical"
+          "quality.technical",
+          "publish.video"
         ],
         "deny_tasks": [
           "video.generate",
@@ -219,6 +221,10 @@
     ],
     "engine.install": [
       "video",
+      "aux_cuda"
+    ],
+    "publish.video": [
+      "cpu",
       "aux_cuda"
     ]
   },

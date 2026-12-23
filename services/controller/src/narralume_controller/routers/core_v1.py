@@ -1139,6 +1139,7 @@ class WorkerJobEventReq(BaseModel):
     state: str
     progress: float | None = None
     log_delta: str = ""
+    picture: str | None = Field(default=None, max_length=400_000)  # 要给用户看的图，比如登录二维码
 
 
 @router.post("/workers/{worker_id}/jobs/{job_id}/events", dependencies=[Depends(paired_worker)])
@@ -1150,8 +1151,8 @@ def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: S
     if req.progress is not None:
         job.progress = max(0.0, min(1.0, float(req.progress)))
     last = (job.events or [{}])[-1]
-    if (last.get("state"), last.get("log_delta")) != (req.state, req.log_delta):  # 只有百分比在变就不另记一条
-        job.events = [*(job.events or []), {**req.model_dump(), "ts": datetime.now(timezone.utc).isoformat()}]
+    if req.picture or (last.get("state"), last.get("log_delta")) != (req.state, req.log_delta):  # 只有百分比在变就不另记一条
+        job.events = [*(job.events or []), {**req.model_dump(exclude_none=True), "ts": datetime.now(timezone.utc).isoformat()}]
     if req.state in {"failed", "retry_wait", "cancelled", "succeeded"}:
         w = db.get(WorkerModel, worker_id)
         if w and w.active_attempt == req.attempt_id:

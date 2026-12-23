@@ -1324,5 +1324,36 @@
         }
       }
     }
+  },
+  "publish_copy": {
+    "title": "发布文案",
+    "methods": [],
+    "prompt": "用户的片子要发到短视频平台，写发布用的文案。title 不超过 {limit} 个字，第一眼就让人想点开，不剧透结局，不用感叹号堆砌，不夸大、不编造片子里没有的内容；desc 是正文，两三句，像真人账号说话，结尾留一个能引人评论的话头；tags 是 3 到 6 个话题，不带井号，既有大话题也有贴着内容的小话题。\n\n片子的情况：\n{context}\n\n用户的要求：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "title",
+        "desc",
+        "tags"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "desc": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
   }
 }

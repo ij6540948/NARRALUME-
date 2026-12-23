@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import fnmatch
 import hashlib
 import json
@@ -211,12 +212,12 @@ class NarralumeWorkerAgent:
         kind, params = job["kind"], job.get("params") or {}
         seq = 0
 
-        def emit(state: str, progress: float | None, detail: str) -> None:
+        def emit(state: str, progress: float | None, detail: str, picture: Path | None = None) -> None:
             nonlocal seq
             seq += 1
             self._post(
                 f"/api/v1/workers/{self.worker_id}/jobs/{job_id}/events",
-                {"attempt_id": lease["attempt_id"], "fence": lease["fence"], "seq": seq, "state": state, "progress": progress, "log_delta": detail},
+                {"attempt_id": lease["attempt_id"], "fence": lease["fence"], "seq": seq, "state": state, "progress": progress, "log_delta": detail, "picture": f"data:image/png;base64,{base64.b64encode(picture.read_bytes()).decode()}" if picture else None},
             )
 
         doing, shown = "", -1
@@ -273,7 +274,7 @@ class NarralumeWorkerAgent:
                         finally:
                             comfy.release_memory(url)
                 else:
-                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, params, inputs, work_dir, self.path, lambda p, line: emit("running", p, line), stop)
+                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, params, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
                 saved = [self._upload(job["project_id"], p) for p in outputs]
                 done = self._post(
                     f"/api/v1/workers/{self.worker_id}/jobs/{job_id}/commit",

@@ -231,6 +231,32 @@ test('处理素材：挑一种、只填它要的、排上队，结果就在旁�
   await page.screenshot({ path: path.join(SHOTS_DIR, '22-处理素材-排队.png') });
 });
 
+test('发布到平台：没账号先扫码，没选好发不出去，发之前再确认一次', async ({ page, request }) => {
+  const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
+  const id = 'publisher';
+  const { worker_token } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code, worker_public_id: id, nonce: '1' } })).json();
+  const headers = { Authorization: `Bearer ${worker_token}` };
+  await request.post('/api/v1/workers/register', { headers, data: { worker_id: id, hardware: { pool: 'cpu', gpu_name: 'cpu', gpu_uuid: id, vram_bytes: 0 } } });
+  await request.post('/api/v3/cluster/qualifications', { headers, data: { device_uuid: id, pool: 'cpu', task_type: 'publish.video', model_lock: 'default', evidence_hash: 'd'.repeat(64) } });
+  await page.goto('/media?at=library');
+  await page.getByTestId('assets-upload').setInputFiles(clip('要发布的.mp4', '260'));
+  await page.getByRole('img', { name: '要发布的.mp4' }).or(page.getByText('要发布的.mp4')).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '发布到平台' }).click();
+  const box = page.getByTestId('publish-modal');
+  await expect(box.getByTestId('publish-go')).toBeDisabled();
+  await box.getByLabel('标题').fill('雾里的渡口');
+  await box.getByTestId('take-cover').click();
+  await expect(box.getByRole('img', { name: '封面' })).toBeVisible();
+  await box.getByRole('button', { name: /加账号/ }).click();
+  await page.getByRole('button', { name: '抖音' }).click();
+  await box.getByLabel('账号叫什么').fill('叙光短剧');
+  await box.getByRole('button', { name: '去扫码' }).click();
+  await expect(box.getByTestId('account-douyin')).toContainText('正在取二维码');
+  await expect(box.getByTestId('publish-go')).toBeDisabled();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '25-发布到平台.png') });
+});
+
 test('两个本地视频引擎：设置里看各管什么、能装；环节里能指定用哪个', async ({ page, request }) => {
   const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
   const id = 'gpu-two-engines';

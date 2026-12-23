@@ -71,7 +71,7 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
 
 @router.get("/make")
 def made(limit: int = 60, db: Session = Depends(get_db)):
-    jobs = db.scalars(select(JobModel).where(JobModel.project_id == DESK, JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(max(1, min(limit, 200))))
+    jobs = db.scalars(select(JobModel).where(JobModel.project_id == DESK, JobModel.params["made"].as_string().is_not(None), JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(max(1, min(limit, 200))))
     return {"items": [_serialize_job(j) for j in jobs]}
 
 
