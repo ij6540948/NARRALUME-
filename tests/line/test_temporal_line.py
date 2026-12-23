@@ -59,6 +59,8 @@ class Line:
         _wait(lambda: httpx.get(f"{HOST}/api/v1/health").json()["orchestrator"]["connected"], 40, "主控连上 Temporal")
 
     def worker(self) -> None:
+        if "worker" in self.procs:
+            return
         svc = ROOT / "services/worker"
         self.start("worker", str(svc / ".venv" / BIN / "python"), "-m", "narralume_worker.worker_entry", "--controller-url", HOST, cwd=svc)
 
@@ -261,6 +263,7 @@ def test_storyboard_to_film(line, video):
 
 def test_bad_take_is_reshot_by_itself(line):
     """自动成片：第一版是黑屏，检查出来后自己重拍，换上好的那版再合成；查成片，记录都留着。"""
+    line.worker()
     svc = ROOT / "services/worker"
     line.start("gpu", str(svc / ".venv" / BIN / "python"), str(ROOT / "tests/line/stand_in_gpu.py"), HOST, cwd=svc)
     pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "重拍", "prompt": "x", "settings": {"confirm_storyboard_before_generate": False}}).json()["id"]
@@ -274,6 +277,31 @@ def test_bad_take_is_reshot_by_itself(line):
     assert (new["selected"], new["passed"], old["selected"], old["passed"]) == (True, True, False, False)
     film = _wait(lambda: httpx.get(f"{HOST}/api/v1/projects/{pid}").json()["settings"]["film"].get("check"), 30, "成片检查")
     assert film and all(c["ok"] for c in film)
+
+
+def test_silent_film_gets_voice_sound_and_lips(line):
+    """自动成片：出来的镜头没声音，就自己给人物定声音、念对白、配音效、对口型，摆上时间线再合成。"""
+    line.worker()
+    svc = ROOT / "services/worker"
+    python = str(svc / ".venv" / BIN / "python")
+    line.start("gpu", python, str(ROOT / "tests/line/stand_in_gpu.py"), HOST, cwd=svc)
+    line.start("aux", python, str(ROOT / "tests/line/stand_in_gpu.py"), HOST, "aux_cuda", cwd=svc)
+    pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "开口", "prompt": "x", "settings": {"confirm_storyboard_before_generate": False}}).json()["id"]
+    url = f"{HOST}/api/v1/projects/{pid}"
+    httpx.post(f"{url}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾里的船", "duration_frames": 72}}).raise_for_status()
+    shot = httpx.get(f"{url}/shots").json()["items"][0]["id"]
+    httpx.put(f"{url}/sound/lines", json={"shot_id": shot, "index": 0, "text": "上船喽", "who": "老周", "at": 1, "seconds": 1.5}).raise_for_status()
+    httpx.post(f"{url}/sound/voices", json={"who": "老周", "say": "沙哑"}).raise_for_status()
+    wf = httpx.post(f"{HOST}/api/v1/workflows", json={"schema": {}}).json()["id"]
+    run = httpx.post(f"{HOST}/api/v1/workflows/{wf}/runs", json={"project_id": pid, "inputs": {"render_preset": "h264_standard"}}, timeout=30).json()
+    _wait(lambda: _run(run["id"])["state"] == "SUCCEEDED", 120, f"配好声音再成片，现在是 {_run(run['id'])}")
+    line.stop("gpu")
+    line.stop("aux")
+    desk = httpx.get(f"{url}/sound").json()
+    row = desk["shots"][0]
+    assert desk["people"][0]["asset_id"] and row["lines"][0]["say"] and row["foley"] and row["lips"] and row["own_sound"] == "off", desk
+    tracks = {t["id"]: t["clips"] for t in httpx.get(f"{url}/timeline").json()["tracks"]}
+    assert len(tracks["A1"]) == len(tracks["A3"]) == 1 and tracks["A1"][0]["timeline_start_frame"] == 24
 
 
 def test_job_survives_controller_and_temporal_restart(line, video):

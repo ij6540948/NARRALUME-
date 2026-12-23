@@ -94,6 +94,9 @@ export interface ProjectRecord {
     duration_seconds?: number;
     confirm_storyboard_before_generate?: boolean;
     auto_redo?: number;
+    auto_music?: boolean;
+    /** 不用画面自带的说话声，全部重新配音再对口型。 */
+    auto_dub?: boolean;
     film?: { asset_id: string; seconds?: number; check?: QualityCheck[] };
     [k: string]: unknown;
   };

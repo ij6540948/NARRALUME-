@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Film, ListTodo, Loader2, Maximize, MonitorCheck, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Film, ListTodo, Loader2, Maximize, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
@@ -26,16 +26,18 @@ const EMPTY_STEPS: Array<Pick<WorkflowStep, 'step_id' | 'title'>> = [
   { step_id: 'storyboard', title: '分镜设计' },
   { step_id: 'references', title: '角色与场景图' },
   { step_id: 'video_gen', title: '视频生成' },
+  { step_id: 'sound', title: '配音、音效和配乐' },
   { step_id: 'export', title: '合成导出' },
 ];
-/** 每一步点“看内容”去引导制作的哪一页。 */
-const STEP_PAGE: Record<string, { page: number; label: string }> = {
+/** 页面上五张卡，画角色场景算在“视频生成”里，配音配乐算在“合成导出”里；卡里写着正在做哪件。 */
+const CARDS = [['idea'], ['script'], ['storyboard'], ['references', 'video_gen'], ['sound', 'export']];
+/** 每张卡点进去是引导制作的哪一页。 */
+const CARD_PAGE: Record<string, { page: number; label: string }> = {
   idea: { page: 1, label: '创意' },
   script: { page: 2, label: '剧本' },
   storyboard: { page: 3, label: '分镜' },
-  references: { page: 4, label: '角色与场景' },
-  video_gen: { page: 4, label: '镜头' },
-  export: { page: 5, label: '成片' },
+  video_gen: { page: 4, label: '镜头和角色场景' },
+  export: { page: 5, label: '声音和成片' },
 };
 const Spin: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => <Loader2 className={`animate-spin text-[var(--accent)] motion-reduce:animate-none ${className}`} />;
 
@@ -170,6 +172,12 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
         <Setting icon={ScanSearch} label="检查没过自动重拍">
           <StudioSelect ariaLabel="检查没过自动重拍" value={String(s.auto_redo ?? 1)} onValueChange={(v) => set({ auto_redo: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `最多 ${n} 次` : '不重拍' }))} />
         </Setting>
+        <Setting icon={Music} label="自动配乐">
+          <StudioSwitch ariaLabel="自动配乐" checked={s.auto_music !== false} onCheckedChange={(v) => set({ auto_music: v })} />
+        </Setting>
+        <Setting icon={Mic} label="对白统一重新配">
+          <StudioSwitch ariaLabel="对白统一重新配" checked={Boolean(s.auto_dub)} onCheckedChange={(v) => set({ auto_dub: v })} />
+        </Setting>
       </div>
       <div className="border-t border-[var(--border-subtle)] pt-4">
         <Setting icon={MonitorCheck} label="自动分配显卡">
@@ -213,6 +221,7 @@ export const AutoProducePage: React.FC = () => {
     if (s.step_id === 'video_gen' && shots.length) return Math.min(1, (ready + doing('video.')) / shots.length);
     if (s.step_id === 'references' && sheets.length) return (sheets.filter(([, x]) => x.asset_id).length + doing('image.')) / sheets.length;
     if (s.step_id === 'export') return doing('render.');
+    if (s.step_id === 'sound') return Math.min(0.9, doing('audio.'));
     return 0;
   };
   const percent = run ? Math.round((steps.reduce((n, s) => n + part(s), 0) / steps.length) * 100) : 0;
@@ -233,7 +242,7 @@ export const AutoProducePage: React.FC = () => {
   const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，左边能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : (checked ?? '') + '在左边看成片，想改哪一步都可以点下面的卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
 
   const open = async (stepId: string) => {
-    await updateGuidedStep(project.id, STEP_PAGE[stepId].page);
+    await updateGuidedStep(project.id, CARD_PAGE[stepId].page);
     navigate(`/projects/${project.id}/guided`);
   };
   const start = async () => {
@@ -245,8 +254,7 @@ export const AutoProducePage: React.FC = () => {
     if (id === 'idea') return { text: project.script_data?.logline || project.prompt };
     if (id === 'script') return { text: project.script_data?.outline?.map((o) => o.summary).join(' ') };
     if (id === 'storyboard') return { text: shots.length ? `${shots.length} 个镜头：${shots.map((s) => s.title).join('，')}` : '' };
-    if (id === 'references') return { image: sheets.map(([, x]) => x.asset_id).filter(Boolean).map((a) => `/api/v1/assets/${a}/content`)[0] };
-    if (id === 'video_gen') return { image: [...shots].reverse().find((s) => s.preview_url)?.preview_url };
+    if (id === 'video_gen') return { image: [...shots].reverse().find((s) => s.preview_url)?.preview_url ?? sheets.map(([, x]) => x.asset_id).filter(Boolean).map((a) => `/api/v1/assets/${a}/content`)[0] };
     return { image: film ? `/api/v1/assets/${film}/content` : null };
   };
 
@@ -300,25 +308,29 @@ export const AutoProducePage: React.FC = () => {
 
         <NeedsYou project={project} items={activity?.attention ?? []} />
 
-        <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          {steps.map((s) => {
+        <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 xl:gap-7">
+          {CARDS.map((ids, i) => {
+            const inside = steps.filter((x) => ids.includes(x.step_id));
+            const s = inside.find((x) => x.state !== 'SUCCEEDED') ?? inside.at(-1)!;
+            const main = steps.find((x) => x.step_id === ids.at(-1))!;
             const current = s === now && Boolean(run);
-            const base = cover(s.step_id);
+            const base = cover(main.step_id);
             const image = base.image;
             const text = current && writing ? (writing.lines.at(-1) ?? `正在写${writing.title}`) : base.text;
             return (
-              <li key={s.step_id} className={`surface-card flex flex-col gap-2.5 p-3.5 ${current ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : ''}`}>
+              <li key={main.step_id} className={`surface-card relative flex flex-col gap-2.5 p-3.5 ${current ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : ''}`}>
                 <div className="flex items-center gap-2.5 text-[15px] font-semibold text-[var(--text)]">
                   <StepMark state={s.state} />
-                  <span className="truncate">{s.title}</span>
+                  <span className="truncate">{main.title}</span>
                 </div>
-                {text ? <p className="line-clamp-4 aspect-video overflow-hidden rounded-lg bg-[var(--bg)] p-2.5 text-[12px] leading-relaxed text-[var(--muted)]">{text}</p> : <Frame src={image} alt={s.title} empty="" className="aspect-video w-full rounded-lg object-cover" />}
-                <span className="text-[12.5px] text-[var(--muted)]">{run ? (STATE_NAMES[s.state] ?? s.state) : text || image ? '已经有了' : '还没开始'}</span>
+                {i < CARDS.length - 1 && <ChevronRight aria-hidden="true" className="absolute -right-6 top-1/2 hidden h-5 w-5 text-[var(--muted-dim)] xl:block" />}
+                {text ? <p className="line-clamp-4 aspect-video overflow-hidden rounded-lg bg-[var(--bg)] p-2.5 text-[12px] leading-relaxed text-[var(--muted)]">{text}</p> : <Frame src={image} alt={main.title} empty="" className="aspect-video w-full rounded-lg object-cover" />}
+                <span className="text-[12.5px] text-[var(--muted)]">{run ? `${STATE_NAMES[s.state] ?? s.state}${s !== main ? `：${s.title}` : ''}` : text || image ? '已经有了' : '还没开始'}</span>
                 <Checkpoint projectId={project.id} stepId={s.step_id} />
-                <button type="button" onClick={() => void open(s.step_id)} className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[13px] text-[var(--text)] hover:text-[var(--accent)]">
+                <button type="button" onClick={() => void open(main.step_id)} className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[13px] text-[var(--text)] hover:text-[var(--accent)]">
                   <span className="flex items-center gap-2">
                     <Pencil className="h-3.5 w-3.5" />
-                    {STEP_PAGE[s.step_id].label}
+                    {CARD_PAGE[main.step_id].label}
                   </span>
                   <ChevronRight className="h-4 w-4" />
                 </button>

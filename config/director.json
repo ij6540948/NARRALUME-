@@ -288,6 +288,12 @@
       "repeat": true
     },
     {
+      "step_id": "sound",
+      "title": "配音、音效和配乐",
+      "subtitle": "没声音的镜头配上对白和音效，全片配乐",
+      "repeat": true
+    },
+    {
       "step_id": "export",
       "title": "合成导出",
       "subtitle": "成片"

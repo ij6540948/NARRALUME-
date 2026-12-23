@@ -191,7 +191,7 @@ class Director:
         return {
             "logline": outline.get("adaptation", {}).get("core", ""),
             "outline": [{"scene_id": f"E{e['ep']:02d}", "title": e.get("hook", ""), "summary": e["synopsis"]} for e in outline["episodes"]],
-            "characters": [{"name": c["name"], "role": c["importance"], "appearance": c["persona"]["appearance"], "voice_profile": c["voice"]} for c in read("cast.json")["characters"]],
+            "characters": [{"name": c["name"], "role": c["importance"], "appearance": c["persona"]["appearance"], "voice_profile": {**c["voice"], "say": "，".join(c["voice"][k] for k in ("timbre", "pace", "accent", "emotion") if c["voice"].get(k))}} for c in read("cast.json")["characters"]],
             "sheets": self.sheets(cwd),
             "shots": self.shots(cwd),
         }

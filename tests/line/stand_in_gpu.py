@@ -1,4 +1,5 @@
-"""替身显卡机：登记、领活、交活都走真执行机的代码，只有“出片”换成 FFmpeg 画的测试画面。第一次故意交黑屏。"""
+"""替身显卡机：登记、领活、交活都走真执行机的代码，只有生成换成 FFmpeg 做的测试画面和声音。出片第一次故意交黑屏。
+第二个参数写 aux_cuda，就当那台只做声音的杂活机。"""
 import shutil
 import subprocess
 import sys
@@ -13,10 +14,20 @@ from adapters.gpu_discovery import config_path  # noqa: E402
 from narralume_worker import worker_entry as entry  # noqa: E402
 
 made = 0
+POOL = sys.argv[2] if len(sys.argv) > 2 else "video"
+KINDS = {"video": ["video.generate"], "aux_cuda": ["audio.tts", "audio.sfx", "audio.lip"]}[POOL]
 
 
 def film(tools, config_dir, task, params, inputs, work_dir, path, on_event, stop: threading.Event):
     global made
+    if task in ("audio.tts", "audio.sfx"):
+        out = Path(work_dir) / f"{task}.wav"
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", f"sine=duration={params.get('duration_s', 1)}", str(out)], check=True)
+        return "stand-in", [out]
+    if task == "audio.lip":  # 画面照旧，声音换成送来的对白
+        out = Path(work_dir) / "said.mp4"
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-i", str(inputs[0]), "-i", str(inputs[1]), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", str(out)], check=True)
+        return "stand-in", [out]
     made += 1
     out = Path(work_dir) / "take.mp4"
     picture = "color=black:s=640x360:r=24:d=3" if made == 1 else "testsrc2=s=640x360:r=24:d=3"
@@ -25,11 +36,11 @@ def film(tools, config_dir, task, params, inputs, work_dir, path, on_event, stop
 
 
 tool_runner.run = film
-agent = entry.NarralumeWorkerAgent(sys.argv[1], worker_id="stand-in-gpu")
-profile = next(r["profile"] for r in entry.json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))["rules"] if r["profile"]["pool"] == "video")
-agent.hardware |= {**profile, "gpu_uuid": "STAND-IN", "gpu_name": "NVIDIA GeForce RTX 5080", "vram_bytes": 16 * 2**30}
+agent = entry.NarralumeWorkerAgent(sys.argv[1], worker_id=f"stand-in-{POOL}")
+profile = next(r["profile"] for r in entry.json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))["rules"] if r["profile"]["pool"] == POOL)
+agent.hardware |= {**profile, "gpu_uuid": f"STAND-IN-{POOL}", "gpu_name": "NVIDIA GeForce RTX 5080", "vram_bytes": 16 * 2**30}
 agent.catalog = {**agent.catalog, "capabilities": {}}
 agent.engines, agent.second = {}, None
-agent.tools = {"video.generate": []}
-agent.probe_live_engines = lambda: {"tools": ["video.generate"], "melt": None}
+agent.tools = {k: [] for k in KINDS}
+agent.probe_live_engines = lambda: {"tools": KINDS, "melt": None}
 entry.asyncio.run(agent.serve(agent.register()))

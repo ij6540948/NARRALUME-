@@ -538,11 +538,13 @@ def redo_media(db: Session, run: WorkflowRunModel, step_id: str) -> None:
             if order.index(stage["step"]) >= order.index(step_id):
                 (cwd / stage["output"]).unlink(missing_ok=True)
         return
-    if step_id not in ("references", "video_gen"):
+    if step_id not in ("references", "video_gen", "sound"):
         return
     for job in run_jobs(db, run.id):
-        if job.kind != "render.final":
+        if job.kind != "render.final" and (step_id != "sound" or job.kind.startswith("audio.")):
             job.idempotency_key = f"{run.id}:replaced:{job.id}"
+    if step_id == "sound":
+        return
     if step_id == "references" and (project.script_data or {}).get("sheets"):
         sheets = {n: {**s, "asset_id": None} for n, s in project.script_data["sheets"].items()}
         project.script_data = {**project.script_data, "sheets": sheets}
@@ -620,6 +622,7 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
         sheets = (project.script_data or {}).get("sheets", {})
         platform = load_config("platform.json")
         jobs: list[JobModel | None] = []
+        extras: list[JobModel] = []  # 锦上添花的活，没做成不拦着往下走
 
         def film(shot: ShotModel, key: str) -> JobModel | None:
             spec = shot_job(project, shot)
@@ -636,17 +639,17 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
                 if not sheet.get("asset_id"):
                     params = {"prompt": sheet["prompt"], "aspect_ratio": platform["sheet_aspect_ratio"], "sheet": name}
                     jobs.append(_step_job(db, run, existing, f"sheet:{name}", "image.generate", params))
+            extras = sound.cast_voices(db, project, run_id, existing)
+        elif step_id == "sound":
+            extras = sound.finish(db, project, run_id, existing)
         elif step_id == "video_gen":
             for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
                 if shot.locked or shot.selected_take_id or shot.status in ("needs_media", "needs_design"):
                     continue
                 jobs.append(film(shot, shot.id))
-            if not any(jobs):  # 都出完了：检查、不合格的重拍。这一段没做成不拦着往下走
-                extra = quality.next_round(db, project, run_id, existing, film) or sound.auto_music(db, project, run_id, existing)
-                specs = [{**job_spec(db, j), "optional": True} for j in extra]
-                db.commit()
-                return specs
-        specs = [{**job_spec(db, j), "wait_for_user": True} for j in jobs if j is not None]
+            if not any(jobs):  # 都出完了：检查、不合格的重拍
+                extras = quality.next_round(db, project, run_id, existing, film)
+        specs = [*({**job_spec(db, j), "wait_for_user": True} for j in jobs if j is not None), *({**job_spec(db, j), "optional": True} for j in extras)]
         db.commit()
         return specs
 

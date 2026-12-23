@@ -45,29 +45,29 @@ def _job(db: Session, project_id: str, kind: str, params: dict[str, Any], note: 
     return production.add_job(db, project_id, kind, {**params, "seed": random.randrange(2**31), "sound": note}, asset_ids=files, idempotency_key=key)
 
 
-def audition(db: Session, project: ProjectModel, name: str, say: str) -> JobModel:
+def audition(db: Session, project: ProjectModel, name: str, say: str, key: str | None = None) -> JobModel:
     """照描述给角色造一个声音，念一段试听。"""
     row = person(db, project, name, make=True)
     row.voice_profile = {**(row.voice_profile or {}), "say": say}
-    return _job(db, project.id, "audio.tts", {"text": load_config("sound.json")["voice_line"], "control": say}, {"what": "voice", "who": name}, [])
+    return _job(db, project.id, "audio.tts", {"text": load_config("sound.json")["voice_line"], "control": say}, {"what": "voice", "who": name}, [], key)
 
 
-def speak(db: Session, project: ProjectModel, shot: ShotModel, index: int) -> JobModel:
+def speak(db: Session, project: ProjectModel, shot: ShotModel, index: int, key: str | None = None) -> JobModel:
     """念一句：角色定过声音就用那个声音，语气照剧本写的来。"""
     line = shot.sound_cues[index]
     voice = voice_of(db, project, line.get("who", ""))
     how = "，".join(x for x in ("" if voice.get("asset_id") else voice.get("say", ""), line.get("how", "")) if x)
-    return _job(db, project.id, "audio.tts", {"text": line["text"], **({"control": how} if how else {})}, {"what": "line", "shot_id": shot.id, "index": index, "text": line["text"]}, [voice["asset_id"]] if voice.get("asset_id") else [])
+    return _job(db, project.id, "audio.tts", {"text": line["text"], **({"control": how} if how else {})}, {"what": "line", "shot_id": shot.id, "index": index, "text": line["text"]}, [voice["asset_id"]] if voice.get("asset_id") else [], key)
 
 
-def foley(db: Session, project: ProjectModel, shot: ShotModel, want: str) -> JobModel:
+def foley(db: Session, project: ProjectModel, shot: ShotModel, want: str, key: str | None = None) -> JobModel:
     """看着画面配动作声和环境声。"""
     film = shot.preview_url.split("/")[-2]
     seconds = float(shot.duration_frames / production.project_fps(project))
-    return _job(db, project.id, "audio.sfx", {"prompt": want, "duration_s": seconds}, {"what": "foley", "shot_id": shot.id}, [film])
+    return _job(db, project.id, "audio.sfx", {"prompt": want, "duration_s": seconds}, {"what": "foley", "shot_id": shot.id}, [film], key)
 
 
-def lips(db: Session, project: ProjectModel, shot: ShotModel) -> JobModel:
+def lips(db: Session, project: ProjectModel, shot: ShotModel, key: str | None = None) -> JobModel:
     """照配好的对白改口型：先把这个镜头的几句按各自的时刻混成一条和画面一样长的声音，再交给 MuseTalk。"""
     film = db.get(AssetModel, shot.preview_url.split("/")[-2])
     lines, long = [x for x in shot.sound_cues if x.get("say")], film.media_info["duration_s"]
@@ -81,7 +81,7 @@ def lips(db: Session, project: ProjectModel, shot: ShotModel) -> JobModel:
         said = AssetModel(project_id=project.id, sha256=digest, size=size, mime="audio/wav", media_info=probe_media(out), source={"origin": "sound"}, original_name=f"镜头 {shot.order_index} 对白.wav")
     db.add(said)
     db.flush()
-    job = _job(db, project.id, "audio.lip", {}, {"what": "lips", "shot_id": shot.id}, [film.id, said.id])
+    job = _job(db, project.id, "audio.lip", {}, {"what": "lips", "shot_id": shot.id}, [film.id, said.id], key)
     db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params={"source": "lips"}, model_lock_ids=job.model_ids))
     return job
 
@@ -101,6 +101,32 @@ def music_brief(project: ProjectModel, shots: list[ShotModel], want: str) -> str
     d = production.director(project.id)
     context = {"片名": project.title, "故事": (project.script_data or {}).get("logline") or project.prompt, "镜头": [{"秒": round(float(s.duration_frames / production.project_fps(project))), "画面": (s.camera or {}).get("summary") or s.title} for s in shots]}
     return d.consult("music_brief", d.question("music_brief", context, want), production.director_dir(project))["tags"]
+
+
+def cast_voices(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel]) -> list[JobModel]:
+    """自动成片出片之前：每个要开口的人先定好一个声音，全片都用它。"""
+    speakers = dict.fromkeys(x["who"] for s in shots_of(db, project.id) for x in s.sound_cues or [] if x.get("who"))
+    todo = [(n, v) for n in speakers if not (v := voice_of(db, project, n)).get("asset_id") and v.get("say") and f"{run_id}:voice:{n}" not in existing]
+    return [audition(db, project, n, v["say"], f"{run_id}:voice:{n}") for n, v in todo] if todo and production.can_do(db, "audio.tts") else []
+
+
+def finish(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel]) -> list[JobModel]:
+    """自动成片出完片：画面自己带声音的不动；没声音的，或者用户要求全部重新配音的，配对白、对口型、配音效；最后配乐。"""
+    able = {k: production.can_do(db, k) for k in ("audio.tts", "audio.sfx", "audio.lip")}
+    first, then = [], []
+    for shot in shots_of(db, project.id):
+        film = db.get(AssetModel, shot.preview_url.split("/")[-2]) if shot.preview_url else None
+        if film is None or shot.locked or not film.mime.startswith("video/"):
+            continue
+        quiet, redo, lines = not (film.media_info or {}).get("audio"), project.settings.get("auto_dub"), shot.sound_cues or []
+        key = f"{run_id}:{{}}:{shot.id}".format
+        if able["audio.tts"] and (quiet or redo):
+            first += [speak(db, project, shot, i, key(f"say{i}")) for i, x in enumerate(lines) if not x.get("say") and key(f"say{i}") not in existing]
+        if able["audio.sfx"] and quiet and not (shot.camera or {}).get("foley") and key("foley") not in existing:
+            first.append(foley(db, project, shot, "", key("foley")))
+        if able["audio.lip"] and any(x.get("say") for x in lines) and any(key(f"say{i}") in existing for i in range(len(lines))) and key("lips") not in existing:
+            then.append((shot, key("lips")))
+    return first or [lips(db, project, s, k) for s, k in then] or auto_music(db, project, run_id, existing)
 
 
 def auto_music(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel]) -> list[JobModel]:
