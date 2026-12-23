@@ -86,9 +86,20 @@ jobs:
           $ctrlExe = (Resolve-Path "services/controller/dist/NarralumeController/NarralumeController.exe").Path
           $workerExe = (Resolve-Path "services/worker/dist/NarralumeWorker/NarralumeWorker.exe").Path
           Write-Host "=== 1. Frozen Controller Self-Check (spec/vendor/static/OTIO/schema/jobs) ==="
-          $env:NARRALUME_DATA_DIR = Join-Path $env:TEMP "narralume_smoke_data"
-          & $ctrlExe --smoke-check
-          if ($LASTEXITCODE -ne 0) { throw "NarralumeController.exe --smoke-check FAILED!" }
+          $smokeRoot = Join-Path $env:TEMP "narralume_smoke"
+          $env:NARRALUME_DATA_DIR = Join-Path $smokeRoot "data"
+          $env:NARRALUME_SMOKE_REPORT = Join-Path $smokeRoot "smoke_report.json"
+          $p1 = Start-Process -FilePath $ctrlExe -ArgumentList "--smoke-check" -Wait -PassThru
+          if (Test-Path $env:NARRALUME_SMOKE_REPORT) {
+            Write-Host "=== SMOKE REPORT JSON ==="
+            Get-Content $env:NARRALUME_SMOKE_REPORT -Raw | Write-Host
+          }
+          $logFile = Join-Path $smokeRoot "logs\controller.log"
+          if (Test-Path $logFile) {
+            Write-Host "=== CONTROLLER LOG TAIL ==="
+            Get-Content $logFile -Tail 60 | Write-Host
+          }
+          if ($p1.ExitCode -ne 0) { throw "NarralumeController.exe --smoke-check FAILED (exit=$($p1.ExitCode))!" }
 
           Write-Host "=== 2. Frozen Worker Hardware & Engine Probe ==="
           & $workerExe --probe-only

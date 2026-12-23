@@ -65,75 +65,95 @@ def _wait_and_open_browser(port: int) -> None:
 
 def run_smoke_check() -> int:
     """Verify every bundled runtime asset and core API inside the packaged executable."""
-    from fastapi.testclient import TestClient
-
-    from narralume_controller.main import create_app
-
-    static_dir = find_static_dir()
-    if static_dir:
-        os.environ["NARRALUME_STATIC_DIR"] = str(static_dir)
-
-    app = create_app()
+    logger = logging.getLogger("narralume.smoke")
+    report_path = Path(os.getenv("NARRALUME_SMOKE_REPORT") or (settings.resolved_data_dir().parent / "logs" / "smoke_report.json"))
+    report_path.parent.mkdir(parents=True, exist_ok=True)
     failures: list[str] = []
     report: dict[str, object] = {
         "frozen": bool(getattr(sys, "frozen", False)),
-        "static_dir": str(static_dir) if static_dir else None,
-        "deploy_dir": str(find_deploy_dir()) if find_deploy_dir() else None,
-        "route_guard": str(find_spec_file("验收基线", "review", "route_guard.py")),
-        "route_policy": str(find_spec_file("验收基线", "spec", "route_policy.json")),
-        "domain_schema": str(find_spec_file("验收基线", "specialist", "domain.schema.json")),
-        "vendor_screenwriting": bool(find_vendor_dir("screenwriting-skills")),
-        "vendor_rea_video": bool(find_vendor_dir("rea-video")),
-        "vendor_hypit": bool(find_vendor_dir("hypit")),
+        "ok": False,
+        "failures": failures,
     }
+    try:
+        from fastapi.testclient import TestClient
 
-    with TestClient(app) as client:
-        h = client.get("/api/v1/health")
-        if h.status_code != 200:
-            failures.append(f"/api/v1/health status={h.status_code}")
-        else:
-            hb = h.json()
-            report["health"] = hb
-            if not hb.get("bundled_resources", {}).get("route_guard_ok"):
-                failures.append("route_guard.py missing in bundle")
-            if not hb.get("bundled_resources", {}).get("route_policy_ok"):
-                failures.append("route_policy.json missing in bundle")
-            if not hb.get("bundled_resources", {}).get("domain_schema_ok"):
-                failures.append("domain.schema.json missing in bundle")
-            if hb.get("screenwriting_skills_count", 0) <= 0:
-                failures.append("vendor/screenwriting-skills missing in bundle")
+        from narralume_controller.main import create_app
 
-        idx = client.get("/")
-        if getattr(sys, "frozen", False) or static_dir is not None:
-            if idx.status_code != 200 or "<!doctype html>" not in idx.text.lower():
-                failures.append(f"Bundled frontend SPA index.html failed (status={idx.status_code})")
+        static_dir = find_static_dir()
+        if static_dir:
+            os.environ["NARRALUME_STATIC_DIR"] = str(static_dir)
 
-        pools = client.get("/api/v3/cluster/pools")
-        if pools.status_code != 200 or len(pools.json().get("pools", [])) < 3:
-            failures.append(f"/api/v3/cluster/pools empty or failed: {pools.text[:200]}")
+        report.update(
+            {
+                "static_dir": str(static_dir) if static_dir else None,
+                "deploy_dir": str(find_deploy_dir()) if find_deploy_dir() else None,
+                "route_guard": str(find_spec_file("验收基线", "review", "route_guard.py")),
+                "route_policy": str(find_spec_file("验收基线", "spec", "route_policy.json")),
+                "domain_schema": str(find_spec_file("验收基线", "specialist", "domain.schema.json")),
+                "vendor_screenwriting": bool(find_vendor_dir("screenwriting-skills")),
+                "vendor_rea_video": bool(find_vendor_dir("rea-video")),
+                "vendor_hypit": bool(find_vendor_dir("hypit")),
+            }
+        )
 
-        proj = client.post("/api/v1/projects", json={"title": "打包实装验包测试", "prompt": "海边灯塔"}).json()
-        pid = proj["id"]
+        app = create_app()
+        with TestClient(app) as client:
+            h = client.get("/api/v1/health")
+            if h.status_code != 200:
+                failures.append(f"/api/v1/health status={h.status_code}")
+            else:
+                hb = h.json()
+                report["health"] = hb
+                if not hb.get("bundled_resources", {}).get("route_guard_ok"):
+                    failures.append("route_guard.py missing in bundle")
+                if not hb.get("bundled_resources", {}).get("route_policy_ok"):
+                    failures.append("route_policy.json missing in bundle")
+                if not hb.get("bundled_resources", {}).get("domain_schema_ok"):
+                    failures.append("domain.schema.json missing in bundle")
+                if hb.get("screenwriting_skills_count", 0) <= 0:
+                    failures.append("vendor/screenwriting-skills missing in bundle")
 
-        job = client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": "test"}})
-        if job.status_code != 200:
-            failures.append(f"POST /api/v1/jobs failed: {job.status_code} {job.text[:200]}")
+            idx = client.get("/")
+            if getattr(sys, "frozen", False) or static_dir is not None:
+                if idx.status_code != 200 or "<!doctype html>" not in idx.text.lower():
+                    failures.append(f"Bundled frontend SPA index.html failed (status={idx.status_code})")
 
-        otio = client.post(f"/api/v1/projects/{pid}/exports", json={"format": "otio"})
-        if otio.status_code != 200 or "OTIO_SCHEMA" not in otio.json().get("download_content", ""):
-            failures.append(f"OTIO export failed in frozen bundle: {otio.status_code} {otio.text[:200]}")
+            pools = client.get("/api/v3/cluster/pools")
+            if pools.status_code != 200 or len(pools.json().get("pools", [])) < 3:
+                failures.append(f"/api/v3/cluster/pools empty or failed: {pools.text[:200]}")
 
-        ref = client.post("/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"title": "smoke"}})
-        if ref.status_code != 200:
-            failures.append(f"POST /api/v3/references failed: {ref.status_code}")
-        else:
-            anl = client.post(f"/api/v3/references/{ref.json()['reference_id']}/analyze", json={})
-            if anl.status_code != 200:
-                failures.append(f"Reference analyze schema validation failed: {anl.status_code} {anl.text[:200]}")
+            proj = client.post("/api/v1/projects", json={"title": "打包实装验包测试", "prompt": "海边灯塔"}).json()
+            pid = proj["id"]
+
+            job = client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": "test"}})
+            if job.status_code != 200:
+                failures.append(f"POST /api/v1/jobs failed: {job.status_code} {job.text[:200]}")
+
+            otio = client.post(f"/api/v1/projects/{pid}/exports", json={"format": "otio"})
+            if otio.status_code != 200 or "OTIO_SCHEMA" not in otio.json().get("download_content", ""):
+                failures.append(f"OTIO export failed in frozen bundle: {otio.status_code} {otio.text[:200]}")
+
+            ref = client.post("/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"title": "smoke"}})
+            if ref.status_code != 200:
+                failures.append(f"POST /api/v3/references failed: {ref.status_code}")
+            else:
+                anl = client.post(f"/api/v3/references/{ref.json()['reference_id']}/analyze", json={})
+                if anl.status_code != 200:
+                    failures.append(f"Reference analyze schema validation failed: {anl.status_code} {anl.text[:200]}")
+    except Exception as exc:
+        logger.exception("Smoke check raised unhandled exception")
+        failures.append(f"Unhandled exception: {type(exc).__name__}: {exc}")
 
     report["failures"] = failures
     report["ok"] = len(failures) == 0
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    payload_str = json.dumps(report, ensure_ascii=False, indent=2)
+    report_path.write_text(payload_str, encoding="utf-8")
+    logger.info("Smoke check finished ok=%s failures=%s", report["ok"], failures)
+    if sys.stdout is not None:
+        try:
+            print(payload_str, flush=True)
+        except Exception:
+            pass
     return 0 if not failures else 1
 
 
