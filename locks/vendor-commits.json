@@ -33,5 +33,12 @@
     "url": "https://github.com/zenstory-ai/drama-skills.git",
     "commit": "76fc60bb0d5ec99464afea746955993dde8f8843",
     "checkout": "vendor/drama-skills"
+  },
+  "adcraft": {
+    "url": "https://github.com/GML-MMGroup/AdCraft.git",
+    "commit": "03964b870ef70f5447437d1aa7174ee11d193aa0",
+    "paths": [
+      "apps/api/agent/video-skills"
+    ]
   }
 }

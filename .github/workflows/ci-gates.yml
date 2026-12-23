@@ -77,7 +77,8 @@ jobs:
           python-version: '3.12'
       - name: 准备
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb fonts-noto-cjk
+          bash scripts/setup_vendor_repos.sh
           python scripts/fetch_runtime.py
           (cd services/controller && uv sync --extra dev) & (cd services/worker && uv sync) & wait
       - name: 跑真线
@@ -86,7 +87,7 @@ jobs:
         run: |
           export NARRALUME_SHOTCUT_DIR="$(dirname "$(find runtime/shotcut -name melt -not -path '*/bin/*' | head -1)")"
           ls -la "$NARRALUME_SHOTCUT_DIR" | head -20
-          services/controller/.venv/bin/python -m pytest tests/line -q -x --tb=short
+          xvfb-run -a services/controller/.venv/bin/python -m pytest tests/line -q -x --tb=short
       - name: 失败时看各程序日志
         if: failure()
         run: tail -n 60 /tmp/pytest-of-*/pytest-current/line*/*.log

@@ -1,0 +1,174 @@
+{
+  "说明": "按显卡名称和显存归类，从上往下第一个符合的生效。换显卡、加机器只改这里。",
+  "rules": [
+    {
+      "name_pattern": "rtx\\s*50\\d\\d",
+      "min_vram_gb": 15,
+      "profile": {
+        "pool": "video",
+        "role": "出片显卡（50 系，16GB 起）",
+        "task_queue": "narralume-video-50xx",
+        "allow_tasks": [
+          "video.generate",
+          "video.extend",
+          "video.retake",
+          "image.generate",
+          "image.keyframe",
+          "enhance.video"
+        ],
+        "deny_tasks": [
+          "asr.*",
+          "ocr.*",
+          "audio.*",
+          "agent.*",
+          "trend.*",
+          "media.proxy",
+          "render.final"
+        ],
+        "acceleration": {
+          "arch": "sm_120_blackwell",
+          "precision": [
+            "NVFP4",
+            "W6A8",
+            "FP8"
+          ],
+          "distillation": [
+            "LightX2V",
+            "FastH3"
+          ],
+          "sage_attention_mode": "kjnodes_patch_sageattn_qk_int8_pv_fp16_cuda",
+          "forbid_global_cli_flag": "--use-sage-attention",
+          "forbid_bare_pip_install": "sageattention"
+        },
+        "engines": [
+          "comfyui",
+          "wangp",
+          "seedvr2"
+        ]
+      }
+    },
+    {
+      "name_pattern": "nvidia",
+      "min_vram_gb": 15,
+      "profile": {
+        "pool": "video",
+        "role": "出片显卡（其他 16GB 起的 N 卡）",
+        "task_queue": "narralume-video-50xx",
+        "allow_tasks": [
+          "video.generate",
+          "video.extend",
+          "video.retake",
+          "image.generate",
+          "image.keyframe",
+          "enhance.video"
+        ],
+        "deny_tasks": [
+          "asr.*",
+          "ocr.*",
+          "audio.*",
+          "agent.*",
+          "trend.*",
+          "media.proxy",
+          "render.final"
+        ],
+        "acceleration": {
+          "arch": "cuda",
+          "precision": [
+            "FP8"
+          ],
+          "distillation": [
+            "LightX2V",
+            "FastH3"
+          ],
+          "sage_attention_mode": "kjnodes_patch_sageattn_qk_int8_pv_fp16_cuda",
+          "forbid_global_cli_flag": "--use-sage-attention",
+          "forbid_bare_pip_install": "sageattention"
+        },
+        "engines": [
+          "comfyui",
+          "wangp",
+          "seedvr2"
+        ]
+      }
+    },
+    {
+      "name_pattern": "nvidia",
+      "min_vram_gb": 0,
+      "profile": {
+        "pool": "aux_cuda",
+        "role": "杂活显卡（配音、识别、音乐，不出片）",
+        "task_queue": "narralume-aux-3050",
+        "allow_tasks": [
+          "asr.transcribe",
+          "asr.diarize",
+          "ocr.extract",
+          "scene.detect",
+          "audio.tts",
+          "audio.music",
+          "audio.sfx",
+          "audio.lip",
+          "audio.mix",
+          "media.proxy",
+          "render.final",
+          "embedding.light",
+          "quality.technical"
+        ],
+        "deny_tasks": [
+          "video.generate",
+          "video.extend",
+          "video.retake"
+        ],
+        "acceleration": {
+          "arch": "cuda_aux_8gb",
+          "engines": [
+            "qwen3-tts",
+            "moss-tts",
+            "ace-step-1.5",
+            "faster-whisper",
+            "paddleocr",
+            "pyscenedetect",
+            "adefossez-demucs",
+            "python-audio-separator",
+            "deepfilternet"
+          ]
+        },
+        "engines": [
+          "aux_audio",
+          "aux_asr_ocr",
+          "ffmpeg"
+        ]
+      }
+    },
+    {
+      "name_pattern": "",
+      "min_vram_gb": 0,
+      "profile": {
+        "pool": "cpu",
+        "role": "无独立显卡，做采集、转码和检查",
+        "task_queue": "narralume-cpu-control",
+        "allow_tasks": [
+          "trend.collect",
+          "trend.normalize",
+          "trend.rank",
+          "media.ingest",
+          "media.proxy",
+          "scene.detect",
+          "render.final",
+          "quality.technical"
+        ],
+        "deny_tasks": [
+          "video.generate",
+          "video.extend",
+          "video.retake"
+        ],
+        "acceleration": {
+          "arch": "cpu_only"
+        },
+        "engines": [
+          "ffmpeg",
+          "pyscenedetect"
+        ]
+      }
+    }
+  ]
+}

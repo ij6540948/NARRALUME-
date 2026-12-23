@@ -6,7 +6,13 @@ $lock = Get-Content locks/vendor-commits.json -Raw -Encoding UTF8 | ConvertFrom-
 foreach ($p in $lock.PSObject.Properties) {
   $dest = "vendor/$($p.Name)"
   if (-not (Test-Path "$dest/.git")) { git init -q $dest }
-  git -C $dest fetch -q --depth 1 $p.Value.url $p.Value.commit
+  git -C $dest config remote.origin.url $p.Value.url
+  $filter = @()
+  if ($p.Value.paths) {  # 大仓库只取用到的目录
+    git -C $dest sparse-checkout set $p.Value.paths
+    $filter = @("--filter=blob:none")
+  }
+  git -C $dest fetch -q --depth 1 $filter origin $p.Value.commit
   if ($LASTEXITCODE -ne 0) { throw "fetch $($p.Name) failed" }
   git -C $dest checkout -q --detach FETCH_HEAD
   if ($LASTEXITCODE -ne 0) { throw "checkout $($p.Name) failed" }

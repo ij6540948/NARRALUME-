@@ -60,6 +60,15 @@ def fetch_template(url: str, name: str, dest: Path) -> Path:
     return dest
 
 
+def _catalog_args(url: str, work_dir: Path) -> list[str]:
+    """改流程要用的节点目录。comfy-cli 不直接读非本机地址，按它的提示先存成文件再传入。"""
+    dest = work_dir / "object_info.json"
+    r = httpx.get(f"{url}/object_info", timeout=120)
+    r.raise_for_status()
+    dest.write_bytes(r.content)
+    return ["--input", str(dest)]
+
+
 def missing_models(url: str, template: Path) -> list[dict[str, Any]]:
     data = call("workflow", "models", str(template), *_server_args(url))
     return [m for m in data["models"] if m["status"] != "present"]
@@ -84,18 +93,28 @@ def run_template(
     stop: threading.Event,
 ) -> list[Path]:
     workflow = fetch_template(url, entry["template"], work_dir / "workflow.json")
+    nodes = _catalog_args(url, work_dir)
     values: list[str] = []
     for name, address in entry["slots"].items():
         if params.get(name) not in (None, ""):
             value = catalog["value_maps"].get(name, {}).get(params[name], params[name])
             values.append(f"{address}={value}")
     for kind, addresses in entry["inputs"].items():
-        for i, address in enumerate(addresses):
-            src = media[kind][min(i, len(media[kind]) - 1)]
+        files, more = media[kind], entry.get("more_inputs", {}).get(kind)
+        for src in files:
             call("upload", str(src), *_server_args(url))
+        for address, src in zip(addresses, files):
             values.append(f"{address}={src.name}")
+        for address in addresses[len(files) :]:  # 模板预留的图比实际多，把空位节点删掉，免得混进示例图
+            call("workflow", "delete-node", str(workflow), address.split(".")[0], *nodes)
+        if len(files) > len(addresses) and not more or more and len(files) > more["max"]:
+            raise ComfyCliError(f"这个模板最多接受 {more['max'] if more else len(addresses)} 个{kind}素材，现在有 {len(files)} 个")
+        for i, src in enumerate(files[len(addresses) :], len(addresses)):
+            node = call("workflow", "add-node", str(workflow), more["class_type"], *nodes)["op"]["node_id"]
+            call("workflow", "connect", str(workflow), f"{node}.{more['output']}", more["target"].replace("{i}", str(i)), *nodes)
+            values.append(f"{node}.{more['widget']}={src.name}")
     if values:
-        call("workflow", "set-slot", str(workflow), *values, *_server_args(url))
+        call("workflow", "set-slot", str(workflow), *values, *nodes)
 
     cmd = _command("run", "--workflow", str(workflow), "--wait", "--json", "--timeout", "900", *_server_args(url))
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=_env())

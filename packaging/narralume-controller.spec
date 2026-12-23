@@ -14,7 +14,7 @@ ALEMBIC_DIR = ROOT / "services" / "controller" / "alembic"
 ALEMBIC_INI = ROOT / "services" / "controller" / "alembic.ini"
 SCRIPTS_DIR = ROOT / "scripts"
 
-datas = [(str(ROOT / "config" / "render.json"), "config")]
+datas = [(str(ROOT / "config" / n), "config") for n in ("render.json", "director.json", "platform.json", "models.json")]
 binaries = []
 hiddenimports = [
     "uvicorn.logging",
@@ -26,8 +26,6 @@ hiddenimports = [
     "sqlalchemy.dialects.sqlite",
     "sqlalchemy.dialects.postgresql",
     "temporalio",
-    "langgraph",
-    "litellm",
     "opentimelineio",
     "narralume_controller.main",
     "narralume_controller.paths",
@@ -35,7 +33,7 @@ hiddenimports = [
     "narralume_controller.routers.v3_cluster_cognition",
     "narralume_controller.routers.v3_viral_factory",
     "adapters.asset_vault",
-    "adapters.director_graph",
+    "adapters.ai_director",
     "adapters.media_engine",
     "adapters.mlt_project",
     "adapters.orchestrator_bridge",
@@ -64,7 +62,7 @@ if (SPEC_DIR / "施工总则.md").is_file():
     datas.append((str(SPEC_DIR / "施工总则.md"), "spec"))
 
 # 4. Locked upstream vendor repositories used at runtime
-for vname in ("screenwriting-skills", "rea-video", "hypit"):
+for vname in ("shuohao-skills", "adcraft", "drama-skills", "screenwriting-skills", "rea-video", "hypit"):
     vp = VENDOR_DIR / vname
     if vp.is_dir():
         datas.append((str(vp), f"vendor/{vname}"))
@@ -83,12 +81,6 @@ if SCRIPTS_DIR.is_dir():
 
 # 6. Collect native binaries, lazy submodules & package metadata/plugins required in frozen builds
 for pkg in (
-    "litellm",
-    "tiktoken",
-    "tiktoken_ext",
-    "mcp",
-    "langgraph",
-    "langchain_core",
     "opentimelineio",
     "temporalio",
     "certifi",
@@ -128,7 +120,7 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    [],
+    [('X utf8=1', None, 'OPTION')],  # 中文 Windows 默认按 GBK 读文件，统一成 UTF-8
     exclude_binaries=True,
     name="NarralumeController",
     debug=False,

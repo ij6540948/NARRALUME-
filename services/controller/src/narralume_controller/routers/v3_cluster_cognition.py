@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from adapters.director_graph import build_handoff_envelope
+from adapters.ai_director import build_handoff_envelope
 from adapters.route_admission import load_route_policy
 
 from ..db import get_db

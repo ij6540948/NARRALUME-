@@ -80,9 +80,6 @@ REQUIRED_CONTROLLER_DEPS = [
     "sqlalchemy",
     "alembic",
     "temporalio",
-    "langgraph",
-    "litellm",
-    "mcp",
     "opentimelineio",
     "av",
     "scenedetect",
@@ -255,7 +252,7 @@ def check_cloud_and_e2e_assets() -> None:
 
     # Packaging Completeness Gate: prevent shipping .exe missing spec/, vendor/, alembic/, or OTIO/Temporal data
     ctrl_spec = (ROOT / "packaging/narralume-controller.spec").read_text(encoding="utf-8")
-    for token in ('"static"', '"deploy"', '"spec/', '"vendor/', '"alembic"', "opentimelineio", "temporalio", "litellm", "certifi"):
+    for token in ('"static"', '"deploy"', '"spec/', '"vendor/', '"alembic"', "opentimelineio", "temporalio", "certifi"):
         if token not in ctrl_spec:
             fail(f"打包遗漏拦截：packaging/narralume-controller.spec 缺少必需项 {token}")
     ok("packaging/narralume-controller.spec 打包完整性门禁通过（含 static/deploy/spec/vendor/alembic/OTIO/Temporal）")

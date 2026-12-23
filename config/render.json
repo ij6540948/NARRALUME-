@@ -1,6 +1,7 @@
 {
   "说明": "成片规格、调色与特效都对应 MLT 自带功能，改这里即可，不用改代码。",
   "presets": {
+    "h264_standard": {"consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "256k"}},
     "1080p_h264": {"width": 1920, "height": 1080, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "256k"}},
     "1080p_rec709": {"width": 1920, "height": 1080, "consumer": {"vcodec": "libx264", "crf": "16", "preset": "slow", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "320k"}},
     "2160p_h264": {"width": 3840, "height": 2160, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "320k"}},

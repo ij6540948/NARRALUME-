@@ -52,11 +52,20 @@
      ]
     },
     "slots": {
-     "prompt": "136.prompt",
-     "length": "136.length",
+     "prompt": "138.value",
+     "duration_s": "132.value",
      "seed": "129.noise_seed",
      "aspect_ratio": "115.aspect_ratio",
      "megapixels": "115.megapixels"
+    },
+    "more_inputs": {
+     "image": {
+      "class_type": "LoadImage",
+      "widget": "image",
+      "output": "IMAGE",
+      "target": "136.ref_images.ref_image_{i}",
+      "max": 9
+     }
     }
    },
    {

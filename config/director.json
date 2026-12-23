@@ -1,0 +1,342 @@
+{
+  "说明": "外接 AI 客户端、导演步骤和提示词都在这里。每次只用一家，换一家改 active。AI 只负责写内容：不给它读写文件、跑命令的权限；存文件和检查都由主控做。",
+  "active": "claude",
+  "clients": {
+    "claude": {
+      "name": "Claude",
+      "command": [
+        "claude",
+        "-p",
+        "--output-format",
+        "json",
+        "--tools",
+        ""
+      ],
+      "result_field": "result",
+      "login_help": "在主控电脑打开命令窗口运行 claude，按提示登录你自己的订阅账号"
+    },
+    "gemini": {
+      "name": "Gemini",
+      "command": [
+        "gemini",
+        "--output-format",
+        "json"
+      ],
+      "result_field": "response",
+      "login_help": "在主控电脑打开命令窗口运行 gemini，按提示登录你自己的订阅账号"
+    },
+    "codex": {
+      "name": "Codex",
+      "command": [
+        "codex",
+        "exec",
+        "--sandbox",
+        "read-only",
+        "--skip-git-repo-check",
+        "-"
+      ],
+      "login_help": "在主控电脑打开命令窗口运行 codex login"
+    }
+  },
+  "call_timeout_seconds": 1800,
+  "repair_rounds": 3,
+  "common": "你是叙光的导演组成员，全程无人值守：不要提问，缺的信息按专业判断补齐。下面给你用户要求、上游资料和完整方法。方法里提到的运行脚本、读写文件、生成报告都由系统代做，你只写内容。以用户要求为准。",
+  "json_rule": "只输出一个完整的 JSON 对象，不要任何解释，不要代码围栏。",
+  "repair": "你上一版的内容如下，检查脚本没有通过。逐条改好后重新输出完整内容。\n\n检查结果：\n{problems}\n\n上一版：\n{previous}",
+  "stages": {
+    "style": {
+      "title": "成片风格",
+      "output": "style.json",
+      "inputs": [
+        "brief.json"
+      ],
+      "methods": [],
+      "choices": true,
+      "prompt": "从【可选风格】里挑一个最适合 brief.json 的，输出 {\"skill_id\": \"…\", \"reason\": \"一句话说明为什么适合\"}。"
+    },
+    "story": {
+      "title": "完整故事",
+      "output": "story.txt",
+      "format": "text",
+      "inputs": [
+        "brief.json"
+      ],
+      "methods": [],
+      "prompt": "用户的创意在 brief.json 的 idea，可能只有一句话，也可能是一整段素材。把它写成一篇完整的短故事：有起因、冲突、反转和结局，人物少而鲜明，场景集中，体量配得上总时长。只输出故事正文。",
+      "style_roles": [
+        "script"
+      ]
+    },
+    "outline": {
+      "title": "故事大纲",
+      "skill": "novel-outline",
+      "output": "outline.json",
+      "inputs": [
+        "brief.json",
+        "story.txt"
+      ],
+      "methods": [
+        "SKILL.md",
+        "references/schema.md",
+        "references/outline-pass.md",
+        "references/episode-pass.md"
+      ],
+      "prompt": "按方法把 story.txt 做成 outline.json。集数和单集时长严格按 brief.json。",
+      "validate": [
+        "validate",
+        "outline.json"
+      ],
+      "style_roles": [
+        "script"
+      ]
+    },
+    "characters": {
+      "title": "角色设定",
+      "skill": "novel-characters",
+      "output": "cast.json",
+      "inputs": [
+        "brief.json",
+        "story.txt",
+        "outline.json"
+      ],
+      "methods": [
+        "SKILL.md",
+        "references/schema.md",
+        "references/profile-pass.md",
+        "references/sheet.md"
+      ],
+      "prompt": "按方法产出 cast.json。角色名与 outline.json 完全一致，evidence 逐字引用 story.txt。",
+      "validate": [
+        "validate",
+        "cast.json",
+        "story.txt"
+      ]
+    },
+    "art": {
+      "title": "场景与道具",
+      "skill": "novel-art",
+      "output": "art.json",
+      "inputs": [
+        "brief.json",
+        "story.txt",
+        "outline.json",
+        "cast.json"
+      ],
+      "seed": [
+        "seed",
+        "outline.json"
+      ],
+      "methods": [
+        "SKILL.md",
+        "references/schema.md",
+        "references/scene-pass.md",
+        "references/prop-pass.md",
+        "references/sheet.md"
+      ],
+      "prompt": "按方法把底稿补全成 art.json。",
+      "validate": [
+        "validate",
+        "art.json",
+        "--cast",
+        "cast.json"
+      ],
+      "style_roles": [
+        "product"
+      ]
+    },
+    "script": {
+      "title": "剧本",
+      "skill": "novel-script",
+      "output": "script.json",
+      "inputs": [
+        "brief.json",
+        "story.txt",
+        "outline.json",
+        "cast.json",
+        "art.json"
+      ],
+      "seed": [
+        "seed",
+        "outline.json"
+      ],
+      "methods": [
+        "SKILL.md",
+        "references/schema.md",
+        "references/script-pass.md"
+      ],
+      "prompt": "按方法把底稿补全成 script.json。",
+      "validate": [
+        "validate",
+        "script.json",
+        "--outline",
+        "outline.json",
+        "--art",
+        "art.json"
+      ],
+      "style_roles": [
+        "script"
+      ]
+    },
+    "storyboard": {
+      "title": "分镜",
+      "skill": "novel-storyboard",
+      "output": "storyboard.json",
+      "inputs": [
+        "brief.json",
+        "outline.json",
+        "cast.json",
+        "art.json",
+        "script.json"
+      ],
+      "seed": [
+        "seed",
+        "script.json"
+      ],
+      "methods": [
+        "SKILL.md",
+        "references/schema.md",
+        "references/storyboard-pass.md",
+        "references/shot-writing.md",
+        "references/h3-ref2va-prompt.md"
+      ],
+      "prompt": "按方法把底稿切成 storyboard.json，画幅用 brief.json 的 aspect_ratio，每段写 H3 全能参考格式的 h3Prompt，写完删掉 seedScenes。",
+      "validate": [
+        "validate",
+        "storyboard.json",
+        "--script",
+        "script.json",
+        "--outline",
+        "outline.json",
+        "--cast",
+        "cast.json",
+        "--art",
+        "art.json"
+      ],
+      "style_roles": [
+        "storyboard",
+        "video"
+      ]
+    }
+  },
+  "export": [
+    "export",
+    "storyboard.json",
+    "--script",
+    "script.json",
+    "--outline",
+    "outline.json",
+    "--art",
+    "art.json",
+    "--images",
+    "images",
+    "--out",
+    "."
+  ],
+  "steps": [
+    {
+      "step_id": "idea",
+      "title": "创意解析",
+      "subtitle": "故事大纲",
+      "stages": [
+        "style",
+        "story",
+        "outline"
+      ]
+    },
+    {
+      "step_id": "script",
+      "title": "剧本生成",
+      "subtitle": "角色、场景、剧本",
+      "stages": [
+        "characters",
+        "art",
+        "script"
+      ]
+    },
+    {
+      "step_id": "storyboard",
+      "title": "分镜设计",
+      "subtitle": "镜头方案",
+      "stages": [
+        "storyboard"
+      ]
+    },
+    {
+      "step_id": "references",
+      "title": "角色与场景图",
+      "subtitle": "统一形象"
+    },
+    {
+      "step_id": "video_gen",
+      "title": "视频生成",
+      "subtitle": "逐镜出片"
+    },
+    {
+      "step_id": "export",
+      "title": "合成导出",
+      "subtitle": "成片"
+    }
+  ],
+  "approval_before": "references",
+  "assist": {
+    "skill": "novel-storyboard",
+    "methods": [
+      "references/shot-writing.md",
+      "references/storyboard-pass.md"
+    ],
+    "prompt": "用户正在和你一起做片子。给出两个真正不同、都能接上前后镜头的镜头方案，并用一两句话说明各自的好处。画面描述写给视频模型看，不写技术参数。\n\n项目、角色和已有镜头：\n{context}\n\n用户说：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "reply",
+        "proposals"
+      ],
+      "properties": {
+        "reply": {
+          "type": "string"
+        },
+        "proposals": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "camera_plan",
+              "description",
+              "seconds",
+              "characters"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "camera_plan": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "seconds": {
+                "type": "number",
+                "minimum": 2,
+                "maximum": 15
+              },
+              "characters": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "styles": {
+    "path": "apps/api/agent/video-skills",
+    "guide": "以下是选定成片风格的创作方法，只决定创作取向；文件格式、字段和镜头写法以【方法】为准，用户要求优先。"
+  }
+}

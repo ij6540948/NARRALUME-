@@ -92,8 +92,8 @@ def run_smoke_check() -> dict[str, object]:
                 failures.append("route_policy.json missing in bundle")
             if not hb.get("bundled_resources", {}).get("domain_schema_ok"):
                 failures.append("domain.schema.json missing in bundle")
-            if hb.get("screenwriting_skills_count", 0) <= 0:
-                failures.append("vendor/screenwriting-skills missing in bundle")
+            if "novel-storyboard" not in hb.get("director_skills", []):
+                failures.append("安装包里没有导演方法库")
 
         idx = client.get("/")
         if getattr(sys, "frozen", False) or static_dir is not None:

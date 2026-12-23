@@ -5,6 +5,7 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
+from fractions import Fraction
 from typing import Any
 
 import jsonschema
@@ -12,6 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from .models import EventLogModel, IdempotencyModel, ProjectModel, RevisionModel, ShotModel
+from .paths import find_resource
 
 
 def canonical_sha256(payload: Any) -> str:
@@ -56,13 +58,25 @@ def emit_event(db: Session, event_type: str, payload: dict[str, Any], project_id
     return ev
 
 
-def default_timeline(project_id: str, revision_id: str, title: str, shots: list[ShotModel] | None = None) -> dict[str, Any]:
+def load_config(name: str) -> dict[str, Any]:
+    return json.loads(find_resource("config", name).read_text(encoding="utf-8"))
+
+
+def project_fps(project: ProjectModel) -> Fraction:
+    fps = (project.settings or {}).get("fps") or load_config("platform.json")["project_defaults"]["fps"]
+    return Fraction(fps["num"], fps["den"])
+
+
+def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None) -> dict[str, Any]:
     """Build single-source timeline synchronized with project shots."""
+    cfg = {**load_config("platform.json")["project_defaults"], **(project.settings or {})}
+    fps = project_fps(project)
+    time_base = {"num": fps.denominator, "den": fps.numerator}
     v1_clips = []
     t1_clips = []
     cursor = 0
     for idx, s in enumerate(shots or [], start=1):
-        dur = max(24, int(s.duration_frames or 144))
+        dur = max(1, s.duration_frames)
         v1_clips.append(
             {
                 "id": f"clip-v1-{idx}",
@@ -72,7 +86,7 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
                 "timeline_start_frame": cursor,
                 "timeline_duration_frames": dur,
                 "source_pts": 0,
-                "source_time_base": {"num": 1, "den": 24},
+                "source_time_base": time_base,
                 "speed": {"num": 1, "den": 1, "reverse": False},
                 "effects": [],
                 "transitions": [],
@@ -80,17 +94,17 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
                 "preview_url": s.preview_url,
             }
         )
-        if s.prompt:
+        for n, line in enumerate(s.sound_cues or [], start=1):
             t1_clips.append(
                 {
-                    "id": f"clip-t1-{idx}",
-                    "asset_id": f"sub-{idx}",
-                    "label": s.prompt[:28],
-                    "text": s.prompt,
-                    "timeline_start_frame": cursor,
-                    "timeline_duration_frames": dur,
+                    "id": f"clip-t1-{idx}-{n}",
+                    "asset_id": None,
+                    "label": line["text"][:28],
+                    "text": line["text"],
+                    "timeline_start_frame": cursor + round(line["at"] * fps),
+                    "timeline_duration_frames": max(1, round(line["seconds"] * fps)),
                     "source_pts": 0,
-                    "source_time_base": {"num": 1, "den": 24},
+                    "source_time_base": time_base,
                     "speed": {"num": 1, "den": 1, "reverse": False},
                     "effects": [],
                     "transitions": [],
@@ -100,12 +114,12 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
         cursor += dur
 
     data = {
-        "id": f"tl-{project_id[:8]}",
-        "revision_id": revision_id,
-        "fps": {"num": 24, "den": 1},
-        "audio_sample_rate": 48000,
+        "id": f"tl-{project.id[:8]}",
+        "revision_id": project.current_revision,
+        "fps": {"num": fps.numerator, "den": fps.denominator},
+        "audio_sample_rate": cfg["audio_sample_rate"],
         "color_config": {
-            "ocio_profile": "ACEScg-Rec709",
+            **cfg["color_config"],
             "exposure": 0.0,
             "contrast": 0.0,
             "highlights": 0.0,

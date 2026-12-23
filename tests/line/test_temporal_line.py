@@ -185,6 +185,66 @@ def test_render_without_pictures_is_refused(line, video):
     assert r.status_code == 409
 
 
+def _run(run_id: str) -> dict:
+    return httpx.get(f"{HOST}/api/v1/runs/{run_id}").json()
+
+
+def test_storyboard_to_film(line, video):
+    """分镜导入（方法库自带样例《渡口》）→ 用户审批 → 自备角色图和部分镜头 → 合成带字幕成片。"""
+    skills = ROOT / "vendor/shuohao-skills/skills"
+    up = skills / "novel-storyboard/references/test-fixtures/upstream"
+    read = lambda p: p.read_text(encoding="utf-8")  # noqa: E731
+    files = {
+        "story": read(skills / "novel-characters/examples/渡口.txt"),
+        "outline": read(up / "渡口-outline.json"),
+        "characters": read(up / "渡口-cast.json"),
+        "art": read(up / "渡口-art.json"),
+        "script": read(up / "渡口-script.json"),
+        "storyboard": read(skills / "novel-storyboard/examples/渡口-storyboard.json"),
+    }
+    pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "渡口", "prompt": "雾里渡口"}).json()["id"]
+    broken = {**files, "storyboard": files["storyboard"].replace("Tracking Shot", "Static Shot", 1)}
+    r = httpx.post(f"{HOST}/api/v1/projects/{pid}/director/import", json={"files": broken}, timeout=60)
+    assert r.status_code == 422 and "没有通过检查" in r.text
+    r = httpx.post(f"{HOST}/api/v1/projects/{pid}/director/import", json={"files": files}, timeout=60)
+    assert r.status_code == 200, r.text
+    shots = r.json()["project"]["shots"]
+    assert len(shots) == 10
+
+    wf = httpx.post(f"{HOST}/api/v1/workflows", json={"schema": {}}).json()["id"]
+    run = httpx.post(f"{HOST}/api/v1/workflows/{wf}/runs", json={"project_id": pid, "inputs": {"render_preset": "1080p_h264"}}, timeout=30).json()
+    _wait(lambda: _run(run["id"])["state"] == "WAITING_APPROVAL", 30, "等用户审批")
+    still = _upload(line, "sheet.png", "image/png", "-f", "lavfi", "-i", "color=orange:s=640x360", "-frames:v", "1")
+    sheets = httpx.get(f"{HOST}/api/v1/projects/{pid}").json()["script_data"]["sheets"]
+    assert len(sheets) == 9
+    for name in sheets:
+        httpx.post(f"{HOST}/api/v1/projects/{pid}/sheets/{name}/media", json={"asset_id": still}).raise_for_status()
+    for shot in shots[1:]:
+        httpx.post(f"{HOST}/api/v1/projects/{pid}/shots/{shot['id']}/media", json={"asset_id": still}).raise_for_status()
+    r = httpx.post(f"{HOST}/api/v1/runs/{run['id']}/approve", json={"step_id": "references", "decision": "approve"}, timeout=30)
+    assert r.status_code == 200, r.text
+
+    # 只有第一镜要真出片：参考图顺序与提示词里的 Picture 一致，没有显卡就老实等
+    def only_job():
+        jobs = [j for j in httpx.get(f"{HOST}/api/v1/jobs", params={"project_id": pid}).json()["items"] if j["kind"] == "video.generate"]
+        return jobs and jobs[0]
+
+    job = _wait(only_job, 30, "第一镜的出片任务")
+    assert job["state"] == "WAITING_DEVICE" and len(job["input_assets"]) == 5 and job["params"]["duration_s"] == 15
+    _act(job["id"], "cancel")
+    _wait(lambda: _run(run["id"])["state"] in {"FAILED", "CANCELED"}, 30, "取消后流程停下")
+
+    # 第一镜改用自己的素材，从没做完的那步接着跑到成片
+    httpx.post(f"{HOST}/api/v1/projects/{pid}/shots/{shots[0]['id']}/media", json={"asset_id": still}).raise_for_status()
+    r = httpx.post(f"{HOST}/api/v1/runs/{run['id']}/resume", json={}, timeout=30)
+    assert r.status_code == 200, r.text
+    done = _wait(lambda: (x := _run(run["id"]))["state"] == "SUCCEEDED" and x, 150, f"成片，现在是 {_run(run['id'])}")
+    film = line.tmp / "film.mp4"
+    film.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{done['outputs'][0]}/content", timeout=60).content)
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(film)], capture_output=True, text=True, check=True)
+    assert abs(float(probe.stdout) - 119) < 0.5
+
+
 def test_job_survives_controller_and_temporal_restart(line, video):
     line.stop("worker")
     job = _create(video)

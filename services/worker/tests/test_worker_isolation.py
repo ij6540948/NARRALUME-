@@ -25,6 +25,11 @@ def test_rtx_5080_5070ti_5060ti_classified_as_video_pool_only():
         assert is_task_permitted_on_hardware(prof, "media.proxy") is False
 
 
+def test_any_large_nvidia_card_can_make_video():
+    for name, gb in [("NVIDIA GeForce RTX 4090", 24), ("NVIDIA RTX A6000", 48), ("NVIDIA GeForce RTX 6090", 32)]:
+        assert classify_gpu_pool(name, gb * 1024**3)["pool"] == "video"
+
+
 def test_rtx_3050_8gb_classified_as_aux_and_refuses_all_video_gen():
     prof = classify_gpu_pool("NVIDIA GeForce RTX 3050", 8 * 1024**3)
     assert prof["pool"] == "aux_cuda"

@@ -6,7 +6,7 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = Path(SPECPATH).parent
 SCRIPTS_DIR = ROOT / "scripts"
 
-datas = [(str(ROOT / "config" / "generation_workflows.json"), "config")]
+datas = [(str(ROOT / "config" / n), "config") for n in ("generation_workflows.json", "device_pools.json")]
 binaries = []
 hiddenimports = [
     "temporalio",
@@ -50,7 +50,7 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    [],
+    [('X utf8=1', None, 'OPTION')],  # 中文 Windows 默认按 GBK 读文件，统一成 UTF-8
     exclude_binaries=True,
     name="NarralumeWorker",
     debug=False,

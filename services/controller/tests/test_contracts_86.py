@@ -112,7 +112,7 @@ def test_project_lifecycle_idempotency_revision_and_otio(client: TestClient, tmp
     )
     assert r_ok.status_code == 200
     new_rev = r_ok.json()["revision"]["id"]
-    assert len(r_ok.json()["project"]["shots"]) == 5
+    assert [s["title"] for s in r_ok.json()["project"]["shots"]] == ["新增镜5"]
 
     # Real OpenTimelineIO export
     r_exp = client.post(f"/api/v1/projects/{p1['id']}/exports", json={"format": "otio", "preset": "1080p_rec709"})
@@ -196,9 +196,11 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
 def test_director_cognition_and_viral_factory_e2e(client: TestClient):
     proj = client.post("/api/v1/projects", json={"title": "爆款短剧测试", "prompt": "悬疑反转短剧"}).json()
     sess = client.post("/api/v1/agent/sessions", json={"project_id": proj["id"], "mode": "assisted"}).json()
-    msg = client.post(f"/api/v1/agent/sessions/{sess['id']}/messages", json={"text": "下一镜头让她走向灯塔"}).json()
-    assert len(msg["plan_proposals"]) == 2
-    assert msg["engines"]["langgraph"] is True
+    # 没装 AI 客户端就如实报错，不给假方案
+    path, os.environ["PATH"] = os.environ["PATH"], ""
+    msg = client.post(f"/api/v1/agent/sessions/{sess['id']}/messages", json={"text": "下一镜头让她走向灯塔"})
+    os.environ["PATH"] = path
+    assert msg.status_code == 503 and msg.json()["detail"]["code"] == "director_unavailable"
 
     # Single-subscription cognition handoff_envelope.v1 schema enforcement
     task = client.post("/api/v3/cognition/tasks", json={"project_id": proj["id"], "role": "script.adapt", "schema_id": "Script"}).json()
@@ -244,3 +246,14 @@ def test_alembic_migration(tmp_path: Path):
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "services/controller/alembic"))
     command.upgrade(alembic_cfg, "head")
     assert mig_db.is_file() and mig_db.stat().st_size > 0
+
+
+def test_project_format_is_not_fixed(client):
+    """竖屏、30 帧、非短剧类型都按项目设置走，不套固定规格。"""
+    settings = {"aspect": "9:16", "fps": {"num": 30, "den": 1}, "production_type": "documentary"}
+    p = client.post("/api/v1/projects", json={"title": "竖屏纪录片", "settings": settings}).json()
+    assert (p["settings"]["width"], p["settings"]["height"]) == (1080, 1920)
+    assert p["timeline_data"]["fps"] == {"num": 30, "den": 1}
+    assert client.post("/api/v1/projects", json={"title": "x", "settings": {"aspect": "5:1"}}).status_code == 422
+    styles = client.get("/api/v1/director/styles").json()["items"]
+    assert len(styles) == 50 and client.get("/api/v1/director/styles/brand-manifesto-film/preview").status_code == 200

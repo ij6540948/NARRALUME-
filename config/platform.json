@@ -1,0 +1,59 @@
+{
+  "说明": "新项目的默认值，用户在项目里可以随时改。画幅对应成片尺寸，成片规格不写尺寸时按项目画幅出。",
+  "project_defaults": {
+    "production_type": "auto",
+    "fps": {
+      "num": 24,
+      "den": 1
+    },
+    "aspect": "16:9",
+    "duration_seconds": 60,
+    "episodes": 1,
+    "audio_sample_rate": 48000,
+    "color_config": {
+      "ocio_profile": "ACEScg-Rec709"
+    },
+    "locale": "zh-CN",
+    "confirm_storyboard_before_generate": true,
+    "render_preset": "h264_standard"
+  },
+  "aspects": {
+    "16:9": [
+      1920,
+      1080
+    ],
+    "9:16": [
+      1080,
+      1920
+    ],
+    "1:1": [
+      1080,
+      1080
+    ],
+    "4:3": [
+      1440,
+      1080
+    ],
+    "3:4": [
+      1080,
+      1440
+    ],
+    "3:2": [
+      1620,
+      1080
+    ],
+    "2:3": [
+      1080,
+      1620
+    ],
+    "21:9": [
+      2520,
+      1080
+    ]
+  },
+  "video_models": {
+    "with_references": "minimax-h3-ref",
+    "plain": "default"
+  },
+  "sheet_aspect_ratio": "16:9"
+}

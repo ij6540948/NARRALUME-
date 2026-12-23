@@ -1,87 +1,27 @@
-"""NVML + psutil hardware discovery & strict 6x16GB RTX 50-series vs RTX 3050 8GB isolation."""
+"""用 NVML 和 psutil 读本机硬件，按配置归类。"""
 from __future__ import annotations
 
+import json
 import platform
+import re
 import shutil
+import sys
+from pathlib import Path
 from typing import Any
 
 import psutil
 
 
-BLACKWELL_50_KEYWORDS = ("5080", "5070 ti", "5060 ti", "5090", "rtx 50")
-AUX_CUDA_KEYWORDS = ("3050", "3060", "4060", "2060", "1660")
+def config_path(name: str) -> Path:
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
+    return root / "config" / name
 
 
 def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
-    """Classify detected GPU into strict hardware isolation pool.
-
-    - 6x16GB RTX 50-series (5080 / 5070 Ti / 5060 Ti): `video` pool only.
-      Enables Blackwell NVFP4/W6A8/FP8 + LightX2V + KJNodes `sageattn_qk_int8_pv_fp16_cuda`.
-      Strictly refuses ASR/OCR/Agent/audio/proxy chores.
-    - RTX 3050 8GB: `aux_cuda` pool only.
-      Dedicated to Qwen3-TTS / MOSS-TTS / ACE-Step 1.5 / WhisperX / PaddleOCR / PySceneDetect /
-      adefossez-demucs / python-audio-separator / DeepFilterNet / proxy transcoding.
-      Strictly refuses ALL video generation tasks.
-    """
-    low = gpu_name.lower()
-    vram_gb = round(vram_bytes / (1024**3), 2)
-    if any(k in low for k in BLACKWELL_50_KEYWORDS) and vram_gb >= 15.0:
-        return {
-            "pool": "video",
-            "role": "RTX 50-series 16GB Primary Video & Heavy Visual Pool",
-            "task_queue": "narralume-video-50xx",
-            "allow_tasks": [
-                "video.generate",
-                "video.extend",
-                "video.retake",
-                "image.generate",
-                "image.keyframe",
-                "enhance.video",
-            ],
-            "deny_tasks": ["asr.*", "ocr.*", "audio.*", "agent.*", "trend.*", "media.proxy", "render.final"],
-            "acceleration": {
-                "arch": "sm_120_blackwell",
-                "precision": ["NVFP4", "W6A8", "FP8"],
-                "distillation": ["LightX2V", "FastH3"],
-                "sage_attention_mode": "kjnodes_patch_sageattn_qk_int8_pv_fp16_cuda",
-                "forbid_global_cli_flag": "--use-sage-attention",
-                "forbid_bare_pip_install": "sageattention",
-            },
-            "engines": ["comfyui", "wangp", "seedvr2"],
-        }
-    if any(k in low for k in AUX_CUDA_KEYWORDS) or (gpu_name and "nvidia" in low and vram_gb < 15.0):
-        return {
-            "pool": "aux_cuda",
-            "role": "RTX 3050 8GB Lightweight Aux Pool (NO VIDEO GENERATION)",
-            "task_queue": "narralume-aux-3050",
-            "allow_tasks": [
-                "asr.transcribe",
-                "asr.diarize",
-                "ocr.extract",
-                "scene.detect",
-                "audio.tts",
-                "audio.music",
-                "audio.sfx",
-                "audio.lip",
-                "audio.mix",
-                "media.proxy",
-                "render.final",
-                "embedding.light",
-                "quality.technical",
-            ],
-            "deny_tasks": ["video.generate", "video.extend", "video.retake"],
-            "acceleration": {"arch": "cuda_aux_8gb", "engines": ["qwen3-tts", "moss-tts", "ace-step-1.5", "faster-whisper", "paddleocr", "pyscenedetect", "adefossez-demucs", "python-audio-separator", "deepfilternet"]},
-            "engines": ["aux_audio", "aux_asr_ocr", "ffmpeg"],
-        }
-    return {
-        "pool": "cpu",
-        "role": "CPU Control / Trend / Proxy / Deterministic QC Pool",
-        "task_queue": "narralume-cpu-control",
-        "allow_tasks": ["trend.collect", "trend.normalize", "trend.rank", "media.ingest", "media.proxy", "scene.detect", "render.final", "quality.technical"],
-        "deny_tasks": ["video.generate", "video.extend", "video.retake"],
-        "acceleration": {"arch": "cpu_only"},
-        "engines": ["ffmpeg", "pyscenedetect"],
-    }
+    """按 config/device_pools.json 的规则归类，第一个符合的生效。"""
+    vram_gb = vram_bytes / (1024**3)
+    rules = json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))["rules"]
+    return next(r["profile"] for r in rules if re.search(r["name_pattern"], gpu_name, re.IGNORECASE) and vram_gb >= r["min_vram_gb"])
 
 
 def probe_local_hardware() -> dict[str, Any]:

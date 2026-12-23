@@ -71,8 +71,18 @@ class ProductionWorkflow:
                         return "CANCELED"
                     await workflow.wait_condition(lambda: not self.paused)
                 await self._mark(run_id, step_id, "RUNNING")
+                for stage in step.get("stages", []):
+                    await workflow.execute_activity(
+                        "run_ai_stage",
+                        args=[run_id, stage],
+                        start_to_close_timeout=timedelta(hours=3),
+                        heartbeat_timeout=timedelta(seconds=60),
+                        retry_policy=RetryPolicy(maximum_attempts=1),
+                        cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+                    )
+                    await workflow.wait_condition(lambda: not self.paused)
                 jobs = await workflow.execute_activity(
-                    "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(hours=2), retry_policy=RetryPolicy(maximum_attempts=2)
+                    "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
                 )
                 await asyncio.gather(*[workflow.execute_child_workflow(JobWorkflow.run, j, id=j["job_id"]) for j in jobs])
                 await self._mark(run_id, step_id, "SUCCEEDED")
