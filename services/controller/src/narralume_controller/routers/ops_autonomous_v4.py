@@ -141,7 +141,7 @@ def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)
 @router.get("/system/updates")
 def check_software_updates():
     """Check latest GitHub Release when online (strictly skipped when offline_mode=True) + local rollback metadata (A19-13, A24-12)."""
-    current = "3.5.1"
+    current = "3.6.0"
     if ctrl_config.settings.offline_mode:
         return {"current_version": current, "offline_mode": True, "update_available": False, "latest_version": current, "rollback_supported": True, "notice": "纯本地离线模式已跳过外网版本检查"}
     try:
@@ -846,4 +846,143 @@ def get_privacy_and_observability_audit(db: Session = Depends(get_db)):
         "csrf_guard_enabled": sec.get("csrf_guard_enabled", True),
         "data_dir_local_only": True,
         "audited_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+# --- 9. Closed-Loop Final Review & Selective Downstream Rework Dispatch (A30-14) ---
+class FinalReviewReq(BaseModel):
+    decision: str = "approve"  # approve | rework
+    rework_shot_ids: list[str] = Field(default_factory=list)
+    rework_mode: str = "regenerate"  # regenerate | local_retake
+    notes: str = ""
+    force_unlock: bool = False
+    use_ai_reviewer: bool = False
+
+
+@router.post("/projects/{project_id}/runs/{run_id}/final-review")
+def submit_run_final_review(project_id: str, run_id: str, req: FinalReviewReq, db: Session = Depends(get_db)):
+    """Closed-loop final review gate: APPROVE locks master; REWORK selectively re-queues targeted downstream shots & re-opens auto QC/export (A30-14)."""
+    from adapters.agent_registry import run_specialist_agent
+    from adapters.run_progression import _queue_shot_regeneration
+    from ..helpers import record_revision
+    from ..models import WorkflowRunModel
+
+    proj = db.get(ProjectModel, project_id)
+    run = db.get(WorkflowRunModel, run_id)
+    if not proj or not run or run.project_id != project_id:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或流水线运行不存在"})
+
+    ai_review: dict[str, Any] | None = None
+    decision = req.decision.strip().lower()
+    target_shots = list(req.rework_shot_ids or [])
+    notes = req.notes.strip()
+
+    if req.use_ai_reviewer:
+        ai_res = run_specialist_agent(
+            "director",
+            f"终审项目《{proj.title}》流水线 {run.id}；当前状态={run.state}；质检条目={len((run.outputs or {}).get('qc_findings') or [])}；备注={notes}",
+            db=db,
+            extra_rules='返回严格JSON：{"decision":"approve|rework","notes":"...","rework_shot_ids":[]}',
+            required_keys=["decision"],
+            timeout_s=20.0,
+        )
+        ai_review = {"ok": bool(ai_res.get("ok")), "route_source": ai_res.get("route_source"), "data": ai_res.get("data")}
+        if ai_res.get("ok") and isinstance(ai_res.get("data"), dict):
+            decision = str(ai_res["data"].get("decision") or decision).lower()
+            if not notes:
+                notes = str(ai_res["data"].get("notes") or "")
+            if not target_shots and isinstance(ai_res["data"].get("rework_shot_ids"), list):
+                target_shots = [str(x) for x in ai_res["data"]["rework_shot_ids"] if x]
+
+    outs = dict(run.outputs or {})
+    if decision == "approve":
+        outs["final_review"] = {
+            "status": "APPROVED",
+            "notes": notes or "终审通过，母版签收锁定",
+            "ai_review": ai_review,
+            "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        run.outputs = outs
+        run.state = "SUCCEEDED"
+        run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "step": "final_review", "message": f"闭环终审通过：{outs['final_review']['notes']}"}]
+        rev = record_revision(db, proj, "workflow.final_review.approved", {"run_id": run.id, "notes": notes})
+        emit_event(db, "workflow.final_review.approved", {"run_id": run.id, "revision_id": rev.id}, project_id=project_id)
+        db.commit()
+        return {"run_id": run.id, "decision": "approve", "state": run.state, "final_review": outs["final_review"], "rework_job_ids": [], "revision_id": rev.id}
+
+    if decision != "rework":
+        raise HTTPException(status_code=422, detail={"code": "invalid_decision", "message": "decision 必须是 approve 或 rework"})
+
+    shot_latest = dict(outs.get("shot_latest_job") or {})
+    if not target_shots:
+        target_shots = list(shot_latest.keys())[:1]
+    if not target_shots:
+        raise HTTPException(status_code=422, detail={"code": "no_rework_targets", "message": "请指定至少一个需要返工的镜头 ID"})
+
+    superseded = list(outs.get("superseded_job_ids") or [])
+    dispatched = list(outs.get("dispatched_job_ids") or [])
+    rework_jobs: list[str] = []
+    skipped_locked: list[str] = []
+    triage = "LOCAL_RETAKE" if req.rework_mode == "local_retake" else "REGENERATE_RETUNE"
+
+    for sid in target_shots:
+        sh = db.get(ShotModel, sid)
+        if sh and sh.locked and not req.force_unlock:
+            skipped_locked.append(sid)
+            continue
+        if sh and sh.locked and req.force_unlock:
+            sh.locked = False
+        prev_jid = shot_latest.get(sid)
+        prev_job = db.get(JobModel, prev_jid) if prev_jid else None
+        if not prev_job:
+            prev_job = db.scalar(select(JobModel).where(JobModel.project_id == project_id, JobModel.kind.in_(["video.generate", "video.retake", "enhance.video"])).order_by(JobModel.created_at.desc()))
+        if not prev_job:
+            continue
+        src_aid = prev_job.outputs[0] if prev_job.outputs else None
+        rw = _queue_shot_regeneration(
+            db,
+            run,
+            prev_job,
+            notes or "终审打回下游返工",
+            int((outs.get("final_review_round") or 0)) + 1,
+            retune_prompt_hint=notes or None,
+            triage_action=triage if (triage != "LOCAL_RETAKE" or src_aid) else "REGENERATE_RETUNE",
+            source_asset_id=src_aid,
+        )
+        if prev_job.id not in superseded:
+            superseded.append(prev_job.id)
+        dispatched.append(rw.id)
+        shot_latest[sid] = rw.id
+        rework_jobs.append(rw.id)
+
+    outs.update({
+        "superseded_job_ids": superseded,
+        "dispatched_job_ids": dispatched,
+        "shot_latest_job": shot_latest,
+        "downstream_rework_job_ids": rework_jobs,
+        "final_review_round": int(outs.get("final_review_round") or 0) + 1,
+        "final_review": {
+            "status": "REWORK_DISPATCHED" if rework_jobs else "BLOCKED_BY_LOCK",
+            "rework_shot_ids": target_shots,
+            "rework_job_ids": rework_jobs,
+            "skipped_locked_shots": skipped_locked,
+            "notes": notes,
+            "ai_review": ai_review,
+            "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        },
+    })
+    run.outputs = outs
+    if rework_jobs:
+        has_vid_worker = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all())
+        run.state = "RUNNING" if has_vid_worker else "WAITING_DEVICE"
+    run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "warn", "step": "final_review", "message": f"终审打回返工：已向 {len(rework_jobs)} 个镜头派发下游重修（跳过锁定 {len(skipped_locked)} 镜）"}]
+    emit_event(db, "workflow.final_review.rework_dispatched", {"run_id": run.id, "rework_job_ids": rework_jobs, "skipped_locked": skipped_locked}, project_id=project_id)
+    db.commit()
+    return {
+        "run_id": run.id,
+        "decision": "rework",
+        "state": run.state,
+        "rework_job_ids": rework_jobs,
+        "skipped_locked_shots": skipped_locked,
+        "final_review": outs["final_review"],
     }

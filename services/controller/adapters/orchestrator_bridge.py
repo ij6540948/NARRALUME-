@@ -10,6 +10,7 @@ import os
 from typing import Any
 
 import prefect
+from prefect.cache_policies import NO_CACHE
 from prefect.flows import flow as prefect_flow
 from prefect.tasks import task as prefect_task
 import temporalio
@@ -28,28 +29,97 @@ def resolve_task_queue(capability: str) -> str:
     return TASK_QUEUE_CPU
 
 
-@prefect_task(name="narralume-dispatch-task", retries=1)
-def _prefect_enqueue_task(workflow_id: str, capability: str, queue: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Unified Prefect 3 execution task anchored to Controller WorkflowRun single source of truth."""
+@prefect_task(name="narralume-execute-step", retries=1, cache_policy=NO_CACHE)
+def _prefect_execute_step_task(
+    workflow_id: str,
+    step_name: str,
+    capability: str,
+    queue: str,
+    payload: dict[str, Any],
+    executor: Any | None = None,
+) -> dict[str, Any]:
+    """Unified Prefect 3 execution task that ACTUALLY executes workflow work anchored to Controller WorkflowRun."""
+    import time
     from prefect.runtime import flow_run as prefect_flow_run
 
+    t0 = time.perf_counter()
     pf_run_id = getattr(prefect_flow_run, "id", None)
     run_id = payload.get("workflow_run_id") or workflow_id
+    step_output: Any = None
+    step_executed = False
+    if callable(executor):
+        step_output = executor()
+        step_executed = True
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     return {
         "workflow_id": workflow_id,
         "workflow_run_id": str(run_id),
+        "step_name": step_name,
         "prefect_flow_run_id": str(pf_run_id) if pf_run_id else None,
         "capability": capability,
         "task_queue": queue,
         "payload_keys": sorted(payload.keys()),
         "unified_state_source": "controller_sqlite_workflow_runs",
         "prefect_executed": True,
+        "step_executed": step_executed,
+        "elapsed_ms": elapsed_ms,
+        "step_output": step_output,
     }
 
 
 @prefect_flow(name="narralume-production-flow", log_prints=False)
-def _run_prefect_flow_sync(workflow_id: str, capability: str, queue: str, payload: dict[str, Any]) -> dict[str, Any]:
-    return _prefect_enqueue_task(workflow_id, capability, queue, payload)
+def _run_prefect_flow_sync(
+    workflow_id: str,
+    step_name: str,
+    capability: str,
+    queue: str,
+    payload: dict[str, Any],
+    executor: Any | None = None,
+) -> dict[str, Any]:
+    return _prefect_execute_step_task(workflow_id, step_name, capability, queue, payload, executor=executor)
+
+
+def build_canonical_autofilm_dag_schema(confirm_before: bool = True) -> dict[str, Any]:
+    """Unified canonical DAG representation for built-in auto-film-v1 so Auto-Produce & DAG share one state/artifact model."""
+    nodes: list[dict[str, Any]] = [
+        {"id": "idea", "kind": "idea", "title": "创意解析"},
+        {"id": "script", "kind": "script", "title": "AI 剧本"},
+        {"id": "storyboard", "kind": "storyboard", "title": "AI 分镜"},
+    ]
+    edges: list[dict[str, Any]] = [
+        {"from": "idea", "to": "script"},
+        {"from": "script", "to": "storyboard"},
+    ]
+    prev = "storyboard"
+    if confirm_before:
+        nodes.append({"id": "approval", "kind": "approval", "title": "分镜人工审批"})
+        edges.append({"from": prev, "to": "approval"})
+        prev = "approval"
+    nodes.extend([
+        {"id": "video_gen", "kind": "video_gen", "title": "多卡视频与音轨派发"},
+        {"id": "qc", "kind": "qc", "title": "技术+外接AI质检"},
+        {"id": "export", "kind": "export", "title": "多轨母版导出"},
+    ])
+    edges.extend([
+        {"from": prev, "to": "video_gen"},
+        {"from": "video_gen", "to": "qc"},
+        {"from": "qc", "to": "export"},
+    ])
+    return {"schema_version": "narralume-dag/v1", "unified_canonical": True, "nodes": nodes, "edges": edges}
+
+
+def execute_step_via_prefect(
+    workflow_id: str,
+    step_name: str,
+    capability: str,
+    payload: dict[str, Any],
+    executor: Any,
+) -> tuple[Any, dict[str, Any]]:
+    """Synchronously execute a real production step inside Prefect 3 `@flow`/`@task` (returns `(step_output, trace_meta)`)."""
+    queue = resolve_task_queue(capability)
+    res = _run_prefect_flow_sync(workflow_id, step_name, capability, queue, payload, executor=executor)
+    out = res.pop("step_output", None)
+    return out, res
 
 
 async def probe_orchestrator_health() -> dict[str, Any]:
@@ -118,7 +188,8 @@ async def dispatch_durable_workflow(
 
     prefect_res: dict[str, Any] = {"prefect_executed": False}
     try:
-        prefect_res = await asyncio.to_thread(_run_prefect_flow_sync, workflow_id, capability, queue, payload)
+        prefect_res = await asyncio.to_thread(_run_prefect_flow_sync, workflow_id, "dispatch", capability, queue, payload)
+        prefect_res.pop("step_output", None)
     except Exception as exc:
         prefect_res = {"prefect_executed": False, "prefect_error": str(exc)[:200]}
 

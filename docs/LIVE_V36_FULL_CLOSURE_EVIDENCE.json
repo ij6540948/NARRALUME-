@@ -1,0 +1,111 @@
+{
+  "started_at": "2026-12-23T18:35:49.625235+00:00",
+  "version": "3.6.0",
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_bytes": 17094934528,
+    "live_nvml_telemetry": {
+      "cpu_util_pct": 40.0,
+      "ram_total_bytes": 68447981568,
+      "ram_free_bytes": 44364701696,
+      "ram_used_pct": 35.2,
+      "vram_total_bytes": 17094934528,
+      "vram_used_bytes": 13826486272,
+      "vram_free_bytes": 3268448256,
+      "gpu_util_pct": 1,
+      "temp_celsius": 35,
+      "power_watts": 15.7,
+      "power_limit_watts": 300.0,
+      "nvml_telemetry_live": true
+    },
+    "comfy_url": "http://127.0.0.1:8189"
+  },
+  "checks": {
+    "worker_crash_recovery_and_concurrency": {
+      "crashed_pid_killed": 21132,
+      "registered_workers": [
+        "worker-video-crash-sim",
+        "worker-video-survivor",
+        "worker-aux-concurrent"
+      ],
+      "reap_result": {
+        "reaped_workers": [
+          "worker-video-crash-sim"
+        ],
+        "reclaimed_jobs": [
+          "a0bef894-b343-4398-a5df-35e6f328ecb4"
+        ]
+      },
+      "reclaimed_job_id": "a0bef894-b343-4398-a5df-35e6f328ecb4",
+      "recovered_by_worker": "worker-video-survivor",
+      "passed": true
+    },
+    "rtx5070ti_residency_benchmark": {
+      "flux_model": "flux1-schnell-fp8.safetensors",
+      "flux_cold_s": 7.19,
+      "flux_warm_s": 3.16,
+      "wan_model": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors:i2v",
+      "wan_640x384_33f_s": 19.18,
+      "wan_fps_throughput": 1.721,
+      "benchmark_record_ids": [
+        "4501921d-5ae1-4aaa-b607-9ab740a14c27",
+        "d19df485-d203-4e35-8b3c-4058a3556456"
+      ],
+      "passed": true
+    },
+    "a07_live_video_edit_modes": {
+      "A07-07": {
+        "edit_mode": "remove_object",
+        "model_tag": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors:fl2v:remove_object(0.4s-1.6s)",
+        "elapsed_s": 10.31,
+        "bytes": 303806,
+        "duration_s": 2.048,
+        "audio_preserved": true,
+        "qc_all_pass": true,
+        "output_file": "test-results/live-v36-closure/v36_A07-07_remove_object.mp4"
+      },
+      "A07-13": {
+        "edit_mode": "relight",
+        "model_tag": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors:fl2v:relight(0.4s-1.6s)",
+        "elapsed_s": 9.43,
+        "bytes": 249963,
+        "duration_s": 1.8745,
+        "audio_preserved": true,
+        "qc_all_pass": true,
+        "output_file": "test-results/live-v36-closure/v36_A07-13_relight.mp4"
+      },
+      "A07-14": {
+        "edit_mode": "weather",
+        "model_tag": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors:fl2v:weather(0.4s-1.6s)",
+        "elapsed_s": 9.31,
+        "bytes": 219162,
+        "duration_s": 1.875,
+        "audio_preserved": true,
+        "qc_all_pass": true,
+        "output_file": "test-results/live-v36-closure/v36_A07-14_weather.mp4"
+      },
+      "A07-15": {
+        "edit_mode": "style_transfer",
+        "model_tag": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors:fl2v:style_transfer(0.4s-1.6s)",
+        "elapsed_s": 9.23,
+        "bytes": 276471,
+        "duration_s": 1.875,
+        "audio_preserved": true,
+        "qc_all_pass": true,
+        "output_file": "test-results/live-v36-closure/v36_A07-15_style_transfer.mp4"
+      }
+    },
+    "audio_denoise_and_final_review_rework": {
+      "noisy_rms": 0.019967,
+      "denoised_rms": 0.013684,
+      "rework_job_ids": [
+        "822a9e9f-97c2-48b8-9d28-4238da078fe2"
+      ],
+      "approved_revision_id": "d8261a5c-93e5-40af-8887-e7d4cf0cdf5e",
+      "passed": true
+    }
+  },
+  "all_passed": true,
+  "total_elapsed_s": 88.96,
+  "finished_at": "2026-12-23T18:37:15.843454+00:00"
+}

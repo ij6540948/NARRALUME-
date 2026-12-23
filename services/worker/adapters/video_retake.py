@@ -27,6 +27,35 @@ def _probe_duration_s(ffprobe: str | None, video: Path) -> float:
         return 0.0
 
 
+def _build_edit_mode_prompt_and_grade(edit_mode: str, base_prompt: str, params: dict[str, Any]) -> tuple[str, str]:
+    """Condition Wan 2.2 FL2V/I2V prompt & optional post-grade for A07-07/13/14/15 video editing modes."""
+    mode = str(edit_mode or "localized_retake").lower()
+    if mode == "remove_object":
+        target = str(params.get("target_object") or "unwanted foreground object").strip()
+        p = f"{base_prompt}, cleanly remove {target} and seamlessly reconstruct natural consistent background textures and lighting, zero artifacts"
+        return p, ""
+    if mode == "relight":
+        preset = str(params.get("lighting_preset") or params.get("lighting") or "warm golden key light").strip()
+        p = f"{base_prompt}, relight entire scene with {preset}, physically consistent shadows, specular highlights and skin tone bounce light"
+        grade = "colorbalance=rs=0.05:gs=0.02:bs=-0.04,eq=contrast=1.06:brightness=0.02" if "warm" in preset.lower() or "gold" in preset.lower() else (
+            "colorbalance=rs=-0.05:gs=0.01:bs=0.07,eq=contrast=1.08" if "cool" in preset.lower() or "moon" in preset.lower() or "neon" in preset.lower() else "eq=contrast=1.05"
+        )
+        return p, grade
+    if mode == "weather":
+        weather = str(params.get("weather_preset") or params.get("weather") or "cinematic evening rain").strip()
+        p = f"{base_prompt}, transform weather atmosphere into {weather}, realistic wet reflections, atmospheric depth and matching overcast illumination"
+        grade = "eq=saturation=0.88:contrast=1.06,colorbalance=bs=0.05" if any(k in weather.lower() for k in ("rain", "storm", "fog", "snow")) else "eq=saturation=1.06"
+        return p, grade
+    if mode == "style_transfer":
+        style = str(params.get("style_preset") or params.get("style") or "cinematic cel-shaded anime").strip()
+        p = f"{base_prompt}, restyle video into cohesive {style} art direction while preserving original subject pose, motion trajectory and framing"
+        grade = "eq=saturation=1.18:contrast=1.10" if "anime" in style.lower() or "cyber" in style.lower() else (
+            "hue=s=0.25,eq=contrast=1.22" if "noir" in style.lower() else "eq=contrast=1.06:saturation=1.08"
+        )
+        return p, grade
+    return base_prompt, ""
+
+
 def execute_localized_video_retake(
     comfy: dict[str, Any],
     input_files: list[Path],
@@ -35,7 +64,7 @@ def execute_localized_video_retake(
     work_dir: Path,
     on_progress=None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Replace ONLY `[edit_start_s, edit_end_s]` using WanFirstLastFrameToVideo seamless start+end anchoring & feathered mask blending."""
+    """Replace ONLY `[edit_start_s, edit_end_s]` using WanFirstLastFrameToVideo seamless start+end anchoring & feathered mask blending (A07-07/13/14/15/17, A28-06)."""
     work_dir.mkdir(parents=True, exist_ok=True)
     ffmpeg = _find_binary("ffmpeg")
     ffprobe = _find_binary("ffprobe")
@@ -51,6 +80,8 @@ def execute_localized_video_retake(
     w, h = int(params.get("width", 832)), int(params.get("height", 480))
     fps = float(params.get("fps", 16.0))
     seed = int(params.get("seed", 42))
+    edit_mode = str(params.get("edit_mode") or "localized_retake")
+    conditioned_prompt, mode_grade = _build_edit_mode_prompt_and_grade(edit_mode, prompt, params)
 
     # 1. Extract original audio stream cleanly so non-edited & edited timeline audio stays intact
     orig_audio = work_dir / "orig_audio.m4a"
@@ -82,7 +113,7 @@ def execute_localized_video_retake(
     # 3. Generate replacement edit window via ComfyUI WanFirstLastFrameToVideo (or I2V if tail edit)
     win_frames = max(17, ((int(round(win_dur * fps)) - 1) // 4) * 4 + 1)
     wf, model_used = build_live_video_workflow(
-        prompt=enrich_prompt_with_camera(prompt, params.get("camera")),
+        prompt=enrich_prompt_with_camera(conditioned_prompt, params.get("camera")),
         catalog=comfy,
         start_image_name=start_img_name,
         end_image_name=end_img_name,
@@ -100,13 +131,14 @@ def execute_localized_video_retake(
     gen_arts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress)
     gen_win = work_dir / "retake_gen_win.mp4"
     gen_win.write_bytes(gen_arts[0]["bytes"])
+    vf_gen_norm = f"{vf_norm},{mode_grade}" if mode_grade else vf_norm
 
     # 4. Feathered spatial mask / mask keyframes occlusion interpolation (A28-06) / deterministic text replacement (A07-17)
     edited_win = work_dir / "retake_edited_win.mp4"
     bbox = params.get("bbox")
     mask_kfs = params.get("mask_keyframes") or []
     feather = max(2, int(params.get("feather_sigma", 8)))
-    rep_text = str(params.get("replacement_text") or "").strip() if params.get("edit_mode") == "replace_text" else ""
+    rep_text = str(params.get("replacement_text") or "").strip() if edit_mode == "replace_text" else ""
     if isinstance(mask_kfs, list) and len(mask_kfs) >= 2 and all(isinstance(k, dict) and "x" in k for k in mask_kfs):
         # Linearly interpolate animated bounding mask across user-corrected occlusion keyframes (A28-06)
         k0, k1 = mask_kfs[0], mask_kfs[-1]
@@ -120,13 +152,13 @@ def execute_localized_video_retake(
             f"color=black:s={w}x{h}:d={win_dur:.3f},format=gray,"
             f"drawbox=x='{bx0}+({dx})*t/{dur_safe:.3f}':y='{by0}+({dy})*t/{dur_safe:.3f}':w={bw0}:h={bh0}:color=white:t=fill,"
             f"gblur=sigma={feather}[m];"
-            f"[1:v]{vf_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
+            f"[1:v]{vf_gen_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
             "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),
         ])
     elif mask_img and mask_img.is_file():
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win), "-loop", "1", "-t", f"{win_dur:.3f}", "-i", str(mask_img),
-            "-filter_complex", f"[1:v]{vf_norm}[gen];[2:v]scale={w}:{h},format=gray,gblur=sigma={feather}[m];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
+            "-filter_complex", f"[1:v]{vf_gen_norm}[gen];[2:v]scale={w}:{h},format=gray,gblur=sigma={feather}[m];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
             "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),
         ])
     elif isinstance(bbox, dict) and all(k in bbox for k in ("x", "y", "w", "h")):
@@ -140,11 +172,11 @@ def execute_localized_video_retake(
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win),
             "-filter_complex",
             f"color=black:s={w}x{h}:d={win_dur:.3f},format=gray,drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=white:t=fill,gblur=sigma={feather}[m];"
-            f"[1:v]{vf_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1{text_chain},format=yuv420p[out]",
+            f"[1:v]{vf_gen_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1{text_chain},format=yuv420p[out]",
             "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),
         ])
     else:
-        _run_ff([ffmpeg, "-y", "-i", str(gen_win), "-t", f"{win_dur:.3f}", "-vf", vf_norm, "-c:v", "libx264", "-an", str(edited_win)])
+        _run_ff([ffmpeg, "-y", "-i", str(gen_win), "-t", f"{win_dur:.3f}", "-vf", vf_gen_norm, "-c:v", "libx264", "-an", str(edited_win)])
     parts.append(edited_win)
 
     if total_s - end_s > 0.05:
@@ -165,4 +197,4 @@ def execute_localized_video_retake(
         final_mp4 = video_only
 
     raw = final_mp4.read_bytes()
-    return [{"filename": final_mp4.name, "mime": "video/mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"{model_used}:localized_retake({start_s:.1f}s-{end_s:.1f}s)"
+    return [{"filename": final_mp4.name, "mime": "video/mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"{model_used}:{edit_mode}({start_s:.1f}s-{end_s:.1f}s)"

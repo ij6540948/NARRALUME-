@@ -185,6 +185,49 @@ def _is_image_file(path: Path) -> bool:
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
+def render_with_mlt_melt(
+    render_plan: dict[str, Any],
+    output_path: Path,
+    asset_resolver: dict[str, Path],
+    *,
+    preset: str = "1080p_rec709",
+    melt_bin: str | None = None,
+) -> dict[str, Any]:
+    """Execute genuine Shotcut MLT `melt` binary against rich exported `.mlt` XML and probe the rendered output."""
+    melt = melt_bin or find_ffmpeg_binary("melt")
+    if not melt:
+        raise RuntimeError("Shotcut MLT `melt` binary not installed on host")
+    from adapters.timeline_compositor import export_mlt_xml, resolve_preset_geometry
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fps_obj = render_plan.get("fps") or {"num": 24, "den": 1}
+    fps = max(1.0, float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1)))) if isinstance(fps_obj, dict) else 24.0
+    w, h = resolve_preset_geometry(preset, render_plan)
+    mlt_file = output_path.with_suffix(".mlt")
+    export_mlt_xml(render_plan, asset_resolver, mlt_file, w, h, fps)
+    cmd = [
+        melt,
+        str(mlt_file),
+        "-consumer",
+        f"avformat:{output_path}",
+        "vcodec=libx264",
+        "pix_fmt=yuv420p",
+        "acodec=aac",
+        "ar=48000",
+        "channels=2",
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+    if res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100:
+        raise RuntimeError(f"MLT melt render failed (exit={res.returncode}): {(res.stderr or res.stdout)[-350:]}")
+    return {
+        "status": "SUCCEEDED",
+        "engine": "mlt-melt",
+        "mlt_path": str(mlt_file),
+        "output_path": str(output_path),
+        "probe": probe_media(output_path),
+    }
+
+
 def render_timeline_headless(
     render_plan: dict[str, Any],
     output_path: Path,
@@ -192,8 +235,9 @@ def render_timeline_headless(
     preset: str = "1080p_rec709",
     loudness_lufs: float = -14.0,
     burn_subtitles: bool = False,
+    prefer_engine: str = "auto",
 ) -> dict[str, Any]:
-    """Render multi-track timeline using Shotcut melt (MLT) if clean video-only, else multi-track FFmpeg compositor."""
+    """Render multi-track timeline using Shotcut melt (MLT) whenever compatible, else multi-track FFmpeg compositor."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     melt = find_ffmpeg_binary("melt")
     ffmpeg = find_ffmpeg_binary("ffmpeg")
@@ -217,7 +261,7 @@ def render_timeline_headless(
             "output_path": None,
         }
 
-    # Prefer native Shotcut MLT `melt` engine when installed on host and timeline is MLT-native (no custom sidechain ducking / burn subtitles required)
+    # Prefer native Shotcut MLT `melt` engine when installed on host and timeline does not require FFmpeg-only sidechain ducking / burned ASS / xfade / NVENC
     has_audio_ducking = any(t.get("id") == "A1" and t.get("clips") for t in render_plan.get("tracks", [])) and any(t.get("id") == "A2" and t.get("clips") for t in render_plan.get("tracks", []))
     has_custom_xfade = any(
         c.get("transitions")
@@ -225,22 +269,21 @@ def render_timeline_headless(
         if t.get("kind") == "video"
         for c in (t.get("clips") or [])
     )
-    if melt and not burn_subtitles and not has_audio_ducking and not has_custom_xfade and all(not is_img for _, _, is_img in clip_entries):
-        from adapters.timeline_compositor import export_mlt_xml, resolve_preset_geometry
-
-        w, h = resolve_preset_geometry(preset, render_plan)
-        mlt_file = output_path.with_suffix(".mlt")
-        export_mlt_xml(render_plan, asset_resolver, mlt_file, w, h, fps)
-        cmd = [melt, str(mlt_file), "-consumer", f"avformat:{output_path}", "vcodec=libx264", "acodec=aac", "ar=48000"]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0 and output_path.is_file() and output_path.stat().st_size > 100:
-            return {
-                "status": "SUCCEEDED",
-                "engine": "mlt-melt",
-                "mlt_path": str(mlt_file),
-                "output_path": str(output_path),
-                "probe": probe_media(output_path),
-            }
+    has_speed_or_kf = any(
+        c.get("keyframes") or (isinstance(c.get("speed"), dict) and (c["speed"].get("reverse") or abs(float(c["speed"].get("rate", 1.0)) - 1.0) > 0.01))
+        for t in render_plan.get("tracks", [])
+        if t.get("kind") == "video"
+        for c in (t.get("clips") or [])
+    )
+    wants_melt = prefer_engine == "melt" or (
+        prefer_engine == "auto" and not burn_subtitles and not has_audio_ducking and not has_custom_xfade and not has_speed_or_kf
+    )
+    if melt and wants_melt:
+        try:
+            return render_with_mlt_melt(render_plan, output_path, asset_resolver, preset=preset, melt_bin=melt)
+        except Exception:
+            if prefer_engine == "melt":
+                raise
 
     if ffmpeg:
         comp_meta = composite_multitrack_ffmpeg(

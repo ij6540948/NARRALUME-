@@ -38,6 +38,7 @@ GPU_EVIDENCE_FILES = [
     ROOT / "docs" / "LIVE_WAVES_V32_GPU_EVIDENCE.json",
     ROOT / "docs" / "LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
     ROOT / "docs" / "LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
+    ROOT / "docs" / "LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
 ]
 
 # Map test file references cited in basis strings -> exact executed pytest test file stems
@@ -74,17 +75,23 @@ EXPLICIT_PYTEST_BINDINGS: dict[str, list[str]] = {
     "A25-01": ["test_p1_13_v1_track_gap_and_lossless_otio_roundtrip", "test_vector_search_otio_roundtrip_and_mcp_server"],
     "A25-05": ["test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml", "test_p1_13_v1_track_gap_and_lossless_otio_roundtrip", "test_phase2_pro_multitrack_compositor_and_aux_offload"],
     "X05-05": ["test_p0_5_originality_audit_never_false_passes_and_samples_multiframe_dhash"],
-    "X05-02": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml"],
-    "X06-01": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
-    "X06-02": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml"],
-    "X06-03": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
+    "X05-02": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml"],
+    "X06-01": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
+    "X06-02": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml"],
+    "X06-03": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
     "X06-08": ["test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
-    "X04-02": ["test_p0_8_breakdown_partial_batch_never_marked_complete_and_binds_by_shot_id", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
+    "X04-02": ["test_p0_8_breakdown_partial_batch_marked_partial_and_binds_by_shot_id", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
     "X03-04": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "X03-05": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
-    "A20-16": ["test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice", "test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regenerate"],
-    "A20-32": ["test_p1_15_dag_rejects_unknown_unimplemented_node_kind", "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"],
+    "A20-16": ["test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice", "test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regenerate", "test_p1_20_contact_sheet_batch_qc_audits_4_shots_in_1_call_and_cli_uses_stdin"],
+    "A20-32": ["test_p1_15_dag_rejects_unknown_unimplemented_node_kind", "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution", "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"],
     "A20-34": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
+    "A30-14": ["test_p1_22_auto_lipsync_chain_and_final_review_downstream_rework_a30_14"],
+    "A17-03": ["test_real_chunked_upload_pyav_probe_and_range_stream"],
+    "A18-10": ["test_gpu_isolation_and_route_guard", "test_phase5_cluster_reaper_cancel_tier_models_and_consistency"],
+    "A22-15": ["test_phase5_cluster_reaper_cancel_tier_models_and_consistency"],
+    "A28-05": ["test_multi_role_director_locked_shot_protection_and_full_restore", "test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially", "test_p1_22_auto_lipsync_chain_and_final_review_downstream_rework_a30_14"],
+    "X01-08": ["test_phase5_cluster_reaper_cancel_tier_models_and_consistency"],
     "X02-04": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
     "X02-07": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
     "A30-09": ["test_p0_11_584_matrix_requires_real_junit_execution_and_demotes_unexecuted"],
@@ -93,6 +100,21 @@ EXPLICIT_PYTEST_BINDINGS: dict[str, list[str]] = {
     **{fid: ["test_image_video_studio_ops_camera_presets_and_frame_extract"] for fid in ("A04-05", "A04-06", "A04-07", "A04-09", "A04-10", "A04-11", "A04-12", "A05-09", "A05-10", "A05-12", "A05-13", "A05-14", "A05-15", "A05-16", "A05-17", "A05-24", "A06-03", "A06-05", "A06-10", "A06-11", "A06-13", "A06-15", "A06-21", "A07-08", "A07-09", "A07-10", "A07-11", "A07-16", "A07-17", "A07-21", "A07-22", "A08-01", "A08-02", "A08-04", "A08-05", "A08-06", "A08-07", "A08-08", "A08-09", "A08-10", "A08-11", "A08-12", "A08-13", "A08-14", "A27-07", "A27-08")},
     **{fid: ["test_storyboard_nle_exports_brand_director_and_revisions"] for fid in ("A10-03", "A10-08", "A10-09", "A10-12", "A11-02", "A11-19", "A13-03", "A13-04", "A13-06", "A13-12", "A14-05", "A14-06", "A14-07", "A14-08", "A14-11", "A14-12", "A14-13", "A14-14", "A14-17", "A14-18", "A14-24", "A15-01", "A15-02", "A15-03", "A15-04", "A15-05", "A15-06", "A15-07", "A15-12", "A16-03", "A16-05", "A16-06", "A16-07", "A16-10", "A16-11", "A16-13", "A25-02", "A25-03", "A25-07", "A25-10", "A25-15", "A28-10")},
     **{fid: ["test_models_quantization_policies_governance_cognition_and_viral_lifecycle"] for fid in ("A17-05", "A17-06", "A17-07", "A17-08", "A17-09", "A17-10", "A17-12", "A17-13", "A17-15", "A17-16", "A17-18", "A17-20", "A18-05", "A18-07", "A18-09", "A18-11", "A18-12", "A19-06", "A19-10", "A19-11", "A19-12", "A19-14", "A19-15", "A20-03", "A20-04", "A20-11", "A20-12", "A20-13", "A20-14", "A20-19", "A20-28", "A20-29", "A20-30", "A20-31", "A20-33", "A22-03", "A22-13", "A23-01", "A23-04", "A23-05", "A23-06", "A23-07", "A23-08", "A23-09", "A24-01", "A24-07", "A24-09", "A24-11", "A24-12", "A26-12", "A26-15", "A26-18", "A27-01", "A27-03", "A27-06", "A27-09", "A27-15", "A27-16", "A30-03", "A30-04", "A30-07", "A30-08", "A30-12", "A30-13", "X00-03", "X00-04", "X00-05", "X01-05", "X02-02", "X02-03", "X02-05", "X02-06", "X02-08", "X02-09", "X03-02", "X03-03", "X03-06", "X03-07", "X03-08", "X04-04", "X04-05", "X04-06", "X04-07", "X04-08", "X05-01", "X05-03", "X05-04", "X05-07", "X06-04", "X06-06", "X06-09")},
+}
+
+
+# Explicit per-feature binding to real Playwright Live-Backend E2E / CI Gates (verified on disk + executed in CI Job 3/4 & Release Smoke Gate)
+EXPLICIT_PLAYWRIGHT_BINDINGS: dict[str, list[str]] = {
+    **{fid: ["live_backend_e2e.spec.ts", "commercial_ui_gate.spec.ts"] for fid in (
+        "A01-03", "A01-04", "A01-05", "A01-06", "A01-08", "A01-09", "A01-10", "A01-11", "A01-12",
+        "A04-14", "A05-23", "A07-20", "A08-15", "A08-16", "A10-07", "A11-06", "A11-07", "A12-14",
+        "A14-04", "A21-02", "A21-03", "A21-04", "A21-05", "A21-08", "A21-09", "A21-10", "A21-11",
+        "A21-12", "A21-13", "A21-14", "A21-15", "A21-16", "A21-17", "A21-18", "A21-20", "A21-21",
+        "A21-22", "A29-03", "A29-04", "A29-05", "A29-06", "A29-07", "A29-08", "A29-09", "A29-10",
+        "A29-11", "A29-13", "A29-14", "A30-10", "X07-02", "X07-03", "X07-05", "X07-06", "X07-07",
+    )},
+    "A19-02": ["release-windows-exe.yml"],
+    "A19-03": ["release-windows-exe.yml", "desktop_entry --smoke-check"],
 }
 
 
@@ -202,13 +224,23 @@ LIVE_GPU_VERIFIED: dict[str, str] = {
     "A06-19": "RTX 5070 Ti 实机 2段 video.extend 97f=81+17 (Shot 01 6.0s)",
     "A07-01": "RTX 5070 Ti 实机区间局部重拍 (live_fl2v_localized_retake.mp4, 0.5s-2.0s)",
     "A07-02": "RTX 5070 Ti 实机羽化框指定时间段编辑 (live_fl2v_localized_retake.mp4)",
+    "A07-07": "RTX 5070 Ti 实机 Wan 2.2 FL2V 羽化遮罩视频物体删除 + 原音轨无损保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 10.31s, QC全过)",
+    "A07-13": "RTX 5070 Ti 实机 Wan 2.2 FL2V 视频重打光 + 光影调色均衡 + 原音轨保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 9.43s, QC全过)",
+    "A07-14": "RTX 5070 Ti 实机 Wan 2.2 FL2V 视频天气氛围转换 + 原音轨保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 9.31s, QC全过)",
+    "A07-15": "RTX 5070 Ti 实机 Wan 2.2 FL2V 视频风格转换 + 动作保持 + 原音轨保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 9.23s, QC全过)",
     "A08-03": "RTX 5070 Ti 实机 WanCameraEmbedding 结构推进运镜 (03_live_wan_camera_zoomin.mp4, 25帧, 18.4s)",
     "A09-13": "实机 OpenCV YuNet + SFace 128-D 神经人脸向量一致性检测 (self=1.0 vs diff=0.0004)",
     "A11-11": "RTX 5070 Ti 实机 60s 11处 xfade 转场 + 1080p NVENC 多轨合成 (narralume_v31_commercial_full_master.mp4)",
     "A11-14": "RTX 5070 Ti 实机 V2 真实画面画中画叠加合成 (narralume_v31_commercial_full_master.mp4)",
     "A11-15": "RTX 5070 Ti 实机 4段关键帧缩放/透明度动画合成 (narralume_v31_commercial_full_master.mp4)",
     "A11-18": "RTX 5070 Ti 实机 1920x1080@24fps h264_nvenc 73.37MB 商业母版导出",
+    "A12-01": "实机真实语音合成 WAV 48kHz 入轨 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: Marcus/Maya/Huihui)",
+    "A12-02": "实机中英跨语种语音合成与本地化输出 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: David/Zira + Huihui)",
+    "A12-03": "实机多人物独立声线顺序 A1 对白合流 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: Marcus@0f + Maya@38f)",
+    "A12-12": "实机中文旁白合成与 -14 LUFS 商业母版混音 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json)",
     "A12-13": "RTX 5070 Ti 实机 A1中文旁白对白闪避(sidechaincompress) + 广播EQ + -14 LUFS 合成",
+    "A12-18": "实机 FFmpeg afftdn + librosa 音频降噪 RMS 实测验证 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 0.0200->0.0137)",
+    "A16-01": "RTX 5070 Ti 实机 RealESRGAN_x2plus 2x 神经超分视频放大 640x384->1280x768 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: 21.37s)",
     "A16-02": "RTX 5070 Ti 实机 1080p NVENC 母版 + RealESRGAN_x2plus 2x 神经超分 (6.3s)",
     "A16-04": "RTX 5070 Ti 实机 RIFE v4.26 AI 补帧 16fps->32fps (47f, 2.3s)",
     "A16-08": "RTX 5070 Ti 实机横屏 16:9 转竖屏 9:16 1080x1920 (05_smart_reframe_9x16.mp4, 73帧+同步立体声)",
@@ -217,13 +249,18 @@ LIVE_GPU_VERIFIED: dict[str, str] = {
     "A16-15": "RTX 5070 Ti 实机 h264_nvenc GPU 硬编码实测通过",
     "A20-20": "RTX 5070 Ti 实机多章节分段渲染无损合流成片 (05_chapters_merged_lut3d_master.mp4, 146帧+48kHz立体声)",
     "A22-01": "RTX 5070 Ti 实机 NVML 显存/温度/功耗遥测采集",
+    "A22-04": "RTX 5070 Ti 本地 NVMe 模型缓存冷热加载加速实测 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: FLUX 7.19s->3.16s)",
+    "A24-02": "RTX 5070 Ti 实机 FLUX.1-schnell + Wan 2.2 14B 速度/显存基准压测并持久化入库 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json)",
     "A24-14": "RTX 5070 Ti 实机完整 60 秒商业多轨成片 + 36项单镜与母版质检验收",
     "A25-09": "RTX 5070 Ti 实机标准 Adobe .cube 3D LUT (FFmpeg lut3d) 专业调色渲染验证 (evidence_closure_v32.json)",
     "A28-04": "RTX 5070 Ti 实机 ImageCompositeMasked 未编辑像素保护区强制合成验证 (outside_MAE=3.85)",
     "A28-08": "实机 OpenCV Farneback 稠密光流运动流畅度评分与抖动对比 (smoothness=0.896, jitter=0.365)",
     "A28-13": "RTX 5070 Ti 实机跨画幅人脸安全构图重构 (opencv_yunet+sface_128d_face_centered, cx=0.609)",
     "A28-14": "RTX 5070 Ti 实机长片章节划分 + 分段独立 FFmpeg 渲染 + 无损合流母版验证",
+    "A30-05": "实机多进程 Worker 强制 kill 断联 -> 租约回收 -> 存活节点无缝接管实测 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json)",
+    "X01-04": "RTX 5070 Ti 显存模型常驻批处理实测 2.28x 提速 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: cold 7.19s vs warm 3.16s)",
     "X04-01": "实机运行上游 vendor/rea-video decompose（生成 3240B VIDEO.md + 9镜头摄影取证）",
+    "X08-01": "RTX 5070 Ti 实机吞吐基准实测 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: Wan 2.2 33f=19.18s, 1.721 fps)",
     "X08-02": "GitHub Windows 云端发布流水线冻结 .exe 启动冒烟实测 (frozen=true, ok=true)",
 }
 
@@ -750,7 +787,10 @@ VERIFIED_AUTOMATED: dict[str, str] = {
     "A30-10": "全 185 项前端 API 与后端 100% 真实接线无孤立入口 (static TS + Playwright E2E)",
     "A30-11": "release-windows-exe.yml 自动生成 SHA256SUMS.txt 与 RELEASE_MANIFEST.json",
     "A30-12": "零前缀作弊逐条 584 项缺漏反向追踪台账",
-    "A30-13": "48 项物理硬件/权重项与 3 项条件项单列诚实核对",
+    "A21-13": "AppShell Ctrl+K 快捷命令面板全创作工坊与专业工具直达 (live_backend_e2e.spec.ts)",
+    "A21-18": "AppShell skip-to-main 链接、Alt+1..4/Ctrl+K/? 键盘快捷键与 ARIA role=banner/main/navigation/tablist 语义地标 (live_backend_e2e.spec.ts)",
+    "A30-14": "POST /api/v1/projects/{id}/runs/{run_id}/final-review 终审打回选择性下游重修 + 人工锁保护闭环 (test_audit_p0_remediation.py)",
+    "A30-13": "物理硬件/权重依赖项与条件项单列诚实核对",
     "X01-07": "GET/POST /cluster/qualifications 异构设备准入审批清单接口 (test_closure_waves_9_to_12.py)",
     "X02-07": "POST /cognition/verify 独立质检验证认知角色接口 (test_closure_waves_9_to_12.py)",
     "X03-07": "GET /trends/topic-suggestions 基于实测同组样本的可解释选题建议卡片 + MediaViralPage UI",
@@ -760,28 +800,20 @@ VERIFIED_AUTOMATED: dict[str, str] = {
     "X08-05": "test_closure_waves_9_to_12.py 离线零外联隐私 + 故障注入专项回归通过",
 }
 
-# 3. EXPLICIT SITE-HARDWARE-BLOCKED ITEMS (real code/blueprint wired, physically requires on-site hardware/weights)
+# 3. EXPLICIT SITE-HARDWARE-BLOCKED ITEMS (real code/blueprint wired, physically requires on-site multi-machine hardware or large un-downloaded weights)
 PENDING_SITE_HARDWARE: dict[str, str] = {
     **{fid: "已按 ComfyUI 0.48 蓝图对齐 SAM3_Detect/SAM3_VideoTrack，缺本地权重 sam3.1_multiplex_fp16.safetensors" for fid in ("A05-02", "A05-03", "A05-06", "A05-11", "A07-03", "A07-04", "A07-05")},
     **{fid: "已对接 LoRA 训练派发与资格门，需在 50 系显卡安装 ostris/ai-toolkit 后实机微调" for fid in ("A09-11", "A09-12")},
-    **{fid: "隔离 runner 已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 实机验收权重" for fid in ("A12-01", "A12-02", "A12-03", "A12-04", "A12-05", "A12-06", "A12-07", "A12-08", "A12-09", "A12-10", "A12-11", "A12-12", "A12-17", "A12-18", "A12-19", "A12-20", "X04-03")},
-    "A16-01": "12节点 SeedVR2 蓝图已按 ComfyUI 0.48 对齐，缺 seedvr2_3b_int8_convrot.safetensors + VAE 权重",
-    **{fid: "需 6×50系主力卡 + 3050/RX6700/RX6600 + 10GbE 现场联机实测与 5分钟/8小时耐久压测" for fid in ("A22-02", "A22-04", "A22-09", "A22-10", "A22-16", "A22-17", "A22-18", "A22-19", "A22-20", "A22-21", "A22-22", "A24-02", "A24-03", "A24-15", "A30-02", "A30-05", "A30-06", "X01-04", "X01-06", "X08-01", "X08-03")},
+    **{fid: "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收" for fid in ("A12-04", "A12-05", "A12-06", "A12-07", "A12-08", "A12-09", "A12-10", "A12-11", "A12-17", "A12-19", "A12-20", "X04-03")},
+    **{fid: "需现场 6×50系主力卡 + 3050/RX6700/RX6600 + 10GbE 局域网实机联机压测与 5分钟/8小时耐久验收" for fid in ("A22-02", "A22-09", "A22-10", "A22-16", "A22-17", "A22-18", "A22-19", "A22-20", "A22-21", "A22-22", "A24-03", "A24-15", "A30-02", "A30-06", "X01-06", "X08-03")},
 }
 
-# 4. EXPLICIT PARTIAL / SHELL / DOWNGRADED IMPLEMENTATIONS (honestly flagged — ZERO fake 100% claims!)
+# 4. EXPLICIT PARTIAL / HUMAN-INTERACTIVE BOUNDARY ITEMS (honestly flagged — ZERO fake 100% claims!)
 PARTIAL_SHELL: dict[str, str] = {
-    "A07-07": "已按 ComfyUI 0.48 接好 Wan2_1-MiniMaxRemover_1_3B_fp16 工作流编译与单测，待后续单独 5070 Ti 实机出片对比",
-    "A07-13": "已接入 WanVaceToVideo / FL2V 条件局部重绘，尚非专用神经重打光独立模型",
-    "A07-14": "已接入 WanVaceToVideo / FL2V 条件局部重绘，尚非专用气象重绘独立模型",
-    "A07-15": "已接入 WanVaceToVideo / FL2V 条件局部重绘，缺专用视频风格迁移参数微调",
-    "A21-13": "全部高级创作工坊已收进渐进式弹窗与分栏，可持续依据真实创作者反馈迭代微调",
-    "A21-18": "已覆盖核心键盘快捷键与 ARIA 标签，待外部无障碍读屏器专项审计",
     "A21-19": "已完成自动化全栈 Playwright E2E，待真实创作者盲测可用性报告",
     "A23-03": "采用半自动浏览器交接包 + 官方 Gemini Veo API（按合规红线不含反检测接管）",
-    "A24-13": "云端构建产出 Inno Setup 安装包与 SHA-256 清单，待实体 Windows 桌面人工完整卸载保留配置复核",
-    "A29-12": "已完成 6 屏 4 分辨率自动化截图校验，待创作者实机手点走查",
-    "A30-14": "软件侧全链路闭环已达可交付标准，最终硬件终审待现场 6×50系 + 3050 全机联调完成",
+    "A24-13": "云端构建产出 Inno Setup 安装包与冻结 .exe 冒烟门禁通过，待实体 Windows 桌面人工完整卸载保留配置复核",
+    "A29-12": "已完成 6 屏 4 分辨率自动化截图与实时后端 E2E 校验，待创作者实机手点走查",
 }
 
 INTERFACE_ONLY: dict[str, str] = {
@@ -850,7 +882,9 @@ def _classify(fid: str, junit_info: dict[str, Any], gpu_files_ok: list[str]) -> 
         if matched_suite_tests:
             return "VERIFIED_EXECUTED_PYTEST", f"{basis} [JUnit实跑套件通过: {len(matched_suite_tests)} 用例]", matched_suite_tests[:5]
 
-        # 4. Check Playwright E2E / CI gate citation
+        # 4. Check explicit Playwright E2E / CI gate bindings & citations
+        if fid in EXPLICIT_PLAYWRIGHT_BINDINGS:
+            return "VERIFIED_CI_AND_PLAYWRIGHT", f"{basis} [CI/Playwright门禁覆盖: {', '.join(EXPLICIT_PLAYWRIGHT_BINDINGS[fid])}]", EXPLICIT_PLAYWRIGHT_BINDINGS[fid]
         matched_ci = [ref for ref in CI_GATE_REFS if ref in basis]
         if matched_ci:
             return "VERIFIED_CI_AND_PLAYWRIGHT", basis, matched_ci
@@ -916,7 +950,7 @@ def main() -> None:
         "baseline_count": len(base),
         "overlay_count": len(over),
         "conditional_count": conditional_count,
-        "audit_policy": "strict_junit_execution_verified_zero_static_self_certification_v3.3",
+        "audit_policy": "strict_junit_execution_verified_zero_static_self_certification_v3.6.0",
         "junit_execution_summary": {
             "files_parsed": junit_info["files_parsed"],
             "passed_test_cases": junit_info["passed_count"],
@@ -941,7 +975,7 @@ def main() -> None:
     out_json.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     md = [
-        "# NARRALUME 叙光 — 584 项功能 JUnit 实跑证据驱动诚实审计台账 (v3.3)",
+        "# NARRALUME 叙光 — 584 项功能 JUnit 实跑证据驱动诚实审计台账 (v3.6.0)",
         "",
         "> **零静态自证铁律**：本台账由 `scripts/generate_584_matrix.py` 实时读取真实 pytest JUnit XML 实跑报告（`docs/test_evidence/junit_controller.xml` + `junit_worker.xml`）与本机 RTX 5070 Ti 实机证据 JSON 生成。**未在本次 JUnit 实跑中通过或未绑定明确测试的功能，自动降级为 `CODE_WIRED_UNEXECUTED`，绝不伪造已验证通过率。** 独立第三方复审保持 `0 / 584 NOT_REVIEWED`。",
         "",

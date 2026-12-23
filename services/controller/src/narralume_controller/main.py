@@ -82,7 +82,7 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="NARRALUME · 叙光 Master Controller",
-        version="3.5.1",
+        version="3.6.0",
         description="86+ REST/SSE contracts, multi-agent AI Director, persistent Auto-Film DAG, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
         lifespan=lifespan,
     )

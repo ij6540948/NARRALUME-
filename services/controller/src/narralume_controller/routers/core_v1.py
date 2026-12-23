@@ -203,7 +203,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "3.5.1",
+        "version": "3.6.0",
         "schema_version": ctrl_config.settings.schema_version,
         "offline_mode": ctrl_config.settings.offline_mode,
         "mode": ctrl_config.settings.mode,
@@ -2208,18 +2208,44 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
     db.flush()
 
     wf_def = db.get(WorkflowDefModel, workflow_id)
+    from adapters.orchestrator_bridge import build_canonical_autofilm_dag_schema, execute_step_via_prefect
+
+    step_traces: list[dict[str, Any]] = []
     if wf_def and (wf_def.schema_data or {}).get("nodes"):
-        # Execute REAL arbitrary user-authored DAG topology (branches, loops, plugins, retries)
-        execute_dag_frontier(db, proj, wf_def, run)
+        # Execute REAL arbitrary user-authored DAG topology INSIDE Prefect 3 `@flow`/`@task`!
+        _, tr = execute_step_via_prefect(
+            run.id,
+            "dag_frontier",
+            "video.generate",
+            {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run.id},
+            lambda: execute_dag_frontier(db, proj, wf_def, run),
+        )
+        step_traces.append(tr)
     else:
-        # Execute REAL Idea -> AI Script -> AI Storyboard pre-production for built-in auto-film-v1
-        steps = execute_auto_preproduction(db, proj, run)
+        # Unify built-in auto-film-v1 onto canonical DAG schema & execute REAL preproduction inside Prefect 3 `@flow`/`@task`!
+        steps, tr_pre = execute_step_via_prefect(
+            run.id,
+            "auto_preproduction",
+            "cognition.script",
+            {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run.id},
+            lambda: execute_auto_preproduction(db, proj, run),
+        )
+        step_traces.append(tr_pre)
         run.steps = steps
+        run.outputs = {**(run.outputs or {}), "canonical_dag": build_canonical_autofilm_dag_schema(confirm_before)}
         if confirm_before:
             run.state = "WAITING_APPROVAL"
             run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": "分镜已生成完毕，按人工门禁等待创作者审批后派发算力机"}]
         else:
-            dispatch_auto_generation_jobs(db, proj, run)
+            _, tr_disp = execute_step_via_prefect(
+                run.id,
+                "auto_dispatch_jobs",
+                "video.generate",
+                {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run.id},
+                lambda: dispatch_auto_generation_jobs(db, proj, run),
+            )
+            step_traces.append(tr_disp)
+    run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": step_traces, "unified_execution": True}
 
     emit_event(db, "workflow.run.started", {"run_id": run.id, "state": run.state}, project_id=req.project_id)
     resp = {

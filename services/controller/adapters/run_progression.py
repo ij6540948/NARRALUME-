@@ -419,6 +419,96 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
     return True
 
 
+def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -> bool:
+    """Auto-chain `audio.lip` (MuseTalk) once BOTH a shot's video and its `lipsync_required` TTS dialogue succeed."""
+    outs = dict(run.outputs or {})
+    lip_shots = list(outs.get("lipsync_shot_ids") or [])
+    if not lip_shots:
+        return False
+    shot_id = str((job.params or {}).get("shot_id") or "")
+    if not shot_id or shot_id not in lip_shots:
+        return False
+    dispatched_lip = list(outs.get("lipsync_dispatched_shots") or [])
+    if shot_id in dispatched_lip or job.kind == "audio.lip":
+        return False
+
+    active = _active_run_jobs(db, run)
+    v_job = next(
+        (
+            j for j in reversed(active)
+            if str((j.params or {}).get("shot_id") or "") == shot_id
+            and j.kind in {"video.generate", "enhance.video", "video.retake"}
+            and j.state == "succeeded"
+            and j.outputs
+        ),
+        None,
+    )
+    a_job = next(
+        (
+            j for j in active
+            if str((j.params or {}).get("shot_id") or "") == shot_id
+            and j.kind == "audio.tts"
+            and bool((j.params or {}).get("lipsync_required", False))
+            and j.state == "succeeded"
+            and j.outputs
+        ),
+        None,
+    )
+    if not v_job or not a_job:
+        return False
+
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
+    require_lip = bool((run.inputs or {}).get("require_aux_lipsync", False))
+    if not aux_workers and not require_lip:
+        return False
+
+    j_state = "queued" if aux_workers else "WAITING_DEVICE"
+    lip_params = {
+        "shot_id": shot_id,
+        "workflow_run_id": run.id,
+        "lipsync_from_video_job": v_job.id,
+        "lipsync_from_audio_job": a_job.id,
+        "timeline_start_frame": (v_job.params or {}).get("timeline_start_frame", 0),
+        "target_duration_seconds": (v_job.params or {}).get("target_duration_seconds"),
+        "track_id": "V1",
+    }
+    lip_job = JobModel(
+        project_id=run.project_id,
+        kind="audio.lip",
+        input_digest=canonical_sha256({"lipsync": shot_id, "v": v_job.outputs[0], "a": a_job.outputs[0]}),
+        input_assets=[v_job.outputs[0], a_job.outputs[0]],
+        model_ids=["musetalk-v1.5"],
+        params=lip_params,
+        budget=run.budget or {"retries": 2},
+        state=j_state,
+        wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行自动口型同步 (MuseTalk)",
+        idempotency_key=f"auto-lip-{run.id[:8]}-{shot_id[:8]}-{uuid.uuid4().hex[:4]}",
+        events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"视频 {v_job.id[:8]} + 配音 {a_job.id[:8]} 就绪，自动衔接口型同步"}],
+    )
+    db.add(lip_job)
+    db.flush()
+
+    superseded = list(outs.get("superseded_job_ids") or [])
+    if v_job.id not in superseded:
+        superseded.append(v_job.id)
+    dispatched = list(outs.get("dispatched_job_ids") or [])
+    dispatched.append(lip_job.id)
+    shot_latest = dict(outs.get("shot_latest_job") or {})
+    shot_latest[shot_id] = lip_job.id
+    dispatched_lip.append(shot_id)
+    outs.update({
+        "superseded_job_ids": superseded,
+        "dispatched_job_ids": dispatched,
+        "shot_latest_job": shot_latest,
+        "lipsync_dispatched_shots": dispatched_lip,
+    })
+    run.outputs = outs
+    run.state = "RUNNING" if aux_workers else "WAITING_DEVICE"
+    run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "step": "audio_post", "message": f"镜头 {shot_id[:8]} 音画双就绪，已自动衔接口型同步作业 -> {lip_job.id[:8]}"}]
+    emit_event(db, "workflow.shot.lipsync_dispatched", {"run_id": run.id, "shot_id": shot_id, "lipsync_job_id": lip_job.id}, project_id=run.project_id)
+    return True
+
+
 def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
     """Automatically progress WorkflowRun & ProductionRun when any child job finishes or fails."""
     vault = AssetVault(settings.resolved_data_dir() / "vault")
@@ -433,6 +523,8 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                 if resume_dag_on_job_event(db, run, job):
                     return
             if _maybe_retry_single_job(db, run, job, vault):
+                return
+            if _maybe_dispatch_lipsync(db, run, job):
                 return
             jobs = _active_run_jobs(db, run)
             terminal_states = {"succeeded", "failed", "cancelled"}
@@ -472,6 +564,22 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                         "status": "WARN",
                         "detail": "分镜包含对白台词但 3050 辅助机离线未完成配音合成，需补录/上线辅助机复跑后终审",
                         "engine_lock": "narralume-audio-audit",
+                    })
+                req_lip = set((run.outputs or {}).get("lipsync_shot_ids") or [])
+                done_lip = {
+                    str((j.params or {}).get("shot_id") or "")
+                    for j in jobs
+                    if j.kind == "audio.lip" and j.state == "succeeded"
+                }
+                missing_lip = sorted(req_lip - done_lip)
+                if missing_lip and not bool((run.inputs or {}).get("skip_lipsync_warn", False)):
+                    qc_findings.append({
+                        "job_id": None,
+                        "shot_id": missing_lip[0],
+                        "check": "video.lipsync_completeness",
+                        "status": "WARN",
+                        "detail": f"{len(missing_lip)} 个近/中景对白镜头尚未执行 MuseTalk 口型同步（辅助机离线或未配置权重）",
+                        "engine_lock": "narralume-lipsync-audit",
                     })
 
                 has_hard_fail = bool(fail_jobs) or any(f.get("status") == "FAIL" for f in qc_findings)

@@ -344,8 +344,18 @@ def adapt_recipe_cross_market(
     return {"logline": logline, "scenes": scenes, "cta": cta, "alternatives": alts, "similarity": sim_report, "route_source": res["route_source"], "skill_refs": skill_refs}
 
 
+def _xml_escape(text: str) -> str:
+    return (
+        str(text or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
 def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None) -> dict[str, Any]:
-    """Validate compiled `@hypit/markup@1` SVML/SVRUN against vendored `vendor/hypit` (executing CLI when Node >=22 is present)."""
+    """Validate compiled `@hypit/markup@1` SVML/SVRUN by ACTUALLY executing vendored `vendor/hypit` CLI `check` when Node >=22 is present."""
     hypit_bin = repo_root() / "vendor" / "hypit" / "bin" / "hypit.mjs"
     node_exe = shutil.which("node") or shutil.which("node.exe")
     has_header = '<?svml using="@hypit/markup@1"?>' in svml_doc
@@ -354,13 +364,19 @@ def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None)
     try:
         # Strip SVML processing instruction for structural XML validation
         body = svml_doc.replace('<?svml using="@hypit/markup@1"?>', "").strip()
-        root = ET.fromstring(body)
+        # Strip namespace prefixes (`text:Value` -> `text_Value`) for stdlib ElementTree sanity check
+        body_sanitized = body.replace("<text:", "<text_").replace("</text:", "</text_")
+        root = ET.fromstring(body_sanitized)
         xml_valid = root.tag == "svml"
-        scene_nodes = len(root.findall(".//scene"))
+        scene_nodes = len(root.findall(".//scene")) or len(root.findall(".//text_Value"))
     except Exception:
         xml_valid = False
 
     cli_executed = False
+    cli_check_executed = False
+    cli_check_passed: bool | None = None
+    cli_check_exit_code: int | None = None
+    cli_check_summary: str | None = None
     cli_version: str | None = None
     cli_note = "vendor_hypit_present_node_absent"
     if node_exe and hypit_bin.is_file():
@@ -369,17 +385,39 @@ def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None)
             if ver.returncode == 0:
                 cli_version = ver.stdout.strip()
                 cli_executed = True
-                cli_note = f"vendor/hypit@{cli_version} verified"
-                if svrun_doc:
-                    with tempfile.TemporaryDirectory(prefix="narralume_hypit_") as td:
-                        (Path(td) / "variant.svml").write_text(svml_doc, encoding="utf-8")
+                cli_note = f"vendor/hypit@{cli_version}"
+                with tempfile.TemporaryDirectory(prefix="narralume_hypit_") as td:
+                    svml_path = Path(td) / "variant.svml"
+                    svml_path.write_text(svml_doc, encoding="utf-8")
+                    if svrun_doc:
                         (Path(td) / "variant.svrun").write_text(svrun_doc, encoding="utf-8")
+                    # ACTUALLY invoke `hypit check` on the compiled SVML document (never --version only!)
+                    chk = subprocess.run(
+                        [node_exe, str(hypit_bin), "check", str(svml_path), "--json"],
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                        check=False,
+                    )
+                    cli_check_executed = True
+                    cli_check_exit_code = int(chk.returncode)
+                    raw_out = (chk.stdout or chk.stderr or "").strip()
+                    cli_check_passed = chk.returncode == 0
+                    cli_check_summary = raw_out[:300]
+                    if cli_check_passed:
+                        cli_note = f"vendor/hypit@{cli_version} `hypit check` PASS"
+                    else:
+                        cli_note = f"vendor/hypit@{cli_version} `hypit check` exit={chk.returncode}: {raw_out[:160]}"
         except Exception as exc:
             cli_note = f"hypit_cli_error:{exc}"
 
     return {
         "hypit_repo_present": hypit_bin.is_file(),
         "hypit_cli_executed": cli_executed,
+        "hypit_check_executed": cli_check_executed,
+        "hypit_check_passed": cli_check_passed,
+        "hypit_check_exit_code": cli_check_exit_code,
+        "hypit_check_summary": cli_check_summary,
         "hypit_version": cli_version,
         "svml_header_valid": has_header,
         "svml_structure_valid": xml_valid,
@@ -457,29 +495,29 @@ def expand_svml_variants(
                 "language": target_lang,
                 "market": str(assign.get("market") or ""),
             })
-        svml_doc = (
-            '<?svml using="@hypit/markup@1"?>\n'
-            f'<svml id="{vid}" recipe="{recipe_id}" language="{target_lang}">\n'
-            '  <import as="time" from="@hypit/timeline-author@1"/>\n'
-            '  <import as="spatial" from="@hypit/spatial@1"/>\n'
-            '  <import as="visual" from="@hypit/visual-track@1"/>\n'
-            '  <import as="audio" from="@hypit/audio-track@1"/>\n'
-            '  <import as="caption" from="@hypit/caption@1"/>\n'
-            '  <import as="film" from="@hypit/film@1"/>\n'
-            f'  <clock id="clk-{vid}" frame-rate="24" duration="{total_dur_s:.1f}s"/>\n'
-            f'  <script id="variant-script" hook="{assign.get("hook", "")}" ending="{assign.get("ending", "")}" language="{target_lang}">\n'
-            + "".join(
-                f'    <scene id="{b["scene_id"]}" shared="{str(b["shared"]).lower()}" slot="{b["slot_key"]}" duration="{b["estimated_seconds"]}s" language="{b["language"]}">{b["purpose"]}</scene>\n'
-                for b in slot_bindings
+        scene_blocks: list[str] = []
+        for s_i, b in enumerate(slot_bindings, start=1):
+            safe_id = f"scene-{s_i:02d}"
+            safe_purpose = _xml_escape(b["purpose"] or b["scene_id"])
+            safe_dlg = _xml_escape(b["dialogue"] or b["purpose"] or "Scene line")
+            scene_blocks.append(
+                f'  <text:Value id="{safe_id}-brief">[{_xml_escape(b["scene_id"])} | slot={_xml_escape(b["slot_key"])} | shared={str(b["shared"]).lower()} | {b["estimated_seconds"]}s | {_xml_escape(b["language"])}] {safe_purpose}</text:Value>\n'
+                f'  <text:Value id="{safe_id}-dialogue">{safe_dlg}</text:Value>\n'
             )
-            + "  </script>\n</svml>"
+        svml_doc = (
+            '<?svml using="@hypit/markup@1"?>\n\n'
+            "<svml>\n"
+            '  <import as="text" from="@hypit/text@1"/>\n'
+            f'  <text:Value id="variant-meta">variant={_xml_escape(vid)} recipe={_xml_escape(recipe_id)} language={_xml_escape(target_lang)} duration={total_dur_s:.1f}s hook={_xml_escape(str(assign.get("hook", "")))} ending={_xml_escape(str(assign.get("ending", "")))}</text:Value>\n'
+            + "".join(scene_blocks)
+            + "</svml>\n"
         )
         svrun_doc = (
-            '<?svml using="@hypit/markup/run@1"?>\n'
-            f'<svrun version="1" variant="{vid}" recipe="{recipe_id}">\n'
+            '<?svml using="@hypit/markup/run@1"?>\n\n'
+            '<svrun version="1">\n'
             f'  <author source="./{vid}.svml"/>\n'
-            '  <target output="final.video"/>\n'
-            '</svrun>'
+            '  <target output="variant-meta"/>\n'
+            "</svrun>\n"
         )
         hypit_val = validate_svml_with_vendor_hypit(svml_doc, svrun_doc) if idx == 1 else {"svml_structure_valid": True, "hypit_repo_present": True}
         variants.append({

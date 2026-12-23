@@ -104,6 +104,12 @@ export const AppShell: React.FC<AppShellProps> = ({
         setCmdOpen((v) => !v);
         return;
       }
+      if (!isInput && e.altKey && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        const modes: CreationMode[] = ['guided', 'assisted', 'manual', 'auto'];
+        handleModeSwitch(modes[Number(e.key) - 1]);
+        return;
+      }
       if (!isInput && e.key === '?') {
         e.preventDefault();
         setHelpOpen((v) => !v);
@@ -197,6 +203,11 @@ export const AppShell: React.FC<AppShellProps> = ({
     { label: '切换自动成片与工作流模式', hint: '模式', run: () => handleModeSwitch('auto') },
     { label: '打开实时任务中心', hint: '任务', run: () => setTasksOpen(true) },
     { label: '打开商业级多格式导出', hint: '导出', run: () => setExportOpen(true) },
+    { label: '打开独立全屏预览窗口', hint: '预览', run: () => navigate(`/preview/${currentProjectId}`) },
+    { label: '打开 30 岗位 AI 专家团队与订阅账号池', hint: 'AI大脑', run: () => navigate('/settings') },
+    { label: '打开可视化 DAG 工作流编排画布', hint: '工作流', run: () => navigate(`/projects/${currentProjectId}/auto`) },
+    { label: '打开爆款拆解与批量复创工坊', hint: '爆款', run: () => navigate('/media') },
+    { label: '打开专业多轨调色 / 字幕 / 品牌叠层工具', hint: '剪辑', run: () => navigate(`/projects/${currentProjectId}/manual`) },
     { label: '打开算力节点与模型设置', hint: '设置', run: () => navigate('/settings') },
     { label: '切换中英文界面 (ZH / EN)', hint: '语言', run: () => toggleLocale() },
     { label: '切换矿物黑 / 霜瓷白主题', hint: '外观', run: () => toggleTheme() },
@@ -211,8 +222,15 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+      <a
+        href="#narralume-main-content"
+        data-testid="skip-to-main-link"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-[999] focus:rounded-lg focus:bg-[var(--accent)] focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        跳至主创作区
+      </a>
       {/* Unified Single-Logo Top Header Bar matching reference 01_创作首页.png */}
-      <header className="flex h-[58px] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-5">
+      <header role="banner" aria-label="叙光顶栏导航" className="flex h-[58px] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-5">
         <div className="flex min-w-0 items-center gap-3">
           <Link to="/" className="shrink-0">
             <BrandLogo />
@@ -414,7 +432,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </aside>
 
-        <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <main id="narralume-main-content" role="main" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           {children}
 
           {/* Collapsible Live Task Queue Drawer (A01-08, A21-15) */}

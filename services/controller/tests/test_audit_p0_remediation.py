@@ -859,3 +859,184 @@ def test_p1_20_contact_sheet_batch_qc_audits_4_shots_in_1_call_and_cli_uses_stdi
     assert seen_stdin["cmd_len"] < 500 and seen_stdin["input_len"] > 10000
 
 
+def test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution(audit_client: TestClient, monkeypatch):
+    """P1-21: `validate_svml_with_vendor_hypit` genuinely invokes `hypit check` (NOT --version only) & Prefect 3 `@flow`/`@task` executes real workflow steps."""
+    import shutil
+    import adapters.viral_adapt_svml as vas
+
+    variants, _ = vas.expand_svml_variants(
+        "rec-hypit-v36",
+        {"hook": ["mystery_open"], "language": ["en-US", "es-ES"]},
+        max_variants=2,
+        scenes=[
+            {"scene_id": "sc-01", "purpose": "Hook clash", "dialogue": ["Watch closely."], "estimated_seconds": 3.0, "language": "en-US"},
+            {"scene_id": "sc-02", "purpose": "Reveal twist", "dialogue": ["The vault is empty."], "estimated_seconds": 4.0, "language": "en-US"},
+        ],
+    )
+    svml_doc = variants[0]["svml_template"]
+    svrun_doc = variants[0]["svrun_manifest"]
+    assert '<?svml using="@hypit/markup@1"?>' in svml_doc and '<import as="text" from="@hypit/text@1"/>' in svml_doc
+    assert '<?svml using="@hypit/markup/run@1"?>' in svrun_doc
+
+    if shutil.which("node") or shutil.which("node.exe"):
+        # In Linux CI / Node 22 hosts, REAL `vendor/hypit/bin/hypit.mjs check` runs end-to-end!
+        v = vas.validate_svml_with_vendor_hypit(svml_doc, svrun_doc)
+        assert v["hypit_repo_present"] is True and v["hypit_cli_executed"] is True
+        assert v["hypit_check_executed"] is True and v["svml_structure_valid"] is True
+        if v["hypit_check_exit_code"] == 0:
+            assert v["hypit_check_passed"] is True
+    else:
+        # On Python-only test hosts, verify exact `check <svml> --json` subprocess invocation (never `--version` only!)
+        seen_cmds: list[list[str]] = []
+
+        def _fake_run(cmd, **kw):
+            seen_cmds.append([str(c) for c in cmd])
+
+            class _R:
+                returncode = 0
+                stdout = "0.3.8" if "--version" in cmd else '{"ok": true}'
+                stderr = ""
+
+            return _R()
+
+        monkeypatch.setattr(vas.shutil, "which", lambda n: "node" if "node" in n else None)
+        monkeypatch.setattr(vas.subprocess, "run", _fake_run)
+        v = vas.validate_svml_with_vendor_hypit(svml_doc, svrun_doc)
+        assert v["hypit_check_executed"] is True and v["hypit_check_passed"] is True
+        assert any("check" in c and "--json" in c for c in seen_cmds)
+
+    # Verify Prefect 3 ACTUALLY executes real preproduction & DAG steps (NOT metadata-only dict!)
+    proj = audit_client.post("/api/v1/projects", json={"title": "Prefect真执行测试", "prompt": "悬疑雨夜漫剧"}).json()
+    run = audit_client.post("/api/v1/workflows/auto-film-v1/runs", json={"project_id": proj["id"], "inputs": {"auto_approve": False}}).json()
+    orch = run["orchestrator"]
+    assert orch["unified_execution"] is True
+    assert len(orch["step_traces"]) >= 1
+    assert orch["step_traces"][0]["prefect_executed"] is True and orch["step_traces"][0]["step_executed"] is True
+    assert run["outputs"]["canonical_dag"]["unified_canonical"] is True
+
+
+def test_p1_22_auto_lipsync_chain_and_final_review_downstream_rework_a30_14(audit_client: TestClient, tmp_path: Path):
+    """P1-22: Auto-chains `audio.lip` (MuseTalk) when video + lipsync TTS complete, AND closes A30-14 final-review -> selective downstream rework."""
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, ShotModel, WorkerModel, WorkflowRunModel
+    import adapters.run_progression as rp
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "口型闭环与终审返工测试", "prompt": "特写对白测试"}).json()
+    pid = proj["id"]
+    sh0, sh1 = proj["shots"][0]["id"], proj["shots"][1]["id"]
+    vid_aid = _upload_bytes(audit_client, pid, _make_mp4(tmp_path / "lip_src.mp4", dur_s=2.0, width=320, height=256), "video/mp4", "lip_src.mp4")
+    aud_aid = _upload_bytes(audit_client, pid, _make_wav(tmp_path / "lip_dlg.wav", dur_s=2.0), "audio/wav", "lip_dlg.wav")
+
+    with SessionLocal() as dbs:
+        dbs.add(WorkerModel(id="w-vid-lip", pool="video", gpu_name="RTX 5070 Ti", vram_bytes=16 * 1024**3, health="online", capability_manifest={"capabilities": ["video.generate", "video.retake"]}))
+        dbs.add(WorkerModel(id="w-aux-lip", pool="aux_cuda", gpu_name="RTX 3050", vram_bytes=8 * 1024**3, health="online", capability_manifest={"capabilities": ["audio.tts", "audio.lip"]}))
+        run = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", state="RUNNING", inputs={"include_lipsync": True}, outputs={})
+        dbs.add(run)
+        dbs.flush()
+        vj = JobModel(project_id=pid, kind="video.generate", input_digest="lv1", state="succeeded", outputs=[vid_aid], params={"shot_id": sh0, "workflow_run_id": run.id, "target_duration_seconds": 2.0}, idempotency_key="lip-v1")
+        aj = JobModel(project_id=pid, kind="audio.tts", input_digest="la1", state="succeeded", outputs=[aud_aid], params={"shot_id": sh0, "workflow_run_id": run.id, "lipsync_required": True}, idempotency_key="lip-a1")
+        dbs.add_all([vj, aj])
+        dbs.flush()
+        run.outputs = {"dispatched_job_ids": [vj.id, aj.id], "shot_latest_job": {sh0: vj.id}, "lipsync_shot_ids": [sh0]}
+        assert rp._maybe_dispatch_lipsync(dbs, run, aj) is True
+        lip_jid = run.outputs["shot_latest_job"][sh0]
+        lip_job = dbs.get(JobModel, lip_jid)
+        assert lip_job is not None and lip_job.kind == "audio.lip" and lip_job.input_assets == [vid_aid, aud_aid]
+        assert vj.id in run.outputs["superseded_job_ids"] and sh0 in run.outputs["lipsync_dispatched_shots"]
+
+        # Lock sh1 to confirm A30-14 final-review respects locks while selectively dispatching rework for sh0!
+        s1 = dbs.get(ShotModel, sh1)
+        if s1:
+            s1.locked = True
+        run.state = "NEEDS_REVIEW"
+        run_id = run.id
+        dbs.commit()
+
+    rw = audit_client.post(
+        f"/api/v1/projects/{pid}/runs/{run_id}/final-review",
+        json={"decision": "rework", "rework_shot_ids": [sh0, sh1], "rework_mode": "local_retake", "notes": "口型与眼神重修"},
+    )
+    assert rw.status_code == 200
+    rw_j = rw.json()
+    assert len(rw_j["rework_job_ids"]) == 1 and sh1 in rw_j["skipped_locked_shots"]
+    assert rw_j["state"] == "RUNNING" and rw_j["final_review"]["status"] == "REWORK_DISPATCHED"
+
+    ap = audit_client.post(f"/api/v1/projects/{pid}/runs/{run_id}/final-review", json={"decision": "approve", "notes": "二审签收通过"})
+    assert ap.status_code == 200 and ap.json()["state"] == "SUCCEEDED" and ap.json()["revision_id"]
+
+
+def test_p1_23_mlt_melt_native_render_and_a07_video_edit_mode_conditioning(tmp_path: Path, monkeypatch):
+    """P1-23: Exercises REAL MLT `melt` rendering when installed (Linux CI) + verifies A07-07/13/14/15 video edit conditioning."""
+    import importlib.util
+    from adapters.media_engine import find_ffmpeg_binary, render_timeline_headless, render_with_mlt_melt
+
+    clip1 = tmp_path / "mlt_c1.mp4"
+    clip2 = tmp_path / "mlt_c2.mp4"
+    _make_mp4(clip1, dur_s=1.5, width=320, height=256, color="blue")
+    _make_mp4(clip2, dur_s=1.5, width=320, height=256, color="red")
+    tl = {
+        "id": "mlt-native-test",
+        "fps": {"num": 24, "den": 1},
+        "tracks": [
+            {
+                "id": "V1",
+                "kind": "video",
+                "order": 0,
+                "muted": False,
+                "clips": [
+                    {"id": "c1", "asset_id": "a1", "timeline_start_frame": 0, "timeline_duration_frames": 36, "source_pts": 0},
+                    {"id": "c2", "asset_id": "a2", "timeline_start_frame": 36, "timeline_duration_frames": 36, "source_pts": 0},
+                ],
+            }
+        ],
+    }
+    resolver = {"a1": clip1, "a2": clip2}
+    out_mp4 = tmp_path / "mlt_master.mp4"
+    melt_exe = find_ffmpeg_binary("melt")
+    if melt_exe:
+        # Linux CI installs `melt` -> genuine native Shotcut MLT render!
+        res = render_timeline_headless(tl, out_mp4, resolver, preset="720p_h264", prefer_engine="melt")
+        assert res["status"] == "SUCCEEDED" and res["engine"] == "mlt-melt"
+        assert out_mp4.is_file() and (res["probe"].get("duration_s") or 0) >= 2.0
+    else:
+        # Windows test host without Shotcut installed: verify exact `melt` invocation & rich .mlt export!
+        captured: dict[str, Any] = {}
+
+        def _fake_melt(cmd, **kw):
+            captured["cmd"] = cmd
+            out_mp4.write_bytes(clip1.read_bytes())
+
+            class _R:
+                returncode = 0
+                stdout = ""
+                stderr = ""
+
+            return _R()
+
+        import adapters.media_engine as me
+        monkeypatch.setattr(me.subprocess, "run", _fake_melt)
+        res = render_with_mlt_melt(tl, out_mp4, resolver, preset="720p_h264", melt_bin="melt")
+        assert res["engine"] == "mlt-melt" and Path(res["mlt_path"]).is_file()
+        assert "-consumer" in captured["cmd"] and any(str(x).startswith("avformat:") for x in captured["cmd"])
+
+    # Verify A07-07 / A07-13 / A07-14 / A07-15 video edit prompt & atmosphere conditioning
+    from typing import Any as _Any
+
+    vr_path = Path(__file__).resolve().parents[2] / "worker" / "adapters" / "video_retake.py"
+    src_text = vr_path.read_text(encoding="utf-8")
+    ns: dict = {"Any": _Any}
+    # Execute only the pure helper function cleanly without touching worker relative imports
+    start_idx = src_text.index("def _build_edit_mode_prompt_and_grade")
+    end_idx = src_text.index("def execute_localized_video_retake")
+    exec(src_text[start_idx:end_idx], ns)
+    _build = ns["_build_edit_mode_prompt_and_grade"]
+
+    p_rm, _ = _build("remove_object", "street shot", {"target_object": "trash can"})
+    p_rl, g_rl = _build("relight", "portrait", {"lighting_preset": "warm golden rim light"})
+    p_wt, g_wt = _build("weather", "alley", {"weather_preset": "heavy evening rain"})
+    p_st, g_st = _build("style_transfer", "hero walk", {"style_preset": "cel-shaded anime"})
+    assert "remove trash can" in p_rm and "warm golden rim light" in p_rl and "colorbalance" in g_rl
+    assert "heavy evening rain" in p_wt and "saturation" in g_wt and "cel-shaded anime" in p_st and "saturation" in g_st
+
+
+

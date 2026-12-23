@@ -39,10 +39,22 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install FFmpeg & pull locked vendor repos
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install FFmpeg, Shotcut MLT (melt) & pull locked vendor repos
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt
           bash scripts/setup_vendor_repos.sh
+          if [ -f "vendor/hypit/package.json" ]; then
+            (cd vendor/hypit && pnpm install --ignore-scripts --no-frozen-lockfile) || true
+          fi
 
       - name: Test Controller (if tests present)
         run: |
@@ -130,9 +142,9 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
-      - name: Install FFmpeg & pull locked vendor repos
+      - name: Install FFmpeg, Shotcut MLT (melt) & pull locked vendor repos
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt
           bash scripts/setup_vendor_repos.sh
 
       - name: Build Frontend SPA & Sync Controller Environment
@@ -157,7 +169,16 @@ jobs:
             sleep 1
           done
           curl -sf "${NARRALUME_LIVE_URL}/api/v1/health"
-          pnpm --filter @narralume/web test:e2e:live
+          mkdir -p docs/test_evidence
+          PLAYWRIGHT_JUNIT_OUTPUT="${GITHUB_WORKSPACE}/docs/test_evidence/junit_playwright.xml" pnpm --filter @narralume/web test:e2e:live
           STATUS=$?
           kill $CTRL_PID || true
           exit $STATUS
+
+      - name: Upload Live-Backend Playwright JUnit Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-backend-playwright-junit
+          path: docs/test_evidence/junit_playwright.xml
+          if-no-files-found: ignore

@@ -2,44 +2,51 @@ import { test, expect } from '@playwright/test';
 
 /**
  * Full-Stack Live-Backend E2E Gate (runs against REAL running FastAPI Controller + SQLite DB).
- * Verifies real UI <-> Backend persistence across:
- *   1. Home project creation & SQLite persistence
- *   2. Manual Editor clip transform/reverse/keyframe + audio sidechain ducking persisted to backend timeline
- *   3. Shotcut .mlt XML export + zero-fake viral breakdown (media_observed=false, confidence=null)
- *   4. Interactive React Flow Visual DAG canvas save, execute, and Cron/File-Watch trigger creation
- *   5. Cross-shot face/costume consistency check endpoint via live UI
+ * Covers ALL core frontend UI workflows and backend persistence contracts across 5 focused suites:
+ *   1. Backend Health, 30 Specialist AI Agents, Home Quick-Start & 4-Mode Project Persistence
+ *   2. Asset Library Grid/List/Search/Quota, Reference Packs & Zero-Fake Viral Breakdown
+ *   3. Assisted Director Multi-Take Compare, Diff Preview/Rollback & Media Creation Studio
+ *   4. Manual Multi-Track NLE Persistence (Keyframes/Reverse/Audio Ducking/Proxy/Markers/Brand), Standalone Preview & MLT Export
+ *   5. Auto-Produce Visual DAG/Triggers/Takeover/Variants/Consistency, Global i18n/Shortcuts/ARIA/Task Drawer & Settings Cluster/AI Brain
  */
 const LIVE_URL = process.env.NARRALUME_LIVE_URL || 'http://127.0.0.1:18099';
 
-test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
-  test('Full-stack live persistence: NLE clip edits, React Flow DAG, triggers, consistency check & MLT export', async ({ page, request }) => {
-    const consoleErrors: string[] = [];
-    const failedHttp: string[] = [];
-    page.on('console', (m) => {
-      if (m.type() === 'error') consoleErrors.push(m.text());
-    });
-    page.on('pageerror', (e) => consoleErrors.push(String(e)));
-    page.on('response', (res) => {
-      if (res.status() >= 400 && !res.url().includes('favicon')) {
-        failedHttp.push(`${res.status()} ${res.url()}`);
-      }
-    });
+function attachErrorCollectors(page: import('@playwright/test').Page) {
+  const consoleErrors: string[] = [];
+  const failedHttp: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+  });
+  page.on('pageerror', (e) => consoleErrors.push(String(e)));
+  page.on('response', (res) => {
+    if (res.status() >= 400 && !res.url().includes('favicon')) {
+      failedHttp.push(`${res.status()} ${res.url()}`);
+    }
+  });
+  return { consoleErrors, failedHttp };
+}
 
-    // 1. Confirm real live Python backend is answering
+test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
+  test('1. Backend health, 30 specialist AI Agents, Home quick-start & 4-mode consistency', async ({ page, request }) => {
+    const { consoleErrors, failedHttp } = attachErrorCollectors(page);
+
     const healthRes = await request.get(`${LIVE_URL}/api/v1/health`);
     expect(healthRes.status()).toBe(200);
     const health = await healthRes.json();
     expect(health.status).toBe('ok');
     expect(health.version).toMatch(/^3\.\d+\.\d+$/);
 
-    // 1b. Confirm all 30 specialist AI Agents across 6 studio departments with real SKILL.md playbooks & workflow stages are live
     const agentsRes = await request.get(`${LIVE_URL}/api/v3/agents`);
     expect(agentsRes.status()).toBe(200);
     const agentsJson = await agentsRes.json();
     expect(agentsJson.total).toBeGreaterThanOrEqual(30);
-    expect(agentsJson.items.every((a: { factory_skill_path?: string; workflow_stages?: string[] }) => Boolean(a.factory_skill_path) && (a.workflow_stages?.length || 0) >= 4)).toBe(true);
+    expect(
+      agentsJson.items.every(
+        (a: { factory_skill_path?: string; workflow_stages?: string[] }) =>
+          Boolean(a.factory_skill_path) && (a.workflow_stages?.length || 0) >= 4
+      )
+    ).toBe(true);
 
-    // 2. Create real project via Home UI and verify backend SQLite persistence
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(LIVE_URL, { waitUntil: 'networkidle' });
     await page.getByTestId('home-prompt-input').fill('实机联调：赛博古镇雨夜悬案短剧');
@@ -50,51 +57,54 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
 
     const projApi = await request.get(`${LIVE_URL}/api/v1/projects/${pid}`);
     expect(projApi.status()).toBe(200);
-    const projJson = await projApi.json();
-    expect(projJson.prompt).toContain('赛博古镇');
+    expect((await projApi.json()).prompt).toContain('赛博古镇');
 
-    // 3. Manual Editor: real clip keyframe + reverse + sidechain ducking switch MUST persist to backend timeline!
-    await page.getByTestId('mode-manual').click();
-    await page.waitForLoadState('networkidle');
-    await page.getByTestId('manual-add-keyframe-btn').click();
-    await page.getByTestId('manual-clip-reverse').click();
-    await page.getByTestId('manual-inspector-tab-audio').click();
-    await page.getByTestId('manual-sidechain-ducking-switch').click();
-    await page.waitForTimeout(400);
+    // Verify all 4 modes share the exact same project ID & render cleanly
+    for (const modeId of ['mode-guided', 'mode-assisted', 'mode-manual', 'mode-auto']) {
+      await page.getByTestId(modeId).click();
+      await page.waitForLoadState('networkidle');
+      await expect(page).toHaveURL(new RegExp(`/projects/${pid}/`));
+    }
 
-    const tlRes = await request.get(`${LIVE_URL}/api/v1/projects/${pid}/timeline`);
-    expect(tlRes.status()).toBe(200);
-    const tlJson = await tlRes.json();
-    expect(tlJson.audio_config?.sidechain_ducking).toBe(false);
-    const v1Clips = (tlJson.tracks || []).find((t: { id: string }) => t.id === 'V1')?.clips || [];
-    expect(v1Clips.some((c: { keyframes?: unknown[]; speed?: { reverse?: boolean } }) => (c.keyframes?.length ?? 0) >= 1 && c.speed?.reverse === true)).toBe(true);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
+    expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
+  });
 
-    // 4. Verify Shotcut .mlt XML real export endpoint
-    const mltRes = await request.post(`${LIVE_URL}/api/v1/projects/${pid}/exports`, {
-      data: { format: 'mlt', preset: '1080p_rec709' },
+  test('2. Asset library grid/list/search/quota, reference packs & zero-fake viral breakdown', async ({ page, request }) => {
+    const { consoleErrors, failedHttp } = attachErrorCollectors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const projRes = await request.post(`${LIVE_URL}/api/v1/projects`, {
+      data: { title: '素材与爆款实测工程', prompt: '都市悬疑短剧' },
     });
-    expect(mltRes.status()).toBe(200);
-    const mltBody = await mltRes.json();
-    expect(mltBody.download_filename).toBe(`${pid}.mlt`);
-    expect(String(mltBody.download_content)).toContain('<mlt');
+    expect(projRes.status()).toBe(200);
+    const pid = (await projRes.json()).id;
 
-    // 5. Auto-Produce: Interactive React Flow Visual DAG Canvas + Save + Run + Trigger + Consistency Check
-    await page.getByTestId('mode-auto').click();
-    await page.waitForLoadState('networkidle');
-    await page.getByTestId('auto-subtab-dag').click();
-    await expect(page.getByTestId('workflow-dag-canvas')).toBeVisible();
-    await page.getByTestId('dag-save-btn').click();
+    await page.goto(`${LIVE_URL}/media`, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('asset-search-input')).toBeVisible();
+    await page.getByTestId('asset-view-list').click();
+    await expect(page.getByTestId('asset-list-view')).toBeVisible();
+    await page.getByTestId('asset-view-grid').click();
+    await expect(page.getByTestId('asset-grid-view')).toBeVisible();
+    await page.getByTestId('asset-storage-quota-btn').click();
+    await page.waitForTimeout(250);
+
+    await page.getByTestId('media-tab-packs').click();
+    await page.getByTestId('refpack-name-input').fill('实测主角参考包');
+    await page.getByTestId('refpack-create-btn').click();
     await page.waitForTimeout(400);
-    await page.getByTestId('dag-add-trigger-btn').click();
-    await page.waitForTimeout(300);
+    const rpRes = await request.get(`${LIVE_URL}/api/v1/reference-packs`);
+    expect(rpRes.status()).toBe(200);
+    const rpBody = await rpRes.json();
+    expect((rpBody.items || []).some((p: { name?: string }) => p.name === '实测主角参考包')).toBe(true);
 
-    await page.getByTestId('auto-subtab-quality').click();
-    await page.getByTestId('auto-consistency-check-btn').click();
-    await expect(page.getByTestId('auto-consistency-result')).toBeVisible();
-
-    // 6. Verify real API returns honest NOT_RUN when reference has no local video (zero fabricated 0-3s / 0.96)
+    // Zero-fake viral breakdown verification against real backend
     const refRes = await request.post(`${LIVE_URL}/api/v3/references`, {
-      data: { project_id: pid, permission: 'public_reference_abstract_only', source_asset_id_or_metadata: { url: 'https://example.com/no-video' } },
+      data: {
+        project_id: pid,
+        permission: 'public_reference_abstract_only',
+        source_asset_id_or_metadata: { url: 'https://example.com/no-video' },
+      },
     });
     expect(refRes.status()).toBe(200);
     const refBody = await refRes.json();
@@ -105,29 +115,145 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     expect(anlBody.staged_results.track_status.shots).toBe('NOT_RUN');
     expect(anlBody.staged_results.evidence[0].confidence).toBeNull();
 
-    // 7. Waves 1–7 Live UI + Backend Coverage: Brand Motion Panel, ReferencePack, Command Palette, Diagnostics & Portable Backup
-    await page.getByTestId('mode-manual').click();
-    await page.waitForLoadState('networkidle');
+    expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
+    expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
+  });
+
+  test('3. Assisted director multi-take compare, diff preview/rollback & media creation studio', async ({ page, request }) => {
+    const { consoleErrors, failedHttp } = attachErrorCollectors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const projRes = await request.post(`${LIVE_URL}/api/v1/projects`, {
+      data: { title: '导演协同实测工程', prompt: '古风武侠雨夜客栈对峙' },
+    });
+    expect(projRes.status()).toBe(200);
+    const pid = (await projRes.json()).id;
+
+    await page.goto(`${LIVE_URL}/projects/${pid}/assisted`, { waitUntil: 'networkidle' });
+    await page.getByTestId('ai-takes-compare-btn').click();
+    await expect(page.locator('body')).toContainText('多 Take');
+
+    await page.getByTestId('ai-diff-preview-btn').click();
+    await page.getByTestId('ai-diff-confirm-apply').click();
+    await page.waitForTimeout(300);
+
+    const rollbackBtn = page.getByTestId('ai-rollback-btn');
+    if (await rollbackBtn.isEnabled()) {
+      await rollbackBtn.click();
+      await page.waitForTimeout(250);
+    }
+
+    await page.getByTestId('ai-open-media-studio-btn').click();
+    await expect(page.getByTestId('media-creation-studio-modal')).toBeVisible();
+
+    expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
+    expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
+  });
+
+  test('4. Manual NLE persistence (keyframes/reverse/ducking/proxy/markers/brand), standalone preview & MLT export', async ({ page, request }) => {
+    const { consoleErrors, failedHttp } = attachErrorCollectors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const projRes = await request.post(`${LIVE_URL}/api/v1/projects`, {
+      data: { title: '多轨剪辑实测工程', prompt: '港风霓虹追逐戏' },
+    });
+    expect(projRes.status()).toBe(200);
+    const pid = (await projRes.json()).id;
+
+    await page.goto(`${LIVE_URL}/projects/${pid}/manual`, { waitUntil: 'networkidle' });
+    await page.getByTestId('manual-add-keyframe-btn').click();
+    await page.getByTestId('manual-clip-reverse').click();
+    await page.getByTestId('manual-add-marker-btn').click();
+    await page.getByTestId('manual-proxy-toggle-btn').click();
+    await page.getByTestId('manual-inspector-tab-audio').click();
+    await page.getByTestId('manual-sidechain-ducking-switch').click();
     await page.getByTestId('manual-inspector-tab-brand').click();
     await expect(page.getByTestId('brand-motion-panel')).toBeVisible();
-
-    await page.goto(`${LIVE_URL}/media`, { waitUntil: 'networkidle' });
-    await page.getByTestId('media-tab-packs').click();
-    await page.getByTestId('refpack-name-input').fill('实测主角参考包');
-    await page.getByTestId('refpack-create-btn').click();
     await page.waitForTimeout(400);
-    const rpRes = await request.get(`${LIVE_URL}/api/v1/reference-packs`);
-    expect(rpRes.status()).toBe(200);
-    const rpBody = await rpRes.json();
-    expect((rpBody.items || []).some((p: { name?: string }) => p.name === '实测主角参考包')).toBe(true);
 
+    const tlRes = await request.get(`${LIVE_URL}/api/v1/projects/${pid}/timeline`);
+    expect(tlRes.status()).toBe(200);
+    const tlJson = await tlRes.json();
+    expect(tlJson.audio_config?.sidechain_ducking).toBe(false);
+    const v1Clips = (tlJson.tracks || []).find((t: { id: string }) => t.id === 'V1')?.clips || [];
+    expect(
+      v1Clips.some((c: { keyframes?: unknown[]; speed?: { reverse?: boolean } }) => (c.keyframes?.length ?? 0) >= 1 && c.speed?.reverse === true)
+    ).toBe(true);
+
+    // Shotcut .mlt XML export + Standalone Preview window route
+    const mltRes = await request.post(`${LIVE_URL}/api/v1/projects/${pid}/exports`, {
+      data: { format: 'mlt', preset: '1080p_rec709' },
+    });
+    expect(mltRes.status()).toBe(200);
+    const mltBody = await mltRes.json();
+    expect(mltBody.download_filename).toBe(`${pid}.mlt`);
+    expect(String(mltBody.download_content)).toContain('<mlt');
+
+    await page.goto(`${LIVE_URL}/preview/${pid}`, { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).toContainText('多轨剪辑实测工程');
+
+    expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
+    expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
+  });
+
+  test('5. Auto-Produce DAG/triggers/takeover, global i18n/shortcuts/ARIA/tasks, settings cluster/AI brain & zero fake buttons', async ({ page, request }) => {
+    const { consoleErrors, failedHttp } = attachErrorCollectors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const projRes = await request.post(`${LIVE_URL}/api/v1/projects`, {
+      data: { title: '全自动编排实测工程', prompt: '科幻空间站逃生' },
+    });
+    expect(projRes.status()).toBe(200);
+    const pid = (await projRes.json()).id;
+
+    // Auto-Produce: Human takeover, Interactive React Flow Visual DAG, Triggers, Variants & Consistency Check
+    await page.goto(`${LIVE_URL}/projects/${pid}/auto`, { waitUntil: 'networkidle' });
+    await page.getByTestId('auto-takeover-btn').click();
+    await page.getByTestId('auto-subtab-dag').click();
+    await expect(page.getByTestId('workflow-dag-canvas')).toBeVisible();
+    await page.getByTestId('dag-save-btn').click();
+    await page.waitForTimeout(350);
+    await page.getByTestId('dag-add-trigger-btn').click();
+    await page.waitForTimeout(300);
+
+    await page.getByTestId('auto-subtab-variants').click();
+    await page.getByTestId('auto-variant-preview-btn').click();
+    await page.waitForTimeout(250);
+
+    await page.getByTestId('auto-subtab-quality').click();
+    await page.getByTestId('auto-consistency-check-btn').click();
+    await expect(page.getByTestId('auto-consistency-result')).toBeVisible();
+
+    // Global accessibility landmarks, skip link, keyboard shortcuts (Ctrl+K, ?), i18n toggle & collapsible Task Drawer
+    await expect(page.getByTestId('skip-to-main-link')).toBeAttached();
+    await expect(page.locator('main[role="main"]')).toBeVisible();
+    await page.getByTestId('topbar-command-btn').click();
+    await expect(page.getByTestId('command-palette-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.getByTestId('topbar-help-btn').click();
+    await expect(page.getByTestId('shortcuts-help-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.getByTestId('topbar-tasks-btn').click();
+    await expect(page.getByTestId('collapsible-task-drawer')).toBeVisible();
+    await page.getByTestId('topbar-tasks-btn').click();
+
+    await page.getByTestId('locale-toggle').click();
+    await expect(page.getByTestId('locale-toggle')).toContainText('EN');
+    await page.getByTestId('locale-toggle').click();
+    await expect(page.getByTestId('locale-toggle')).toContainText('中');
+
+    // Settings: Models & Queue Ops, Diagnostics, Portable Backup, 30-Agent Brain Panel & Pairing
     await page.goto(`${LIVE_URL}/settings`, { waitUntil: 'networkidle' });
     await expect(page.getByTestId('models-queue-ops-panel')).toBeVisible();
+    await expect(page.getByTestId('settings-cloud-accounts-panel')).toBeVisible();
+    await page.getByTestId('toggle-brain-role-routing').click();
+    await page.waitForTimeout(250);
     await page.getByTestId('system-diagnostics-btn').click();
     await page.getByTestId('system-portable-backup-btn').click();
     await page.waitForTimeout(400);
 
-    // 8. Verify zero console errors and zero unexpected HTTP >= 400 across full live session
     expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
   });
