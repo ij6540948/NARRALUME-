@@ -2,9 +2,25 @@
   "说明": "模型名单。增减、换模型只改这里，不改代码。",
   "models": [
     {
+      "id": "minimax-h3-w6a8",
+      "family": "MiniMax H3",
+      "provider": "MiniMax",
+      "revision": "minimax-h3-w6a8-fasth3",
+      "quantization": "W6A8 (~14.9GB) + FastH3 8-step",
+      "compatible_engines": [
+        "comfyui",
+        "wangp"
+      ],
+      "device_pool": "video",
+      "offline_ready": false,
+      "files": [],
+      "encoders_vaes_loras": [],
+      "tested_configs": []
+    },
+    {
       "id": "wan-2.2-14b-nvfp4-lightx2v",
       "family": "Wan 2.2",
-      "provider": "Wan-Video (Apache-2.0)",
+      "provider": "Wan-Video",
       "revision": "wan2.2-14b-moe-nvfp4-v1",
       "quantization": "NVFP4 + LightX2V 4-step + KJNodes SageAttention",
       "compatible_engines": [
@@ -12,15 +28,6 @@
         "wangp"
       ],
       "device_pool": "video",
-      "commercial_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR",
-        "GLOBAL"
-      ],
-      "restricted_regions": [],
-      "default_commercial": true,
       "offline_ready": false,
       "files": [],
       "encoders_vaes_loras": [
@@ -40,15 +47,6 @@
         "wangp"
       ],
       "device_pool": "video",
-      "commercial_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR",
-        "GLOBAL"
-      ],
-      "restricted_regions": [],
-      "default_commercial": true,
       "offline_ready": false,
       "files": [],
       "encoders_vaes_loras": [
@@ -66,42 +64,6 @@
         "comfyui"
       ],
       "device_pool": "video",
-      "commercial_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR",
-        "GLOBAL"
-      ],
-      "restricted_regions": [],
-      "default_commercial": true,
-      "offline_ready": false,
-      "files": [],
-      "encoders_vaes_loras": [],
-      "tested_configs": []
-    },
-    {
-      "id": "minimax-h3-w6a8-optional",
-      "family": "MiniMax H3",
-      "provider": "MiniMax (Regional Restricted)",
-      "revision": "minimax-h3-w6a8-fasth3",
-      "quantization": "W6A8 (~14.9GB) + FastH3 8-step",
-      "compatible_engines": [
-        "comfyui",
-        "wangp"
-      ],
-      "device_pool": "video",
-      "commercial_regions": [
-        "CN_RESEARCH_ONLY"
-      ],
-      "restricted_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR"
-      ],
-      "license_warning": "社区协议明文排除美/欧/英/韩商用，仅作非受限区或研究对照",
-      "default_commercial": false,
       "offline_ready": false,
       "files": [],
       "encoders_vaes_loras": [],
@@ -117,15 +79,6 @@
         "comfyui"
       ],
       "device_pool": "video",
-      "commercial_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR",
-        "GLOBAL"
-      ],
-      "restricted_regions": [],
-      "default_commercial": true,
       "offline_ready": false,
       "files": [],
       "encoders_vaes_loras": [],
@@ -134,22 +87,13 @@
     {
       "id": "seedvr2-3b-int8-upscaler",
       "family": "SeedVR2 3B",
-      "provider": "IceClear / ComfyUI-SeedVR2 (Apache-2.0)",
+      "provider": "IceClear / ComfyUI-SeedVR2",
       "revision": "seedvr2-3b-int8-v1",
       "quantization": "INT8 / FP8 (8-14GB VRAM)",
       "compatible_engines": [
         "comfyui"
       ],
       "device_pool": "video",
-      "commercial_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR",
-        "GLOBAL"
-      ],
-      "restricted_regions": [],
-      "default_commercial": true,
       "offline_ready": false,
       "files": [],
       "encoders_vaes_loras": [],
@@ -158,22 +102,13 @@
     {
       "id": "qwen3-tts-0.6b",
       "family": "Qwen3-TTS + MOSS-TTS",
-      "provider": "QwenLM / OpenMOSS (Apache-2.0)",
+      "provider": "QwenLM / OpenMOSS",
       "revision": "qwen3-tts-0.6b-v1",
       "quantization": "FP16 (RTX 3050 8GB)",
       "compatible_engines": [
         "aux_audio"
       ],
       "device_pool": "aux_cuda",
-      "commercial_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR",
-        "GLOBAL"
-      ],
-      "restricted_regions": [],
-      "default_commercial": true,
       "offline_ready": false,
       "files": [],
       "encoders_vaes_loras": [],
@@ -182,22 +117,13 @@
     {
       "id": "ace-step-1.5",
       "family": "ACE-Step 1.5",
-      "provider": "ACE-Music (Apache-2.0)",
+      "provider": "ACE-Music",
       "revision": "ace-step-1.5-v1",
       "quantization": "FP16 (<4GB VRAM, RTX 3050 8GB)",
       "compatible_engines": [
         "aux_audio"
       ],
       "device_pool": "aux_cuda",
-      "commercial_regions": [
-        "US",
-        "EU",
-        "UK",
-        "KR",
-        "GLOBAL"
-      ],
-      "restricted_regions": [],
-      "default_commercial": true,
       "offline_ready": false,
       "files": [],
       "encoders_vaes_loras": [],

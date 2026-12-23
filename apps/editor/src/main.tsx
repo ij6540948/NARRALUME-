@@ -2,16 +2,21 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { languageStore } from '@openreel/i18n';
 import { followLanguageDictionary } from '@openreel/i18n/translate';
+import type { VideoExportSettings } from '@openreel/core/export/types';
 import type { Project } from '@openreel/core/types';
 
 import '@/index.css';
 import { AppProviders } from '@/components/AppProviders';
 import { ToastContainer } from '@/components/Toast';
+import { DEFAULT_VIDEO_SETTINGS } from '@openreel/core';
 import { initCustomFonts } from '@/components/editor/inspector/font-options';
 import { ONBOARDING_KEY } from '@/components/editor/tour/tour-steps';
 import { EditorRoute } from '@/EditorRoute';
 import { initWebI18n } from '@/i18n/init';
 import { serializeProjectForAutoSave } from '@/services/auto-save';
+import { runExportJob } from '@/services/export-queue/export-queue-runner';
+import { readBrowserOutput } from '@/services/export-queue/export-queue-storage';
+import { runWithEncoderRetry } from '@/services/export-queue/transient-encoder-error';
 import { loadEngineModules } from '@/services/lazy-engines';
 import { installRawWorker } from '@/services/raw-worker-client';
 import { useEngineStore } from '@/stores/engine-store';
@@ -29,6 +34,19 @@ import './theme.css';
 const ScriptViewDialog = React.lazy(() => import('@/components/editor/ScriptViewDialog').then((m) => ({ default: m.ScriptViewDialog })));
 const SearchModal = React.lazy(() => import('@/components/editor/SearchModal').then((m) => ({ default: m.SearchModal })));
 const SceneDetectionDialog = React.lazy(() => import('@/components/editor/SceneDetectionDialog').then((m) => ({ default: m.SceneDetectionDialog })));
+
+interface Order {
+  frame: { width: number; height: number };
+  settings: Partial<VideoExportSettings>;
+  range?: { startTime: number; endTime: number };
+}
+declare global {
+  interface Window {
+    narralumeOrder?: () => Promise<Order>;
+    narralumeDrawing?: (done: number) => Promise<void>;
+    narralumeBroken?: (why: string) => Promise<void>;
+  }
+}
 
 const projectId = new URLSearchParams(location.search).get('project')!;
 const tell = (type: string, data: object = {}) => window.parent.postMessage({ from: 'editor', type, ...data }, location.origin);
@@ -91,6 +109,28 @@ async function addCaptions(look: SubtitleLook): Promise<void> {
   store().loadProject({ ...project, textClips: project.textClips!.map((x) => ({ ...x, id: names.get(x.id) ?? x.id })) });
 }
 
+/** 主控在后台打开时：用剪辑器自己的导出队列把整条时间线画出来，文件当下载交出去。 */
+async function draw(order: Order): Promise<void> {
+  await useProjectStore.getState().updateSettings(order.frame);
+  const project = useProjectStore.getState().getFullProject();
+  const id = crypto.randomUUID();
+  const job = {
+    id, sequenceName: project.name, presetLabel: '', outputName: `${id}.mp4`, usePreviews: false, status: 'running' as const, progress: 0, phase: '', createdAt: Date.now(), elapsedMs: 0, attempts: 1, range: order.range,
+    settings: { ...DEFAULT_VIDEO_SETTINGS, ...order.settings, frameRate: project.settings.frameRate, audioSettings: { ...DEFAULT_VIDEO_SETTINGS.audioSettings, bitrate: 320 } },
+  };
+  let told = 0;
+  const onProgress = (done: number) => {
+    if (done - told < 0.01) return;
+    told = done;
+    void window.narralumeDrawing!(done);
+  };
+  await runWithEncoderRetry((time) => runExportJob(job, project, { onProgress, isCancelled: () => false }, time > 1 ? 'prefer-software' : 'prefer-hardware'));
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL((await readBrowserOutput(id, 'mp4'))!);
+  link.download = job.outputName;
+  link.click();
+}
+
 async function start(): Promise<void> {
   const [project, timeline, list, options] = await Promise.all([api.getProject(projectId), api.getTimeline(projectId), api.listAssets(projectId), api.platformOptions()]);
   const { width, height } = options.aspects.find((a) => a.id === (project.settings.aspect ?? options.aspects[0].id))!;
@@ -102,6 +142,7 @@ async function start(): Promise<void> {
   useProjectStore.getState().loadProject({ ...first, mediaLibrary: { ...first.mediaLibrary, items: first.mediaLibrary.items.map((m) => ({ ...m, blob: ready.get(m.id) ?? null })) } });
   await useEngineStore.getState().initialize();
   await addCaptions(options.subtitle);
+  if (window.narralumeOrder) return draw(await window.narralumeOrder());
   jump(new URLSearchParams(location.search).get('shot'));
   last = useProjectStore.getState().project;
   useProjectStore.subscribe((s) => {
@@ -160,6 +201,7 @@ const Editor: React.FC = () => {
   useEffect(() => {
     start().catch((err: Error) => {
       setError(err.message);
+      void window.narralumeBroken?.(err.message);
       tell('error', { message: `剪辑台没有完全打开：${err.message}` });
     });
   }, []);

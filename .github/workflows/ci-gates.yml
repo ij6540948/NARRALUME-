@@ -88,6 +88,16 @@ jobs:
       - name: 装批量变体引擎
         working-directory: apps/hypit
         run: npm ci --no-audit --no-fund
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 构建剪辑器（剪过的片子由它出画面）
+        working-directory: vendor/openreel-video
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          npx -y pnpm@11.7.0 install --frozen-lockfile --filter "@openreel/web..."
+          cd apps/web && npx vite build --config ../../../../apps/editor/vite.config.ts
       - name: 跑真线
         env:
           TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server.exe

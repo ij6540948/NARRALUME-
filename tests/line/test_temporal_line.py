@@ -78,14 +78,14 @@ def line(tmp_path_factory):
         ln.stop(name)
 
 
-def _upload(line, name: str, mime: str, *ffmpeg: str) -> str:
+def _upload(line, name: str, mime: str, *ffmpeg: str, project: str = "line") -> str:
     src = line.tmp / name
     subprocess.run(["ffmpeg", "-v", "error", "-y", *ffmpeg, str(src)], check=True)
     raw = src.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
     up = httpx.post(f"{HOST}/api/v1/assets/uploads", json={"sha256": sha, "size": len(raw), "media_type": mime, "filename": name}).json()
     httpx.put(f"{HOST}/api/v1/assets/uploads/{up['upload_id']}/chunks/0", content=raw).raise_for_status()
-    return httpx.post(f"{HOST}/api/v1/assets/uploads/{up['upload_id']}/commit", json={"sha256": sha, "project_id": "line"}).json()["id"]
+    return httpx.post(f"{HOST}/api/v1/assets/uploads/{up['upload_id']}/commit", json={"sha256": sha, "project_id": project}).json()["id"]
 
 
 @pytest.fixture(scope="module")
@@ -203,6 +203,45 @@ def test_mlt_renders_real_multitrack(line, video):
     assert _pixel(line.tmp / "png.bin", 0, 540, 960)[2] > 180, "要的是第 4 秒，那时是蓝色"
     kept = httpx.get(f"{HOST}/api/v1/projects/{project['id']}").json()["settings"]["film"]["asset_id"]
     assert httpx.get(f"{HOST}/api/v1/assets/{kept}/content", timeout=60).headers["content-type"].startswith("video/"), "只导声音或画面，不能把成片换掉"
+
+
+@pytest.mark.skipif(not (ROOT / "apps/web/dist/editor/index.html").is_file(), reason="还没有构建剪辑器")
+def test_film_looks_like_the_editing_desk(line, video):
+    """剪辑台里打的关键帧、加的文字，后台导出要一样有；几种格式共用同一次出的画面。"""
+    line.worker()
+    pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "剪过的", "prompt": "x"}).json()["id"]
+    red = _upload(line, "red4.mp4", "video/mp4", "-f", "lavfi", "-i", "color=red:d=4:s=1920x1080:r=24", "-f", "lavfi", "-i", "sine=frequency=440:d=4", "-pix_fmt", "yuv420p", "-shortest", project=pid)
+    clip = {"id": "c1", "label": "红", "asset_id": red, "timeline_start_frame": 0, "timeline_duration_frames": 96, "source_pts": 0, "effects": [], "transitions": [], "keyframes": []}
+    tracks = [{"id": "T9", "name": "文字", "kind": "video", "order": 0, "locked": False, "muted": False, "clips": []}, {"id": "V1", "name": "画面", "kind": "video", "order": 1, "locked": False, "muted": False, "clips": [clip]}]
+    still = {"position": {"x": 0, "y": 0}, "scale": {"x": 1, "y": 1}, "rotation": 0, "anchor": {"x": 0.5, "y": 0.5}, "opacity": 1, "fitMode": "contain"}
+    fade = [{"id": f"k{i}", "time": at, "property": "opacity", "value": value, "easing": "linear"} for i, (at, value) in enumerate([(0, 1), (2, 1), (3, 0)])]
+    cut = {"id": "c1", "mediaId": red, "trackId": "V1", "startTime": 0, "duration": 4, "inPoint": 0, "outPoint": 4, "speed": 1, "effects": [], "audioEffects": [], "transform": still, "volume": 1, "keyframes": fade}
+    words = {"id": "w1", "trackId": "T9", "startTime": 0, "duration": 4, "text": "████", "transform": {**still, "position": {"x": 0.5, "y": 0.5}}, "keyframes": [], "style": {"fontFamily": "Arial", "fontSize": 200, "fontWeight": "bold", "fontStyle": "normal", "color": "#00ff00", "textAlign": "center", "verticalAlign": "middle", "lineHeight": 1.2, "letterSpacing": 0}}
+    lane = {"locked": False, "hidden": False, "muted": False, "solo": False, "transitions": []}
+    project = {"id": pid, "name": "剪过的", "createdAt": 1, "modifiedAt": 1, "settings": {"width": 1920, "height": 1080, "frameRate": 24, "sampleRate": 48000, "channels": 2}, "mediaLibrary": {"items": []}, "textClips": [words],
+               "timeline": {"duration": 4, "subtitles": [], "markers": [], "tracks": [{"id": "T9", "type": "text", "name": "文字", "clips": [], **lane}, {"id": "V1", "type": "video", "name": "画面", "role": "general", "clips": [cut], **lane}]}}
+    r = httpx.post(f"{HOST}/api/v1/projects/{pid}/timeline/commands", json={"command": "save_editor", "payload": {"tracks": tracks, "editor": {"project": project, "assets": {}, "base": tracks}}})
+    assert r.status_code == 200, r.text
+    sent = {}
+    for preset in ("h264_standard", "webm_vp9", "png"):
+        r = httpx.post(f"{HOST}/api/v1/projects/{pid}/exports", json={"format": "mp4", "preset": preset, "at": 3.5}, timeout=30)
+        assert r.status_code == 200, r.text
+        sent[preset] = r.json()["id"]
+    done = {p: _until(j, "succeeded", 240) for p, j in sent.items()}
+    for preset, job in done.items():
+        (line.tmp / f"desk_{preset}.bin").write_bytes(httpx.get(f"{HOST}/api/v1/assets/{job['outputs'][0]}/content", timeout=60).content)
+    film = line.tmp / "desk_h264_standard.bin"
+    corner = _pixel(film, 1, 100, 100)
+    assert corner[0] > 180 and corner[1] < 60, corner
+    assert _pixel(film, 1, 960, 540)[1] > 150, "中间应有剪辑台里加的绿色文字"
+    assert _pixel(film, 3.5, 100, 100)[0] < 40, "打了关键帧，这时画面应已淡出"
+    assert _pixel(film, 3.5, 960, 540)[1] > 150, "文字不跟着淡出"
+    assert _pixel(line.tmp / "desk_png.bin", 0, 100, 100)[0] < 40, "单张画面也要是剪过的样子"
+    seen = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(film)], capture_output=True, text=True, check=True).stdout)
+    assert abs(float(seen["format"]["duration"]) - 4) < 0.15 and {s["codec_type"] for s in seen["streams"]} == {"video", "audio"}
+    assert done["h264_standard"]["input_assets"] == done["webm_vp9"]["input_assets"], "同一条时间线只画一次"
+    names = [a["original_name"] for a in httpx.get(f"{HOST}/api/v1/assets", params={"project_id": pid}).json()["items"]]
+    assert "剪辑台整片.mp4" not in names, "中间用的整片不当素材列出来"
 
 
 def test_render_without_pictures_is_refused(line, video):

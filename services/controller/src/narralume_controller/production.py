@@ -27,7 +27,7 @@ from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import live, quality, scheduling, sound, toolbox, variants
+from . import edited, live, quality, scheduling, sound, toolbox, variants
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -153,7 +153,8 @@ def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: s
         width, height = (n * scale for n in aspects[aspect])
         config["presets"][preset] = {"width": width, "height": height, **config["presets"][preset]}
         config |= {k: v for k, v in load_config("sound.json").items() if k.startswith("duck_")}
-        plan = MltProject(project.timeline_data or {"tracks": []}, config, preset, known).build()
+        timeline = project.timeline_data or {"tracks": []}
+        plan = MltProject(timeline, config, preset, known).build()
     except TimelineNotReady as exc:
         raise HTTPException(status_code=409, detail={"code": "timeline_not_ready", "message": str(exc)}) from exc
     chosen = config["presets"][preset]
@@ -161,7 +162,11 @@ def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: s
         plan["frame"] = min(max(0, round((at or 0) * project_fps(project))), max(0, plan["total_frames"] - 1))
     elif fast:
         plan["faster"] = config["faster"].get(chosen["consumer"].get("vcodec"), [])
-    return add_job(db, project_id, "render.final", {"preset": preset, "aspect": aspect, "kind": chosen.get("kind", "film"), "plan": plan}, asset_ids=plan["asset_ids"], idempotency_key=idempotency_key)
+    params, inputs = {"preset": preset, "aspect": aspect, "kind": chosen.get("kind", "film")}, plan["asset_ids"]
+    if timeline.get("editor"):  # 在剪辑台里剪过，关键帧、文字动画、特效只有剪辑器自己画得全
+        plan, params["edited"] = edited.as_edited(timeline, config, preset, plan, aspects[aspect])
+        inputs = []
+    return add_job(db, project_id, "render.final", {**params, "plan": plan}, asset_ids=inputs, idempotency_key=idempotency_key)
 
 
 def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
@@ -170,6 +175,7 @@ def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
         "job_id": job.id,
         "timeout_seconds": int(budget.get("gpu_seconds") or settings.job_timeout_seconds),
         "max_attempts": int(budget.get("retries") or 3),
+        "edited": bool((job.params or {}).get("edited")),
     }
 
 
@@ -745,4 +751,4 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
         return specs
 
 
-ACTIVITIES = [find_place, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]
+ACTIVITIES = [edited.draw_edited, find_place, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]

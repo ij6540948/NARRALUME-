@@ -54,6 +54,7 @@ hiddenimports = [
     "adapters.production_workflows",
     "narralume_controller.production",
     "narralume_controller.quality",
+    "narralume_controller.edited",
     "narralume_controller.sound",
     "adapters.route_admission",
     "adapters.timeline_exchange",
@@ -111,6 +112,7 @@ for pkg in (
     "pyJianYingDraft",
     "sherpa_onnx",
     "pymediainfo",
+    "playwright",
 ):
     d = collect_data_files(pkg, include_py_files=True)
     b = collect_dynamic_libs(pkg)

@@ -19,6 +19,16 @@ class JobWorkflow:
     @workflow.run
     async def run(self, job: dict[str, Any]) -> dict[str, Any]:
         try:
+            if job.get("edited"):  # 用同一个编号，暂停和加急照样管用
+                await workflow.execute_activity(
+                    "draw_edited",
+                    job["job_id"],
+                    activity_id=JOB_ACTIVITY_ID,
+                    start_to_close_timeout=timedelta(seconds=job["timeout_seconds"]),
+                    heartbeat_timeout=timedelta(seconds=60),
+                    retry_policy=RetryPolicy(initial_interval=timedelta(seconds=5), maximum_attempts=2),
+                    cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+                )
             place = await workflow.execute_activity(
                 "find_place",
                 job["job_id"],

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,7 @@ class AssetVault:
             tmp_path.replace(final_path)
         else:
             tmp_path.unlink(missing_ok=True)
+        shutil.rmtree(d)  # 分块已经拼好，不留第二份占硬盘
         return final_path, total, digest
 
     def store_bytes(self, data: bytes) -> tuple[Path, int, str]:

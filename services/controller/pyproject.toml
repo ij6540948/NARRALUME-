@@ -32,6 +32,7 @@ dependencies = [
   "imageio-ffmpeg>=0.6.0",
   "pyjianyingdraft==0.3.1",
   "sherpa-onnx==2.0.4",
+  "playwright==1.66.1",
 ]
 
 [project.optional-dependencies]

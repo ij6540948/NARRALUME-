@@ -550,7 +550,7 @@ def list_assets(
         q = q.where(or_(AssetModel.project_id == project_id, AssetModel.id.in_((proj.settings or {}).get("linked_assets", []) if proj else [])))
     rows = db.scalars(q).all()
     proxies = {p for r in rows for p in r.proxy_ids or []}  # 预览小片不当素材列出来
-    rows = [r for r in rows if r.id not in proxies and bool((r.source or {}).get("trashed")) == (filters == "trash")]
+    rows = [r for r in rows if r.id not in proxies and (r.source or {}).get("origin") != "edited" and bool((r.source or {}).get("trashed")) == (filters == "trash")]
     if query:
         ql = query.lower()
         rows = [r for r in rows if ql in r.original_name.lower() or ql in r.mime.lower()]
