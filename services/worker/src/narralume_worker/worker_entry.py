@@ -169,13 +169,22 @@ class NarralumeWorkerAgent:
         )
         init.raise_for_status()
         upload_id = init.json()["upload_id"]
-        put = client.put(
-            f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/chunks/0",
-            content=raw,
-            headers={"x-chunk-sha256": sha},
-            timeout=120.0,
-        )
-        put.raise_for_status()
+        # 4MB chunked upload with per-chunk SHA-256 verification (safe for large 1080p/4K videos over LAN!)
+        chunk_size = 4 * 1024 * 1024
+        if not raw:
+            put = client.put(f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/chunks/0", content=b"", headers={"x-chunk-sha256": sha}, timeout=60.0)
+            put.raise_for_status()
+        else:
+            for c_idx, offset in enumerate(range(0, len(raw), chunk_size)):
+                part = raw[offset : offset + chunk_size]
+                part_sha = hashlib.sha256(part).hexdigest()
+                put = client.put(
+                    f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/chunks/{c_idx}",
+                    content=part,
+                    headers={"x-chunk-sha256": part_sha},
+                    timeout=120.0,
+                )
+                put.raise_for_status()
         commit = client.post(
             f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/commit",
             json={"sha256": sha, "project_id": project_id},
@@ -246,10 +255,26 @@ class NarralumeWorkerAgent:
             with tempfile.TemporaryDirectory(prefix="nrlm_job_") as tmp:
                 work_dir = Path(tmp)
                 input_files: list[Path] = []
+                mime_ext_map = {
+                    "image/png": ".png",
+                    "image/jpeg": ".jpg",
+                    "image/jpg": ".jpg",
+                    "image/webp": ".webp",
+                    "video/mp4": ".mp4",
+                    "video/quicktime": ".mov",
+                    "video/webm": ".webm",
+                    "audio/wav": ".wav",
+                    "audio/x-wav": ".wav",
+                    "audio/mpeg": ".mp3",
+                    "audio/flac": ".flac",
+                    "audio/ogg": ".ogg",
+                    "application/json": ".json",
+                }
                 for idx, ref in enumerate(lease.get("download_refs") or []):
                     dr = client.get(f"{self.controller_url}{ref}", timeout=120.0)
                     if dr.status_code == 200:
-                        ext = ".png" if "image/png" in dr.headers.get("content-type", "") else (".mp4" if "video/" in dr.headers.get("content-type", "") else ".bin")
+                        ctype = (dr.headers.get("content-type") or "").split(";")[0].strip().lower()
+                        ext = mime_ext_map.get(ctype) or (".mp4" if ctype.startswith("video/") else (".png" if ctype.startswith("image/") else (".wav" if ctype.startswith("audio/") else ".bin")))
                         p = work_dir / f"input_{idx}{ext}"
                         p.write_bytes(dr.content)
                         input_files.append(p)

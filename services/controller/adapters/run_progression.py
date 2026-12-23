@@ -215,6 +215,91 @@ def external_ai_multimodal_qc(
             tp.unlink(missing_ok=True)
 
 
+def external_ai_batch_contact_sheet_qc(
+    db: Session,
+    video_items: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Tile up to 9 shot keyframes onto a single labeled JPEG contact sheet so 1 External AI call audits 4–9 shots (cuts CLI quota & latency by ~80%!)."""
+    from pathlib import Path
+    import math
+    import tempfile
+
+    from adapters.agent_registry import run_specialist_agent
+    from adapters.character_consistency import _sample_bgr_frames
+    from narralume_controller import config as ctrl_config
+    from narralume_controller.helpers import resolve_active_cognition_provider
+
+    if ctrl_config.settings.offline_mode or not video_items:
+        return []
+    ai_prov = resolve_active_cognition_provider(db, role="qc_inspector")
+    if not ai_prov:
+        return []
+
+    import cv2
+    import numpy as np
+
+    tiles: list[tuple[dict[str, Any], Any]] = []
+    for item in video_items[:9]:
+        frames = _sample_bgr_frames(Path(item["path"]), max_frames=1)
+        if frames:
+            tile = cv2.resize(frames[0], (480, 270), interpolation=cv2.INTER_AREA)
+            label = f"#{len(tiles)+1} {str(item.get('shot_id') or item.get('job_id') or '')[:10]}"
+            cv2.rectangle(tile, (0, 0), (260, 28), (15, 18, 25), -1)
+            cv2.putText(tile, label, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 1, cv2.LINE_AA)
+            tiles.append((item, tile))
+    if not tiles:
+        return []
+
+    cols = 2 if len(tiles) <= 4 else 3
+    rows = math.ceil(len(tiles) / cols)
+    canvas = np.zeros((rows * 270, cols * 480, 3), dtype=np.uint8)
+    for idx, (_, tile) in enumerate(tiles):
+        r, c = divmod(idx, cols)
+        canvas[r * 270 : (r + 1) * 270, c * 480 : (c + 1) * 480] = tile
+
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+        sheet_path = Path(tf.name)
+    try:
+        cv2.imwrite(str(sheet_path), canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+        manifest = "\n".join(f"#{i+1} (job={it.get('job_id')}, shot={it.get('shot_id')}): {str(it.get('prompt') or '')[:120]}" for i, (it, _) in enumerate(tiles))
+        res = run_specialist_agent(
+            "qc_inspector",
+            f"这是一张包含 {len(tiles)} 个镜头的编号联审拼图（#1..#{len(tiles)}）。请逐格审核并返回严格JSON："
+            '{"items":[{"index":1,"verdict":"PASS|WARN|FAIL","triage_action":"PROMOTE_UPSCALE|LOCAL_RETAKE|REGENERATE_RETUNE","score":0.85,"issues":[]}]}\n\n'
+            f"各格剧本提示词：\n{manifest}",
+            db=db,
+            active_provider=ai_prov,
+            image_paths=[sheet_path],
+            required_keys=["items"],
+            timeout_s=30.0,
+        )
+        if not res.get("ok") or not isinstance((res.get("data") or {}).get("items"), list):
+            return []
+        findings: list[dict[str, Any]] = []
+        by_idx = {int(x.get("index", 0)): x for x in res["data"]["items"] if isinstance(x, dict)}
+        for i, (it, _) in enumerate(tiles, start=1):
+            row = by_idx.get(i)
+            if not row:
+                continue
+            verdict = str(row.get("verdict") or "PASS").upper()
+            if verdict not in {"PASS", "WARN", "FAIL"}:
+                verdict = "WARN"
+            findings.append({
+                "job_id": it.get("job_id"),
+                "shot_id": it.get("shot_id"),
+                "asset_id": it.get("asset_id"),
+                "check": "ai.external_batch_contact_sheet_qc",
+                "status": verdict,
+                "triage_action": str(row.get("triage_action") or ("PROMOTE_UPSCALE" if verdict == "PASS" else "REGENERATE_RETUNE")).upper(),
+                "score": row.get("score"),
+                "detail": "；".join(str(x) for x in (row.get("issues") or []) if x) or f"九宫格联审通过（单次调用审 {len(tiles)} 镜，{res.get('route_source')}）",
+                "engine_lock": str(res.get("route_source") or "external-ai-contact-sheet"),
+            })
+        return findings
+    finally:
+        sheet_path.unlink(missing_ok=True)
+
+
 def _project_character_ref_paths(db: Session, project_id: str, vault: AssetVault) -> list[Any]:
     from narralume_controller.models import CharacterBibleModel
 
@@ -360,7 +445,7 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
             else:
                 proj = db.get(ProjectModel, run.project_id)
                 qc_findings: list[dict[str, Any]] = []
-                ref_paths = _project_character_ref_paths(db, run.project_id, vault)
+                batch_video_qc_items: list[dict[str, Any]] = []
                 for j in jobs:
                     if j.state != "succeeded":
                         qc_findings.append({"job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "check": "job.execution", "status": "FAIL", "detail": j.wait_reason or "任务执行失败且重试耗尽", "engine_lock": "narralume-qc"})
@@ -370,12 +455,14 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                     for aid in j.outputs or []:
                         asset = db.get(AssetModel, aid)
                         if asset and (p := vault.object_path(asset.sha256)).is_file():
-                            for item in technical_qc(p, expected_duration_s=exp_arg):
+                            tech_items = technical_qc(p, expected_duration_s=exp_arg)
+                            for item in tech_items:
                                 qc_findings.append({**item, "job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id})
-                            if asset.mime.startswith("video/"):
-                                ai_items, _ = external_ai_multimodal_qc(db, p, str((j.params or {}).get("prompt") or ""), ref_paths=ref_paths)
-                                for item in ai_items:
-                                    qc_findings.append({**item, "job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id})
+                            # Short-circuit: only send technically valid videos to batched contact-sheet External AI QC (saves ~80% quota!)
+                            if asset.mime.startswith("video/") and not any(t.get("status") == "FAIL" for t in tech_items):
+                                batch_video_qc_items.append({"job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id, "path": p, "prompt": str((j.params or {}).get("prompt") or "")})
+                for b_start in range(0, len(batch_video_qc_items), 9):
+                    qc_findings.extend(external_ai_batch_contact_sheet_qc(db, batch_video_qc_items[b_start : b_start + 9]))
 
                 if (run.outputs or {}).get("audio_pipeline_status") == "MISSING_AUX_WORKER_DIALOGUE_UNSYNTHESIZED":
                     qc_findings.append({

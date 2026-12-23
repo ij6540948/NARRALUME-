@@ -806,3 +806,56 @@ def test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regener
         dbs.commit()
 
 
+def test_p1_20_contact_sheet_batch_qc_audits_4_shots_in_1_call_and_cli_uses_stdin(audit_client: TestClient, tmp_path: Path, monkeypatch):
+    """P1-20: Batch contact-sheet QC tiles 4 videos into 1 labeled JPEG (1 AI call instead of 4!) and Windows CLI pipes long prompts via stdin."""
+    import adapters.agent_registry as ar
+    import adapters.cognition_router as cr
+    import adapters.run_progression as rp
+    from narralume_controller.db import SessionLocal
+
+    # 1. Verify 4 shots tiled into 1 contact-sheet JPEG -> exactly 1 external AI call
+    vids = []
+    for i in range(4):
+        vp = tmp_path / f"cs_{i}.mp4"
+        _make_mp4(vp, dur_s=1.0, width=320, height=256)
+        vids.append({"job_id": f"j{i}", "shot_id": f"s{i}", "asset_id": f"a{i}", "path": vp, "prompt": f"shot {i} action"})
+
+    calls = {"n": 0, "img_w": 0, "img_h": 0}
+
+    def _fake_ai(sys_p, usr_p, **kw):
+        import cv2
+
+        calls["n"] += 1
+        imgs = kw.get("image_paths") or []
+        assert len(imgs) == 1 and imgs[0].is_file()
+        im = cv2.imread(str(imgs[0]))
+        calls["img_h"], calls["img_w"] = im.shape[:2]
+        return {"ok": True, "route_source": "gemini_cli_sheet", "data": {"items": [{"index": i + 1, "verdict": "PASS", "score": 0.9, "issues": []} for i in range(4)]}}
+
+    monkeypatch.setattr(ar, "invoke_cognition_json", _fake_ai)
+    with SessionLocal() as dbs:
+        findings = rp.external_ai_batch_contact_sheet_qc(dbs, vids)
+    assert calls["n"] == 1, f"Expected 1 batched AI call for 4 shots, got {calls['n']}"
+    assert calls["img_w"] == 960 and calls["img_h"] == 540
+    assert len(findings) == 4 and all(f["status"] == "PASS" for f in findings)
+
+    # 2. Verify Windows .cmd 8KB argv limit bypass via stdin piping
+    seen_stdin = {}
+
+    def _fake_subproc(cmd, **kw):
+        seen_stdin["cmd_len"] = sum(len(str(x)) for x in cmd)
+        seen_stdin["input_len"] = len(kw.get("input") or "")
+
+        class _R:
+            returncode = 0
+            stdout = '{"ok": true}'
+            stderr = ""
+
+        return _R()
+
+    monkeypatch.setattr(cr.subprocess, "run", _fake_subproc)
+    long_prompt = "X" * 10000
+    cr._run_official_cli("C:\\npm\\claude.cmd", ["-p"], "SYS", long_prompt, 10.0)
+    assert seen_stdin["cmd_len"] < 500 and seen_stdin["input_len"] > 10000
+
+

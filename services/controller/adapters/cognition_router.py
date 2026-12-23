@@ -177,9 +177,20 @@ def _run_official_cli(
             refs = "\n".join(f"- {ip}" for ip in valid_imgs)
             img_note = f"\n\n请读取并视觉分析以下本地关键帧图片：\n{refs}"
     combined = f"{system_prompt}\n\n---\n\n{user_prompt}{img_note}\n\n严格仅输出合法 JSON 对象，不要附加多余解释。"
-    cmd = [exe, *flags, *extra_flags, combined]
+    # Pipe long prompts via stdin (avoids Windows cmd.exe 8,191-char command-line limit on .cmd shims!)
+    if "codex" in exe_low:
+        cmd = [exe, *flags, *extra_flags, "-"]
+        stdin_payload = combined
+    elif "claude" in exe_low:
+        cmd = [exe, *flags, *extra_flags]
+        stdin_payload = combined
+    else:
+        # Gemini CLI accepts stdin when prompt flag is omitted or paired with short trigger
+        cmd = [exe, *flags, *extra_flags, "请严格按标准输入中的完整指令执行并返回合法 JSON。"] if len(combined) > 3000 else [exe, *flags, *extra_flags, combined]
+        stdin_payload = combined if len(combined) > 3000 else None
     res = subprocess.run(
         cmd,
+        input=stdin_payload,
         capture_output=True,
         text=True,
         timeout=timeout_s,

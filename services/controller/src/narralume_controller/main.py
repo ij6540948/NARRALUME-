@@ -17,18 +17,22 @@ from .models import ProjectModel
 from .routers import accounts_cloud_v2, brand_pro_v3, core_v1, lineage_export_ops_v3, nle_models_v4, ops_autonomous_v4, studio_ai_v2, studio_media_v3, system_viral_v3, v3_cluster_cognition, v3_viral_factory, workbench_v3
 
 
-async def _background_scheduler_loop(stop_event: asyncio.Event) -> None:
-    """Real background daemon polling due cron/file_watch DAG triggers & reaping stale worker leases every 15s."""
+def _run_scheduler_tick() -> None:
     from adapters.cluster_ops import reap_stale_workers_and_leases
     from .routers.studio_ai_v2 import poll_workflow_triggers
 
+    with SessionLocal() as db:
+        reap_stale_workers_and_leases(db)
+        poll_workflow_triggers(db=db)
+        db.commit()
+
+
+async def _background_scheduler_loop(stop_event: asyncio.Event) -> None:
+    """Real background daemon polling due cron/file_watch DAG triggers & reaping stale worker leases off the event loop."""
     interval = max(2.0, float(os.getenv("NARRALUME_SCHEDULER_INTERVAL_S", "15.0")))
     while not stop_event.is_set():
         try:
-            with SessionLocal() as db:
-                reap_stale_workers_and_leases(db)
-                poll_workflow_triggers(db=db)
-                db.commit()
+            await asyncio.to_thread(_run_scheduler_tick)
         except Exception:
             pass
         try:
@@ -78,7 +82,7 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="NARRALUME · 叙光 Master Controller",
-        version="3.5.0",
+        version="3.5.1",
         description="86+ REST/SSE contracts, multi-agent AI Director, persistent Auto-Film DAG, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
         lifespan=lifespan,
     )
