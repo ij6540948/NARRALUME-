@@ -339,14 +339,17 @@ def run_cross_shot_consistency_check(
             with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf1, tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf2:
                 p_ref, p_shot = Path(tf1.name), Path(tf2.name)
             try:
+                from adapters.agent_registry import run_specialist_agent
+
                 cv2.imwrite(str(p_ref), matched_ref_frame)
                 cv2.imwrite(str(p_shot), shot_mid_frame)
-                ares = invoke_cognition_json(
-                    "你是叙光 NARRALUME 外接AI角色连续性审核官。图1是角色参考图，图2是新生成镜头抽帧。请评估人物脸型、发型、服装与风格一致性（含二次元/漫画风格）。"
-                    '输出严格JSON：{"consistency_score":0.0-1.0,"face_match":true,"costume_match":true,"drift_reason":"偏移原因或无"}',
+                ares = run_specialist_agent(
+                    "consistency_auditor",
                     f"目标角色：{best_match['character_name']}；镜头提示词：{sh.prompt or sh.title}",
+                    db=db,
                     active_provider=ai_prov,
                     image_paths=[p_ref, p_shot],
+                    required_keys=["consistency_score"],
                     timeout_s=20.0,
                 )
                 if ares.get("ok") and isinstance(ares.get("data"), dict):

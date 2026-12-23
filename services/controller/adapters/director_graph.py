@@ -98,16 +98,17 @@ def _node_intent_planner(state: DirectorState) -> DirectorState:
 
 
 def _node_director_composer(state: DirectorState) -> DirectorState:
+    from adapters.agent_registry import compose_agent_system_prompt
+
     pb_text = "\n\n".join(f"[{p['name']}]\n{p['excerpt']}" for p in (state.get("playbook_excerpts") or []))
     shots_summary = [
         {"id": s.get("id"), "order": s.get("order"), "title": s.get("title"), "locked": bool(s.get("locked")), "duration_frames": s.get("duration_frames"), "prompt": str(s.get("prompt", ""))[:100]}
         for s in (state.get("existing_shots") or [])[:12]
     ]
-    sys_p = (
-        "你是叙光 NARRALUME 的多角色影视导演助手（编剧+分镜+美术连续性）。严禁输出 CFG/Steps/Seed/JSON 节点等极客技术参数。\n"
-        f"参考剧作规则：\n{pb_text}\n\n"
-        '必须严格返回 JSON：{"reply":"简洁导演回复","proposals":[{"option_id":"opt-a","title":"...","camera_plan":"...","description":"...",'
-        '"duration_frames":144,"continuity_locks":["..."],"operations":[{"op":"append_shot|update_shot|add_character|update_color|queue_generation",...}]}]}'
+    sys_p, loaded_skills, _ = compose_agent_system_prompt(
+        "director",
+        extra_rules=f"本次选中的剧作规则：\n{pb_text}" if pb_text else "",
+        max_screenwriting_skills=0,
     )
     user_p = (
         f"项目：《{state.get('project_title')}》\n项目长期创作指令：{state.get('creative_instructions') or '无'}\n"

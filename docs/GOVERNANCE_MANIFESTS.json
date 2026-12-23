@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "product": "NARRALUME · 叙光",
   "version": "3.2.0",
-  "generated_at": "2026-12-23T16:48:35.685843+00:00",
+  "generated_at": "2026-12-23T17:02:39.567281+00:00",
   "reproducible_source_digests": {
     "apps/web/package.json": "9c10ad3e22ae7de854792141eb97fa3917f0495c9e980030226d1156e10cb828",
     "services/controller/pyproject.toml": "dc936148dac340271d0c43a34664d1c6b48326e34a75d758f1bfed5c51aa9afd",

@@ -63,7 +63,7 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
             "pool": w.pool,
             "gpu_name": w.gpu_name,
             "worker_version": w.version,
-            "controller_version": "3.3.1",
+            "controller_version": "3.4.0",
             "compatible": bool(w.version and int(str(w.version).split(".")[0]) >= 1),
             "health": w.health,
         }
@@ -141,33 +141,38 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
     changes: list[str] = []
     ai_route_source = "local_deterministic_dag_edit"
 
-    # Try External AI Workflow Architect FIRST when connected & online; fall back cleanly if offline/invalid
-    from adapters.cognition_router import invoke_cognition_json
+    # Try External AI Workflow Architect Agent (SKILL.md + LangGraph self-correcting validator) FIRST when connected & online
+    from adapters.agent_registry import run_specialist_agent
     from ..helpers import resolve_active_cognition_provider
 
     ai_prov = resolve_active_cognition_provider(db, role="workflow_architect")
     if ai_prov and not ctrl_config.settings.offline_mode:
-        ai_res = invoke_cognition_json(
-            "你是叙光 NARRALUME 外接AI工作流架构师。根据用户的自然语言增量修改指令更新现有 DAG 的 nodes 和 edges。"
-            "允许的节点 kind 仅限：idea, script, storyboard, video_gen, audio_tts, audio_music, enhance, cognition, ai_review, ai_adapt, qc, approval, condition, loop, transform, plugin, export。"
-            '输出严格JSON：{"nodes":[...],"edges":[...],"changes":["变更说明"]}',
+        allowed_kinds = {"idea", "script", "storyboard", "video_gen", "audio_tts", "audio_music", "enhance", "cognition", "ai_review", "ai_adapt", "qc", "approval", "condition", "loop", "transform", "plugin", "export"}
+
+        def _validate_dag_candidate(d: dict[str, Any]) -> list[str]:
+            cn, ce = d.get("nodes"), d.get("edges")
+            if not isinstance(cn, list) or not isinstance(ce, list) or not cn:
+                return ["nodes 与 edges 必须为非空数组"]
+            bad = [str(n.get("kind") or n.get("type")) for n in cn if isinstance(n, dict) and str(n.get("kind") or n.get("type")) not in allowed_kinds]
+            if bad:
+                return [f"包含非法节点类型：{bad}"]
+            validate_and_toposort_dag({"nodes": cn, "edges": ce})
+            return []
+
+        ai_res = run_specialist_agent(
+            "workflow_architect",
             f"当前DAG：{json.dumps({'nodes': nodes, 'edges': edges}, ensure_ascii=False)}\n修改指令：{ins}",
+            db=db,
             active_provider=ai_prov,
+            required_keys=["nodes", "edges"],
+            validator=_validate_dag_candidate,
             timeout_s=25.0,
         )
         if ai_res.get("ok") and isinstance(ai_res.get("data"), dict):
-            cand_nodes = ai_res["data"].get("nodes")
-            cand_edges = ai_res["data"].get("edges")
-            allowed_kinds = {"idea", "script", "storyboard", "video_gen", "audio_tts", "audio_music", "enhance", "cognition", "ai_review", "ai_adapt", "qc", "approval", "condition", "loop", "transform", "plugin", "export"}
-            if isinstance(cand_nodes, list) and isinstance(cand_edges, list) and cand_nodes and all(str(n.get("kind") or n.get("type")) in allowed_kinds for n in cand_nodes if isinstance(n, dict)):
-                try:
-                    validate_and_toposort_dag({"nodes": cand_nodes, "edges": cand_edges})
-                    nodes = cand_nodes
-                    edges = cand_edges
-                    changes = [str(c) for c in (ai_res["data"].get("changes") or [f"外接AI已增量重构工作流：{ins[:30]}"])]
-                    ai_route_source = str(ai_res.get("route_source") or "external_ai")
-                except Exception:
-                    pass
+            nodes = ai_res["data"]["nodes"]
+            edges = ai_res["data"]["edges"]
+            changes = [str(c) for c in (ai_res["data"].get("changes") or [f"外接AI已增量重构工作流：{ins[:30]}"])]
+            ai_route_source = str(ai_res.get("route_source") or "external_ai")
 
     def _insert_before_last(new_id: str, new_kind: str, title: str, cfg: dict[str, Any] | None = None) -> None:
         if any(n.get("id") == new_id for n in nodes):

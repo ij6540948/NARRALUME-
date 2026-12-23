@@ -217,7 +217,7 @@ def auto_tag_asset(asset_id: str, db: Session = Depends(get_db)):
         asset.mime,
         asset.original_name,
         asset.media_info,
-        active_provider=resolve_active_cognition_provider(db),
+        active_provider=resolve_active_cognition_provider(db, role="viral_breakdown"),
     )
     src = dict(asset.source or {})
     src["tags"] = list(dict.fromkeys([*(src.get("tags") or []), *result["tags"]]))
@@ -482,7 +482,7 @@ def agent_auto_organize(project_id: str, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    res = auto_organize_project_assets(db, project_id, _vault(), active_provider=resolve_active_cognition_provider(db))
+    res = auto_organize_project_assets(db, project_id, _vault(), active_provider=resolve_active_cognition_provider(db, role="director"))
     emit_event(db, "agent.auto_organize", {"organized_count": res["organized_count"], "collections": res["collections"]}, project_id=project_id)
     db.commit()
     return res

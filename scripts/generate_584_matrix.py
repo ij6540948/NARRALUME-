@@ -84,9 +84,9 @@ EXPLICIT_PYTEST_BINDINGS: dict[str, list[str]] = {
     "X03-05": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "A20-16": ["test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice"],
     "A20-32": ["test_p1_15_dag_rejects_unknown_unimplemented_node_kind", "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"],
-    "A20-34": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"],
-    "X02-04": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"],
-    "X02-07": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"],
+    "A20-34": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
+    "X02-04": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
+    "X02-07": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
     "A30-09": ["test_p0_11_584_matrix_requires_real_junit_execution_and_demotes_unexecuted"],
     # Direct bindings to real end-to-end executed test_full_contract_verification.py tests
     **{fid: ["test_projects_search_assets_collections_and_all_reference_packs"] for fid in ("A02-04", "A02-05", "A03-06", "A03-10", "A03-11", "A03-13", "A03-14", "A09-02", "A09-08", "A09-09", "A09-10", "A10-16", "A26-03", "A26-04", "A28-01", "A28-02")},

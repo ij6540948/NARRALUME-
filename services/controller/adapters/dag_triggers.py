@@ -149,17 +149,26 @@ def evaluate_due_triggers(now: datetime | None = None) -> list[dict[str, Any]]:
 
 
 def compile_nl_to_dag(prompt: str, active_provider: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Compile natural language workflow intent into a validated acyclic executable DAG (LLM-first + structured parser)."""
-    sys_p = (
-        "你是叙光 NARRALUME 工作流编排编译器。将用户需求编译为可执行的无环 DAG JSON。"
-        "可用节点 kind：idea, script, storyboard, approval, condition, loop, video_gen, audio_tts, audio_music, enhance, plugin, qc, export。"
-        '严格返回 JSON：{"name":"...","nodes":[{"id":"n1","kind":"...","title":"...","depends_on":[],"config":{},"max_retries":2}],"edges":[{"from":"n1","to":"n2","when":null}]}'
+    """Compile natural language workflow intent into a validated acyclic executable DAG via workflow_architect Agent."""
+    from adapters.agent_registry import run_specialist_agent
+
+    def _check_acyclic(d: dict[str, Any]) -> list[str]:
+        if not isinstance(d.get("nodes"), list) or not d["nodes"]:
+            return ["nodes 必须为非空数组"]
+        validate_and_toposort_dag(d)
+        return []
+
+    res = run_specialist_agent(
+        "workflow_architect",
+        f"请为以下生产需求编排全新可执行工作流 DAG：{prompt}",
+        active_provider=active_provider,
+        required_keys=["nodes"],
+        validator=_check_acyclic,
     )
-    res = invoke_cognition_json(sys_p, f"请为以下生产需求编排工作流 DAG：{prompt}", active_provider=active_provider)
     if res["ok"] and isinstance(res["data"], dict) and res["data"].get("nodes"):
         try:
             validate_and_toposort_dag(res["data"])
-            return {**res["data"], "prompt": prompt, "route_source": res["route_source"], "acyclic_verified": True}
+            return {**res["data"], "prompt": prompt, "route_source": res["route_source"], "loaded_skills": res.get("loaded_skills") or [], "acyclic_verified": True}
         except Exception:
             pass
 

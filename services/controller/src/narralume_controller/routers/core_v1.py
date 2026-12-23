@@ -203,7 +203,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "3.3.1",
+        "version": "3.4.0",
         "schema_version": ctrl_config.settings.schema_version,
         "offline_mode": ctrl_config.settings.offline_mode,
         "mode": ctrl_config.settings.mode,
@@ -1952,7 +1952,7 @@ def send_agent_message(session_id: str, req: AgentMessageReq, db: Session = Depe
         project_assets=[{"id": a.id, "original_name": a.original_name, "sha256": a.sha256, "mime": a.mime} for a in assets],
         history=list(sess.messages or []),
         planning_depth=req.planning_depth,
-        active_provider=resolve_active_cognition_provider(db),
+        active_provider=resolve_active_cognition_provider(db, role="director"),
     )
     plan = AgentPlanModel(
         session_id=sess.id,

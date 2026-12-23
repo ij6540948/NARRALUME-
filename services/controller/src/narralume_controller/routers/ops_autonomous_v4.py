@@ -141,7 +141,7 @@ def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)
 @router.get("/system/updates")
 def check_software_updates():
     """Check latest GitHub Release when online (strictly skipped when offline_mode=True) + local rollback metadata (A19-13, A24-12)."""
-    current = "3.3.1"
+    current = "3.4.0"
     if ctrl_config.settings.offline_mode:
         return {"current_version": current, "offline_mode": True, "update_available": False, "latest_version": current, "rollback_supported": True, "notice": "纯本地离线模式已跳过外网版本检查"}
     try:
@@ -474,13 +474,16 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
                     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
                         kf_path = Path(tf.name)
                     try:
+                        from adapters.agent_registry import run_specialist_agent
+
                         cv2.imwrite(str(kf_path), mid_fr)
-                        critic_res = invoke_cognition_json(
-                            "你是叙光 NARRALUME 外接AI审片总监。请结合镜头提示词与关键帧画面，输出严格JSON："
-                            '{"acting_expression":0.0-1.0,"prompt_adherence":0.0-1.0,"composition_camera":0.0-1.0,"aesthetic_quality":0.0-1.0,"critique":"中文简评"}',
+                        critic_res = run_specialist_agent(
+                            "take_critic",
                             f"镜头提示词：{shot.prompt or shot.title}\n镜头运镜：{json.dumps(shot.camera or {}, ensure_ascii=False)}",
+                            db=db,
                             active_provider=ai_prov,
                             image_paths=[kf_path],
+                            required_keys=["acting_expression", "prompt_adherence", "composition_camera", "aesthetic_quality"],
                             timeout_s=20.0,
                         )
                         if critic_res.get("ok") and isinstance(critic_res.get("data"), dict):

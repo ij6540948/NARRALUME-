@@ -323,7 +323,10 @@ def test_p0_8_breakdown_partial_batch_marked_partial_and_binds_by_shot_id(monkey
             }
         return {"ok": False, "route_source": "gemini_cli_live", "error": "rate_limit_batch_2"}
 
+    import adapters.agent_registry as ar
+
     monkeypatch.setattr(vb, "invoke_cognition_json", _fake_cognition)
+    monkeypatch.setattr(ar, "invoke_cognition_json", _fake_cognition)
     res = vb.analyze_reference_media(vid, tmp_path / "work", "a" * 64, active_provider={"provider_id": "gemini"})
     assert res["semantics_status"] == "PARTIAL", f"Expected PARTIAL, got {res['semantics_status']}"
     assert res["semantics_coverage"]["batches_ok"] == 1 and res["semantics_coverage"]["batches_total"] == 2
@@ -643,5 +646,101 @@ def test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_fa
 
     mod = audit_client.post(f"/api/v1/workflows/{wf['id']}/modify-nl", json={"instruction": "在最后增加人工审核节点"}).json()
     assert "ai_route_source" in mod and len(mod["changes"]) >= 1
+
+    # 4. Verify persistent DB cooldown on quota exhaustion immediately skips exhausted account on the VERY NEXT call!
+    from adapters.cognition_router import _persist_account_cooldown, invoke_cognition_json
+    from narralume_controller import config as ctrl_config
+
+    with SessionLocal() as dbs:
+        first_sw = resolve_active_cognition_provider(dbs, role="scriptwriter")
+        assert first_sw is not None
+        first_id = first_sw["account_credentials"]["account_id"]
+    assert _persist_account_cooldown(first_id, minutes=30) is True
+    with SessionLocal() as dbs:
+        next_sw = resolve_active_cognition_provider(dbs, role="scriptwriter")
+        assert next_sw is not None and next_sw["account_credentials"]["account_id"] != first_id
+
+    # 5. Verify strict offline_mode guard directly inside invoke_cognition_json
+    prev_off = ctrl_config.settings.offline_mode
+    try:
+        ctrl_config.settings.offline_mode = True
+        blk = invoke_cognition_json("sys", "usr", active_provider=next_sw)
+        assert blk["ok"] is False and blk["route_source"] == "offline_mode_blocked"
+    finally:
+        ctrl_config.settings.offline_mode = prev_off
+
+
+def test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction(audit_client: TestClient):
+    """P1-18: Every one of the 10 AI positions has a real bundled SKILL.md, multi-stage LangGraph workflow, editable prompt, custom skill CRUD & self-correcting validator."""
+    from adapters.agent_registry import compose_agent_system_prompt, run_specialist_agent
+
+    # 1. All 10 specialist agents present with real factory SKILL.md files and >=4 workflow stages
+    listed = audit_client.get("/api/v3/agents").json()
+    assert listed["total"] == 10
+    expected_roles = {"director", "scriptwriter", "storyboard", "viral_breakdown", "adaptation", "qc_inspector", "take_critic", "consistency_auditor", "workflow_architect", "trend_analyst"}
+    assert {a["role"] for a in listed["items"]} == expected_roles
+    for ag in listed["items"]:
+        assert ag["factory_skill_path"] and Path(ag["factory_skill_path"]).is_file(), f"Missing SKILL.md for {ag['role']}"
+        assert len(ag["factory_skill_md"]) >= 400
+        assert len(ag["workflow_stages"]) >= 4
+
+    # 2. User can dynamically edit prompt, add custom .md Skill, verify prompt injection, test-run LangGraph workflow, delete custom skill & reset!
+    upd = audit_client.patch(
+        "/api/v3/agents/qc_inspector",
+        json={"custom_instructions": "严查动漫角色六指与字幕乱码", "preferred_vendor": "google_gemini"},
+    ).json()
+    assert upd["custom_instructions"] == "严查动漫角色六指与字幕乱码"
+    assert upd["preferred_vendor"] == "google_gemini"
+
+    added = audit_client.post(
+        "/api/v3/agents/qc_inspector/skills",
+        json={"name": "漫剧质检红线", "content": "# 漫剧附加质检规则\n- 严禁面部闪烁\n- 严禁台词口型漂移"},
+    ).json()
+    assert any(s["name"] == "漫剧质检红线" for s in added["custom_skills"])
+
+    sys_p, loaded_skills, _ = compose_agent_system_prompt("qc_inspector")
+    assert "漫剧附加质检规则" in sys_p and "严查动漫角色六指与字幕乱码" in sys_p
+    assert "factory:qc_inspector/SKILL.md" in loaded_skills and "custom:漫剧质检红线" in loaded_skills
+
+    # Storyboard MUST also inject real SKILL.md + upstream screenwriting skills
+    sb_p, sb_skills, _ = compose_agent_system_prompt("storyboard")
+    assert "factory:storyboard/SKILL.md" in sb_skills and any(s.startswith("screenwriting:") for s in sb_skills) and len(sb_p) > 800
+
+    # 3. Live test-run executes real 4-stage LangGraph trace
+    tr = audit_client.post("/api/v3/agents/qc_inspector/test-run", json={"sample_prompt": "验证质检官工作流"}).json()
+    assert tr["agent_role"] == "qc_inspector"
+    assert len(tr["stage_trace"]) >= 3
+    assert "factory:qc_inspector/SKILL.md" in tr["loaded_skills"]
+
+    # 4. Verify LangGraph self-correction loop retries when validator rejects first output!
+    import adapters.agent_registry as ar
+
+    calls = {"n": 0}
+    orig_invoke = ar.invoke_cognition_json
+
+    def _fake_cognition(sys_prompt, usr_prompt, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"ok": True, "data": {"verdict": "FAIL", "score": 0.3, "retune_prompt_hint": ""}, "route_source": "mock_cli"}
+        assert "上一次输出未通过规则校验" in usr_prompt
+        return {"ok": True, "data": {"verdict": "FAIL", "score": 0.3, "retune_prompt_hint": "fix facial anatomy"}, "route_source": "mock_cli"}
+
+    ar.invoke_cognition_json = _fake_cognition
+    try:
+        res = run_specialist_agent(
+            "qc_inspector",
+            "审核测试镜头",
+            required_keys=["verdict", "score"],
+            validator=lambda d: (["missing retune_prompt_hint"] if d.get("verdict") == "FAIL" and not d.get("retune_prompt_hint") else []),
+        )
+        assert res["ok"] is True and calls["n"] == 2
+        assert res["data"]["retune_prompt_hint"] == "fix facial anatomy"
+    finally:
+        ar.invoke_cognition_json = orig_invoke
+
+    # Cleanup custom skill & reset
+    audit_client.delete("/api/v3/agents/qc_inspector/skills/漫剧质检红线").raise_for_status()
+    rst = audit_client.post("/api/v3/agents/qc_inspector/reset").json()
+    assert rst["custom_instructions"] == "" and rst["preferred_vendor"] == "auto"
 
 

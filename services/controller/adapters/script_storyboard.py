@@ -24,17 +24,20 @@ def ideate_concepts(
     active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate 3 distinct, editable creative concepts (A10-01) grounded in screenwriting playbooks."""
+    from adapters.agent_registry import run_specialist_agent
+
     seed_idea = clean_subject(prompt, "都市悬疑反转短剧")
-    playbooks = load_playbook_excerpts("ideate", market, max_skills=3, max_chars_each=600)
-    pb_text = "\n\n".join(f"[{p['name']}]\n{p['excerpt']}" for p in playbooks)
-    sys_p = (
-        "你是叙光 NARRALUME 首席短剧策划师。结合下方专业剧作规则，基于用户灵感产出 3 个差异化商业短片/短剧立意方案。\n"
-        f"{pb_text}\n\n"
-        '严格返回 JSON：{"concepts":[{"concept_id":"c1","title":"...","logline":"...","hook_3s":"...","visual_style":"...","conflict":"..."}]}'
+    res = run_specialist_agent(
+        "director",
+        f"题材：{genre}；目标市场：{market}；原始灵感：{seed_idea}",
+        active_provider=active_provider,
+        market=market,
+        extra_rules='产出 3 个差异化商业短片/短剧立意方案。严格返回 JSON：{"concepts":[{"concept_id":"c1","title":"...","logline":"...","hook_3s":"...","visual_style":"...","conflict":"..."}]}',
+        required_keys=["concepts"],
     )
-    res = invoke_cognition_json(sys_p, f"题材：{genre}；目标市场：{market}；原始灵感：{seed_idea}", active_provider=active_provider)
+    skill_refs = res.get("loaded_skills") or []
     if res["ok"] and isinstance((res["data"] or {}).get("concepts"), list) and res["data"]["concepts"]:
-        return {"concepts": res["data"]["concepts"][:4], "route_source": res["route_source"], "skill_refs": [p["name"] for p in playbooks]}
+        return {"concepts": res["data"]["concepts"][:4], "route_source": res["route_source"], "skill_refs": skill_refs}
 
     short = seed_idea[:28]
     return {
@@ -44,7 +47,7 @@ def ideate_concepts(
             {"concept_id": "c3", "title": f"{short} · 快节奏多集爽感版", "logline": f"将「{seed_idea}」拆成高频反转短剧结构，每 15 秒一次信息升级，结尾留强钩子。", "hook_3s": "双人对峙中景直切核心矛盾，台词短促有力。", "visual_style": "明快商业高质感 · 竖屏构图优化", "conflict": "弱势开局与当场反击逆转"},
         ],
         "route_source": res["route_source"],
-        "skill_refs": [p["name"] for p in playbooks],
+        "skill_refs": skill_refs,
     }
 
 
@@ -62,18 +65,13 @@ def generate_structured_script(
     active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate structured multi-scene script + cast bible + dialogue timing checks (A10-02/04/11)."""
+    from adapters.agent_registry import run_specialist_agent
+
     idea = clean_subject(prompt, title)
-    playbooks = load_playbook_excerpts("script", market, max_skills=3, max_chars_each=700)
-    pb_text = "\n\n".join(f"[{p['name']}]\n{p['excerpt']}" for p in playbooks)
     char_ctx = ", ".join(f"{c.get('name')}({c.get('costume', '')})" for c in (character_bible or [])) or "自动设计核心角色"
-    sys_p = (
-        "你是叙光 NARRALUME 影视总编剧。遵循下方专业编剧规则，编写可直接拆镜的结构化分场剧本。\n"
-        f"{pb_text}\n\n"
-        '严格输出 JSON：{"logline":"...","characters":[{"name":"...","role":"主角","appearance":"...","costume":"...","voice":"..."}],'
-        '"scenes":[{"scene_id":"scene-01","title":"第一场 · ...","location":"...","summary":"...","dialogues":[{"speaker":"...","line":"...","emotion":"...","est_seconds":3.5}]}]}'
-    )
     user_p = f"片名：《{title}》\n创意：{idea}\n题材：{genre}\n影调：{mood}\n目标时长：{duration_seconds}秒\n画幅：{aspect}\n市场/语言：{market}/{language}\n已有角色：{char_ctx}"
-    res = invoke_cognition_json(sys_p, user_p, active_provider=active_provider)
+    res = run_specialist_agent("scriptwriter", user_p, active_provider=active_provider, market=market, required_keys=["logline", "scenes"])
+    skill_refs = res.get("loaded_skills") or []
     data = res["data"] if res["ok"] and isinstance(res["data"], dict) and res["data"].get("scenes") else None
 
     if data is None:
@@ -95,7 +93,7 @@ def generate_structured_script(
     total_dlg_s = sum(float(d.get("est_seconds") or max(2.0, len(str(d.get("line", ""))) / 4.5)) for sc in data.get("scenes", []) for d in (sc.get("dialogues") or []))
     warnings = [f"对白预估时长 {total_dlg_s:.1f}s 接近片长 {duration_seconds}s，建议精简台词或拉长片长"] if total_dlg_s > duration_seconds * 0.85 else []
     outline = [{"scene_id": sc.get("scene_id", f"scene-{i:02d}"), "title": sc.get("title", f"第 {i} 场"), "summary": sc.get("summary", ""), "location": sc.get("location", ""), "dialogues": sc.get("dialogues", [])} for i, sc in enumerate(data.get("scenes", []), start=1)]
-    return {"logline": str(data.get("logline") or idea), "characters": data.get("characters") or [], "scenes": outline, "outline": outline, "dialogue_est_seconds": round(total_dlg_s, 1), "timing_warnings": warnings, "route_source": res["route_source"], "skill_refs": [p["name"] for p in playbooks]}
+    return {"logline": str(data.get("logline") or idea), "characters": data.get("characters") or [], "scenes": outline, "outline": outline, "dialogue_est_seconds": round(total_dlg_s, 1), "timing_warnings": warnings, "route_source": res["route_source"], "skill_refs": skill_refs}
 
 
 def generate_storyboard_from_script(
@@ -110,14 +108,17 @@ def generate_storyboard_from_script(
     active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compile structured script + character bible into duration-balanced FilmPlan shots (A10-05/10/13, A28-09)."""
+    from adapters.agent_registry import run_specialist_agent
+
     scenes = script_data.get("scenes") or script_data.get("outline") or []
     char_summary = "；".join(f"{c.get('name')}：{c.get('appearance', '')}，穿着{c.get('costume', '')}" for c in (characters or [])) or "主角形象前后保持一致"
-    playbooks = load_playbook_excerpts("storyboard", "CN", max_skills=2, max_chars_each=600)
-    sys_p = (
-        "你是叙光 NARRALUME 电影分镜导演。将剧本拆成可直接送入图/视频生成引擎的分镜清单，每镜头具备明确景别、运镜、人物一致性和画面提示词。\n"
-        '严格输出 JSON：{"shots":[{"scene_id":"scene-01","title":"...","shot_size":"wide|medium|closeup|over_shoulder","movement":"static|tracking|push_in|orbit|overhead","duration_frames":144,"prompt":"...","dialogue_text":"..."}]}'
+    res = run_specialist_agent(
+        "storyboard",
+        f"片名：《{title}》\n画幅：{aspect}\n影调：{mood}\n目标总时长：{duration_seconds}秒({duration_seconds*24}帧)\n角色锁：{char_summary}\n剧本：{scenes}",
+        active_provider=active_provider,
+        required_keys=["shots"],
     )
-    res = invoke_cognition_json(sys_p, f"片名：《{title}》\n画幅：{aspect}\n影调：{mood}\n目标总时长：{duration_seconds}秒({duration_seconds*24}帧)\n角色锁：{char_summary}\n剧本：{scenes}", active_provider=active_provider)
+    playbooks = [{"name": n} for n in (res.get("loaded_skills") or [])]
 
     raw_shots: list[dict[str, Any]] = []
     if res["ok"] and isinstance((res["data"] or {}).get("shots"), list) and res["data"]["shots"]:

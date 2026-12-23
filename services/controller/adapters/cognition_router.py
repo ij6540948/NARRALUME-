@@ -204,6 +204,27 @@ def _encode_image_data_url(path: Path) -> str | None:
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 
+def _persist_account_cooldown(account_id: str | None, minutes: int = 30) -> bool:
+    """Persist quota cooldown to SQLite so subsequent calls immediately skip an exhausted account."""
+    if not account_id:
+        return False
+    try:
+        from datetime import timedelta
+        from narralume_controller.db import SessionLocal
+        from narralume_controller.models import AccountProfileModel
+
+        with SessionLocal() as dbs:
+            acct = dbs.get(AccountProfileModel, account_id)
+            if not acct:
+                return False
+            acct.quota_status = "cooldown"
+            acct.cooldown_until = datetime.now(timezone.utc) + timedelta(minutes=max(1, int(minutes)))
+            dbs.commit()
+            return True
+    except Exception:
+        return False
+
+
 def invoke_cognition_json(
     system_prompt: str,
     user_prompt: str,
@@ -217,6 +238,14 @@ def invoke_cognition_json(
 ) -> dict[str, Any]:
     """Execute a structured JSON cognition request via active multi-account CLI, LiteLLM, or local LLM/VLM."""
     from adapters.account_vault import build_isolated_cli_env, is_quota_error
+
+    try:
+        from narralume_controller import config as ctrl_config
+
+        if ctrl_config.settings.offline_mode:
+            return {"ok": False, "data": None, "raw_text": "", "route_source": "offline_mode_blocked", "model": None, "account_id": None, "quota_exhausted": False, "errors": ["offline_mode enabled"], "handoff_available": True}
+    except Exception:
+        pass
 
     errors: list[str] = []
     quota_exhausted = False
@@ -314,6 +343,9 @@ def invoke_cognition_json(
                     quota_exhausted = True
                 errors.append(f"litellm attempt {attempt + 1} failed: {exc}")
                 break
+
+    if quota_exhausted and acct.get("account_id"):
+        _persist_account_cooldown(str(acct["account_id"]))
 
     fallbacks = list((active_provider or {}).get("fallback_accounts") or [])
     if quota_exhausted and fallbacks:

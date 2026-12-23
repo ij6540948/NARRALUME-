@@ -13,6 +13,7 @@ VENDOR_DIR = ROOT / "vendor"
 ALEMBIC_DIR = ROOT / "services" / "controller" / "alembic"
 ALEMBIC_INI = ROOT / "services" / "controller" / "alembic.ini"
 SCRIPTS_DIR = ROOT / "scripts"
+AGENTS_SKILLS_DIR = ROOT / "agents" / "skills"
 
 datas = []
 binaries = []
@@ -67,6 +68,7 @@ hiddenimports = [
     "narralume_controller.routers.v3_viral_factory",
     "narralume_controller.routers.workbench_v3",
     "adapters.account_vault",
+    "adapters.agent_registry",
     "adapters.asset_vault",
     "adapters.auto_pipeline",
     "adapters.brand_motion",
@@ -136,6 +138,8 @@ if ALEMBIC_INI.is_file():
 if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
+if AGENTS_SKILLS_DIR.is_dir():
+    datas.append((str(AGENTS_SKILLS_DIR), "agents/skills"))
 
 # 6. Collect native binaries, lazy submodules & package metadata/plugins required in frozen builds
 for pkg in (

@@ -225,22 +225,30 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
                     node_outputs[nid] = {"master_asset_id": master_id, "status": res.get("status"), "summary": "母版导出完成" if master_id else "等待媒体"}
                     node_states[nid] = "SUCCEEDED" if master_id else "WAITING_MEDIA"
                 elif kind in {"cognition", "ai_review", "ai_adapt"}:
-                    from adapters.cognition_router import invoke_cognition_json
-                    from narralume_controller.helpers import resolve_active_cognition_provider
+                    from adapters.agent_registry import AGENT_ROLE_SPECS, run_specialist_agent
 
                     role = str(cfg.get("role") or ("take_critic" if kind == "ai_review" else ("adaptation" if kind == "ai_adapt" else "director")))
-                    ai_prov = resolve_active_cognition_provider(db, role=role)
-                    sys_p = str(cfg.get("system_prompt") or f"你是叙光 NARRALUME 外接 AI 大脑节点（角色：{role}）。请结合项目上下文返回严格 JSON。")
+                    if role not in AGENT_ROLE_SPECS:
+                        role = "director"
                     usr_p = str(cfg.get("prompt") or f"项目：{proj.title}；指令：{json.dumps(cfg, ensure_ascii=False)}；上游输出：{json.dumps(node_outputs, ensure_ascii=False)[:1500]}")
-                    ai_res = invoke_cognition_json(sys_p, usr_p, active_provider=ai_prov, timeout_s=float(cfg.get("timeout_s", 30.0)))
+                    ai_res = run_specialist_agent(
+                        role,
+                        usr_p,
+                        db=db,
+                        extra_rules=str(cfg.get("system_prompt") or ""),
+                        timeout_s=float(cfg.get("timeout_s", 30.0)),
+                    )
                     node_outputs[nid] = {
                         "role": role,
                         "ok": bool(ai_res.get("ok")),
                         "route_source": ai_res.get("route_source"),
                         "account_id": ai_res.get("account_id"),
+                        "loaded_skills": ai_res.get("loaded_skills") or [],
+                        "workflow_stages": ai_res.get("workflow_stages") or [],
+                        "stage_trace": ai_res.get("stage_trace") or [],
                         "data": ai_res.get("data"),
                         "handoff_available": bool(ai_res.get("handoff_available")),
-                        "summary": f"外接AI({ai_res.get('route_source')})完成" if ai_res.get("ok") else "未连接外接AI，已生成人工交接上下文",
+                        "summary": f"外接AI({ai_res.get('route_source')})完成" if ai_res.get("ok") else f"已装载 {len(ai_res.get('loaded_skills') or [])} 套 Skill，等待连接外接AI或人工交接",
                     }
                     node_states[nid] = "SUCCEEDED"
                 elif kind in {"custom_check", "test_retry"}:

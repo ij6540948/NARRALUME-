@@ -28,7 +28,7 @@ from adapters.viral_factory_exec import dispatch_batch_factory_jobs, estimate_pl
 
 from ..config import settings
 from ..db import get_db
-from ..helpers import canonical_sha256, check_idempotency, emit_event, save_idempotency, validate_domain_def
+from ..helpers import canonical_sha256, check_idempotency, emit_event, resolve_active_cognition_provider, save_idempotency, validate_domain_def
 from ..models import (
     AdaptationModel,
     AssetModel,
@@ -336,17 +336,17 @@ def get_trend_deep_analytics(metric: str = "views", db: Session = Depends(get_db
     base = analyze_cross_platform_and_contrast(cands, fb_obs, metric=metric)
     ai_brief = None
     ai_route = "local_statistical_only"
-    from adapters.cognition_router import invoke_cognition_json
+    from adapters.agent_registry import run_specialist_agent
     from .. import config as ctrl_config
-    from ..helpers import resolve_active_cognition_provider
 
     ai_prov = resolve_active_cognition_provider(db, role="trend_analyst")
     if ai_prov and not ctrl_config.settings.offline_mode and cands:
-        ai_res = invoke_cognition_json(
-            "你是叙光 NARRALUME 外接AI商业热点分析师。基于真实同组趋势数据与高低分位对照，输出严格JSON："
-            '{"winning_patterns":["规律"],"avoid_patterns":["避坑"],"next_drama_pitches":[{"title":"选题","hook":"前3秒钩子","target_market":"市场"}]}',
+        ai_res = run_specialist_agent(
+            "trend_analyst",
             json.dumps(base, ensure_ascii=False)[:2500],
+            db=db,
             active_provider=ai_prov,
+            required_keys=["winning_patterns", "next_drama_pitches"],
             timeout_s=20.0,
         )
         if ai_res.get("ok") and isinstance(ai_res.get("data"), dict):
@@ -405,8 +405,7 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
             p = vault.object_path(asset.sha256)
             if p.is_file() and asset.mime.startswith("video/"):
                 src_path = p
-    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
-    active_dict = {"provider_id": active_conn.provider_id, "official_flow_id": active_conn.official_flow_id} if active_conn else None
+    active_dict = resolve_active_cognition_provider(db, role="viral_breakdown")
 
     work_dir = vault.exports_dir / f"ref_anl_{ref.id[:8]}"
     decomposed = analyze_reference_media(src_path, work_dir, ref.immutable_source_hash, active_provider=active_dict)
@@ -685,8 +684,7 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
 
     adapt_id = str(uuid.uuid4())
-    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
-    active_dict = {"provider_id": active_conn.provider_id, "official_flow_id": active_conn.official_flow_id} if active_conn else None
+    active_dict = resolve_active_cognition_provider(db, role="adaptation")
     src_texts: list[str] = []
     src_dhashes: list[str] = []
     src_audio: dict[str, Any] | None = None
@@ -811,8 +809,7 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
     src_lang = str((adapt.brief or {}).get("target_language") or "en-US") if adapt else "zh-CN"
     aspect = str((adapt.brief or {}).get("aspect") or "9:16") if adapt else "9:16"
     res_mode = str((req.budget or {}).get("generation_resolution_mode") or "fast_draft_then_upscale")
-    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
-    active_dict = {"provider_id": active_conn.provider_id, "official_flow_id": active_conn.official_flow_id} if active_conn else None
+    active_dict = resolve_active_cognition_provider(db, role="adaptation")
 
     variants, reuse_ratio = expand_svml_variants(
         req.workflow_draft_id,

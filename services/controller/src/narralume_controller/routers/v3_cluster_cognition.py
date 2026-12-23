@@ -308,7 +308,7 @@ def create_cognition_task(req: CognitionTaskReq, db: Session = Depends(get_db)):
     if not req.force_manual_handoff:
         from ..helpers import resolve_active_cognition_provider
 
-        active_dict = resolve_active_cognition_provider(db)
+        active_dict = resolve_active_cognition_provider(db, role=req.role)
         probed = probe_provider_capabilities(active_conn.provider_id if active_conn else None)
         has_vault_key = bool((active_dict or {}).get("account_credentials", {}).get("api_key"))
         if probed["live_llm_available"] or has_vault_key:
@@ -433,3 +433,95 @@ def patch_cognition_role_routing(req: RoleRoutingPatchReq):
     allowed = {"auto", "google_gemini", "anthropic_claude", "openai_codex"}
     clean = {k: v for k, v in req.routing.items() if v in allowed}
     return {"routing": save_cognition_role_routing(clean), "updated_keys": list(clean.keys())}
+
+
+# 60c. Full 10-Role Specialist Agent Registry (Editable Prompts, Custom SKILL.md Playbooks, Workflow Stages & Test-Run)
+class AgentPatchReq(BaseModel):
+    title: str | None = None
+    enabled: bool | None = None
+    preferred_vendor: str | None = None
+    system_prompt_override: str | None = None
+    custom_instructions: str | None = None
+    workflow_stages: list[str] | None = None
+    max_retries: int | None = None
+    timeout_s: float | None = None
+
+
+class AgentSkillAddReq(BaseModel):
+    name: str
+    content: str
+
+
+class AgentTestRunReq(BaseModel):
+    sample_prompt: str = "请简述本岗位的审核标准与执行步骤"
+    market: str = "CN"
+
+
+@router.get("/agents")
+def list_specialist_agents():
+    from adapters.agent_registry import list_all_agent_profiles
+
+    items = list_all_agent_profiles()
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/agents/{role}")
+def get_specialist_agent(role: str):
+    from adapters.agent_registry import get_agent_profile
+
+    try:
+        return get_agent_profile(role)
+    except KeyError:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未知 Agent 岗位：{role}"})
+
+
+@router.patch("/agents/{role}")
+def patch_specialist_agent(role: str, req: AgentPatchReq):
+    from adapters.agent_registry import update_agent_profile
+
+    try:
+        return update_agent_profile(role, req.model_dump(exclude_none=True))
+    except KeyError:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未知 Agent 岗位：{role}"})
+
+
+@router.post("/agents/{role}/skills")
+def add_specialist_agent_skill(role: str, req: AgentSkillAddReq):
+    from adapters.agent_registry import add_custom_agent_skill
+
+    if not req.content.strip():
+        raise HTTPException(status_code=422, detail={"code": "empty_skill", "message": "Skill 内容不能为空"})
+    try:
+        return add_custom_agent_skill(role, req.name, req.content)
+    except KeyError:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未知 Agent 岗位：{role}"})
+
+
+@router.delete("/agents/{role}/skills/{skill_name}")
+def remove_specialist_agent_skill(role: str, skill_name: str):
+    from adapters.agent_registry import delete_custom_agent_skill
+
+    try:
+        return delete_custom_agent_skill(role, skill_name)
+    except KeyError:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未知 Agent 岗位：{role}"})
+
+
+@router.post("/agents/{role}/reset")
+def reset_specialist_agent(role: str):
+    from adapters.agent_registry import reset_agent_profile
+
+    try:
+        return reset_agent_profile(role)
+    except KeyError:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未知 Agent 岗位：{role}"})
+
+
+@router.post("/agents/{role}/test-run")
+def test_run_specialist_agent(role: str, req: AgentTestRunReq, db: Session = Depends(get_db)):
+    from adapters.agent_registry import run_specialist_agent
+
+    try:
+        return run_specialist_agent(role, req.sample_prompt, db=db, market=req.market)
+    except KeyError:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未知 Agent 岗位：{role}"})

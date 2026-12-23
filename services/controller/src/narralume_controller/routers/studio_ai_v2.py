@@ -87,10 +87,10 @@ def _vault() -> AssetVault:
     return AssetVault(settings.resolved_data_dir() / "vault")
 
 
-def _active_provider(db: Session) -> dict[str, Any] | None:
+def _active_provider(db: Session, role: str | None = None) -> dict[str, Any] | None:
     from ..helpers import resolve_active_cognition_provider
 
-    return resolve_active_cognition_provider(db)
+    return resolve_active_cognition_provider(db, role=role)
 
 
 def _plugins_file() -> Path:
@@ -110,7 +110,7 @@ def ai_ideate(project_id: str, req: IdeateReq, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    return ideate_concepts(req.prompt or proj.prompt or proj.title, genre=req.genre, market=req.market, active_provider=_active_provider(db))
+    return ideate_concepts(req.prompt or proj.prompt or proj.title, genre=req.genre, market=req.market, active_provider=_active_provider(db, role="director"))
 
 
 class GenScriptReq(BaseModel):
@@ -142,7 +142,7 @@ def ai_generate_script(project_id: str, req: GenScriptReq, db: Session = Depends
         market=req.market,
         language=req.language,
         character_bible=char_dicts,
-        active_provider=_active_provider(db),
+        active_provider=_active_provider(db, role="scriptwriter"),
     )
     proj.script_data = res
     proj.guided_step = max(int(proj.guided_step or 1), 2)
@@ -197,7 +197,7 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
         duration_seconds=dur,
         aspect=aspect,
         mood=mood,
-        active_provider=_active_provider(db),
+        active_provider=_active_provider(db, role="storyboard"),
     )
     existing = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
     kept_locked = [sh for sh in existing if sh.locked]
@@ -262,7 +262,7 @@ def ai_optimize_prompt(project_id: str, req: OptimizePromptReq, db: Session = De
         camera=shot.camera if shot else None,
         characters=[{"name": c.name, "appearance": c.appearance, "costume": c.costume} for c in chars],
         mood=str((proj.settings or {}).get("style_mood", "电影质感")),
-        active_provider=_active_provider(db),
+        active_provider=_active_provider(db, role="storyboard"),
     )
 
 
@@ -563,7 +563,7 @@ class WorkflowFromPromptReq(BaseModel):
 
 @router.post("/workflows/from-prompt")
 def create_workflow_from_prompt(req: WorkflowFromPromptReq, db: Session = Depends(get_db)):
-    dag = compile_nl_to_dag(req.prompt, active_provider=_active_provider(db))
+    dag = compile_nl_to_dag(req.prompt, active_provider=_active_provider(db, role="workflow_architect"))
     wf = WorkflowDefModel(version=req.version, schema_data=dag, digest=canonical_sha256(dag))
     db.add(wf)
     db.commit()

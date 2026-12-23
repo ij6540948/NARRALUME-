@@ -91,6 +91,12 @@ def find_deploy_dir() -> Path | None:
     return p if (p and p.is_dir()) else None
 
 
+def find_agent_skills_dir() -> Path | None:
+    """Locate bundled specialist Agent SKILL.md playbooks (`agents/skills`)."""
+    p = find_resource("agents", "skills")
+    return p if (p and p.is_dir()) else None
+
+
 def find_alembic_dir() -> Path | None:
     for rel in (("alembic",), ("services", "controller", "alembic")):
         p = find_resource(*rel)

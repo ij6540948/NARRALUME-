@@ -133,16 +133,17 @@ def plan_video_generation_frames(
     }
 
 
-def _active_provider_dict(db: Session) -> dict[str, Any] | None:
+def _active_provider_dict(db: Session, role: str | None = None) -> dict[str, Any] | None:
     from narralume_controller.helpers import resolve_active_cognition_provider
 
-    return resolve_active_cognition_provider(db)
+    return resolve_active_cognition_provider(db, role=role)
 
 
 def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRunModel) -> list[dict[str, Any]]:
     """Run REAL Idea -> AI Script -> AI Storyboard steps and persist real shots & characters."""
     logs = list(run.logs or [])
-    active_prov = _active_provider_dict(db)
+    script_prov = _active_provider_dict(db, role="scriptwriter")
+    sb_prov = _active_provider_dict(db, role="storyboard")
     s = proj.settings or {}
     genre, mood = str(s.get("genre", "short_drama")), str(s.get("style_mood", "电影质感"))
     duration_s, aspect = int(s.get("duration_seconds", 60) or 60), str(s.get("aspect", "16:9"))
@@ -155,7 +156,7 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
     char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
     script_data = proj.script_data if isinstance(proj.script_data, dict) else {}
     if not script_data.get("scenes") or (run.inputs or {}).get("regenerate_script"):
-        script_res = generate_structured_script(proj.title, proj.prompt or proj.title, genre=genre, mood=mood, duration_seconds=duration_s, aspect=aspect, market=market, language=lang, character_bible=char_dicts, active_provider=active_prov)
+        script_res = generate_structured_script(proj.title, proj.prompt or proj.title, genre=genre, mood=mood, duration_seconds=duration_s, aspect=aspect, market=market, language=lang, character_bible=char_dicts, active_provider=script_prov)
         proj.script_data = script_res
         if not chars:
             for ch in script_res.get("characters") or []:
@@ -169,7 +170,7 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
 
     existing_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
     if not existing_shots or (run.inputs or {}).get("regenerate_storyboard"):
-        sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, active_provider=active_prov)
+        sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, active_provider=sb_prov)
         locked_shots = [sh for sh in existing_shots if sh.locked]
         unlocked_shots = [sh for sh in existing_shots if not sh.locked]
         for sh in unlocked_shots:

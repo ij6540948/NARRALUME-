@@ -700,6 +700,29 @@ export const narralumeApi = {
       method: 'PATCH',
       body: JSON.stringify({ routing }),
     }),
+  listSpecialistAgents: () =>
+    apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v3/agents'),
+  patchSpecialistAgent: (role: string, body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/agents/${role}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  addSpecialistAgentSkill: (role: string, name: string, content: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/agents/${role}/skills`, {
+      method: 'POST',
+      body: JSON.stringify({ name, content }),
+    }),
+  deleteSpecialistAgentSkill: (role: string, skillName: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/agents/${role}/skills/${encodeURIComponent(skillName)}`, {
+      method: 'DELETE',
+    }),
+  resetSpecialistAgent: (role: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/agents/${role}/reset`, { method: 'POST' }),
+  testRunSpecialistAgent: (role: string, samplePrompt = '请验证本岗位工作流与技能装载') =>
+    apiFetch<Record<string, unknown>>(`/api/v3/agents/${role}/test-run`, {
+      method: 'POST',
+      body: JSON.stringify({ sample_prompt: samplePrompt }),
+    }),
   listTrendCandidates: () => apiFetch<Record<string, unknown>>('/api/v3/trends/candidates'),
   getTrendCohorts: () => apiFetch<Record<string, unknown>>('/api/v3/trends/cohorts'),
   collectLiveTrends: (market = 'US', limit = 10) =>

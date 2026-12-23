@@ -158,13 +158,17 @@ def external_ai_multimodal_qc(
                 tp = Path(tf.name)
             cv2.imwrite(str(tp), fr)
             tmp_imgs.append(tp)
+        from adapters.agent_registry import run_specialist_agent
+
         attach = [*tmp_imgs, *[Path(rp) for rp in (ref_paths or [])[:1] if Path(rp).is_file()]]
-        res = invoke_cognition_json(
-            "你是叙光 NARRALUME 外接AI专业质检官。请审阅视频抽帧与参考图，检查画面崩坏/肢体畸形/文字乱码/角色脸型服装偏移/与剧本不符。"
-            '输出严格JSON：{"verdict":"PASS|WARN|FAIL","score":0.0-1.0,"issues":["问题"],"retune_prompt_hint":"如FAIL给出的重拍提示词修正"}',
+        res = run_specialist_agent(
+            "qc_inspector",
             f"镜头剧本与提示词：{shot_prompt}",
+            db=db,
             active_provider=ai_prov,
             image_paths=attach,
+            required_keys=["verdict", "score"],
+            validator=lambda d: (["判定 FAIL 时必须给出可执行 retune_prompt_hint"] if str(d.get("verdict", "")).upper() == "FAIL" and not str(d.get("retune_prompt_hint") or "").strip() else []),
             timeout_s=20.0,
         )
         if not res.get("ok") or not isinstance(res.get("data"), dict):
@@ -188,6 +192,20 @@ def external_ai_multimodal_qc(
             tp.unlink(missing_ok=True)
 
 
+def _project_character_ref_paths(db: Session, project_id: str, vault: AssetVault) -> list[Any]:
+    from narralume_controller.models import CharacterBibleModel
+
+    out: list[Any] = []
+    for ch in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all():
+        for aid in ch.ref_asset_ids or []:
+            a = db.get(AssetModel, aid)
+            if a and (rp := vault.object_path(a.sha256)).is_file():
+                out.append(rp)
+                if len(out) >= 2:
+                    return out
+    return out
+
+
 def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, vault: AssetVault) -> bool:
     """Evaluate a just-finished job; if failed or hard-QC FAIL (technical OR External AI Brain QC) and retries remain, enqueue regeneration."""
     outs = dict(run.outputs or {})
@@ -198,6 +216,7 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
 
     fail_reasons: list[str] = []
     retune_hint: str | None = None
+    ref_paths = _project_character_ref_paths(db, run.project_id, vault)
     if job.state == "failed":
         fail_reasons.append(job.wait_reason or "算力机推理执行失败")
     elif job.state == "succeeded" and job.outputs:
@@ -211,7 +230,7 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
                     if f.get("status") == "FAIL":
                         fail_reasons.append(f"{f['check']}: {f['detail']}")
                 if not fail_reasons and asset.mime.startswith("video/"):
-                    ai_findings, hint = external_ai_multimodal_qc(db, p, str((job.params or {}).get("prompt") or ""))
+                    ai_findings, hint = external_ai_multimodal_qc(db, p, str((job.params or {}).get("prompt") or ""), ref_paths=ref_paths)
                     if hint:
                         retune_hint = hint
                     for f in ai_findings:
@@ -266,6 +285,7 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
             else:
                 proj = db.get(ProjectModel, run.project_id)
                 qc_findings: list[dict[str, Any]] = []
+                ref_paths = _project_character_ref_paths(db, run.project_id, vault)
                 for j in jobs:
                     if j.state != "succeeded":
                         qc_findings.append({"job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "check": "job.execution", "status": "FAIL", "detail": j.wait_reason or "任务执行失败且重试耗尽", "engine_lock": "narralume-qc"})
@@ -277,6 +297,10 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                         if asset and (p := vault.object_path(asset.sha256)).is_file():
                             for item in technical_qc(p, expected_duration_s=exp_arg):
                                 qc_findings.append({**item, "job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id})
+                            if asset.mime.startswith("video/"):
+                                ai_items, _ = external_ai_multimodal_qc(db, p, str((j.params or {}).get("prompt") or ""), ref_paths=ref_paths)
+                                for item in ai_items:
+                                    qc_findings.append({**item, "job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id})
 
                 if (run.outputs or {}).get("audio_pipeline_status") == "MISSING_AUX_WORKER_DIALOGUE_UNSYNTHESIZED":
                     qc_findings.append({

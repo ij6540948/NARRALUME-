@@ -342,11 +342,15 @@ def analyze_reference_media(
     for batch_idx, b_start in enumerate(range(0, len(shots), batch_size)):
         batch_shots = shots[b_start : b_start + batch_size]
         batch_kfs = [p for idx, p in keyframe_files if b_start <= idx < b_start + batch_size]
-        ai_res = invoke_cognition_json(
-            '你是 REA-Video 爆款结构逆向分析师（仅提取抽象节奏、景别、情绪曲线与叙事功能，严禁复制原片台词或画面）。严格输出 JSON：{"narrative_arc":"...","hook_strategy":"...","structural_attribution":["..."],"shot_semantics":[{"shot_id":"shot_001","framing":"...","emotion":"...","function":"hook|escalation|turning_point|payoff"}],"evidence":[{"shot_id":"shot_001","field":"hook_pacing|camera_rhythm|turning_point|emotional_arc","text":"...","confidence":0.82}]}',
+        from adapters.agent_registry import run_specialist_agent
+
+        ai_res = run_specialist_agent(
+            "viral_breakdown",
             f"全片总长 {dur_s:.2f}s（共 {len(shots)} 镜），当前批次镜头 {b_start + 1}..{b_start + len(batch_shots)}：{json.dumps(batch_shots, ensure_ascii=False)[:4000]}\n音频实测特征：{audio_features or '无音轨'}",
             active_provider=active_provider,
+            extra_rules='严格按本批次格式返回 JSON：{"narrative_arc":"...","hook_strategy":"...","structural_attribution":["..."],"shot_semantics":[{"shot_id":"shot_001","framing":"...","emotion":"...","function":"hook|escalation|turning_point|payoff"}],"evidence":[{"shot_id":"shot_001","field":"hook_pacing|camera_rhythm|turning_point|emotional_arc","text":"...","confidence":0.82}]}',
             image_paths=batch_kfs if batch_kfs else None,
+            required_keys=["shot_semantics"],
         )
         if ai_res["ok"] and isinstance(ai_res["data"], dict):
             vlm_batches_ok += 1

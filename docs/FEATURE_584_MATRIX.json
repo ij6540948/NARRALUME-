@@ -9,7 +9,7 @@
       "docs/test_evidence/junit_controller.xml",
       "docs/test_evidence/junit_worker.xml"
     ],
-    "passed_test_cases": 60,
+    "passed_test_cases": 61,
     "failed_test_cases": 0
   },
   "live_gpu_evidence_files": [
@@ -9606,10 +9606,11 @@
       "status": "VERIFIED_EXECUTED_PYTEST",
       "junit_verified": true,
       "executed_evidence_refs": [
-        "test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"
+        "test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover",
+        "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "POST /workflows/{id}/modify-nl 自然语言增量修改已有 DAG + WorkflowDagCanvas UI (test_waves_1_to_7_full_coverage.py) [JUnit实跑通过: test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover]",
+      "verification_basis": "POST /workflows/{id}/modify-nl 自然语言增量修改已有 DAG + WorkflowDagCanvas UI (test_waves_1_to_7_full_coverage.py) [JUnit实跑通过: test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover, test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction]",
       "implementation_paths": [
         "services/controller/adapters/dag_engine.py",
         "services/controller/adapters/dag_graph.py",
@@ -13799,10 +13800,11 @@
       "status": "VERIFIED_EXECUTED_PYTEST",
       "junit_verified": true,
       "executed_evidence_refs": [
-        "test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"
+        "test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover",
+        "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "人工交接 handoff_envelope.v1 严格校验 (test_contracts_86.py) [JUnit实跑通过: test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover]",
+      "verification_basis": "人工交接 handoff_envelope.v1 严格校验 (test_contracts_86.py) [JUnit实跑通过: test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover, test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction]",
       "implementation_paths": [
         "services/controller/adapters/cognition_router.py",
         "services/controller/adapters/account_vault.py"
@@ -13865,10 +13867,11 @@
       "status": "VERIFIED_EXECUTED_PYTEST",
       "junit_verified": true,
       "executed_evidence_refs": [
-        "test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"
+        "test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover",
+        "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "POST /cognition/verify 独立质检验证认知角色接口 (test_closure_waves_9_to_12.py) [JUnit实跑通过: test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover]",
+      "verification_basis": "POST /cognition/verify 独立质检验证认知角色接口 (test_closure_waves_9_to_12.py) [JUnit实跑通过: test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover, test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction]",
       "implementation_paths": [
         "services/controller/adapters/cognition_router.py",
         "services/controller/adapters/account_vault.py"

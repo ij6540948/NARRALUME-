@@ -242,10 +242,15 @@ def localize_dialogue_for_language(
         return {"text": clean_src, "language": target_language, "localized": False, "method": "same_language", "needs_native_review": False}
 
     if active_provider:
-        res = invoke_cognition_json(
-            "你是跨文化短剧本土化编剧。将原台词按目标语言和市场文化习惯自然本土化改写，不要生硬机翻。严格输出 JSON：{\"localized_line\":\"...\",\"cultural_note\":\"...\"}",
+        from adapters.agent_registry import run_specialist_agent
+
+        res = run_specialist_agent(
+            "adaptation",
             f"目标语言：{target_language}；目标市场：{market or target_language}；场次定位：{scene_role} ({purpose})；原台词：{clean_src}",
             active_provider=active_provider,
+            market=market or "US",
+            extra_rules='将原台词按目标语言和市场文化习惯自然本土化改写，不要生硬机翻。严格输出 JSON：{"localized_line":"...","cultural_note":"..."}',
+            required_keys=["localized_line"],
         )
         if res["ok"] and isinstance(res["data"], dict) and str(res["data"].get("localized_line") or "").strip():
             return {
@@ -284,18 +289,19 @@ def adapt_recipe_cross_market(
     seconds = float(brief.get("seconds", 60.0))
     audience = str(brief.get("audience_description", "short drama audience"))
     mode = str(brief.get("mode", "localize"))
-    playbooks = load_playbook_excerpts("adapt", market, max_skills=3, max_chars_each=600)
-    pb_text = "\n\n".join(f"[{p['name']}]\n{p['excerpt']}" for p in playbooks)
-    trait_summary = "；".join(str(t.get("trait", "")) for t in recipe_traits[:6]) or "3秒强钩子与反转节奏"
+    from adapters.agent_registry import run_specialist_agent
 
-    sys_p = (
-        "你是叙光跨文化原创改编编剧。仅借用抽象结构与节奏特征，100% 原创人物、故事、场景与台词，严禁抄袭原片。\n"
-        f"{pb_text}\n\n"
-        '严格返回 JSON：{"logline":"...","scenes":[{"scene_id":"sc-01","purpose":"...","characters":["..."],"dialogue":["..."],'
-        '"narration":null,"causal_link":"...","language":"...","estimated_seconds":15.0}],"cta":"...","alternatives":[{"variant":"A","hook":"..."},{"variant":"B","hook":"..."}]}'
-    )
+    trait_summary = "；".join(str(t.get("trait", "")) for t in recipe_traits[:6]) or "3秒强钩子与反转节奏"
     user_p = f"目标市场：{market}；语言：{lang}；受众：{audience}；改编模式：{mode}；时长：{seconds}s；抽象配方特征：{trait_summary}"
-    res = invoke_cognition_json(sys_p, user_p, active_provider=active_provider)
+    res = run_specialist_agent(
+        "adaptation",
+        user_p,
+        active_provider=active_provider,
+        market=market,
+        extra_rules='严格返回 JSON：{"logline":"...","scenes":[{"scene_id":"sc-01","purpose":"...","characters":["..."],"dialogue":["..."],"narration":null,"causal_link":"...","language":"...","estimated_seconds":15.0}],"cta":"...","alternatives":[{"variant":"A","hook":"..."},{"variant":"B","hook":"..."}]}',
+        required_keys=["scenes"],
+    )
+    skill_refs = res.get("loaded_skills") or []
 
     if res["ok"] and isinstance((res["data"] or {}).get("scenes"), list) and res["data"]["scenes"]:
         d = res["data"]
@@ -335,7 +341,7 @@ def adapt_recipe_cross_market(
         source_audio=source_audio,
         required_dimensions=("text_tfidf", "plot_structure"),
     )
-    return {"logline": logline, "scenes": scenes, "cta": cta, "alternatives": alts, "similarity": sim_report, "route_source": res["route_source"], "skill_refs": [p["name"] for p in playbooks]}
+    return {"logline": logline, "scenes": scenes, "cta": cta, "alternatives": alts, "similarity": sim_report, "route_source": res["route_source"], "skill_refs": skill_refs}
 
 
 def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None) -> dict[str, Any]:

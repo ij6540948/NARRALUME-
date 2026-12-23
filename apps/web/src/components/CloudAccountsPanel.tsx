@@ -84,11 +84,18 @@ export const CloudAccountsPanel: React.FC = () => {
   const [gcpProjectId, setGcpProjectId] = useState('');
   const [veoModel, setVeoModel] = useState('veo-3.1-fast-generate-preview');
 
-  // Cloud GPU bridge token bundle
+  // Cloud GPU bridge token bundle & 10-Role Specialist Agent Studio
   const [gpuBundle, setGpuBundle] = useState<Record<string, unknown> | null>(null);
   const [publicCtrlUrl, setPublicCtrlUrl] = useState('');
   const [roleRouting, setRoleRouting] = useState<Record<string, string>>({});
   const [showRoleRouting, setShowRoleRouting] = useState(false);
+  const [agents, setAgents] = useState<Array<Record<string, unknown>>>([]);
+  const [editingRole, setEditingRole] = useState<string | null>(null);
+  const [promptDraft, setPromptDraft] = useState('');
+  const [customInstrDraft, setCustomInstrDraft] = useState('');
+  const [newSkillName, setNewSkillName] = useState('');
+  const [newSkillContent, setNewSkillContent] = useState('');
+  const [testRunSummary, setTestRunSummary] = useState<string>('');
 
   const BRAIN_ROLES: Array<{ key: string; label: string }> = [
     { key: 'director', label: '总导演与创意策划' },
@@ -112,17 +119,99 @@ export const CloudAccountsPanel: React.FC = () => {
   const refresh = async () => {
     if (!backendOnline) return;
     try {
-      const [res, rr] = await Promise.all([
+      const [res, rr, ag] = await Promise.all([
         narralumeApi.listAccounts(),
         narralumeApi.getCognitionRoleRouting().catch(() => ({ routing: {} as Record<string, string>, allowed_values: [] as string[] })),
+        narralumeApi.listSpecialistAgents().catch(() => ({ items: [] as Array<Record<string, unknown>>, total: 0 })),
       ]);
       setItems((res.items as unknown as AccountItem[]) || []);
       setRoleRouting(rr.routing || {});
+      setAgents(ag.items || []);
       if (res.execution_policy === 'local_first' || res.execution_policy === 'cloud_first' || res.execution_policy === 'hybrid') {
         setPolicy(res.execution_policy);
       }
     } catch {
       // ignore
+    }
+  };
+
+  const openAgentEditor = (roleKey: string) => {
+    if (editingRole === roleKey) {
+      setEditingRole(null);
+      return;
+    }
+    const found = agents.find((a) => String(a.role) === roleKey);
+    setEditingRole(roleKey);
+    setPromptDraft(String(found?.system_prompt_override || found?.factory_skill_md || ''));
+    setCustomInstrDraft(String(found?.custom_instructions || ''));
+    setNewSkillName('');
+    setNewSkillContent('');
+    setTestRunSummary('');
+  };
+
+  const handleSaveAgentPrompt = async (roleKey: string) => {
+    if (!backendOnline) return;
+    try {
+      const updated = await narralumeApi.patchSpecialistAgent(roleKey, {
+        system_prompt_override: promptDraft,
+        custom_instructions: customInstrDraft,
+      });
+      setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
+      setToast('已保存该岗位提示词与工作流规则');
+    } catch {
+      setToast('保存岗位提示词失败');
+    }
+  };
+
+  const handleAddAgentSkill = async (roleKey: string) => {
+    if (!backendOnline || !newSkillName.trim() || !newSkillContent.trim()) {
+      setToast('请填写自定义技能名称与规则内容');
+      return;
+    }
+    try {
+      const updated = await narralumeApi.addSpecialistAgentSkill(roleKey, newSkillName.trim(), newSkillContent.trim());
+      setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
+      setNewSkillName('');
+      setNewSkillContent('');
+      setToast('已挂载自定义岗位 Skill');
+    } catch {
+      setToast('添加岗位 Skill 失败');
+    }
+  };
+
+  const handleRemoveAgentSkill = async (roleKey: string, skillName: string) => {
+    if (!backendOnline) return;
+    try {
+      const updated = await narralumeApi.deleteSpecialistAgentSkill(roleKey, skillName);
+      setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
+      setToast(`已移除自定义 Skill：${skillName}`);
+    } catch {
+      setToast('移除 Skill 失败');
+    }
+  };
+
+  const handleResetAgent = async (roleKey: string) => {
+    if (!backendOnline) return;
+    try {
+      const updated = await narralumeApi.resetSpecialistAgent(roleKey);
+      setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
+      setPromptDraft(String(updated.factory_skill_md || ''));
+      setCustomInstrDraft('');
+      setToast('已恢复出厂专业 Skill 与默认工作流');
+    } catch {
+      setToast('恢复默认失败');
+    }
+  };
+
+  const handleTestRunAgent = async (roleKey: string) => {
+    if (!backendOnline) return;
+    try {
+      const res = await narralumeApi.testRunSpecialistAgent(roleKey);
+      const skills = Array.isArray(res.loaded_skills) ? res.loaded_skills.length : 0;
+      const stages = Array.isArray(res.workflow_stages) ? res.workflow_stages.length : 0;
+      setTestRunSummary(`试跑完成：已装载 ${skills} 套专业 Skill、${stages} 段工作流（执行通道：${String(res.route_source || 'ready')}，提示词 ${String(res.prompt_chars || 0)} 字符）`);
+    } catch {
+      setTestRunSummary('试跑失败，请检查后端连接');
     }
   };
 
@@ -518,18 +607,127 @@ export const CloudAccountsPanel: React.FC = () => {
           </button>
         </div>
         {showRoleRouting && (
-          <div className="grid grid-cols-1 gap-2.5 pt-1 md:grid-cols-2">
-            {BRAIN_ROLES.map((r) => (
-              <div key={r.key} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[12px]">
-                <span className="text-[var(--text)]">{r.label}</span>
-                <StudioSelect
-                  value={roleRouting[r.key] || 'auto'}
-                  onValueChange={(v) => handleRoleRouteChange(r.key, v)}
-                  className="min-w-[190px]"
-                  options={BRAIN_VENDOR_OPTS}
-                />
-              </div>
-            ))}
+          <div className="space-y-3 pt-1">
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {BRAIN_ROLES.map((r) => {
+                const prof = agents.find((a) => String(a.role) === r.key);
+                const skillCount = Number(prof?.total_loaded_skills || 1);
+                const stageCount = Array.isArray(prof?.workflow_stages) ? prof.workflow_stages.length : 5;
+                const isOpen = editingRole === r.key;
+                return (
+                  <div key={r.key} className={`space-y-2 rounded-lg border px-3 py-2.5 text-[12px] ${isOpen ? 'border-[var(--accent)] bg-[var(--accent-soft)]/35 md:col-span-2' : 'border-[var(--border-subtle)] bg-[var(--surface)]'}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-medium text-[var(--text)]">{r.label}</div>
+                        <div className="text-[11px] text-[var(--muted)]">
+                          已装载 {skillCount} 套 Skill · {stageCount} 段多步工作流
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StudioSelect
+                          value={roleRouting[r.key] || 'auto'}
+                          onValueChange={(v) => handleRoleRouteChange(r.key, v)}
+                          className="min-w-[180px]"
+                          options={BRAIN_VENDOR_OPTS}
+                        />
+                        <button
+                          type="button"
+                          data-testid={`edit-agent-${r.key}`}
+                          onClick={() => openAgentEditor(r.key)}
+                          className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                        >
+                          {isOpen ? '收起配置' : '提示词与Skill'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isOpen && prof && (
+                      <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="text-[var(--muted)]">岗位工作流：</span>
+                          {(Array.isArray(prof.workflow_stages) ? (prof.workflow_stages as string[]) : []).map((st, idx) => (
+                            <span key={st} className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[var(--text)]">
+                              {idx + 1}. {st}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="space-y-1">
+                          <div className="text-[11.5px] font-medium text-[var(--text)]">岗位核心提示词 / 出厂 Skill 规则（可直接修改，绝不写死）</div>
+                          <textarea
+                            rows={6}
+                            value={promptDraft}
+                            onChange={(e) => setPromptDraft(e.target.value)}
+                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[11.5px] text-[var(--text)]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="text-[11.5px] font-medium text-[var(--text)]">追加长期创作/质检偏好（可选）</div>
+                          <input
+                            value={customInstrDraft}
+                            onChange={(e) => setCustomInstrDraft(e.target.value)}
+                            placeholder="例如：优先欧美高冲突爽剧节奏；质检严查手部与字幕乱码"
+                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11.5px] text-[var(--text)]"
+                          />
+                        </div>
+                        <div className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
+                          <div className="text-[11.5px] font-medium text-[var(--text)]">
+                            挂载自定义扩展 Skill（当前自定义：{Array.isArray(prof.custom_skills) ? prof.custom_skills.length : 0} 套）
+                          </div>
+                          {Array.isArray(prof.custom_skills) && (prof.custom_skills as Array<{ name: string }>).length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {(prof.custom_skills as Array<{ name: string }>).map((cs) => (
+                                <span key={cs.name} className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px]">
+                                  <span>{cs.name}</span>
+                                  <button type="button" onClick={() => handleRemoveAgentSkill(r.key, cs.name)} className="text-[var(--danger)] hover:underline">
+                                    移除
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              value={newSkillName}
+                              onChange={(e) => setNewSkillName(e.target.value)}
+                              placeholder="自定义 Skill 名称（如：日漫分镜规范）"
+                              className="min-w-[180px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleAddAgentSkill(r.key)}
+                              className="rounded-full border border-[var(--accent)] px-3 py-1 text-[11px] text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                            >
+                              + 添加 Skill
+                            </button>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={newSkillContent}
+                            onChange={(e) => setNewSkillContent(e.target.value)}
+                            placeholder="填写该自定义 Skill 的专业规则、检查清单或风格约束..."
+                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-[11.5px]"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => handleSaveAgentPrompt(r.key)} className="btn-iris rounded-full px-4 py-1 text-[11.5px]">
+                              保存岗位配置
+                            </button>
+                            <button type="button" onClick={() => handleTestRunAgent(r.key)} className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1 text-[11.5px] hover:border-[var(--accent)]">
+                              立即试跑工作流
+                            </button>
+                            <button type="button" onClick={() => handleResetAgent(r.key)} className="rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--muted)] hover:text-[var(--text)]">
+                              恢复出厂 Skill
+                            </button>
+                          </div>
+                          {testRunSummary && <span className="text-[11px] text-[var(--success)]">{testRunSummary}</span>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
