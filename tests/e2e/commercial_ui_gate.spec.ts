@@ -525,3 +525,19 @@ for (const [width, height] of [
     }
   });
 }
+
+test('爆款变体：写好几个版本，开做前先告诉要做多少、哪些共用，再一起开做', async ({ page }) => {
+  await page.goto('/media?topic=一杯咖啡凭什么卖四十');
+  await page.getByTestId('make-write').click();
+  await expect(page.getByTestId('variant')).toHaveCount(2, { timeout: 20_000 });
+  await page.getByTestId('make-together').click();
+  const plan = page.getByTestId('batch-plan');
+  await expect(plan).toContainText('2 个版本一共要做 5 件', { timeout: 55_000 });
+  await expect(plan).toContainText('有 3 件是几个版本共用的');
+  await plan.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '27-变体开做前.png') });
+  await page.getByTestId('batch-start').click();
+  await expect(page.getByTestId('make-studio')).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId('film').filter({ hasText: '八千公里' }).first()).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '28-变体在做.png') });
+});

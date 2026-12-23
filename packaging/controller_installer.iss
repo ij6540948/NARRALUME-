@@ -39,6 +39,8 @@ Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "
 Source: "..\vendor\toonflow\build\*"; DestDir: "{app}\canvas\build"; Excludes: "multiTenant,multiTenantDev"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\bun\bun-windows-x64\bun.exe"; DestDir: "{app}\canvas"; Flags: ignoreversion
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-canvas.exe"; Flags: ignoreversion
+Source: "..\apps\hypit\*"; DestDir: "{app}\hypit"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\node\node-v24.22.1-win-x64\node.exe"; DestDir: "{app}\node"; Flags: ignoreversion
 Source: "services\narralume-canvas.xml"; DestDir: "{app}\services"; Flags: ignoreversion
 Source: "services\narralume-temporal.xml"; DestDir: "{app}\services"; Flags: ignoreversion
 Source: "services\narralume-worker.xml"; DestDir: "{app}\services"; Flags: ignoreversion

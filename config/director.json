@@ -1379,5 +1379,54 @@
         }
       }
     }
+  },
+  "hypit_write": {
+    "title": "几个版本的稿子",
+    "skill": "../../hypit/skills/hypit",
+    "methods": [
+      "SKILL.md",
+      "references/creation/transformations.md",
+      "references/creation/script-and-time.md",
+      "references/production/source-syntax.md",
+      "references/production/script-syntax.md",
+      "references/production/timing.md",
+      "references/production/tracks.md",
+      "references/production/caption-presentation.md",
+      "references/playbooks/craft/video-direction.md",
+      "references/playbooks/craft/image-direction.md",
+      "references/production/examples/production.svml",
+      "references/production/examples/look.svs",
+      "references/production/examples/direction.svs"
+    ],
+    "prompt": "按上面 Hypit 的官方写法，把下面每个版本写成能直接开做的稿子。你只交文件内容，不跑命令、不装东西，检查和开做由平台来。\n\n要交的文件：每个版本一份作者稿 {names}，每份都要有一个 id 是 final 的 html:Video，也就是成片输出叫 final.video；几份共用的样式可以另写 .svs，用相对路径引进来。\n\n只能用下面列出来的元素。出图用 nano:Image，出镜头用 h3 的几种视频，声音先用 fish:VoiceDesign 定人、再当参考用。没有别的素材可引，不要写 src 指向不存在的文件。\n\n省活的规矩：几个版本里没变的画面、人物、声音和镜头，请求内容要一字不差，平台会认出是同一件活，只做一次；只有真正变的地方才写不一样。\n\n画幅、时长、语言照 brief 来，每个镜头 4 到 15 秒。\n\n可用元素：\n{words}\n\n版本方案、要求和参考片拆解：\n{context}\n\n用户说：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "files"
+      ],
+      "properties": {
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "body"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[\\w-]+\\.(svml|svs)$"
+              },
+              "body": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

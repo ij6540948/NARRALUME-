@@ -1,0 +1,9 @@
+{
+  "name": "@narralume/hypit-provider",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./provider.js" },
+  "hypit": { "activation": "./activation.js" },
+  "peerDependencies": { "@hypit/hypit": "^0.3.8", "@hypit/runtime-local": "^0.1.1", "@hypit/generation": "^0.1.0" }
+}

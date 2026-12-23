@@ -6,7 +6,7 @@
   <arguments>--controller-url http://127.0.0.1:8000 --worker-id local</arguments>
   <env name="NARRALUME_PAIRING_FILE" value="%ProgramData%\Narralume\data\pairing-code.txt"/>
   <env name="NARRALUME_SHOTCUT_DIR" value="%BASE%\..\shotcut"/>
-  <env name="PATH" value="%BASE%\..\shotcut;%PATH%"/>
+  <env name="PATH" value="%BASE%\..\shotcut;%BASE%\..\hypit\node_modules\.bin;%BASE%\..\node;%PATH%"/>
   <logpath>%ProgramData%\Narralume\logs</logpath>
   <log mode="roll-by-size"><sizeThreshold>5120</sizeThreshold><keepFiles>4</keepFiles></log>
   <onfailure action="restart" delay="5 sec"/>

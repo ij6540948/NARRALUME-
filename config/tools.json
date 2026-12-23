@@ -1,5 +1,5 @@
 {
-  "说明": "非出片任务直接运行上游自己的命令，由 uv 按锁定版本隔离安装。换工具、升版本、改参数只改这里。{参数} 取自任务参数，方括号里的一组参数缺了就整组不传；when 决定同一种任务走哪个工具；outputs 是要收回的文件。 engine 是借用已装好的本地引擎自带的功能，没装那个引擎的电脑不接这种活；at_home 是在工具自己的文件夹里跑，它的模型才不会每次重下。",
+  "说明": "非出片任务直接运行上游自己的命令，由 uv 按锁定版本隔离安装。换工具、升版本、改参数只改这里。{参数} 取自任务参数，方括号里的一组参数缺了就整组不传；when 决定同一种任务走哪个工具；outputs 是要收回的文件。 engine 是借用已装好的本地引擎自带的功能，没装那个引擎的电脑不接这种活；at_home 是在工具自己的文件夹里跑，它的模型才不会每次重下。 first、then、finally 是同一个工具前后要跑的命令，finally 停下来也会跑；remember 从它的输出里记下编号给后面用。",
   "defaults": {
     "language": null
   },
@@ -1112,6 +1112,60 @@
         ],
         "outputs": [
           "lips.json"
+        ]
+      }
+    ],
+    "variant.build": [
+      {
+        "name": "Hypit",
+        "command": [
+          "hypit",
+          "build",
+          "{folder}/{variant}.svrun",
+          "--runtime",
+          "{folder}/hypit.runtime.json",
+          "--project",
+          "{folder}",
+          "--follow"
+        ],
+        "first": [
+          [
+            "hypit",
+            "runtime",
+            "up",
+            "{folder}/hypit.runtime.json",
+            "--project",
+            "{folder}"
+          ]
+        ],
+        "remember": {
+          "build": "(bld_[0-9A-Za-z_]+)"
+        },
+        "then": [
+          [
+            "hypit",
+            "get",
+            "{build}",
+            "--output",
+            "final.video",
+            "--to",
+            "{out}/final.mp4",
+            "--project",
+            "{folder}"
+          ]
+        ],
+        "finally": [
+          [
+            "hypit",
+            "runtime",
+            "down",
+            "{folder}/hypit.runtime.json",
+            "--project",
+            "{folder}"
+          ]
+        ],
+        "outputs": [
+          "final.mp4"
         ]
       }
     ]

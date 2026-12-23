@@ -171,7 +171,8 @@
           "audio.mix",
           "render.final",
           "quality.technical",
-          "publish.video"
+          "publish.video",
+          "variant.build"
         ],
         "deny_tasks": [
           "video.generate",
@@ -225,6 +226,7 @@
       "video",
       "aux_cuda"
     ],
+    "variant.build": ["cpu"],
     "publish.video": [
       "cpu",
       "aux_cuda"

@@ -1,4 +1,4 @@
-import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -237,13 +237,16 @@ export const narralumeApi = {
     apiFetch<{ prompt: string }>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify({ ...brief, handoff: true }) }),
   writeVariants: (recipeId: string, brief: Record<string, unknown>) =>
     apiFetch<{ adaptation_id: string; summary: string; alternatives: Variant[] }>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify(brief) }),
-  /** 用户改好、勾选的版本定下来，各开一部片子。 */
-  makeVariants: async (adaptationId: string, revision: number, variants: Variant[]) => {
+  /** 用户改好、勾选的版本定下来，返回定稿编号。 */
+  settleVariants: async (adaptationId: string, revision: number, variants: Variant[]) => {
     const saved = await apiFetch<{ revision: number }>(`/api/v3/adaptations/${adaptationId}/commands`, { method: 'POST', body: JSON.stringify({ expected_revision: revision, alternatives: variants }) });
     const ok = await apiFetch<{ workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, { method: 'POST', body: JSON.stringify({ revision: saved.revision }) });
-    const plan = await apiFetch<{ plan_id: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: ok.workflow_draft_id }) });
-    return apiFetch<{ run_id: string }>('/api/v3/production/runs', { method: 'POST', body: JSON.stringify({ plan_id: plan.plan_id, approval_id: crypto.randomUUID() }) });
+    return { draft: ok.workflow_draft_id, revision: saved.revision };
   },
+  /** 开工前先列清楚要做多少。together：写成一套稿子，几个版本共用的镜头只做一次。 */
+  planVariants: (draft: string, options: { together?: boolean; handoff?: boolean; answer?: string } = {}) =>
+    apiFetch<{ plan_id: string; cost_estimate: BatchCost; prompt?: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: draft, ...options }) }),
+  startBatch: (planId: string) => apiFetch<{ run_id: string }>('/api/v3/production/runs', { method: 'POST', body: JSON.stringify({ plan_id: planId, approval_id: crypto.randomUUID() }) }),
   listBatches: () => apiFetch<{ items: Batch[] }>('/api/v3/production/runs'),
   batchCommand: (runId: string, command: 'pause' | 'resume' | 'cancel' | 'retry') =>
     apiFetch<Batch>(`/api/v3/production/runs/${runId}/commands`, { method: 'POST', body: JSON.stringify({ command }) }),

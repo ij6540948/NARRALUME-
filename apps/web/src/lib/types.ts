@@ -310,6 +310,18 @@ export interface Variant {
   idea: string;
 }
 
+/** 一批版本开工前算出来的活。 */
+export interface BatchCost {
+  variant_count: number;
+  requests: number;
+  shared: number;
+  video_seconds: number;
+  video_seconds_without_sharing: number;
+  kinds: Record<string, number>;
+  limits: { video_seconds: number; requests: number };
+  over: boolean;
+}
+
 export interface Batch {
   run_id: string;
   state: string;

@@ -380,7 +380,9 @@ class CanvasJobReq(BaseModel):
     ratio: str = ""
     size: str = ""
     duration: float | None = None
+    control: str = ""  # 声音怎么念、是什么样的人
     asset_ids: list[str] = Field(default_factory=list)
+    share_key: str = ""  # 写了它，要的东西一样就接着用同一件活，不重做
 
 
 @router.post("/canvas/jobs")
@@ -390,13 +392,21 @@ async def canvas_job(req: CanvasJobReq, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     cfg = production.load_config("canvas.json")
     capability, _, model = req.model.partition("/")
+    same = db.scalar(select(JobModel).where(JobModel.idempotency_key == req.share_key)) if req.share_key else None
+    if same is not None:
+        if same.state in {"failed", "cancelled"}:
+            await production.redo_job(db, same)
+            db.refresh(same)
+        return _serialize_job(same)
     params: dict[str, Any] = {"text": req.prompt} if capability == "audio.tts" else {"prompt": req.prompt}
+    if req.control:
+        params["control"] = req.control
     if req.duration:
         params["duration_s"] = req.duration
     if req.ratio:
-        mega = {**cfg["resolutions"], **cfg["image_sizes"]}.get(req.size) or next(reversed(cfg["resolutions"].values()))
+        mega = {**cfg["resolutions"], **cfg["image_sizes"], **production.load_config("hypit.json")["sizes"]}.get(req.size) or next(reversed(cfg["resolutions"].values()))
         params |= production.frame(req.ratio, mega)
-    job = production.add_job(db, req.project_id, capability, params, asset_ids=req.asset_ids, model_ids=[model], as_is=True)
+    job = production.add_job(db, req.project_id, capability, params, asset_ids=req.asset_ids, model_ids=[model], idempotency_key=req.share_key or None, as_is=True)
     db.commit()
     await production.launch_job(db, job)
     return _serialize_job(job)

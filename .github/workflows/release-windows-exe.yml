@@ -91,6 +91,20 @@ jobs:
           New-Item -ItemType Directory -Force build/web/narralume | Out-Null
           Copy-Item ../../apps/canvas/index.html, ../../apps/canvas/theme.css build/web/narralume/
 
+      - name: 装好批量变体引擎（Hypit 原版 + 叙光接入点），查一遍稿子
+        shell: pwsh
+        working-directory: apps/hypit
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE/runtime/node/node-v24.22.1-win-x64;$env:PATH"
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "批量变体引擎依赖安装失败" }
+          $try = Join-Path $env:TEMP "hypit-try"
+          Copy-Item ../../tests/fixtures/hypit $try -Recurse
+          Set-Content "$try/package.json" '{"name":"try","private":true,"hypit":{"project":true}}'
+          Set-Content "$try/v001.svrun" '<?svml using="@hypit/markup/run@1"?><svrun version="1"><author source="./v001.svml"/><target output="final.video"/></svrun>'
+          node node_modules/@hypit/hypit/bin/hypit.mjs check "$try/v001.svrun" --project $try
+          if ($LASTEXITCODE -ne 0) { throw "批量变体引擎查不了稿子" }
+
       - name: Bundle Controller with PyInstaller (--onedir)
         shell: pwsh
         run: |

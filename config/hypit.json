@@ -1,0 +1,226 @@
+{
+  "说明": "爆款批量变体（Hypit 原版）的对接。wires 写清楚它的每种请求交给自己显卡的哪个模型、字段怎么对，换模型只改 routes；local 是它在主控上自己做的事（合成、对时）；vocabulary 是写稿能用的元素；limits 是一批活的上限，超了不开工。",
+  "wires": [
+    {
+      "label": "镜头",
+      "capability": {
+        "module": {
+          "name": "@hypit/minimax-h3",
+          "version": "1"
+        },
+        "name": "minimax-h3"
+      },
+      "result": "video",
+      "routes": [
+        {
+          "model": "video.generate/minimax-h3-ref",
+          "whenPresent": [
+            "referenceImage"
+          ]
+        },
+        {
+          "model": "video.generate/ltx-between",
+          "whenPresent": [
+            "firstFrame",
+            "lastFrame"
+          ]
+        },
+        {
+          "model": "video.generate/minimax-h3"
+        }
+      ],
+      "fields": {
+        "prompt": {
+          "as": "value",
+          "field": "prompt"
+        },
+        "duration": {
+          "as": "value",
+          "field": "duration"
+        },
+        "resolution": {
+          "as": "value",
+          "field": "size"
+        },
+        "aspectRatio": {
+          "as": "value",
+          "field": "ratio"
+        },
+        "referenceImage": {
+          "as": "urlArray",
+          "field": "images"
+        },
+        "referenceAudio": {
+          "as": "urlArray",
+          "field": "audios"
+        },
+        "firstFrame": {
+          "as": "url",
+          "field": "first"
+        },
+        "lastFrame": {
+          "as": "url",
+          "field": "last"
+        }
+      }
+    },
+    {
+      "label": "图片",
+      "capability": {
+        "module": {
+          "name": "@hypit/nano-banana",
+          "version": "1"
+        },
+        "name": "nano-banana-2"
+      },
+      "result": "image",
+      "routes": [
+        {
+          "model": "image.edit/qwen-image-2.1",
+          "whenPresent": [
+            "images"
+          ]
+        },
+        {
+          "model": "image.generate/qwen-image-2.1"
+        }
+      ],
+      "fields": {
+        "prompt": {
+          "as": "value",
+          "field": "prompt"
+        },
+        "images": {
+          "as": "urlArray",
+          "field": "images"
+        },
+        "aspectRatio": {
+          "as": "value",
+          "field": "ratio"
+        },
+        "resolution": {
+          "as": "value",
+          "field": "size"
+        },
+        "outputFormat": {
+          "as": "value",
+          "field": "format"
+        }
+      }
+    },
+    {
+      "label": "定声音",
+      "capability": {
+        "module": {
+          "name": "@hypit/fishaudio-speech",
+          "version": "1"
+        },
+        "name": "voice-design-1"
+      },
+      "result": "audio",
+      "routes": [
+        {
+          "model": "audio.tts/default"
+        }
+      ],
+      "fields": {
+        "text": {
+          "as": "value",
+          "field": "prompt"
+        },
+        "voiceDescription": {
+          "as": "value",
+          "field": "control"
+        }
+      }
+    },
+    {
+      "label": "念对白",
+      "capability": {
+        "module": {
+          "name": "@hypit/fishaudio-speech",
+          "version": "1"
+        },
+        "name": "voice-clone"
+      },
+      "result": "audio",
+      "routes": [
+        {
+          "model": "audio.tts/default"
+        }
+      ],
+      "fields": {
+        "text": {
+          "as": "value",
+          "field": "prompt"
+        },
+        "voiceReference": {
+          "as": "urlArray",
+          "field": "audios"
+        }
+      }
+    }
+  ],
+  "sizes": {
+    "768P": 1.05,
+    "2K": 4.19
+  },
+  "limits": {
+    "video_seconds": 600,
+    "requests": 200
+  },
+  "local": {
+    "media.local": {
+      "use": "@hypit/media-local",
+      "config": {
+        "defaultConcurrency": 2
+      }
+    },
+    "html.local": {
+      "use": "@hypit/provider-html-local",
+      "config": {
+        "workers": 2,
+        "defaultConcurrency": 1
+      }
+    },
+    "whisperx.local": {
+      "use": "@hypit/provider-whisperx-local",
+      "config": {
+        "alignmentLanguages": [
+          "zh",
+          "en"
+        ]
+      }
+    }
+  },
+  "always_local": ["media.local", "html.local"],
+  "vocabulary": [
+    "@hypit/script",
+    "@hypit/text",
+    "@hypit/fishaudio-speech",
+    "@hypit/nano-banana",
+    "@hypit/minimax-h3",
+    "@hypit/media",
+    "@hypit/media-operations",
+    "@hypit/whisperx",
+    "@hypit/narrative-temporal",
+    "@hypit/narrative-caption",
+    "@hypit/timeline-author",
+    "@hypit/visual-track",
+    "@hypit/audio-track",
+    "@hypit/caption",
+    "@hypit/caption-fine",
+    "@hypit/fontsource",
+    "@hypit/spatial",
+    "@hypit/text-fine",
+    "@hypit/film",
+    "@hypit/html-video"
+  ],
+  "steps": [
+    {
+      "step_id": "export",
+      "title": "按稿子做成片",
+      "subtitle": "几个版本共用的镜头只做一次"
+    }
+  ]
+}

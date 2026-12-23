@@ -10,7 +10,7 @@ import { narralumeApi } from '@/lib/api';
 import { useWriting } from '@/lib/useActivity';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import type { ReferenceVideo, Variant, ViralOptions } from '@/lib/types';
+import type { BatchCost, ReferenceVideo, Variant, ViralOptions } from '@/lib/types';
 import { Breakdown } from './Breakdown';
 import { growth, type StudioSeed } from './Radar';
 import { Choice, compact, Option, PILL, PRIMARY, Ring, Spin } from './ui';
@@ -65,10 +65,13 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const [quantity, setQuantity] = useState(2);
   const [vary, setVary] = useState<string[]>([options.vary[0].id]);
   const [recipe, setRecipe] = useState('');
-  const [stage, setStage] = useState<'idle' | 'queued' | 'writing' | 'starting'>('idle');
+  const [revision, setRevision] = useState(1);
+  const [stage, setStage] = useState<'idle' | 'queued' | 'writing' | 'scripting' | 'starting'>('idle');
   const [elsewhere, setElsewhere] = useState('');
   const [draft, setDraft] = useState<{ id: string; summary: string; variants: Variant[]; chosen: string[] } | null>(null);
-  const writing = useWriting(stage === 'writing' ? recipe : '');
+  const [plan, setPlan] = useState<{ id: string; cost: BatchCost } | null>(null);
+  const [script, setScript] = useState<{ draft: string; prompt: string } | null>(null);
+  const writing = useWriting(stage === 'writing' || stage === 'scripting' ? recipe : '');
   const all = useQuery({
     queryKey: ['references'],
     queryFn: narralumeApi.listReferences,
@@ -99,6 +102,9 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
     return [id];
   };
   const accept = (res: { adaptation_id: string; summary: string; alternatives: Variant[] }) => {
+    setPlan(null);
+    setScript(null);
+    setRevision(1);
     setDraft({ id: res.adaptation_id, summary: res.summary, variants: res.alternatives, chosen: res.alternatives.map((v) => v.variant_id) });
     setElsewhere('');
     setStage('idle');
@@ -135,17 +141,42 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
       fail(err);
     }
   };
-  const start = async () => {
+  /** 勾好、改好的版本先定稿，再说怎么做。 */
+  const settle = async () => {
+    const done = await narralumeApi.settleVariants(draft!.id, revision, draft!.variants.filter((v) => draft!.chosen.includes(v.variant_id)));
+    setRevision(done.revision);
+    return done.draft;
+  };
+  const planned = (res: { plan_id: string; cost_estimate: BatchCost }) => {
+    setPlan({ id: res.plan_id, cost: res.cost_estimate });
+    setScript(null);
+    setStage('idle');
+  };
+  /** 写成一套稿子，共用的镜头只做一次；写完先把要做多少摆出来。 */
+  const together = async (elsewhereToo = false) => {
+    setStage(elsewhereToo ? 'starting' : 'scripting');
+    setPlan(null);
+    try {
+      const id = await settle();
+      const res = await narralumeApi.planVariants(id, { together: true, handoff: elsewhereToo });
+      if (!elsewhereToo) return planned(res);
+      setScript({ draft: id, prompt: res.prompt! });
+      setStage('idle');
+    } catch (err) {
+      fail(err);
+    }
+  };
+  const start = async (planId?: string) => {
     setStage('starting');
     try {
-      await narralumeApi.makeVariants(draft!.id, 1, draft!.variants.filter((v) => draft!.chosen.includes(v.variant_id)));
+      await narralumeApi.startBatch(planId ?? (await narralumeApi.planVariants(await settle())).plan_id);
       await bootstrap();
       onStarted();
     } catch (err) {
       fail(err);
     }
   };
-  const change = (id: string, patch: Partial<Variant>) => setDraft((d) => d && { ...d, variants: d.variants.map((v) => (v.variant_id === id ? { ...v, ...patch } : v)) });
+  const change = (id: string, patch: Partial<Variant>) => (setPlan(null), setDraft((d) => d && { ...d, variants: d.variants.map((v) => (v.variant_id === id ? { ...v, ...patch } : v)) }));
   const up = candidate ? growth(candidate) : null;
   const busy = stage !== 'idle';
 
@@ -322,7 +353,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                         <article key={v.variant_id} data-testid="variant" className={`space-y-2.5 rounded-2xl border p-4 ${on ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] opacity-70'}`}>
                           <div className="flex items-center gap-3">
                             <input value={v.title} onChange={(e) => change(v.variant_id, { title: e.target.value })} aria-label="名字" className="min-w-0 flex-1 bg-transparent text-[15.5px] font-semibold text-[var(--text)] focus:outline-none" />
-                            <button type="button" role="checkbox" aria-checked={on} aria-label={`要做《${v.title}》`} onClick={() => setDraft({ ...draft, chosen: toggle(draft.chosen, v.variant_id) })} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${on ? 'border-[var(--accent)] bg-[var(--accent)] text-white' : 'border-[var(--border)]'}`}>
+                            <button type="button" role="checkbox" aria-checked={on} aria-label={`要做《${v.title}》`} onClick={() => (setPlan(null), setDraft({ ...draft, chosen: toggle(draft.chosen, v.variant_id) }))} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${on ? 'border-[var(--accent)] bg-[var(--accent)] text-white' : 'border-[var(--border)]'}`}>
                               {on && <Check className="h-3.5 w-3.5" />}
                             </button>
                           </div>
@@ -333,15 +364,47 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     })}
                   </div>
                 )}
+                {stage === 'scripting' && (writing ? <NowWriting writing={writing} className="h-[46vh]" /> : <p role="status" className="flex items-center gap-2.5 text-[13.5px] text-[var(--muted)]"><Spin /> 正在把这几个版本写成一套稿子，写完会先检查一遍</p>)}
+                {script && (
+                  <section className="space-y-3 rounded-2xl border border-[var(--border)] p-4">
+                    <h2 className="text-[14px] font-medium">复制下面的内容，发给你常用的 AI，再把它的完整回答贴回来</h2>
+                    <AskElsewhere prompt={script.prompt} onAnswer={async (answer) => planned(await narralumeApi.planVariants(script.draft, { together: true, answer }))} />
+                  </section>
+                )}
+                {plan && (
+                  <section data-testid="batch-plan" className="space-y-3 rounded-2xl border border-[var(--accent)] p-4">
+                    <h2 className="text-[15px] font-semibold">稿子写好了，也检查过了</h2>
+                    <p className="text-[13.5px] leading-relaxed">
+                      {plan.cost.variant_count} 个版本一共要做 {plan.cost.requests} 件：{Object.entries(plan.cost.kinds).map(([name, n]) => `${name} ${n}`).join('，')}。镜头合计 {plan.cost.video_seconds} 秒。
+                    </p>
+                    {plan.cost.shared > 0 && <p className="text-[13.5px] leading-relaxed text-[var(--success)]">有 {plan.cost.shared} 件是几个版本共用的，只做一次，少拍 {plan.cost.video_seconds_without_sharing - plan.cost.video_seconds} 秒。</p>}
+                    {plan.cost.over && <p className="text-[13.5px] leading-relaxed text-[var(--error)]">超过了一批的上限（镜头 {plan.cost.limits.video_seconds} 秒、{plan.cost.limits.requests} 件），少选几个版本，或者把片子改短一点。</p>}
+                  </section>
+                )}
                 {!draft && !busy && !elsewhere && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{options.originality.join('；')}。</p>}
               </div>
               {draft && (
-                <footer className="flex items-center justify-between gap-4 border-t border-[var(--border-subtle)] px-6 py-3.5">
-                  <span className="text-[12.5px] text-[var(--muted)]">每个版本开成一部单独的片子，排好分镜会先给你看。</span>
-                  <button type="button" data-testid="make-start" disabled={busy || draft.chosen.length === 0} onClick={() => void start()} className={PRIMARY}>
-                    {stage === 'starting' && <Spin />}
-                    开做这 {draft.chosen.length} 条
-                  </button>
+                <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] px-6 py-3.5">
+                  {plan ? (
+                    <button type="button" data-testid="batch-start" disabled={busy || plan.cost.over} onClick={() => void start(plan.id)} className={PRIMARY}>
+                      {stage === 'starting' && <Spin />}
+                      开做这 {plan.cost.variant_count} 条
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" disabled={busy || !draft.chosen.length} onClick={() => void together(true)} className="mr-auto text-[12.5px] text-[var(--muted)] underline underline-offset-2 hover:text-[var(--text)] disabled:opacity-50">
+                        稿子拿去别的 AI 写
+                      </button>
+                      <button type="button" data-testid="make-start" title="每个版本开成一部单独的片子，排好分镜会先给你看" disabled={busy || !draft.chosen.length} onClick={() => void start()} className={PILL}>
+                        {stage === 'starting' && <Spin />}
+                        每条单独精做
+                      </button>
+                      <button type="button" data-testid="make-together" title="几个版本共用的镜头只做一次，开做前先告诉你要做多少" disabled={busy || !draft.chosen.length} onClick={() => void together()} className={PRIMARY}>
+                        {stage === 'scripting' && <Spin />}
+                        一起批量做这 {draft.chosen.length} 条
+                      </button>
+                    </>
+                  )}
                 </footer>
               )}
             </section>

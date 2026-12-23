@@ -15,7 +15,7 @@ from narralume_worker import worker_entry as entry  # noqa: E402
 
 made = 0
 POOL = sys.argv[2] if len(sys.argv) > 2 else "video"
-KINDS = {"video": ["video.generate"], "aux_cuda": ["audio.tts", "audio.sfx", "audio.lip"]}[POOL]
+KINDS = {"video": ["video.generate"], "aux_cuda": ["image.generate", "audio.tts", "audio.sfx", "audio.lip"]}[POOL]
 
 
 def film(tools, config_dir, task, params, inputs, work_dir, path, on_event, stop: threading.Event):
@@ -28,6 +28,14 @@ def film(tools, config_dir, task, params, inputs, work_dir, path, on_event, stop
         out = Path(work_dir) / "said.mp4"
         subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-i", str(inputs[0]), "-i", str(inputs[1]), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", str(out)], check=True)
         return "stand-in", [out]
+    if task == "image.generate":
+        out = Path(work_dir) / "still.png"
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280", "-frames:v", "1", str(out)], check=True)
+        return "stand-in", [out]
+    if "shot_id" not in params:  # 变体稿子里的镜头：时长照要求，自带声音
+        out, long = Path(work_dir) / "clip.mp4", params["duration_s"]
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=360x640:r=24:d={long}", "-f", "lavfi", "-i", f"sine=duration={long}", "-pix_fmt", "yuv420p", str(out)], check=True)
+        return "stand-in", [out]
     made += 1
     out = Path(work_dir) / "take.mp4"
     picture = "color=black:s=640x360:r=24:d=3" if made == 1 else "testsrc2=s=640x360:r=24:d=3"
@@ -39,7 +47,9 @@ tool_runner.run = film
 agent = entry.NarralumeWorkerAgent(sys.argv[1], worker_id=f"stand-in-{POOL}")
 profile = next(r["profile"] for r in entry.json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))["rules"] if r["profile"]["pool"] == POOL)
 agent.hardware |= {**profile, "gpu_uuid": f"STAND-IN-{POOL}", "gpu_name": "NVIDIA GeForce RTX 5080", "vram_bytes": 16 * 2**30}
+models = {(kind, e["model"]) for kind in KINDS for e in agent.catalog["capabilities"].get(kind, [])}
 agent.catalog = {**agent.catalog, "capabilities": {}}
+agent.qualified_pairs = lambda engines: sorted({*models, *((kind, "default") for kind in KINDS)})
 agent.engines, agent.second = {}, None
 agent.tools = {k: [] for k in KINDS}
 agent.probe_live_engines = lambda: {"tools": KINDS, "melt": None}

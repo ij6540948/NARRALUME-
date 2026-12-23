@@ -1,0 +1,10 @@
+{
+  "name": "@narralume/hypit",
+  "private": true,
+  "type": "module",
+  "description": "锁定的 Hypit 原版发布包和叙光的接入点；安装包里就是这个文件夹",
+  "dependencies": {
+    "@hypit/hypit": "0.3.8",
+    "@narralume/hypit-provider": "file:./provider"
+  }
+}

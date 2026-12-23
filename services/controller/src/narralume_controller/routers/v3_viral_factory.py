@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import quote_plus
 
 import jsonschema
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ from adapters.ai_director import DirectorError
 from adapters.viral_breakdown import compute_cohort_ranking
 
 from .. import activity, production, viral
+from .. import variants as variants_kit
 from ..config import settings
 from ..db import get_db
 from ..helpers import canonical_sha256, check_idempotency, emit_event, load_config, save_idempotency, validate_domain_def
@@ -614,10 +615,13 @@ class ProductionPreviewReq(BaseModel):
     quantity: int = Field(default=0, ge=0)
     variant_ids: list[str] = Field(default_factory=list)
     budget: dict[str, Any] = Field(default_factory=dict)
+    together: bool = False  # 几个版本写成一套稿子，共用的镜头只做一次
+    handoff: bool = False  # 把要问的内容交给用户自己拿去问
+    answer: str = ""
 
 
 @router.post("/production/preview")
-def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db)):
+def preview_production(req: ProductionPreviewReq, request: Request, db: Session = Depends(get_db)):
     adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == req.workflow_draft_id))
     if not adapt or adapt.status != "approved":
         raise HTTPException(status_code=409, detail={"code": "not_approved", "message": "先确认要做哪几个版本"})
@@ -625,9 +629,21 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
     variants = variants[: req.quantity or None]
     total = len(variants) * adapt.brief["seconds"]
     plan = ProductionPlanModel(
-        workflow_draft_id=req.workflow_draft_id, project_id=req.project_id, variant_factors=req.variant_factors, variants=variants, budget=req.budget,
+        id=str(uuid.uuid4()), workflow_draft_id=req.workflow_draft_id, project_id=req.project_id, variant_factors=req.variant_factors, variants=variants, budget=req.budget,
         cost_estimate={"variant_count": len(variants), "video_seconds": total},
     )
+    if req.together:  # 写稿要好几分钟，写完再存，不占着数据库
+        recipe = _get(db, RecipeModel, adapt.recipe_id, "配方")
+        refs = [r.video_md for r in (db.get(ReferenceModel, i) for i in recipe.analysis_revision_ids) if r]
+        d, names = production.director(adapt.recipe_id), [v["variant_id"] for v in variants]
+        prompt = variants_kit.question(d, plan.id, variants, adapt.brief, refs, str(request.base_url).rstrip("/"))
+        if req.handoff:
+            return {"prompt": prompt}
+        try:
+            root = variants_kit.write(d, plan.id, names, prompt, req.answer)
+        except (jsonschema.ValidationError, DirectorError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": f"稿子没写成：{getattr(exc, 'message', exc)}"[:600]}) from exc
+        plan.cost_estimate = variants_kit.estimate(root, names)
     db.add(plan)
     db.commit()
     return {"plan_id": plan.id, "cost_estimate": plan.cost_estimate, "variants": variants, "required_approvals": ["creator_batch_approval"]}
@@ -642,12 +658,14 @@ class ProductionRunReq(BaseModel):
 
 
 @router.post("/production/runs")
-async def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
+async def start_production_run(req: ProductionRunReq, request: Request, db: Session = Depends(get_db)):
     """每个版本开成一部真项目，各走一条自动成片流程；之后可以单独打开接着改。"""
     plan = _get(db, ProductionPlanModel, req.plan_id, "批量计划")
     done = db.scalar(select(ProductionRunModel).where(ProductionRunModel.plan_id == plan.id))
     if done:
         return {"run_id": done.id, "job_ids": done.job_ids}
+    if plan.cost_estimate.get("over"):
+        raise HTTPException(status_code=409, detail={"code": "over_budget", "message": "这一批超过了上限，少选几个版本，或者把片子改短一点"})
     adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
     recipe = db.get(RecipeModel, adapt.recipe_id)
     brief = adapt.brief
@@ -657,7 +675,10 @@ async def start_production_run(req: ProductionRunReq, db: Session = Depends(get_
     db.add(run)
     db.commit()
     for proj in projects:
-        flow = await production.start_run(db, proj, {"mode": "auto", "production_run_id": run.id})
+        if "requests" in plan.cost_estimate:
+            flow = await variants_kit.launch(db, plan.id, proj, proj.settings["variant_id"], run.id, str(request.base_url).rstrip("/"))
+        else:
+            flow = await production.start_run(db, proj, {"mode": "auto", "production_run_id": run.id})
         run.job_ids = [*run.job_ids, flow.id]
         db.commit()
     ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": run.job_ids}, project_id=plan.project_id)

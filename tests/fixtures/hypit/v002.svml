@@ -1,0 +1,56 @@
+<?svml using="@hypit/markup@1"?>
+<svml>
+  <import from="@hypit/script@1"/>
+  <import as="text" from="@hypit/text@1"/>
+  <import as="fish" from="@hypit/fishaudio-speech@1"/>
+  <import as="nano" from="@hypit/nano-banana@1"/>
+  <import as="h3" from="@hypit/minimax-h3@1"/>
+  <import as="mediaop" from="@hypit/media-operations@1"/>
+  <import as="time" from="@hypit/timeline-author@1"/>
+  <import as="space" from="@hypit/spatial@1"/>
+  <import as="visual" from="@hypit/visual-track@1"/>
+  <import as="audio" from="@hypit/audio-track@1"/>
+  <import as="film" from="@hypit/film@1"/>
+  <import as="html" from="@hypit/html-video@1"/>
+  <import as="look" source="./look.svs"/>
+
+  <space:Canvas id="canvas" width="720" height="1280"/>
+  <time:Clock id="clock" frame-rate="24"/>
+  <space:Frame id="full" within={canvas.bounds} left="0%" top="0%" right="100%" bottom="100%"/>
+
+  <text:Value id="host-look">一位三十岁的咖啡师站在木质吧台后面，暖光，竖屏半身。</text:Value>
+  <nano:Image id="host" prompt={host-look} aspect-ratio="9:16" resolution="2K" output-format="png"/>
+  <text:Value id="sample">欢迎光临，今天喝点什么？</text:Value>
+  <fish:VoiceDesign id="voice" speech={sample}>温和的青年女声，语速从容。</fish:VoiceDesign>
+
+  <text:Value id="hook-act">她抬头看镜头，说：“一杯咖啡，凭什么卖四十？”</text:Value>
+  <h3:ReferenceVideo id="hook" prompt={hook-act} duration="5" resolution="768P" aspect-ratio="9:16">
+    <h3:Reference image={host.image}/>
+    <h3:Reference audio={voice.reference}/>
+  </h3:ReferenceVideo>
+  <text:Value id="end-act">她指着墙上的产地地图，说：“因为豆子走了八千公里。”</text:Value>
+  <h3:ReferenceVideo id="end" prompt={end-act} duration="6" resolution="768P" aspect-ratio="9:16">
+    <h3:Reference image={host.image}/>
+    <h3:Reference audio={voice.reference}/>
+  </h3:ReferenceVideo>
+
+  <mediaop:Normalize id="hook-media" source={hook.video} clock={clock} video="primary-moving" audio="default" span-authority="video"/>
+  <mediaop:Normalize id="end-media" source={end.video} clock={clock} video="primary-moving" audio="default" span-authority="video"/>
+  <time:Timeline id="cut" clock={clock} end="closing.end">
+    <time:Window id="opening" from="start" for={hook-media.extent}/>
+    <time:Window id="closing" from="opening.end" for={end-media.extent}/>
+  </time:Timeline>
+  <audio:Track id="sound" timeline={cut.timeline}>
+    <audio:Clip id="hook-sound" source={hook-media.media} during={cut.opening}/>
+    <audio:Clip id="end-sound" source={end-media.media} during={cut.closing}/>
+  </audio:Track>
+  <visual:Track id="picture" timeline={cut.timeline}>
+    <visual:Clip id="hook-picture" media={hook-media.media} during={cut.opening} frame={full} z="10" fit="cover"/>
+    <visual:Clip id="end-picture" media={end-media.media} during={cut.closing} frame={full} z="10" fit="cover"/>
+  </visual:Track>
+  <film:Film id="main" canvas={canvas.canvas} timeline={cut.timeline} appearance={look.film.main}>
+    <film:Track source={picture.visual}/>
+    <film:Track source={sound.audio}/>
+  </film:Film>
+  <html:Video id="final" composition={main.composition} timeline={cut.timeline}/>
+</svml>

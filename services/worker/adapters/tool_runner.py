@@ -43,7 +43,7 @@ def _choose(catalog: dict[str, Any], task: str, facts: dict[str, Any]) -> dict[s
     raise ToolError(f"没有登记做这件事的工具：{task}")
 
 
-def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "") -> list[str]:
+def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "", parts: list[Any] | None = None) -> list[str]:
     def fill(text: str) -> str:
         return re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), text)
 
@@ -53,14 +53,14 @@ def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "") -> li
         return [str(v) for v in values[whole[1]]] if whole and isinstance(values[whole[1]], list) else [fill(text)]
 
     args: list[str] = []
-    for part in tool["command"]:
+    for part in parts or tool["command"]:
         try:
             args += [x for p in part for x in spread(p)] if isinstance(part, list) else spread(part)
         except KeyError as exc:
             if not isinstance(part, list):
                 raise ToolError(f"缺少参数 {exc.args[0]}") from exc
     if "uv" not in tool:  # 整套装在自己文件夹里的，用它自带的 Python 跑
-        return [str(values["home"] / tool["python"]), *args] if "source" in tool else args
+        return [str(values["home"] / tool["python"]), *args] if "source" in tool else [shutil.which(args[0], path=path) or args[0], *args[1:]]
     extra = [x for pkg in tool.get("with", []) for x in ("--with", pkg)]
     return [shutil.which("uv", path=path) or find_uv_bin(), "tool", "run", "--python", tool["python"], "--from", tool["uv"], *extra, *args]
 
@@ -92,43 +92,58 @@ def run(
     for name, key in tool.get("writes", {}).items():  # 有的工具认现成文件，内容从任务参数来
         (out / name.format_map(values)).write_text(values[key] if key in values else key.format_map(values), encoding="utf-8")
     env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **{k: v.replace("{home}", str(values.get("home", ""))) for k, v in tool.get("env", {}).items()}}
-    stdout = (out / tool["stdout"]).open("wb") if "stdout" in tool else subprocess.STDOUT
-    proc = subprocess.Popen(
-        _command(tool, values, path), cwd=values["home"] if tool.get("at_home") else out, env=env, stdin=subprocess.DEVNULL,
-        stdout=stdout if "stdout" in tool else subprocess.PIPE, stderr=subprocess.PIPE if "stdout" in tool else subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace",
-    )
-
     shown = {p.name for p in home.dir.glob(tool["picture"].format_map(values))} if "picture" in tool else set()
-
-    def watch() -> None:
-        while proc.poll() is None:
-            for p in home.dir.glob(tool["picture"].format_map(values)) if "picture" in tool else []:
-                if p.name not in shown:  # 登录二维码：工具画出来一张，就送到用户眼前一张
-                    shown.add(p.name)
-                    on_event(None, "用手机扫一扫", p)
-            if stop.wait(0.5):
-                root = psutil.Process(proc.pid)
-                for child in [*root.children(recursive=True), root]:
-                    child.kill()
-                return
-
-    threading.Thread(target=watch, daemon=True).start()
     tail: list[str] = []
-    last = ""
-    for line in (proc.stderr if "stdout" in tool else proc.stdout) or []:
-        if not (line := line.strip()):
-            continue
-        tail = [*tail[-30:], line]
-        # 分好几步的工具，每一步都从 0 走到 100，当整体进度显示会骗人；只有登记为整体进度的才取
-        percent = re.search(r"(\d{1,3})(?:\.\d+)?%", line) if tool.get("progress") == "whole" else None
-        mark = percent[1] if percent else line
-        if mark != last and not tool.get("quiet"):  # 有的工具往外打的是字符画，不往界面送
-            last = mark
-            on_event(min(100, int(percent[1])) / 100 if percent else None, line[:300])
-    code = proc.wait()
-    if "stdout" in tool:
-        stdout.close()
+
+    def step(parts: list[Any], halt: threading.Event) -> int:
+        """跑上游的一条命令，边跑边把它说的话送出去。"""
+        nonlocal tail
+        stdout = (out / tool["stdout"]).open("wb") if "stdout" in tool else subprocess.STDOUT
+        proc = subprocess.Popen(
+            _command(tool, values, path, parts), cwd=values["home"] if tool.get("at_home") else out, env=env, stdin=subprocess.DEVNULL,
+            stdout=stdout if "stdout" in tool else subprocess.PIPE, stderr=subprocess.PIPE if "stdout" in tool else subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace",
+        )
+
+        def watch() -> None:
+            while proc.poll() is None:
+                for p in home.dir.glob(tool["picture"].format_map(values)) if "picture" in tool else []:
+                    if p.name not in shown:  # 登录二维码：工具画出来一张，就送到用户眼前一张
+                        shown.add(p.name)
+                        on_event(None, "用手机扫一扫", p)
+                if halt.wait(0.5):
+                    root = psutil.Process(proc.pid)
+                    for child in [*root.children(recursive=True), root]:
+                        child.kill()
+                    return
+
+        threading.Thread(target=watch, daemon=True).start()
+        last = ""
+        for line in (proc.stderr if "stdout" in tool else proc.stdout) or []:
+            if not (line := line.strip()):
+                continue
+            tail = [*tail[-30:], line]
+            for name, pattern in tool.get("remember", {}).items():  # 后面的命令要用到的编号
+                if hit := re.search(pattern, line):
+                    values[name] = hit[1]
+            # 分好几步的工具，每一步都从 0 走到 100，当整体进度显示会骗人；只有登记为整体进度的才取
+            percent = re.search(r"(\d{1,3})(?:\.\d+)?%", line) if tool.get("progress") == "whole" else None
+            mark = percent[1] if percent else line
+            if mark != last and not tool.get("quiet"):  # 有的工具往外打的是字符画，不往界面送
+                last = mark
+                on_event(min(100, int(percent[1])) / 100 if percent else None, line[:300])
+        code = proc.wait()
+        if "stdout" in tool:
+            stdout.close()
+        return code
+
+    try:
+        for parts in [*tool.get("first", []), tool["command"], *tool.get("then", [])]:
+            if code := step(parts, stop):
+                break
+    finally:
+        for parts in tool.get("finally", []):  # 停下来也要做：把工具自己留在后台的程序关掉
+            step(parts, threading.Event())
     found = [p for pattern in tool["outputs"] for p in sorted(out.glob(pattern)) if p.stat().st_size]
     if code != 0 or (tool["outputs"] and not found):
         raise ToolError(f"{tool['name']} 没有完成（{code}）：" + "\n".join(tail)[-1200:])

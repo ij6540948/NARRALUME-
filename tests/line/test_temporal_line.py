@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -36,6 +37,7 @@ class Line:
     def __init__(self, tmp: Path) -> None:
         self.tmp, self.procs = tmp, {}
         self.env = {**os.environ, "PYTHONUTF8": "1", "NARRALUME_DATA_DIR": str(tmp / "data"), "TEMPORAL_SQLITE_FILE": (tmp / "temporal.db").as_posix(), "NARRALUME_PAIRING_CODE": "NARRALUME-LOCAL-PAIR", "NARRALUME_PORT": "18101"}
+        self.env["PATH"] = os.pathsep.join([str(ROOT / "apps/hypit/node_modules/.bin"), self.env["PATH"]])
 
     def start(self, name: str, *cmd: str, cwd: Path = ROOT) -> None:
         log = (self.tmp / f"{name}.log").open("ab")
@@ -302,6 +304,44 @@ def test_silent_film_gets_voice_sound_and_lips(line):
     assert desk["people"][0]["asset_id"] and row["lines"][0]["say"] and row["foley"] and row["lips"] and row["own_sound"] == "off", desk
     tracks = {t["id"]: t["clips"] for t in httpx.get(f"{url}/timeline").json()["tracks"]}
     assert len(tracks["A1"]) == len(tracks["A3"]) == 1 and tracks["A1"][0]["timeline_start_frame"] == 24
+
+
+def test_variants_share_the_same_shots(line):
+    """爆款变体：两个版本用真 Hypit 查稿、算活、合成；一样的人物图、声音和开头只做一次。"""
+    if not (ROOT / "apps/hypit/node_modules").is_dir():
+        pytest.skip("先在 apps/hypit 里装好依赖")
+    from narralume_controller.models import AdaptationModel, RecipeModel
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    line.worker()
+    svc = ROOT / "services/worker"
+    python = str(svc / ".venv" / BIN / "python")
+    line.start("gpu", python, str(ROOT / "tests/line/stand_in_gpu.py"), HOST, cwd=svc)
+    line.start("aux", python, str(ROOT / "tests/line/stand_in_gpu.py"), HOST, "aux_cuda", cwd=svc)
+    made = [{"variant_id": v, "title": v, "change": "结尾", "idea": "咖啡"} for v in ("v001", "v002")]
+    with Session(create_engine(f"sqlite:///{(line.tmp / 'data/narralume.db').as_posix()}")) as db:
+        db.add(recipe := RecipeModel(project_id="library", analysis_revision_ids=[]))
+        db.flush()
+        db.add(AdaptationModel(recipe_id=recipe.id, project_id="library", brief={"aspect": "9:16", "seconds": 11, "target_language": "zh-CN"}, script={}, alternatives=made, status="approved", workflow_draft_id="wfd-line"))
+        db.commit()
+    files = [{"name": f.name, "body": f.read_text(encoding="utf-8")} for f in (ROOT / "tests/fixtures/hypit").iterdir()]
+    plan = httpx.post(f"{HOST}/api/v3/production/preview", json={"workflow_draft_id": "wfd-line", "together": True, "answer": json.dumps({"files": files}, ensure_ascii=False)}, timeout=120)
+    assert plan.status_code == 200, plan.text
+    cost = plan.json()["cost_estimate"]
+    assert (cost["requests"], cost["shared"], cost["video_seconds"]) == (5, 3, 17), cost
+    run = httpx.post(f"{HOST}/api/v3/production/runs", json={"plan_id": plan.json()["plan_id"], "approval_id": "x"}, timeout=60).json()["run_id"]
+    batch = lambda: next(b for b in httpx.get(f"{HOST}/api/v3/production/runs").json()["items"] if b["run_id"] == run)  # noqa: E731
+    _wait(lambda: batch()["state"] == "SUCCEEDED", 400, f"两个版本都做好，现在是 {batch()}")
+    line.stop("gpu")
+    line.stop("aux")
+    jobs = [j for i in batch()["items"] for j in httpx.get(f"{HOST}/api/v1/jobs", params={"project_id": i["project_id"]}).json()["items"]]
+    assert sorted(j["kind"] for j in jobs) == ["audio.tts", "image.generate", "variant.build", "variant.build", "video.generate", "video.generate", "video.generate"]
+    for item in batch()["items"]:
+        film = line.tmp / f"{item['variant_id']}.mp4"
+        film.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{item['outputs'][0]}/content").content)
+        seen = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "csv=p=0", str(film)], capture_output=True, text=True, check=True).stdout
+        assert "video" in seen and "audio" in seen and abs(float(seen.split()[-1]) - 11) < 0.2, seen
 
 
 def test_job_survives_controller_and_temporal_restart(line, video):

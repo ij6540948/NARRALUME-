@@ -52,5 +52,12 @@
    "url": "https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_1/Files/Languages/Unofficial/ChineseSimplified.isl",
    "sha256": "7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278"
   }
+ },
+ "node": {
+  "version": "24.22.1",
+  "windows": {
+   "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip",
+   "sha256": "d2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5"
+  }
  }
 }

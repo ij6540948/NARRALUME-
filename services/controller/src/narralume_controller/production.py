@@ -27,7 +27,7 @@ from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import live, quality, sound, toolbox
+from . import live, quality, sound, toolbox, variants
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -332,7 +332,7 @@ async def start_run(db: Session, proj: ProjectModel, inputs: dict[str, Any], *, 
     # 已经有分镜（自己排的或导入的）就从出图开始；用户明确要重写时才重写，锁定的镜头也保留
     steps = [
         {**s, "state": "SUCCEEDED" if keep and s.get("ai") else "QUEUED", "needs_approval": s["step_id"] in approvals and s["step_id"] not in inputs.get("confirmed", [])}
-        for s in cfg["steps"]
+        for s in (load_config("hypit.json")["steps"] if workflow_id == variants.WORKFLOW else cfg["steps"])
     ]
     run = WorkflowRunModel(
         workflow_id=workflow_id, project_id=proj.id, version=version, state="QUEUED", inputs=inputs, budget=budget or {}, steps=steps, logs=[], orchestrator_meta={"engine": "temporal"}
@@ -614,6 +614,10 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
             if old is not None:
                 db.delete(old)
                 db.flush()
+            if run.workflow_id == variants.WORKFLOW:
+                job = add_job(db, run.project_id, "variant.build", variants.job(run), idempotency_key=key)
+                db.commit()
+                return [job_spec(db, job)]
             job = add_render_job(db, run.project_id, (run.inputs or {}).get("render_preset") or project_setting(db, run.project_id, "render_preset"), key)
             db.commit()
             return [job_spec(db, job)]
