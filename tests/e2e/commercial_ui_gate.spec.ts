@@ -753,3 +753,25 @@ test('画风与人物：贴链接先看是什么，存进来就能用，本机�
   await page.getByTestId('kit-use').click();
   await expect(page.getByTestId('kit-use')).toHaveText('用这个');
 });
+
+test('只重做其中几秒：拖两头框住，片子跟着停到那一帧，说一句就开始', async ({ page, request }) => {
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '重做几秒' } })).json()).id;
+  await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title: '回头', prompt: '她回头' } } });
+  const shot = (await (await request.get(`/api/v1/projects/${id}`)).json()).shots[0].id;
+  await request.post(`/api/v1/projects/${id}/shots/${shot}/media`, { data: { asset_id: await upload(request, clip('重做.mp4', '60'), 'video/mp4', id) } });
+  await page.goto(`/projects/${id}/assisted`);
+  await page.getByRole('button', { name: '处理画面' }).click();
+  await page.getByTestId('tool-redo_part').click();
+  const from = page.getByRole('slider', { name: '从这里开始' });
+  await from.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('part-picker')).toContainText('第 0.5 秒');
+  await expect.poll(() => page.getByTestId('touchup').locator('video').first().evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(0.5, 1);
+  await page.getByTestId('touchup-text').fill('她先停一下，再慢慢回头');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '39-只重做其中几秒.png') });
+  const [sent] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/v1/touchup') && r.request().method() === 'POST'), page.getByTestId('touchup-go').click()]);
+  const job = (await sent.json()).items[0];
+  expect(job.params.part.from).toBe(0.5);
+  await expect(page.getByTestId('touchup-result')).toContainText('只重做其中几秒');
+});

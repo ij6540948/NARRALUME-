@@ -216,6 +216,74 @@
     ],
     "media.proxy": [
       {
+        "name": "FFmpeg",
+        "when": {
+          "mode": "splice"
+        },
+        "command": [
+          "ffmpeg",
+          "-y",
+          "-i",
+          "{input}",
+          "-i",
+          "{input2}",
+          "-filter_complex",
+          "[0:v]trim=end={from},setpts=PTS-STARTPTS[a];[1:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,setpts=(PTS-STARTPTS)*{slower},fps={fps},tpad=stop_mode=clone:stop_duration=1,trim=end={seconds},setpts=PTS-STARTPTS[b];[0:v]trim=start={to},setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3[v]",
+          "-map",
+          "[v]",
+          "-map",
+          "0:a?",
+          "-c:a",
+          "copy",
+          "-c:v",
+          "libx264",
+          "-crf",
+          "14",
+          "-pix_fmt",
+          "yuv420p",
+          "-movflags",
+          "+faststart",
+          "{out}/joined.mp4"
+        ],
+        "outputs": [
+          "joined.mp4"
+        ]
+      },
+      {
+        "name": "FFmpeg",
+        "when": {
+          "mode": "splice_sound"
+        },
+        "command": [
+          "ffmpeg",
+          "-y",
+          "-i",
+          "{input}",
+          "-i",
+          "{input2}",
+          "-filter_complex",
+          "[0:v]trim=end={from},setpts=PTS-STARTPTS[a];[1:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,setpts=(PTS-STARTPTS)*{slower},fps={fps},tpad=stop_mode=clone:stop_duration=1,trim=end={seconds},setpts=PTS-STARTPTS[b];[0:v]trim=start={to},setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3[v];[0:a]atrim=end={from},asetpts=PTS-STARTPTS[d];[1:a]atempo={faster},aresample=48000,apad,atrim=end={seconds},asetpts=PTS-STARTPTS[e];[0:a]atrim=start={to},asetpts=PTS-STARTPTS[f];[d][e][f]concat=n=3:v=0:a=1[s]",
+          "-map",
+          "[v]",
+          "-map",
+          "[s]",
+          "-c:a",
+          "aac",
+          "-c:v",
+          "libx264",
+          "-crf",
+          "14",
+          "-pix_fmt",
+          "yuv420p",
+          "-movflags",
+          "+faststart",
+          "{out}/joined.mp4"
+        ],
+        "outputs": [
+          "joined.mp4"
+        ]
+      },
+      {
         "name": "auto-editor",
         "when": {
           "mode": "cut"

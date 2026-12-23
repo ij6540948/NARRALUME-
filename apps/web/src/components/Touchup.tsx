@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import * as Slider from '@radix-ui/react-slider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Copy, Music, Plus, Sparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
@@ -102,7 +103,42 @@ const Result: React.FC<{ item: TouchupResult }> = ({ item }) => {
   );
 };
 
-const Form: React.FC<{ tool: TouchupTool; onBack: () => void; onStarted: () => void }> = ({ tool, onBack, onStarted }) => {
+/** 框住其中几秒：拖两头，左边的片子跟着停到那一帧。 */
+const PartPicker: React.FC<{ long: number; rule: { least: number; most: number }; value: [number, number]; onChange: (v: [number, number]) => void; onLook: (at: number) => void; onPlay: () => void }> = ({ long, rule, value, onChange, onLook, onPlay }) => (
+  <div data-testid="part-picker" className="space-y-2.5">
+    <div className="flex items-center justify-between text-[13px]">
+      <span className="tabular-nums">
+        第 {value[0].toFixed(1)} 秒到第 {value[1].toFixed(1)} 秒<span className="text-[var(--muted)]">，共 {(value[1] - value[0]).toFixed(1)} 秒</span>
+      </span>
+      <button type="button" onClick={onPlay} className={PILL}>
+        看这一段
+      </button>
+    </div>
+    <Slider.Root
+      min={0}
+      max={long}
+      step={0.1}
+      value={value}
+      minStepsBetweenThumbs={rule.least * 10}
+      onValueChange={([a, b]) => {
+        const moved = a !== value[0] ? 0 : 1;
+        const next: [number, number] = b - a <= rule.most ? [a, b] : moved ? [b - rule.most, b] : [a, a + rule.most];
+        onChange(next);
+        onLook(next[moved]);
+      }}
+      className="relative flex h-9 w-full touch-none select-none items-center"
+    >
+      <Slider.Track className="relative h-7 w-full overflow-hidden rounded-md bg-[var(--bg)]">
+        <Slider.Range className="absolute h-full bg-[var(--accent-soft)]" />
+      </Slider.Track>
+      {['从这里开始', '到这里结束'].map((label) => (
+        <Slider.Thumb key={label} aria-label={label} className="block h-9 w-2 cursor-ew-resize rounded-sm bg-[var(--accent)]" />
+      ))}
+    </Slider.Root>
+  </div>
+);
+
+const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => void; onSeek: (from: number, to: number) => void; onBack: () => void; onStarted: () => void }> = ({ tool, long, onLook, onSeek, onBack, onStarted }) => {
   const { touching, setToast, watchRun } = useStudioStore();
   const aspects = usePlatformOptions().data?.aspects ?? [];
   const [text, setText] = useState('');
@@ -111,12 +147,13 @@ const Form: React.FC<{ tool: TouchupTool; onBack: () => void; onStarted: () => v
   const [choices, setChoices] = useState<Record<string, number>>({});
   const [ratio, setRatio] = useState('');
   const [seconds, setSeconds] = useState(tool.lengths?.[1] ?? 0);
+  const [part, setPart] = useState<[number, number]>([0, Math.min(long, 3)]);
   const [busy, setBusy] = useState(false);
-  const lacking = Boolean((tool.text && !tool.text.optional && !text.trim()) || (tool.more?.required && !more.trim()) || (tool.with && !other));
+  const lacking = Boolean((tool.text && !tool.text.optional && !text.trim()) || (tool.more?.required && !more.trim()) || (tool.with && !other) || (tool.part && long < tool.part.least));
   const start = async () => {
     setBusy(true);
     try {
-      await narralumeApi.touchUp({ id: tool.id, asset_ids: touching!.assets.map((a) => a.id), with_id: other, text, more, choices, ratio, seconds: seconds || null, project_id: touching!.projectId ?? '', shot_id: touching!.shotId ?? '' });
+      await narralumeApi.touchUp({ id: tool.id, asset_ids: touching!.assets.map((a) => a.id), with_id: other, text, more, choices, ratio, seconds: seconds || null, part: tool.part ? part : null, project_id: touching!.projectId ?? '', shot_id: touching!.shotId ?? '' });
       if (touching!.projectId) void watchRun(touching!.projectId);
       onStarted();
     } catch (err) {
@@ -140,6 +177,7 @@ const Form: React.FC<{ tool: TouchupTool; onBack: () => void; onStarted: () => v
         <h3 className="text-[18px] font-semibold">{tool.name}</h3>
         {tool.what && <p className="mt-1 text-[13.5px] text-[var(--muted)]">{tool.what}</p>}
       </div>
+      {tool.part && long > 0 && <PartPicker long={long} rule={tool.part} value={part} onChange={setPart} onLook={onLook} onPlay={() => onSeek(...part)} />}
       {tool.with && <PickAsset kind={tool.with.kind} label={tool.with.name} value={other} onPick={setOther} />}
       {tool.text && <textarea autoFocus data-testid="touchup-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={tool.text.hint} placeholder={tool.text.hint} className={`${FIELD} resize-none`} />}
       {tool.more && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={tool.more.hint} placeholder={tool.more.hint} className={FIELD} />}
@@ -180,6 +218,7 @@ export const Touchup: React.FC = () => {
   const cache = useQueryClient();
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const until = useRef(Infinity);
+  const [long, setLong] = useState(0);
   const [tool, setTool] = useState<TouchupTool | null>(null);
   const groups = useQuery({ queryKey: ['touchup'], queryFn: narralumeApi.touchupOptions, enabled: Boolean(touching) }).data?.groups ?? [];
   const first = touching?.assets[0];
@@ -220,7 +259,7 @@ export const Touchup: React.FC = () => {
             <Dialog.Title className="truncate text-[15px] font-medium">{touching && (touching.assets.length > 1 ? `${touching.assets.length} 个素材一起处理` : touching.title)}</Dialog.Title>
             {first &&
               (kinds[0] === 'video' ? (
-                <video key={first.id} ref={player} onTimeUpdate={stopAt} controls src={`/api/v1/assets/${first.id}/content`} className="max-h-[320px] w-full rounded-2xl bg-black" />
+                <video key={first.id} ref={player} onLoadedMetadata={(e) => setLong(Math.floor(e.currentTarget.duration * 10) / 10)} onTimeUpdate={stopAt} controls src={`/api/v1/assets/${first.id}/content`} className="max-h-[320px] w-full rounded-2xl bg-black" />
               ) : kinds[0] === 'image' ? (
                 <img src={`/api/v1/assets/${first.id}/content`} alt={touching!.title} className="max-h-[320px] w-full rounded-2xl bg-black/30 object-contain" />
               ) : (
@@ -249,11 +288,11 @@ export const Touchup: React.FC = () => {
             {tool?.words ? (
               <WordsCut key={tool.id} tool={tool} onBack={() => setTool(null)} onStarted={started} onSeek={seek} />
             ) : tool ? (
-              <Form key={tool.id} tool={tool} onBack={() => setTool(null)} onStarted={started} />
+              <Form key={`${tool.id}${long}`} tool={tool} long={long} onLook={(at) => player.current && (player.current.pause(), (player.current.currentTime = at))} onSeek={seek} onBack={() => setTool(null)} onStarted={started} />
             ) : (
               <div className="space-y-6">
                 {groups.map((g) => {
-                  const fit = g.items.filter((t) => kinds.every((k) => t.takes.includes(k)) && !(t.words && touching!.assets.length > 1));
+                  const fit = g.items.filter((t) => kinds.every((k) => t.takes.includes(k)) && !((t.words || t.part) && touching!.assets.length > 1));
                   return fit.length ? (
                     <section key={g.name}>
                       <h3 className="mb-2.5 text-[14.5px] font-semibold">{g.name}</h3>

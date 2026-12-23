@@ -1466,3 +1466,33 @@ def test_own_style_model_travels_with_the_shot(client: TestClient, monkeypatch: 
     assert "loras" not in draw(model_selection=["z-image-turbo"])["params"]
     tuned = client.put(f"/api/v1/toolbox/items/{item}", json={"strength": 0.5}).json()
     assert tuned["lora"]["strength"] == 0.5 and len(tuned["history"]) == 2
+
+
+def test_redo_only_a_few_seconds(client: TestClient, tmp_path: Path):
+    """只重做其中几秒：交出首尾两帧，做好后接回原片，接好的才是镜头的新一版。"""
+    from narralume_controller import db as dbm
+    from narralume_controller import part
+    from narralume_controller.models import AssetModel, JobModel, TakeModel
+
+    film = tmp_path / "片.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=6:s=64x36:r=24", str(film)], check=True)
+    video = _upload(client, film)["id"]
+    pid = client.post("/api/v1/projects", json={"title": "重做几秒"}).json()["id"]
+    shot = client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "船"}}).json()["project"]["shots"][0]["id"]
+    ask = lambda **more: client.post("/api/v1/touchup", json={"id": "redo_part", "asset_ids": [video], "text": "她停一下再回头", "project_id": pid, "shot_id": shot, **more})  # noqa: E731
+    assert ask().status_code == 422 and ask(part=[1, 1.4]).status_code == 422
+    job = ask(part=[2, 9]).json()["items"][0]  # 超出片尾的收回来
+    assert job["params"]["part"] == {"source": video, "from": 2.0, "to": 6.0, "sound": "old", "shot_id": shot} and job["params"]["duration_s"] == 4.0
+    assert len(job["asset_refs"] if "asset_refs" in job else job["input_assets"]) == 2
+    only = ask(part=[1, 3], choices={"way": 1}).json()["items"][0]
+    assert only["model_ids"][0].startswith("say-edit")
+    with dbm.SessionLocal() as db:
+        assert db.query(TakeModel).filter_by(shot_id=shot).count() == 0  # 还没接回去，不算新一版
+        done = db.get(JobModel, job["id"])
+        done.outputs = [video]
+        assert [db.get(AssetModel, a).mime for a in done.input_assets] == ["image/png"] * 2
+        joined = part.on_job_done(db, done)[0]
+        db.commit()
+        assert joined.kind == "media.proxy" and joined.input_assets == [video, video]
+        assert (joined.params["mode"], joined.params["seconds"], joined.params["slower"]) == ("splice", 4.0, round(4 / 6, 5))
+        assert db.query(TakeModel).filter_by(shot_id=shot).one().job_id == joined.id

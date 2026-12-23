@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary
 
+from .. import part as parts
 from .. import production
 from ..db import get_db
 from ..helpers import load_config
@@ -52,6 +53,7 @@ class TouchupReq(BaseModel):
     choices: dict[str, int] = Field(default_factory=dict)
     ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")
     seconds: float | None = Field(default=None, gt=0, le=60)
+    part: tuple[float, float] | None = None  # 只做其中一段，从第几秒到第几秒
     cuts: list[tuple[float, float]] = Field(default_factory=list, max_length=2000)  # 要剪掉的时间段
     title: str = Field(default="", max_length=200)
     lines: list[dict[str, Any]] = Field(default_factory=list, max_length=5000)  # 配音用的对照台词：start、end、text、to
@@ -146,10 +148,17 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
     for asset in [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]:
         start = take_frame(db, asset) if tool.get("last_frame") else asset
         params = _params(tool, req, asset) | {"touchup": tool["id"], "source_asset": asset.id}
+        model = next((p["model"] for c in tool.get("choices", []) if "model" in (p := _picked(c, req))), tool.get("model", "default"))
+        given = [start.id, *(e.id for e in extra)]
+        if "part" in tool:
+            a, b = parts.check(asset, req.part, tool["part"])
+            params |= {"duration_s": round(b - a, 3), "part": {"source": asset.id, "from": a, "to": b, "sound": params.pop("sound"), "shot_id": req.shot_id}}
+            ends = b >= (asset.media_info or {})["duration_s"] - 0.05
+            given = [take_frame(db, asset, a).id, take_frame(db, asset, None if ends else b).id] if model == tool["model"] else [parts.cut_out(_vault(), db, asset, a, b).id]
         if tool.get("seconds_of_with"):
             params["duration_s"] = (extra[0].media_info or {}).get("duration_s")
-        job = production.add_job(db, shot.project_id if shot else req.project_id or DESK, tool["capability"], params, asset_ids=[start.id, *(e.id for e in extra)], model_ids=[next((p["model"] for c in tool.get("choices", []) if "model" in (p := _picked(c, req))), tool.get("model", "default"))], as_is="model" in tool)
-        if shot:
+        job = production.add_job(db, shot.project_id if shot else req.project_id or DESK, tool["capability"], params, asset_ids=given, model_ids=[model], as_is="model" in tool)
+        if shot and "part" not in tool:  # 只做一段的，接回原片以后才算这个镜头的新一版
             db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params={"source": "touchup", "touchup": tool["id"]}, model_lock_ids=job.model_ids))
         jobs.append(job)
     db.commit()

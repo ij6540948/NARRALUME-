@@ -36,7 +36,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, loras, one_scene, production, quality, scheduling, sound, toolbox, viral
+from .. import activity, casting, live, loras, one_scene, part, production, quality, scheduling, sound, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -1238,7 +1238,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
     if (job.params or {}).get("cast"):
         casting.on_job_done(db, job)
     sound.on_job_done(db, job)
-    following = [*sound.talk(db, job), *one_scene.on_job_done(db, job), *viral.on_job_done(db, job), *quality.after(db, job)]
+    following = [*sound.talk(db, job), *one_scene.on_job_done(db, job), *part.on_job_done(db, job), *viral.on_job_done(db, job), *quality.after(db, job)]
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
     db.commit()
     for nxt in following:

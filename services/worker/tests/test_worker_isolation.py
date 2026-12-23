@@ -287,3 +287,21 @@ def test_own_style_model_is_checked_and_wired(tmp_path, monkeypatch):
     c.wear_loras(flow, {"loaders": ["UNETLoader"], "halves": ["high", "low"]}, [lora], [])
     assert [a[3:] for a in said if a[1] == "connect"] == [("9/50.MODEL", "9/3.model"), ("9/1.MODEL", "9/50.model")]
     assert said[-1][3:] == ("9/50.lora_name=x_high.safetensors", "9/50.strength_model=0.8")
+
+
+def test_joining_a_redone_part_keeps_every_frame(tmp_path):
+    """接回原片：开头、中间、结尾哪一段都行，总长一帧不差。"""
+    import subprocess
+
+    from adapters.gpu_discovery import config_path
+
+    ffmpeg, tools = shutil.which("ffmpeg"), tool_runner.load(config_path("tools.json"))
+    old, new = tmp_path / "old.mp4", tmp_path / "new.mp4"
+    for file, look, long in ((old, "testsrc2=s=320x180:r=24", 5), (new, "color=red:s=352x200:r=25", 2.2)):
+        subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"{look}:d={long}", "-f", "lavfi", "-i", f"sine=d={long}", "-pix_fmt", "yuv420p", str(file)], check=True)
+    for mode, start, end in (("splice", 0.0, 2.0), ("splice_sound", 1.5, 3.25), ("splice", 3.0, 5.0)):
+        tool, long = tool_runner._choose(tools, "media.proxy", {"mode": mode}), end - start
+        line = tool_runner._command(tool, {"input": old, "input2": new, "out": tmp_path, "from": start, "to": end, "seconds": long, "slower": long / 2.2, "faster": 2.2 / long, "width": 320, "height": 180, "fps": "24/1"})
+        subprocess.run([*line[:1], "-v", "error", *line[1:]], check=True)
+        seen = subprocess.run([shutil.which("ffprobe"), "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(tmp_path / "joined.mp4")], capture_output=True, text=True, check=True)
+        assert int(seen.stdout.strip(", \n")) == 120

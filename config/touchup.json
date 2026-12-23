@@ -1,5 +1,5 @@
 {
-  "说明": "对一件素材或一个镜头能直接做的处理。takes 是能处理哪种素材；text 是要用户写的话，say 是替用户补全的说法；with 是还要再给的素材；seconds 为 true 就按原片时长做；seconds_of_with 为 true 就按配合用的那段声音的时长做；aspect 为 true 就按原来的画幅做。能力和模型名同 generation_workflows.json、tools.json。 choices 里某一项写了 model，就换成那个模型做。",
+  "说明": "对一件素材或一个镜头能直接做的处理。takes 是能处理哪种素材；text 是要用户写的话，say 是替用户补全的说法；with 是还要再给的素材；seconds 为 true 就按原片时长做；seconds_of_with 为 true 就按配合用的那段声音的时长做；aspect 为 true 就按原来的画幅做。能力和模型名同 generation_workflows.json、tools.json。 choices 里某一项写了 model，就换成那个模型做。 part 是只做其中一段，写明最短最长几秒。",
   "groups": [
     {
       "name": "修清楚",
@@ -235,6 +235,60 @@
     {
       "name": "换一换",
       "items": [
+        {
+          "id": "redo_part",
+          "name": "只重做其中几秒",
+          "what": "框住不满意的那几秒，前后一帧不动",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "redo-part",
+          "part": {
+            "least": 1,
+            "most": 15
+          },
+          "aspect": true,
+          "text": {
+            "param": "prompt",
+            "hint": "这几秒应该怎样？比如：她先停一下，再慢慢回头"
+          },
+          "choices": [
+            {
+              "id": "way",
+              "name": "做法",
+              "items": [
+                {
+                  "name": "重新演一遍",
+                  "params": {}
+                },
+                {
+                  "name": "动作不变，只改里面的东西",
+                  "params": {},
+                  "model": "say-edit"
+                }
+              ]
+            },
+            {
+              "id": "sound",
+              "name": "声音",
+              "items": [
+                {
+                  "name": "还用原来的",
+                  "params": {
+                    "sound": "old"
+                  }
+                },
+                {
+                  "name": "用新做的",
+                  "params": {
+                    "sound": "new"
+                  }
+                }
+              ]
+            }
+          ]
+        },
         {
           "id": "swap_person_image",
           "name": "换成另一个人",

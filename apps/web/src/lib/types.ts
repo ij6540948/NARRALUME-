@@ -649,6 +649,8 @@ export interface TouchupTool {
   with?: { kind: string; name: string };
   choices?: Array<{ id: string; name: string; items: Array<{ name: string }> }>;
   lengths?: number[];
+  /** 只做其中一段，最短最长几秒。 */
+  part?: { least: number; most: number };
   ratio?: boolean;
   words?: 'drop' | 'pick' | 'translate';
   model_name?: string | null;

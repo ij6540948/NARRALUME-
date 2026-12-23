@@ -157,7 +157,8 @@
     "one-scene": "JoyAI-Echo 连着拍",
     "video2x-upscale": "Real-ESRGAN 快速放大",
     "video2x-smooth": "RIFE 快速补帧",
-    "flux3-klein": "FLUX.3 小模型（AMD 也能画）"
+    "flux3-klein": "FLUX.3 小模型（AMD 也能画）",
+    "redo-part": "首尾两帧之间重演"
   },
   "capabilities": {
     "video.generate": [
@@ -774,6 +775,46 @@
         "forms": {
           "video_length": "{duration_s}s",
           "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "redo-part",
+        "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "image": [
+            "image_start",
+            "image_end"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "set": {
+          "image_prompt_type": "SE"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "model": "redo-part",
+        "template": "video_ltx2_5_flf2v",
+        "inputs": {
+          "image": [
+            "31.image",
+            "39.image"
+          ]
+        },
+        "slots": {
+          "prompt": "251.value",
+          "duration_s": "251.value_2",
+          "width": "251.value_3",
+          "height": "251.value_4",
+          "seed": "251.noise_seed"
         }
       }
     ],
