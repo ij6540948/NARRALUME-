@@ -346,7 +346,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           {toastMessage && (
             <div
               role="status"
-              className="fixed bottom-5 right-6 z-50 flex items-center gap-2 rounded-xl border border-[var(--accent)] bg-[var(--surface-raised)] px-4 py-2.5 text-[13px] text-[var(--text)] shadow-xl"
+              className="pointer-events-none fixed right-6 top-[66px] z-50 flex items-center gap-2 rounded-xl border border-[var(--accent)] bg-[var(--surface-raised)] px-4 py-2.5 text-[13px] text-[var(--text)] shadow-xl"
             >
               <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
               <span>{toastMessage}</span>

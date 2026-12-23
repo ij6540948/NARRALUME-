@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Download, FileCode2, FileText, Film, Smartphone, X } from 'lucide-react';
 
@@ -121,6 +121,13 @@ export const ExportModal: React.FC<{
   const [busy, setBusy] = useState(false);
   const [lastResult, setLastResult] = useState<{ filename?: string; content?: string; mime?: string; summary: string } | null>(null);
 
+  useEffect(() => {
+    if (open) {
+      setFormat(defaultFormat);
+      setLastResult(null);
+    }
+  }, [open, defaultFormat]);
+
   const handleExport = async () => {
     setBusy(true);
     setLastResult(null);
@@ -217,7 +224,7 @@ export const ExportModal: React.FC<{
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
         <Dialog.Content
           data-testid="commercial-export-modal"
-          className="fixed left-1/2 top-1/2 z-50 w-full max-w-[560px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--text)] shadow-2xl"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-full max-w-[640px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-2xl"
         >
           <div className="flex items-center justify-between">
             <Dialog.Title className="flex items-center gap-2 text-[18px] font-semibold">
@@ -232,7 +239,7 @@ export const ExportModal: React.FC<{
             当前作品《{project.title}》· 所有画面、调色与字幕轨共用同一工程真源，保障导出所见即所得。
           </Dialog.Description>
 
-          <div className="mt-4 space-y-2">
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {EXPORT_FORMATS.map((opt) => {
               const selected = format === opt.id;
               return (

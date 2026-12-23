@@ -61,7 +61,7 @@ class ProjectModel(Base):
     prompt: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(32), default="in_progress")
     active_mode: Mapped[str] = mapped_column(String(32), default="guided")
-    guided_step: Mapped[int] = mapped_column(Integer, default=3)
+    guided_step: Mapped[int] = mapped_column(Integer, default=1)
     current_revision: Mapped[str] = mapped_column(String(64), default=_uuid)
     settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     script_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

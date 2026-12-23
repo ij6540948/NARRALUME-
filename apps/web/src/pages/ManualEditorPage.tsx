@@ -541,7 +541,7 @@ export const ManualEditorPage: React.FC = () => {
                       className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-[#A7B8F8]/75"
                     >
                       <div className="absolute inset-[6%] border border-dotted border-white/45" />
-                      <span className="absolute right-2 top-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-[#C5D0FF]">
+                      <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-[#C5D0FF]">
                         字幕安全区 90% / 80%
                       </span>
                     </div>
@@ -613,11 +613,11 @@ export const ManualEditorPage: React.FC = () => {
                 className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
               />
               <div className="flex items-center justify-between text-[12px] text-[var(--muted)]">
-                <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
                   <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[11px]">
                     {String(project.settings.aspect || '16:9')}
                   </span>
-                  <span data-testid="manual-playhead-tc" className="timecode text-[var(--text)]">
+                  <span data-testid="manual-playhead-tc" className="timecode whitespace-nowrap text-[var(--text)]">
                     {formatTimecode(playheadFrame)} <span className="text-[var(--muted-dim)]">/ {formatTimecode(totalFrames)}</span>
                   </span>
                 </div>

@@ -10,24 +10,21 @@ import { useStudioStore } from '@/store/useStudioStore';
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
   const { projects, createProjectFromPrompt, selectProject, bootstrap, backendOnline, setToast } = useStudioStore();
-  const [seriesList, setSeriesList] = useState<Array<Record<string, unknown>>>([
-    { id: 'ser-coast', title: '海岸灯塔 · 迷你短剧季', logline: '共 6 集 · 系列级主角服装、海岸外景与音色全剧锁定继承', genre: '悬疑情感短剧' },
-  ]);
-  const [characters, setCharacters] = useState<Array<Record<string, unknown>>>([
-    { id: 'ch-1', name: '林汐', role: '主角', appearance: '黑长微卷发、清冷眼神、24岁', costume: '深锈棕色连帽毛呢大衣、深灰围巾、旧帆布斜挎包' },
-  ]);
+  const [seriesList, setSeriesList] = useState<Array<Record<string, unknown>>>([]);
+  const [characters, setCharacters] = useState<Array<Record<string, unknown>>>([]);
   const [newSeriesTitle, setNewSeriesTitle] = useState('');
   const [newCharName, setNewCharName] = useState('');
   const [newCharCostume, setNewCharCostume] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!backendOnline) return;
-    narralumeApi.listSeries().then((r) => {
-      if (r.items?.length) setSeriesList(r.items);
-    }).catch(() => {});
-    narralumeApi.listCharacters().then((r) => {
-      if (r.items?.length) setCharacters(r.items);
-    }).catch(() => {});
+    if (!backendOnline) {
+      setSeriesList([{ id: 'ser-coast', title: '海岸灯塔 · 迷你短剧季', logline: '共 6 集 · 系列级主角服装、海岸外景与音色全剧锁定继承', genre: '悬疑情感短剧' }]);
+      setCharacters([{ id: 'ch-1', name: '林汐', role: '主角', appearance: '黑长微卷发、清冷眼神、24岁', costume: '深锈棕色连帽毛呢大衣、深灰围巾、旧帆布斜挎包' }]);
+      return;
+    }
+    narralumeApi.listSeries().then((r) => setSeriesList(r.items || [])).catch(() => {});
+    narralumeApi.listCharacters().then((r) => setCharacters(r.items || [])).catch(() => {});
   }, [backendOnline]);
 
   const handleAddSeries = async () => {
@@ -259,15 +256,24 @@ export const ProjectsPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        disabled={deletingId === p.id}
                         onClick={async () => {
-                          await narralumeApi.deleteProject(p.id);
-                          await bootstrap();
-                          setToast(`已删除工程《${p.title}》`);
+                          if (deletingId === p.id) return;
+                          setDeletingId(p.id);
+                          try {
+                            await narralumeApi.deleteProject(p.id);
+                            await bootstrap();
+                            setToast(`已删除工程《${p.title}》`);
+                          } catch (err) {
+                            setToast(`删除提示：${String(err)}`);
+                          } finally {
+                            setDeletingId(null);
+                          }
                         }}
-                        className="flex items-center gap-1 hover:text-[var(--error)]"
+                        className="flex items-center gap-1 hover:text-[var(--error)] disabled:opacity-40"
                       >
                         <Trash2 className="h-3 w-3" />
-                        <span>删除</span>
+                        <span>{deletingId === p.id ? '删除中…' : '删除'}</span>
                       </button>
                     </div>
                   )}

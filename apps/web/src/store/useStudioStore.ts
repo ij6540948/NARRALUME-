@@ -563,22 +563,34 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   updateGuidedStep: async (projectId, step) => {
-    const proj = get().projects.find((p) => p.id === projectId);
     set((s) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, guided_step: step } : p)),
     }));
-    if (get().backendOnline && proj) {
-      try {
-        const res = await narralumeApi.projectCommand(projectId, {
-          expected_revision: proj.current_revision,
+    if (get().backendOnline) {
+      const exec = async (rev?: string) =>
+        narralumeApi.projectCommand(projectId, {
+          expected_revision: rev,
           command: 'update_meta',
           payload: { guided_step: step },
         });
+      try {
+        const cur = get().projects.find((p) => p.id === projectId);
+        const res = await exec(cur?.current_revision);
         set((s) => ({
           projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
         }));
-      } catch {
-        // keep optimistic local state
+      } catch (err) {
+        if (String(err).includes('409')) {
+          try {
+            const latest = await narralumeApi.getProject(projectId);
+            const res = await exec(latest.current_revision);
+            set((s) => ({
+              projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
+            }));
+          } catch {
+            // keep local step
+          }
+        }
       }
     }
   },
@@ -630,7 +642,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   updateShot: async (projectId, shotId, patch) => {
-    const proj = get().projects.find((p) => p.id === projectId);
     set((s) => ({
       projects: s.projects.map((p) =>
         p.id === projectId
@@ -638,18 +649,31 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           : p,
       ),
     }));
-    if (get().backendOnline && proj) {
-      try {
-        const res = await narralumeApi.projectCommand(projectId, {
-          expected_revision: proj.current_revision,
+    if (get().backendOnline) {
+      const exec = async (rev?: string) =>
+        narralumeApi.projectCommand(projectId, {
+          expected_revision: rev,
           command: 'update_shot',
           payload: { shot_id: shotId, ...patch },
         });
+      try {
+        const cur = get().projects.find((p) => p.id === projectId);
+        const res = await exec(cur?.current_revision);
         set((s) => ({
           projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
         }));
-      } catch {
-        // keep optimistic local state
+      } catch (err) {
+        if (String(err).includes('409')) {
+          try {
+            const latest = await narralumeApi.getProject(projectId);
+            const res = await exec(latest.current_revision);
+            set((s) => ({
+              projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
+            }));
+          } catch {
+            // keep local state
+          }
+        }
       }
     }
   },
@@ -669,13 +693,31 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline) {
       try {
-        await narralumeApi.projectCommand(projectId, {
-          expected_revision: proj.current_revision,
+        const cur = get().projects.find((p) => p.id === projectId);
+        const res = await narralumeApi.projectCommand(projectId, {
+          expected_revision: cur?.current_revision,
           command: 'reorder_shots',
           payload: { shot_ids: orderedIds },
         });
-      } catch {
-        // local already updated
+        set((s) => ({
+          projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
+        }));
+      } catch (err) {
+        if (String(err).includes('409')) {
+          try {
+            const latest = await narralumeApi.getProject(projectId);
+            const res = await narralumeApi.projectCommand(projectId, {
+              expected_revision: latest.current_revision,
+              command: 'reorder_shots',
+              payload: { shot_ids: orderedIds },
+            });
+            set((s) => ({
+              projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
+            }));
+          } catch {
+            // local already updated
+          }
+        }
       }
     }
   },
@@ -920,9 +962,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       toastMessage: '已按播放头位置分割片段',
     }));
     if (get().backendOnline) {
-      narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } })
-        .catch(() => {});
+      const syncTl = async () => {
+        const rev = get().projects.find((p) => p.id === projectId)?.current_revision;
+        try {
+          const res = await narralumeApi.timelineCommand(projectId, { expected_revision: rev, command: 'replace_tracks', payload: { tracks: nextTracks } });
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+        } catch (err) {
+          if (String(err).includes('409')) {
+            const latest = await narralumeApi.getProject(projectId).catch(() => null);
+            if (latest) {
+              const res = await narralumeApi.timelineCommand(projectId, { expected_revision: latest.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } }).catch(() => null);
+              if (res) set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+            }
+          }
+        }
+      };
+      void syncTl();
     }
   },
 
@@ -939,9 +994,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       toastMessage: ripple ? '已执行波纹删除并自动收拢间隙' : '已删除选中片段',
     }));
     if (get().backendOnline) {
-      narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } })
-        .catch(() => {});
+      const syncTl = async () => {
+        const rev = get().projects.find((p) => p.id === projectId)?.current_revision;
+        try {
+          const res = await narralumeApi.timelineCommand(projectId, { expected_revision: rev, command: 'replace_tracks', payload: { tracks: nextTracks } });
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+        } catch (err) {
+          if (String(err).includes('409')) {
+            const latest = await narralumeApi.getProject(projectId).catch(() => null);
+            if (latest) {
+              const res = await narralumeApi.timelineCommand(projectId, { expected_revision: latest.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } }).catch(() => null);
+              if (res) set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+            }
+          }
+        }
+      };
+      void syncTl();
     }
   },
 
@@ -955,7 +1023,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline) {
       narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'update_color', payload: { color_config: patch } })
+        .timelineCommand(projectId, { command: 'update_color', payload: { color_config: patch } })
+        .then((res) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id } : p)) }));
+        })
         .catch(() => {});
     }
   },
@@ -1008,7 +1079,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline) {
       narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } })
+        .timelineCommand(projectId, { command: 'replace_tracks', payload: { tracks: nextTracks } })
+        .then((res) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+        })
         .catch(() => {});
     }
   },
@@ -1029,14 +1103,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   updateScriptOutline: async (projectId, logline, outline) => {
-    const proj = get().projects.find((p) => p.id === projectId);
     set((s) => ({
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, script_data: { logline, outline } } : p)),
+      projects: s.projects.map((p) => (p.id === projectId ? { ...p, script_data: { ...(p.script_data || {}), logline, outline } } : p)),
       toastMessage: '已保存多场次剧本大纲',
     }));
-    if (get().backendOnline && proj) {
+    if (get().backendOnline) {
       narralumeApi
-        .projectCommand(projectId, { expected_revision: proj.current_revision, command: 'update_script', payload: { logline, outline } })
+        .projectCommand(projectId, { command: 'update_script', payload: { logline, outline } })
+        .then((res) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
+        })
         .catch(() => {});
     }
   },
@@ -1152,15 +1228,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   updateProjectSettings: async (projectId, patch) => {
-    const proj = get().projects.find((p) => p.id === projectId);
     set((s) => ({
       projects: s.projects.map((p) =>
         p.id === projectId ? { ...p, settings: { ...p.settings, ...patch } } : p,
       ),
     }));
-    if (get().backendOnline && proj) {
+    if (get().backendOnline) {
       narralumeApi
-        .projectCommand(projectId, { expected_revision: proj.current_revision, command: 'update_meta', payload: { settings: patch } })
+        .projectCommand(projectId, { command: 'update_meta', payload: { settings: patch } })
+        .then((res) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
+        })
         .catch(() => {});
     }
   },

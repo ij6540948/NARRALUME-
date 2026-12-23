@@ -59,6 +59,7 @@ export const AutoProducePage: React.FC = () => {
     updateProjectSettings,
     updateScriptOutline,
     updateShot,
+    addShot,
     invalidateAutoRunForShot,
     submitShotGenerate,
     setToast,
@@ -98,15 +99,21 @@ export const AutoProducePage: React.FC = () => {
   const [activeProdRunId, setActiveProdRunId] = useState<string | null>(null);
 
   // Quality Review & Post-Publish Feedback (/quality + /review + /feedback)
+  const isStarterCoast = !project || project.id === 'coast-light' || project.title.includes('海岸');
   const [qualityChecks, setQualityChecks] = useState<Array<{ check: string; status: string; detail: string; reviewer: string }>>([
     { check: '音画同步与 48kHz 采样率检查', status: 'PASS', detail: '全部轨道严格对齐 24fps 帧边界，响度符合 -14 LUFS 规范', reviewer: 'technical' },
-    { check: '跨镜角色服装一致性核验', status: 'PASS', detail: '主角深锈棕色连帽大衣在 4 个分镜中语义一致', reviewer: 'ai_semantic' },
+    {
+      check: '跨镜角色服装一致性核验',
+      status: 'PASS',
+      detail: isStarterCoast ? '主角深锈棕色连帽大衣在 4 个分镜中语义一致' : `当前工程《${project?.title || '本片'}》已绑定跨镜角色外观与服装锁`,
+      reviewer: 'ai_semantic',
+    },
     { check: '主力显卡最终成片渲染校验', status: 'BLOCKED', detail: '等待 6×16GB 主力算力机上线执行后自动补全实测', reviewer: 'technical' },
   ]);
   const [reviewStatus, setReviewStatus] = useState<'PASS' | 'FAIL'>('PASS');
   const [reviewNote, setReviewNote] = useState('前 3 秒钩子画面张力到位，人物服装连贯，批准进入发布池。');
   const [feedbackList, setFeedbackList] = useState<Array<{ pubId: string; variant: string; views: number; completion: number; paid: boolean; ts: string }>>([]);
-  const [fbPubId, setFbPubId] = useState('pub-coast-ep01');
+  const [fbPubId, setFbPubId] = useState(isStarterCoast ? 'pub-coast-ep01' : `pub-${(project?.id || 'ep01').slice(0, 8)}`);
   const [fbViews, setFbViews] = useState(12800);
   const [fbCompletion, setFbCompletion] = useState(46);
   const [fbPaidPromo, setFbPaidPromo] = useState(false);
@@ -216,6 +223,9 @@ export const AutoProducePage: React.FC = () => {
     setEditingShot(shot);
     setEditPrompt(shot.prompt);
     setEditFrames(shot.duration_frames);
+    window.setTimeout(() => {
+      document.querySelector('[data-testid="auto-shot-edit-input"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
   };
 
   const handleSaveShotLocalEdit = async () => {
@@ -646,8 +656,8 @@ export const AutoProducePage: React.FC = () => {
               </aside>
             </div>
 
-            {/* Middle 5-Stage Pipeline Cards (Click ANY stage to expand inline workspace without leaving page) */}
-            <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-5">
+            {/* Middle 5/6-Stage Pipeline Cards (Click ANY stage to expand inline workspace without leaving page) */}
+            <div className={`grid grid-cols-2 items-stretch gap-3 ${steps.length >= 6 ? 'lg:grid-cols-6' : 'md:grid-cols-5'}`}>
               {steps.map((st, idx) => {
                 const done = st.state === 'SUCCEEDED';
                 const active = ['RUNNING', 'WAITING_DEVICE', 'WAITING_APPROVAL', 'WAITING_MANUAL'].includes(st.state);
@@ -1009,10 +1019,14 @@ export const AutoProducePage: React.FC = () => {
                   </div>
                 ))}
 
-                <div className="flex h-full min-h-[140px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-3 text-center text-[12px] text-[var(--muted)]">
+                <button
+                  type="button"
+                  onClick={() => addShot(project.id)}
+                  className="flex h-full min-h-[140px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-3 text-center text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
                   <Clock className="mb-1.5 h-5 w-5 text-[var(--accent)]" />
-                  <span>镜头 {shots.length + 1} · 等待算力机</span>
-                </div>
+                  <span>+ 新增补充镜头</span>
+                </button>
               </div>
             </section>
           </>

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { MediaPreview } from '@/components/MediaPreview';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -25,6 +26,7 @@ export const MediaViralPage: React.FC = () => {
   const [cohortSummary, setCohortSummary] = useState<Record<string, unknown> | null>(null);
   const [refId, setRefId] = useState<string | null>(null);
   const [refRevision, setRefRevision] = useState(1);
+  const [refKeyframeUrl, setRefKeyframeUrl] = useState<string | null>(null);
   const [videoMd, setVideoMd] = useState<string>('');
   const [refUrl, setRefUrl] = useState('');
   const [syncFrame, setSyncFrame] = useState(48);
@@ -36,6 +38,7 @@ export const MediaViralPage: React.FC = () => {
   const [variants, setVariants] = useState<Array<Record<string, unknown>>>([]);
   const [prodRunId, setProdRunId] = useState<string | null>(null);
   const [feedbackViews, setFeedbackViews] = useState('18400');
+  const [feedbackReceipt, setFeedbackReceipt] = useState<string | null>(null);
 
   const pid = projects[0]?.id || 'coast-light';
 
@@ -103,23 +106,38 @@ export const MediaViralPage: React.FC = () => {
   };
 
   const handleAnalyzeReference = async () => {
+    const latestVideo = uploadedAssets.find((u) => String(u.mime || '').startsWith('video/')) || uploadedAssets[0];
+    if (!refUrl.trim() && !latestVideo) {
+      setToast('请先输入参考素材链接，或在「本地素材库」上传一段参考视频后再执行逐镜拆解');
+      return;
+    }
     if (backendOnline) {
       try {
+        const meta: Record<string, unknown> = latestVideo
+          ? { asset_id: String(latestVideo.id), title: String(latestVideo.original_name || 'uploaded_ref'), url: refUrl.trim() || undefined }
+          : { url: refUrl.trim() };
         const ref = await narralumeApi.createReference({
           project_id: pid,
-          permission: 'public_reference_abstract_only',
-          source_asset_id_or_metadata: { url: refUrl || 'authorized://local-sample' },
+          permission: latestVideo ? 'owned' : 'public_reference_abstract_only',
+          source_asset_id_or_metadata: meta,
         });
         setRefId(ref.reference_id);
         setRefRevision(1);
-        const anl = (await narralumeApi.analyzeReference(ref.reference_id)) as { video_md?: string };
+        const anl = (await narralumeApi.analyzeReference(ref.reference_id)) as {
+          video_md?: string;
+          staged_results?: { shots?: Array<{ keyframe_asset_ids?: string[] }> };
+        };
         setVideoMd(anl.video_md || '');
+        const kfId = anl.staged_results?.shots?.[0]?.keyframe_asset_ids?.[0];
+        if (kfId) setRefKeyframeUrl(`/api/v1/assets/${kfId}/content`);
+        else if (latestVideo) setRefKeyframeUrl(`/api/v1/assets/${String(latestVideo.id)}/content`);
         const rec = await narralumeApi.createRecipe(pid, [ref.reference_id]);
         setRecipeId(rec.recipe_id);
-        setToast('已完成逐镜拆解并提取抽象叙事配方（仅结构迁移，严禁复制原画面/台词）');
+        setToast('已完成逐镜拆解与关键帧提取，并生成抽象叙事配方（严禁复制原画面/台词）');
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        setToast(`参考拆解提示：${String(err)}`);
+        return;
       }
     }
     setRecipeId(`rec-${Date.now().toString(36)}`);
@@ -177,21 +195,28 @@ export const MediaViralPage: React.FC = () => {
   };
 
   const handleSubmitFeedback = async () => {
-    if (!prodRunId) return;
+    if (!prodRunId) {
+      setToast('请先在左侧点击「批准原创剧本并展开批量变体生产计划」后再执行回流绑定');
+      return;
+    }
+    const viewsNum = Number(feedbackViews) || 0;
     if (backendOnline) {
       try {
         await narralumeApi.postFeedback(prodRunId, {
           publication_id: `pub-${Date.now()}`,
           artifact_id: `art-${prodRunId}`,
-          actual_metric_snapshot: { views: Number(feedbackViews) || 0 },
+          actual_metric_snapshot: { views: viewsNum },
           source: 'authorized_creator_studio_export',
         });
+        setFeedbackReceipt(`已回流绑定至批次 ${prodRunId.slice(0, 8)} · 24h 播放 ${viewsNum.toLocaleString()}`);
         setToast('已将真实发布后观测数据回流至配方优化库');
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        setToast(`回流绑定失败：${String(err)}`);
+        return;
       }
     }
+    setFeedbackReceipt(`离线记录：24h 播放 ${viewsNum.toLocaleString()}`);
     setToast('已记录真实发布回流观测快照');
   };
 
@@ -337,7 +362,8 @@ export const MediaViralPage: React.FC = () => {
                     <div>
                       <div className="font-semibold text-[var(--text)]">{String(c.title)}</div>
                       <div className="mt-1 text-[12px] text-[var(--muted)]">
-                        {String(c.platform)} · {String(c.market)} · 观测指标：{JSON.stringify(c.metrics)}
+                        {String(c.platform)} · {String(c.market)} · 播放{' '}
+                        {Number(((c.metrics as Record<string, unknown> | undefined)?.views as number) || 0).toLocaleString()}
                       </div>
                     </div>
                     <button
@@ -369,11 +395,11 @@ export const MediaViralPage: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="overflow-hidden rounded-xl bg-[#151515]">
-                  <img src="/media/coast-lighthouse.jpg" alt="参考片段" className="aspect-[16/9] w-full object-cover" />
+                  <MediaPreview src={refKeyframeUrl || '/media/coast-lighthouse.jpg'} alt="参考片段" className="aspect-[16/9] w-full object-cover" />
                   <div className="px-2.5 py-1.5 text-[11px] text-[#B7BDC8]">参考时间轴（仅提炼抽象节奏）</div>
                 </div>
                 <div className="overflow-hidden rounded-xl bg-[#151515]">
-                  <img src="/media/coast-walking.jpg" alt="原创改编预览" className="aspect-[16/9] w-full object-cover" />
+                  <MediaPreview src={projects[0]?.shots?.[0]?.preview_url || '/media/coast-walking.jpg'} alt="原创改编预览" className="aspect-[16/9] w-full object-cover" />
                   <div className="px-2.5 py-1.5 text-[11px] text-[#B7BDC8]">原创分镜同步对照</div>
                 </div>
               </div>
@@ -468,12 +494,21 @@ export const MediaViralPage: React.FC = () => {
 
               {variants.length > 0 && (
                 <div className="space-y-2">
-                  {variants.map((v) => (
-                    <div key={String(v.variant_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]">
-                      <div className="font-medium text-[var(--text)]">{String(v.variant_id)}</div>
-                      <div className="mt-0.5 text-[var(--muted)]">{JSON.stringify(v.assignments)}</div>
-                    </div>
-                  ))}
+                  {variants.map((v) => {
+                    const asgn = (v.assignments as Record<string, unknown> | undefined) || {};
+                    return (
+                      <div key={String(v.variant_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]">
+                        <div className="font-medium text-[var(--text)]">变体 {String(v.variant_id)}</div>
+                        <div className="mt-1 flex flex-wrap gap-1.5 text-[11.5px] text-[var(--muted)]">
+                          {Object.entries(asgn).map(([k, val]) => (
+                            <span key={k} className="rounded-full bg-[var(--surface)] px-2.5 py-0.5">
+                              {k === 'hook' ? '开场' : k === 'ending' ? '结尾' : k}：{String(val)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -496,13 +531,17 @@ export const MediaViralPage: React.FC = () => {
                 />
                 <button
                   type="button"
-                  disabled={!prodRunId}
                   onClick={handleSubmitFeedback}
-                  className="btn-iris rounded-xl px-4 py-2 text-[13px] disabled:opacity-40"
+                  className="btn-iris rounded-xl px-4 py-2 text-[13px]"
                 >
                   回流绑定
                 </button>
               </div>
+              {feedbackReceipt && (
+                <div className="rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[12px] text-[var(--text)]">
+                  {feedbackReceipt}
+                </div>
+              )}
             </div>
           </div>
         )}

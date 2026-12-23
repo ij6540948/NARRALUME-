@@ -60,16 +60,15 @@ export const HomePage: React.FC = () => {
   return (
     <AppShell searchValue={search} onSearchChange={setSearch}>
       <div className="relative min-h-full">
-        {/* Subtle atmospheric coastal hero backdrop matching reference 01_创作首页.png */}
+        {/* Subtle atmospheric hero backdrop matching reference 01_创作首页.png */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-[220px] overflow-hidden"
         >
-          <img
-            src="/media/coast-lighthouse.jpg"
-            alt=""
-            className={`h-full w-full object-cover object-center transition-opacity ${
-              theme === 'dark' ? 'opacity-28' : 'opacity-10'
+          <div
+            style={{ backgroundImage: 'url(/media/coast-lighthouse.jpg)' }}
+            className={`h-full w-full bg-cover bg-center transition-opacity ${
+              theme === 'dark' ? 'opacity-25' : 'opacity-10'
             }`}
           />
           <div

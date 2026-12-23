@@ -92,7 +92,7 @@ def main() -> int:
                 br = h.get("bundled_resources", {})
                 record(
                     "controller_health_and_resources_v2",
-                    h.get("status") == "ok" and h.get("version") == "2.0.1" and br.get("route_guard_ok") and br.get("route_policy_ok") and br.get("domain_schema_ok"),
+                    h.get("status") == "ok" and h.get("version") == "2.0.2" and br.get("route_guard_ok") and br.get("route_policy_ok") and br.get("domain_schema_ok"),
                     {"version": h.get("version"), "cognition": h.get("cognition", {}).get("capabilities"), **br},
                 )
 

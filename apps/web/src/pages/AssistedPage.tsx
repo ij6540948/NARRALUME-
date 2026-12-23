@@ -114,7 +114,10 @@ export const AssistedPage: React.FC = () => {
   const [realTakes, setRealTakes] = useState<RealTakeItem[]>([]);
   const [wardrobePreset, setWardrobePreset] = useState('深锈棕色连帽大衣');
   const [selectedTakesByShot, setSelectedTakesByShot] = useState<Record<string, string>>({});
-  const [continuityLocks, setContinuityLocks] = useState<string[]>(['主角 · 锈棕连帽大衣', '冷调海岸暮色']);
+  const isCoastStarter = !project || project.id === 'coast-light' || project.title.includes('海岸');
+  const [continuityLocks, setContinuityLocks] = useState<string[]>(
+    isCoastStarter ? ['主角 · 锈棕连帽大衣', '冷调海岸暮色'] : [`风格锁 · ${project?.title || '本片视觉一致'}`, '跨镜人物与服装锁定'],
+  );
   const [characters, setCharacters] = useState<CharacterBibleItem[]>(DEFAULT_CHARACTERS);
   const [newCharName, setNewCharName] = useState('');
   const [newCharCostume, setNewCharCostume] = useState('');
@@ -203,7 +206,18 @@ export const AssistedPage: React.FC = () => {
       .catch(() => setRealTakes([]));
   }, [backendOnline, project?.id, activeShot?.id, activeShot?.status, takesOpen]);
 
-  const messages = directorMessages[project.id] || directorMessages['coast-light'] || [];
+  const messages =
+    directorMessages[project.id] ||
+    (isCoastStarter
+      ? directorMessages['coast-light']
+      : [
+          {
+            role: 'director' as const,
+            text: `已加载工程《${project.title}》（共 ${shots.length} 镜）。输入任意自然语言导演指令即可由 5 节点导演组生成可执行修改方案，已锁定镜头受保护。`,
+            proposals: [],
+          },
+        ]) ||
+    [];
   const latestDirectorMsg = [...messages].reverse().find((m) => m.role === 'director' && m.proposals?.length);
   const chosenProposal =
     latestDirectorMsg?.proposals?.find((p) => p.option_id === selectedOption) || latestDirectorMsg?.proposals?.[0];
@@ -474,7 +488,7 @@ export const AssistedPage: React.FC = () => {
                   <button
                     type="button"
                     data-testid="ai-cloud-veo-btn"
-                    disabled={activeShot.locked || cloudFlowBusy}
+                    disabled={cloudFlowBusy}
                     onClick={async () => {
                       setCloudFlowOpen(true);
                       setQuickEditOpen(false);
@@ -542,7 +556,7 @@ export const AssistedPage: React.FC = () => {
               )}
 
               {activeShot?.status === 'waiting_device' && (
-                <div className="absolute right-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11px] text-[#C5D0FF] backdrop-blur-sm">
+                <div className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/75 px-3 py-1 text-[11px] text-[#C5D0FF] backdrop-blur-sm">
                   已入队 · 等待算力机上线
                 </div>
               )}
@@ -820,8 +834,16 @@ export const AssistedPage: React.FC = () => {
                         <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]">
                           {m.role === 'user' ? <User className="h-3.5 w-3.5" /> : <FlowingNMark size={14} />}
                         </span>
-                        <div className="flex-1 rounded-xl bg-[var(--surface-raised)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--text)]">
-                          {m.text}
+                        <div className="flex-1 space-y-1.5 rounded-xl bg-[var(--surface-raised)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--text)]">
+                          <div>{m.text}</div>
+                          {m.critic_warnings && m.critic_warnings.length > 0 && (
+                            <div className="space-y-1 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)]/60 px-2.5 py-1.5 text-[11px] text-[var(--text)]">
+                              <div className="font-semibold text-[var(--accent)]">5 节点导演连续性自检</div>
+                              {m.critic_warnings.map((w, wi) => (
+                                <div key={wi}>· {w}</div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
 

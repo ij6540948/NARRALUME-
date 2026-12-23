@@ -142,6 +142,7 @@ def ai_generate_script(project_id: str, req: GenScriptReq, db: Session = Depends
         active_provider=_active_provider(db),
     )
     proj.script_data = res
+    proj.guided_step = max(int(proj.guided_step or 1), 2)
     proj.settings = {**(proj.settings or {}), "genre": req.genre, "style_mood": req.mood, "duration_seconds": req.duration_seconds, "aspect": req.aspect}
     existing_names = {c.name for c in chars}
     for ch in res.get("characters") or []:
@@ -160,8 +161,11 @@ def ai_generate_script(project_id: str, req: GenScriptReq, db: Session = Depends
             )
             existing_names.add(cname)
     rev = record_revision(db, proj, "ai.generate_script", {"scene_count": len(res.get("scenes", [])), "route_source": res.get("route_source")})
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
     db.commit()
-    return {"revision": {"id": rev.id}, "script": res}
+    from .core_v1 import _serialize_project
+
+    return {"revision": {"id": rev.id}, "script": res, "project": _serialize_project(proj, shots)}
 
 
 class GenStoryboardReq(BaseModel):
@@ -222,6 +226,7 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
         )
     db.flush()
     all_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
+    proj.guided_step = max(int(proj.guided_step or 1), 3)
     tl = sync_shots_to_timeline(proj, all_shots)
     rev = record_revision(db, proj, "ai.generate_storyboard", {"shot_count": len(all_shots), "locked_preserved": len(kept_locked)})
     db.commit()

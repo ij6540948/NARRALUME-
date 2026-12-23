@@ -198,7 +198,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "2.0.1",
+        "version": "2.0.2",
         "schema_version": settings.schema_version,
         "offline_mode": settings.offline_mode,
         "mode": settings.mode,

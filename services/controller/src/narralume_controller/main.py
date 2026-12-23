@@ -44,7 +44,7 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="NARRALUME · 叙光 Master Controller",
-        version="2.0.1",
+        version="2.0.2",
         description="86+ REST/SSE contracts, multi-agent AI Director, persistent Auto-Film DAG, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
         lifespan=lifespan,
     )
@@ -71,6 +71,9 @@ def create_app() -> FastAPI:
         assets_dir = static_path / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
+        media_dir = static_path / "media"
+        if media_dir.is_dir():
+            app.mount("/media", StaticFiles(directory=str(media_dir)), name="web-media")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def serve_spa(full_path: str):

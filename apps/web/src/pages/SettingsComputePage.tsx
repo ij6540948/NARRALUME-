@@ -53,9 +53,24 @@ export const SettingsComputePage: React.FC = () => {
     JSON.stringify(
       {
         script_id: 'scr-ep01',
-        title: '海岸尽头的光 · 第一集',
-        logline: '一位女孩在海岸寻找失落的灯塔',
-        scenes: [{ scene_id: 'scene-01', heading: '外景·海岸礁石·暮色', summary: '女孩望向远方微光灯塔' }],
+        revision: 1,
+        brief_id: 'brief-ep01',
+        logline: '雨夜悬疑短剧第一集：主角发现异常线索并在三秒内触发核心反转。',
+        scenes: [
+          {
+            scene_id: 'scene-01',
+            purpose: '3秒建立强悬念视觉钩子并抛出核心冲突',
+            characters: ['主角'],
+            dialogue: ['时间停在了昨晚十一点五十九分。'],
+            narration: null,
+            causal_link: '触发主角追查真相的直接动机',
+            language: 'zh-CN',
+            estimated_seconds: 15,
+          },
+        ],
+        source_evidence_ids: [],
+        inferred_claims: [],
+        cta: '下集揭晓怀表背后的秘密',
       },
       null,
       2,
@@ -298,8 +313,8 @@ export const SettingsComputePage: React.FC = () => {
             </div>
             <div className="text-[12px] text-[var(--muted)]">
               算力机接入指令：
-              <code className="ml-1.5 rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[var(--text)]">
-                NarralumeWorker.exe --controller-url http://&lt;主控IP&gt;:8000 --pairing-code {pairingCode}
+              <code className="ml-1.5 break-all rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[var(--text)]">
+                NarralumeWorker.exe --controller-url http://&lt;主控IP&gt;:{typeof window !== 'undefined' && window.location.port ? window.location.port : '8000'} --pairing-code {pairingCode}
               </code>
             </div>
             {pairingResult && (

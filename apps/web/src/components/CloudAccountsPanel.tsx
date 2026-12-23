@@ -517,7 +517,7 @@ export const CloudAccountsPanel: React.FC = () => {
                 <span>复制接入命令</span>
               </button>
             </div>
-            <pre className="overflow-x-auto rounded bg-[var(--bg)] p-2 text-[11px] text-[var(--muted)]">
+            <pre className="whitespace-pre-wrap break-all rounded bg-[var(--bg)] p-2 text-[11px] text-[var(--muted)]">
               {String(gpuBundle.colab_attach_cell || '')}
             </pre>
             <div className="text-[11.5px] text-[var(--muted)]">{String(gpuBundle.tunnel_hint || '')}</div>

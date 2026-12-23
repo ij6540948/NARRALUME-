@@ -82,7 +82,7 @@ class NarralumeWorkerAgent:
             f"{self.controller_url}/api/v1/workers/register",
             json={
                 "worker_id": self.worker_id,
-                "version": "2.0.1",
+                "version": "2.0.2",
                 "capability_manifest": {
                     "pool": self.hardware["pool"],
                     "allow_tasks": self.hardware["allow_tasks"],
@@ -193,7 +193,7 @@ class NarralumeWorkerAgent:
     def poll_once(self, client: httpx.Client) -> dict[str, Any] | None:
         client.post(
             f"{self.controller_url}/api/v1/workers/{self.worker_id}/heartbeat",
-            json={"version": "2.0.1", "metrics": {"ram_free_bytes": self.hardware["ram_free_bytes"]}, "available_models": []},
+            json={"version": "2.0.2", "metrics": {"ram_free_bytes": self.hardware["ram_free_bytes"]}, "available_models": []},
         )
         r = client.post(f"{self.controller_url}/api/v1/workers/{self.worker_id}/lease", json={})
         if r.status_code != 200 or r.json() is None:

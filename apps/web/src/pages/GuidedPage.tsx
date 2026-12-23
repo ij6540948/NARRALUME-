@@ -51,8 +51,9 @@ const DraggableShotCard: React.FC<{
   editing: boolean;
   onToggleEdit: () => void;
   onUpdate: (patch: Partial<ShotItem>) => void;
+  onOptimizePrompt?: () => void;
   onDropReorder: (fromId: string, toId: string) => void;
-}> = ({ shot, index, editing, onToggleEdit, onUpdate, onDropReorder }) => {
+}> = ({ shot, index, editing, onToggleEdit, onUpdate, onOptimizePrompt, onDropReorder }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [over, setOver] = useState(false);
 
@@ -120,7 +121,19 @@ const DraggableShotCard: React.FC<{
             onChange={(e) => onUpdate({ prompt: e.target.value })}
             className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--muted)]"
           />
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-2">
+            {onOptimizePrompt ? (
+              <button
+                type="button"
+                onClick={onOptimizePrompt}
+                className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>AI 优化提示词</span>
+              </button>
+            ) : (
+              <span />
+            )}
             <button
               type="button"
               onClick={onToggleEdit}
@@ -285,7 +298,8 @@ export const GuidedPage: React.FC = () => {
 
   if (!project) return null;
 
-  const step = project.guided_step || 3;
+  const step = project.guided_step || 1;
+  const isCoastProject = project.id === 'coast-light' || project.title.includes('海岸');
   const aspect = String(project.settings.aspect || '16:9');
   const durationSec = String(project.settings.duration_seconds || 60);
 
@@ -597,11 +611,14 @@ export const GuidedPage: React.FC = () => {
             </div>
             <aside className="surface-card space-y-4 p-5">
               <div className="text-[15px] font-semibold text-[var(--text)]">故事圣经与跨集连续性</div>
-              <img src="/media/coast-lighthouse.jpg" alt="视觉氛围" className="aspect-[16/9] w-full rounded-xl object-cover" />
+              <MediaPreview src={project.cover_url || '/media/coast-lighthouse.jpg'} alt="视觉氛围" className="aspect-[16/9] w-full rounded-xl object-cover" />
               <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
                 <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
                 <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect}</div>
-                <div><strong className="text-[var(--text)]">角色锁：</strong>主角 · 锈棕连帽大衣</div>
+                <div>
+                  <strong className="text-[var(--text)]">角色锁：</strong>
+                  {isCoastProject ? '主角 · 锈棕连帽大衣' : '已启用跨集角色外观与服装一致性锁定'}
+                </div>
               </div>
               <p className="text-[12px] leading-relaxed text-[var(--muted)]">
                 确定创意后，叙光将全程保留角色服装、光影与美术基调，平滑过渡至剧本、分镜与多轨成片。
@@ -759,6 +776,20 @@ export const GuidedPage: React.FC = () => {
                   editing={editingShotId === shot.id}
                   onToggleEdit={() => setEditingShotId(editingShotId === shot.id ? null : shot.id)}
                   onUpdate={(patch) => updateShot(project.id, shot.id, patch)}
+                  onOptimizePrompt={async () => {
+                    if (!backendOnline) {
+                      updateShot(project.id, shot.id, { prompt: `${shot.prompt}（35mm 电影镜头，层次光影与细节特写）` });
+                      setToast('已优化镜头提示词');
+                      return;
+                    }
+                    try {
+                      const opt = await narralumeApi.aiOptimizePrompt(project.id, shot.prompt, shot.id);
+                      await updateShot(project.id, shot.id, { prompt: opt.optimized_prompt });
+                      setToast(`AI 导演已优化第 ${idx + 1} 镜画面描述`);
+                    } catch (err) {
+                      setToast(`提示词优化提示：${String(err)}`);
+                    }
+                  }}
                   onDropReorder={handleDropReorder}
                 />
               ))}
@@ -851,7 +882,7 @@ export const GuidedPage: React.FC = () => {
                       <span className="truncate font-semibold text-[var(--text)]">
                         {idx + 1}. {shot.title}
                       </span>
-                      <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
                         {shot.locked ? '已锁定受保护' : shot.status === 'waiting_device' ? '等待算力机上线' : '待生成'}
                       </span>
                     </div>
