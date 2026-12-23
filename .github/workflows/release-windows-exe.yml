@@ -15,8 +15,30 @@ permissions:
   contents: write
 
 jobs:
+  flows-ui:
+    name: 工作流的中文界面（n8n 官方源码原样构建，只换文字）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/cache@v4
+        id: made
+        with:
+          path: flows-ui
+          key: flows-ui-${{ hashFiles('locks/flows-ui.json', 'scripts/build_flows_ui.sh') }}
+      - if: steps.made.outputs.cache-hit != 'true'
+        run: bash scripts/build_flows_ui.sh "$PWD/flows-ui"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flows-ui
+          path: flows-ui
+          retention-days: 3
+
   build-windows-installers:
     name: Build Narralume Controller & Worker One-Click .exe (Windows Cloud)
+    needs: flows-ui
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
@@ -104,6 +126,25 @@ jobs:
           Set-Content "$try/v001.svrun" '<?svml using="@hypit/markup/run@1"?><svrun version="1"><author source="./v001.svml"/><target output="final.video"/></svrun>'
           node node_modules/@hypit/hypit/bin/hypit.mjs check "$try/v001.svrun" --project $try
           if ($LASTEXITCODE -ne 0) { throw "批量变体引擎查不了稿子" }
+
+      - name: 取回工作流的中文界面
+        uses: actions/download-artifact@v4
+        with:
+          name: flows-ui
+          path: runtime/flows-ui
+
+      - name: 装好工作流（n8n 原版 + 中文界面），打成一个包
+        shell: pwsh
+        working-directory: apps/flows
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE/runtime/node/node-v24.22.1-win-x64;$env:PATH"
+          npm ci --no-audit --no-fund --loglevel=error
+          if ($LASTEXITCODE -ne 0) { throw "工作流依赖安装失败" }
+          Remove-Item node_modules/n8n-editor-ui/dist -Recurse -Force
+          Copy-Item ../../runtime/flows-ui node_modules/n8n-editor-ui/dist -Recurse
+          New-Item -ItemType Directory -Force ../../runtime/flows | Out-Null
+          & ../../runtime/sevenzip/7zr.exe a -mx=5 -bd ../../runtime/flows/flows.7z node_modules "-xr!*.map" "-xr!*.d.ts" "-xr!*.d.cts" "-xr!*.d.mts"
+          if ($LASTEXITCODE -ne 0) { throw "工作流打包失败" }
 
       - name: Bundle Controller with PyInstaller (--onedir)
         shell: pwsh

@@ -13,6 +13,14 @@ if (asked.includes('按上面 Hypit 的官方写法')) {
   const dir = new URL('../../fixtures/hypit/', import.meta.url);
   say({ files: readdirSync(dir).map((name) => ({ name, body: readFileSync(new URL(name, dir), 'utf-8') })) });
 }
+if (asked.includes('你按 n8n 的导出格式写出整个流程')) {
+  const step = (name, type, typeVersion, x, parameters) => ({ id: name, name, type, typeVersion, position: [x, 300], parameters });
+  const to = (node) => ({ main: [[{ node, type: 'main', index: 0 }]] });
+  const nodes = [step('每周一早上', 'n8n-nodes-base.scheduleTrigger', 1.2, 0, { rule: { interval: [{ field: 'weeks', triggerAtDay: [1], triggerAtHour: 8 }] } }), step('做成片', 'CUSTOM.narralume', 1, 240, { does: 'film', label: '做成片', prompt: '一条咖啡小知识', ratio: '9:16', seconds: 30, wait: true })];
+  // 头一回故意写成绕圈停不下来的，平台要拦住并让它改
+  const connections = { 每周一早上: to('做成片'), ...(asked.includes('一直绕圈') ? {} : { 做成片: to('做成片') }) };
+  say({ say: '每周一早上八点做一条三十秒的竖屏短片。', flow: { name: '每周一条', nodes, connections } });
+}
 if (asked.includes('先吃透拆解里的结构和节奏')) {
   say({
     summary: '同一个咖啡师、同一句开场，换两种收尾。',

@@ -1,4 +1,4 @@
-import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -247,6 +247,11 @@ export const narralumeApi = {
   planVariants: (draft: string, options: { together?: boolean; handoff?: boolean; answer?: string } = {}) =>
     apiFetch<{ plan_id: string; cost_estimate: BatchCost; prompt?: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: draft, ...options }) }),
   startBatch: (planId: string) => apiFetch<{ run_id: string }>('/api/v3/production/runs', { method: 'POST', body: JSON.stringify({ plan_id: planId, approval_id: crypto.randomUUID() }) }),
+  listFlows: () => apiFetch<{ items: FlowCard[]; templates: Array<{ id: string; name: string; hint: string }> }>('/api/v1/flows'),
+  flowDoor: () => apiFetch<{ header: string; key: string }>('/api/v1/flows/door'),
+  openFlow: (flowId: string) => apiFetch<{ url: string }>('/api/v1/flows/open', { method: 'POST', body: JSON.stringify({ flow_id: flowId }) }),
+  writeFlow: (want: string, flowId = '') => apiFetch<FlowDraft>('/api/v1/flows', { method: 'POST', body: JSON.stringify({ want, flow_id: flowId }) }),
+  saveFlow: (body: { template?: string; flow?: FlowDraft['flow']; flow_id?: string }) => apiFetch<FlowCard>('/api/v1/flows', { method: 'POST', body: JSON.stringify(body) }),
   listBatches: () => apiFetch<{ items: Batch[] }>('/api/v3/production/runs'),
   batchCommand: (runId: string, command: 'pause' | 'resume' | 'cancel' | 'retry') =>
     apiFetch<Batch>(`/api/v3/production/runs/${runId}/commands`, { method: 'POST', body: JSON.stringify({ command }) }),

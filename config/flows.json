@@ -1,0 +1,911 @@
+{
+  "说明": "工作流编排（n8n 原版）的对接。templates 是一键就能用的流程，写法就是 n8n 自己的导出格式，{inbox} 换成这台电脑的收件文件夹；nodes 是让 AI 写流程时能用的步骤；models 是画布里没有、流程里也能用的。",
+  "models": [
+    {
+      "id": "audio.sfx/default",
+      "label": "MMAudio 音效"
+    }
+  ],
+  "nodes": [
+    "CUSTOM.narralume",
+    "n8n-nodes-base.manualTrigger",
+    "n8n-nodes-base.scheduleTrigger",
+    "n8n-nodes-base.localFileTrigger",
+    "n8n-nodes-base.webhook",
+    "n8n-nodes-base.respondToWebhook",
+    "n8n-nodes-base.if",
+    "n8n-nodes-base.switch",
+    "n8n-nodes-base.filter",
+    "n8n-nodes-base.merge",
+    "n8n-nodes-base.splitInBatches",
+    "n8n-nodes-base.splitOut",
+    "n8n-nodes-base.aggregate",
+    "n8n-nodes-base.limit",
+    "n8n-nodes-base.removeDuplicates",
+    "n8n-nodes-base.set",
+    "n8n-nodes-base.code",
+    "n8n-nodes-base.wait",
+    "n8n-nodes-base.stopAndError",
+    "n8n-nodes-base.readWriteFile",
+    "n8n-nodes-base.extractFromFile",
+    "n8n-nodes-base.convertToFile",
+    "n8n-nodes-base.httpRequest",
+    "n8n-nodes-base.rssFeedRead",
+    "n8n-nodes-base.executeWorkflow",
+    "n8n-nodes-base.executeWorkflowTrigger",
+    "n8n-nodes-base.errorTrigger",
+    "n8n-nodes-base.noOp",
+    "n8n-nodes-base.stickyNote"
+  ],
+  "templates": [
+    {
+      "id": "ad",
+      "name": "做一条广告",
+      "hint": "填好产品、卖点和给谁看，从脚本一直做到成片",
+      "flow": {
+        "name": "做一条广告",
+        "nodes": [
+          {
+            "id": "开始",
+            "name": "开始",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {}
+          },
+          {
+            "id": "填这几样",
+            "name": "填这几样",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "assignments": {
+                "assignments": [
+                  {
+                    "id": "0",
+                    "name": "产品",
+                    "value": "手冲咖啡壶",
+                    "type": "string"
+                  },
+                  {
+                    "id": "1",
+                    "name": "卖点",
+                    "value": "三分钟出一壶，水温自己稳住",
+                    "type": "string"
+                  },
+                  {
+                    "id": "2",
+                    "name": "给谁看",
+                    "value": "早上赶时间的上班族",
+                    "type": "string"
+                  }
+                ]
+              },
+              "options": {}
+            }
+          },
+          {
+            "id": "做成片",
+            "name": "做成片",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              480,
+              300
+            ],
+            "parameters": {
+              "does": "film",
+              "label": "做成片",
+              "title": "={{ $json['产品'] }}",
+              "prompt": "=给{{ $json['产品'] }}做一条广告短片，给{{ $json['给谁看'] }}看。最要紧的卖点：{{ $json['卖点'] }}。开头三秒抓住人，中间把卖点演出来，结尾让人想买。",
+              "ratio": "9:16",
+              "seconds": 30,
+              "wait": true
+            }
+          }
+        ],
+        "connections": {
+          "开始": {
+            "main": [
+              [
+                {
+                  "node": "填这几样",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "填这几样": {
+            "main": [
+              [
+                {
+                  "node": "做成片",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "drama",
+      "name": "做一集短剧",
+      "hint": "填好剧名、人物和这一集发生什么，做成一集竖屏短剧",
+      "flow": {
+        "name": "做一集短剧",
+        "nodes": [
+          {
+            "id": "开始",
+            "name": "开始",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {}
+          },
+          {
+            "id": "填这几样",
+            "name": "填这几样",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "assignments": {
+                "assignments": [
+                  {
+                    "id": "0",
+                    "name": "剧名",
+                    "value": "渡口",
+                    "type": "string"
+                  },
+                  {
+                    "id": "1",
+                    "name": "人物",
+                    "value": "摆渡人老周，回乡的女孩小满",
+                    "type": "string"
+                  },
+                  {
+                    "id": "2",
+                    "name": "这一集",
+                    "value": "小满赶末班船，发现船上坐着失踪多年的父亲",
+                    "type": "string"
+                  }
+                ]
+              },
+              "options": {}
+            }
+          },
+          {
+            "id": "做成片",
+            "name": "做成片",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              480,
+              300
+            ],
+            "parameters": {
+              "does": "film",
+              "label": "做成片",
+              "title": "={{ $json['剧名'] }}",
+              "prompt": "=竖屏短剧《{{ $json['剧名'] }}》的一集。人物：{{ $json['人物'] }}。这一集：{{ $json['这一集'] }}。要有对白，前几秒就起冲突，结尾留一个悬念。",
+              "ratio": "9:16",
+              "seconds": 90,
+              "wait": true
+            }
+          }
+        ],
+        "connections": {
+          "开始": {
+            "main": [
+              [
+                {
+                  "node": "填这几样",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "填这几样": {
+            "main": [
+              [
+                {
+                  "node": "做成片",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "mv",
+      "name": "做一支音乐片",
+      "hint": "填好歌的情绪、画面和歌词，画面跟着音乐走",
+      "flow": {
+        "name": "做一支音乐片",
+        "nodes": [
+          {
+            "id": "开始",
+            "name": "开始",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {}
+          },
+          {
+            "id": "填这几样",
+            "name": "填这几样",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "assignments": {
+                "assignments": [
+                  {
+                    "id": "0",
+                    "name": "歌名",
+                    "value": "晚风",
+                    "type": "string"
+                  },
+                  {
+                    "id": "1",
+                    "name": "情绪",
+                    "value": "安静，慢慢变得明亮",
+                    "type": "string"
+                  },
+                  {
+                    "id": "2",
+                    "name": "画面",
+                    "value": "海边小城，一个人骑车穿过傍晚",
+                    "type": "string"
+                  },
+                  {
+                    "id": "3",
+                    "name": "歌词",
+                    "value": "没有歌词，纯音乐",
+                    "type": "string"
+                  }
+                ]
+              },
+              "options": {}
+            }
+          },
+          {
+            "id": "做成片",
+            "name": "做成片",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              480,
+              300
+            ],
+            "parameters": {
+              "does": "film",
+              "label": "做成片",
+              "title": "={{ $json['歌名'] }}",
+              "prompt": "=音乐短片《{{ $json['歌名'] }}》。情绪：{{ $json['情绪'] }}。画面：{{ $json['画面'] }}。歌词：{{ $json['歌词'] }}。不要对白，镜头节奏跟着音乐走。",
+              "ratio": "16:9",
+              "seconds": 60,
+              "wait": true
+            }
+          }
+        ],
+        "connections": {
+          "开始": {
+            "main": [
+              [
+                {
+                  "node": "填这几样",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "填这几样": {
+            "main": [
+              [
+                {
+                  "node": "做成片",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "daily",
+      "name": "每天定时出一条",
+      "hint": "每天早上九点，按写好的题目自动做一条竖屏短片",
+      "flow": {
+        "name": "每天定时出一条",
+        "nodes": [
+          {
+            "id": "每天九点",
+            "name": "每天九点",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1.2,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {
+              "rule": {
+                "interval": [
+                  {
+                    "field": "days",
+                    "triggerAtHour": 9
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "今天的题目",
+            "name": "今天的题目",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "assignments": {
+                "assignments": [
+                  {
+                    "id": "1",
+                    "name": "idea",
+                    "value": "用三十秒讲一个咖啡小知识，开头先抛问题",
+                    "type": "string"
+                  }
+                ]
+              },
+              "options": {}
+            }
+          },
+          {
+            "id": "做成片",
+            "name": "做成片",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              480,
+              300
+            ],
+            "parameters": {
+              "does": "film",
+              "label": "做成片",
+              "prompt": "={{ $json.idea }}",
+              "ratio": "9:16",
+              "seconds": 30,
+              "wait": true
+            }
+          }
+        ],
+        "connections": {
+          "每天九点": {
+            "main": [
+              [
+                {
+                  "node": "今天的题目",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "今天的题目": {
+            "main": [
+              [
+                {
+                  "node": "做成片",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "batch",
+      "name": "一批点子，一张张出图",
+      "hint": "一次给好几句话，逐张出图，做完一张再做下一张，哪张失败看得见",
+      "flow": {
+        "name": "一批点子，一张张出图",
+        "nodes": [
+          {
+            "id": "开始",
+            "name": "开始",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {}
+          },
+          {
+            "id": "点子",
+            "name": "点子",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "jsCode": "return ['雨夜的老街，橘色路灯','清晨的渡口，薄雾','正午的麦田，一个稻草人'].map((want) => ({ json: { want } }));"
+            }
+          },
+          {
+            "id": "一个一个来",
+            "name": "一个一个来",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 3,
+            "position": [
+              480,
+              300
+            ],
+            "parameters": {
+              "options": {}
+            }
+          },
+          {
+            "id": "出图",
+            "name": "出图",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              720,
+              420
+            ],
+            "parameters": {
+              "does": "make",
+              "label": "出图",
+              "model": "image.generate/qwen-image-2.1",
+              "prompt": "={{ $json.want }}",
+              "ratio": "16:9",
+              "wait": true
+            },
+            "onError": "continueRegularOutput"
+          }
+        ],
+        "connections": {
+          "开始": {
+            "main": [
+              [
+                {
+                  "node": "点子",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "点子": {
+            "main": [
+              [
+                {
+                  "node": "一个一个来",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "一个一个来": {
+            "main": [
+              [],
+              [
+                {
+                  "node": "出图",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "出图": {
+            "main": [
+              [
+                {
+                  "node": "一个一个来",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "folder",
+      "name": "文件夹来了新照片，自动动起来",
+      "hint": "往收件文件夹里放一张照片，就自动存进素材库，再做成一段视频",
+      "flow": {
+        "name": "文件夹来了新照片，自动动起来",
+        "nodes": [
+          {
+            "id": "收件文件夹",
+            "name": "收件文件夹",
+            "type": "n8n-nodes-base.localFileTrigger",
+            "typeVersion": 1,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {
+              "triggerOn": "folder",
+              "path": "{inbox}",
+              "events": [
+                "add"
+              ],
+              "options": {
+                "awaitWriteFinish": true
+              }
+            }
+          },
+          {
+            "id": "读照片",
+            "name": "读照片",
+            "type": "n8n-nodes-base.readWriteFile",
+            "typeVersion": 1,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "fileSelector": "={{ $json.path }}",
+              "options": {}
+            }
+          },
+          {
+            "id": "存进素材库",
+            "name": "存进素材库",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              480,
+              300
+            ],
+            "parameters": {
+              "does": "keep",
+              "label": "存进素材库"
+            }
+          },
+          {
+            "id": "动起来",
+            "name": "动起来",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              720,
+              300
+            ],
+            "parameters": {
+              "does": "make",
+              "label": "动起来",
+              "model": "video.generate/minimax-h3",
+              "prompt": "画面里的东西自然地动起来，镜头慢慢推近",
+              "assets": "={{ $json.asset_id }}",
+              "ratio": "16:9",
+              "duration": 5,
+              "wait": true
+            }
+          }
+        ],
+        "connections": {
+          "收件文件夹": {
+            "main": [
+              [
+                {
+                  "node": "读照片",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "读照片": {
+            "main": [
+              [
+                {
+                  "node": "存进素材库",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "存进素材库": {
+            "main": [
+              [
+                {
+                  "node": "动起来",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "hook",
+      "name": "别的软件来叫，就开始做",
+      "hint": "给一个地址和口令，别的软件把题目发过来就开做，做完把成片编号回给它",
+      "flow": {
+        "name": "别的软件来叫，就开始做",
+        "nodes": [
+          {
+            "id": "等人来叫",
+            "name": "等人来叫",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {
+              "path": "make-film",
+              "httpMethod": "POST",
+              "responseMode": "responseNode",
+              "options": {}
+            },
+            "webhookId": "make-film"
+          },
+          {
+            "id": "题目写了没",
+            "name": "题目写了没",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "1",
+                    "leftValue": "={{ $json.body.prompt }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEmpty",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "options": {}
+            }
+          },
+          {
+            "id": "做成片",
+            "name": "做成片",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              480,
+              300
+            ],
+            "parameters": {
+              "does": "film",
+              "label": "做成片",
+              "prompt": "={{ $json.body.prompt }}",
+              "ratio": "9:16",
+              "seconds": 30,
+              "wait": true,
+              "once": "={{ $json.headers['idempotency-key'] || '' }}"
+            }
+          },
+          {
+            "id": "回结果",
+            "name": "回结果",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1.1,
+            "position": [
+              720,
+              300
+            ],
+            "parameters": {
+              "respondWith": "json",
+              "responseBody": "={{ { run_id: $json.run_id, project_id: $json.project_id, state: $json.state, asset_id: $json.asset_id } }}",
+              "options": {}
+            }
+          },
+          {
+            "id": "说明缺什么",
+            "name": "说明缺什么",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1.1,
+            "position": [
+              480,
+              480
+            ],
+            "parameters": {
+              "respondWith": "json",
+              "responseBody": "{\"error\":\"要带上 prompt，写想做什么片子\"}",
+              "options": {
+                "responseCode": 422
+              }
+            }
+          }
+        ],
+        "connections": {
+          "等人来叫": {
+            "main": [
+              [
+                {
+                  "node": "题目写了没",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "题目写了没": {
+            "main": [
+              [
+                {
+                  "node": "做成片",
+                  "type": "main",
+                  "index": 0
+                }
+              ],
+              [
+                {
+                  "node": "说明缺什么",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "做成片": {
+            "main": [
+              [
+                {
+                  "node": "回结果",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "redo",
+      "name": "没做成就再来，最多三次",
+      "hint": "出一个镜头，失败自动重来，三次还不行就停下留个说明",
+      "flow": {
+        "name": "没做成就再来，最多三次",
+        "nodes": [
+          {
+            "id": "开始",
+            "name": "开始",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+              0,
+              300
+            ],
+            "parameters": {}
+          },
+          {
+            "id": "出镜头",
+            "name": "出镜头",
+            "type": "CUSTOM.narralume",
+            "typeVersion": 1,
+            "position": [
+              240,
+              300
+            ],
+            "parameters": {
+              "does": "make",
+              "label": "出镜头",
+              "model": "video.generate/minimax-h3",
+              "prompt": "女孩抱着皮箱在雾里跑，镜头从背后跟着",
+              "ratio": "16:9",
+              "duration": 5,
+              "wait": true
+            },
+            "retryOnFail": true,
+            "maxTries": 3,
+            "waitBetweenTries": 5000,
+            "onError": "continueErrorOutput"
+          },
+          {
+            "id": "留个说明",
+            "name": "留个说明",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [
+              480,
+              440
+            ],
+            "parameters": {
+              "assignments": {
+                "assignments": [
+                  {
+                    "id": "1",
+                    "name": "note",
+                    "value": "三次都没做成，去任务里看原因",
+                    "type": "string"
+                  }
+                ]
+              },
+              "options": {}
+            }
+          }
+        ],
+        "connections": {
+          "开始": {
+            "main": [
+              [
+                {
+                  "node": "出镜头",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          },
+          "出镜头": {
+            "main": [
+              [],
+              [
+                {
+                  "node": "留个说明",
+                  "type": "main",
+                  "index": 0
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

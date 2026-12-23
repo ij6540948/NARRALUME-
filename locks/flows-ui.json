@@ -1,0 +1,7 @@
+{
+  "说明": "工作流编辑器的中文界面：用 n8n 官方源码原样构建，只把界面文字换成中文，缺的词保留英文",
+  "n8n": "n8n@2.50.19",
+  "n8n_commit": "e83910353dc32fa92683872500b58d2954384d11",
+  "words": "funcodingdev/n8n-i18n-chinese",
+  "words_commit": "6e3be9a85a156a1bffe57ccb1a12f0e402d420af"
+}

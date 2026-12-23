@@ -1,0 +1,264 @@
+"""工作流编排：编辑、分支、循环、定时、文件和接口触发全是 n8n 自己的，这里只管打开它、送模板和 AI 写的流程进去、给它的“叙光”节点供数。"""
+from __future__ import annotations
+
+import asyncio
+import graphlib
+import json
+import secrets
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import httpx
+import jsonschema
+import keyring
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, select
+from sqlalchemy.orm import Session
+
+from adapters.ai_director import DirectorError
+
+from .. import activity, production
+from .. import db as dbm
+from ..config import settings
+from ..db import get_db
+from ..helpers import check_idempotency, load_config, save_idempotency
+from ..models import ProjectModel, ShotModel, WorkflowRunModel
+from ..worker_auth import local_only
+from .canvas import _models
+
+router = APIRouter(prefix="/api/v1/flows", tags=["flows"], dependencies=[Depends(local_only)])  # n8n 和界面都在这台电脑上
+OWNER = "studio@narralume.local"
+PLACE = "narralume flows"
+DOOR = "叙光 外部调用口令"
+DOOR_HEADER = "X-Narralume-Key"
+_pass: dict[str, str] = {}
+
+
+@contextmanager
+def _n8n() -> Iterator[httpx.Client]:
+    """登录 n8n。它的账号只在这台电脑上用，第一次打开时自动建好，口令放进 Windows 凭据库。"""
+    with httpx.Client(base_url=settings.flows_url, timeout=30, trust_env=False, cookies=_pass) as client:
+        try:
+            fresh = not client.get("/rest/login").is_success  # 上次的登录还有效就接着用：它限制登录次数，不能每次都重来
+            if fresh and client.get("/rest/settings").raise_for_status().json()["data"]["userManagement"]["showSetupOnFirstLoad"]:
+                keyring.set_password(PLACE, OWNER, f"Nl1{secrets.token_urlsafe(24)}")
+                client.post("/rest/owner/setup", json={"email": OWNER, "firstName": "叙光", "lastName": "工作室", "password": keyring.get_password(PLACE, OWNER)}).raise_for_status()
+            if fresh:
+                client.post("/rest/login", json={"emailOrLdapLoginId": OWNER, "password": keyring.get_password(PLACE, OWNER)}).raise_for_status()
+                _pass["n8n-auth"] = client.cookies["n8n-auth"]
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            raise HTTPException(status_code=503, detail={"code": "flows_offline", "message": "工作流服务还没有启动，稍等片刻再打开"}) from exc
+        yield client
+
+
+def _data(answer: httpx.Response) -> Any:
+    if answer.is_error:
+        raise HTTPException(status_code=422, detail={"code": "flow_refused", "message": f"这个流程存不进去：{answer.text[:400]}"})
+    return answer.json()["data"]
+
+
+def _card(flow: dict[str, Any]) -> dict[str, Any]:
+    return {"id": flow["id"], "name": flow["name"], "on": bool(flow.get("activeVersionId") or flow.get("active")), "updated_at": flow["updatedAt"]}
+
+
+@router.get("")
+def list_flows():
+    templates = [{"id": t["id"], "name": t["name"], "hint": t["hint"]} for t in _templates()]
+    with _n8n() as client:
+        flows = _data(client.get("/rest/workflows"))
+    return {"items": [_card(f) for f in flows if not f.get("isArchived")], "templates": templates}
+
+
+class FlowOpenReq(BaseModel):
+    flow_id: str = ""
+
+
+@router.post("/open")
+def open_flow(req: FlowOpenReq, response: Response):
+    """打开编辑器，不用再登录一次。"""
+    with _n8n():
+        response.set_cookie("n8n-auth", _pass["n8n-auth"], httponly=True, samesite="lax", max_age=7 * 86400)
+    return {"url": f"{settings.flows_url}/workflow/{req.flow_id or 'new'}"}
+
+
+def _templates() -> list[dict[str, Any]]:
+    """自带的模板。收件文件夹在数据目录里，n8n 也只准读这一个文件夹。"""
+    inbox = settings.resolved_data_dir() / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    cfg = load_config("flows.json")["templates"]
+    return json.loads(json.dumps(cfg, ensure_ascii=False).replace("{inbox}", inbox.as_posix()))
+
+
+def _check(flow: dict[str, Any], known: set[str]) -> None:
+    """n8n 收下也跑不起来的，先拦住：节点要装着、连线两头都要在、绕圈的地方要有出口。"""
+    names = {n["name"] for n in flow["nodes"]}
+    missing = sorted({n["type"] for n in flow["nodes"]} - known)
+    loose = sorted({x for a, outs in flow["connections"].items() for ways in outs.values() for way in ways for x in (a, *(c["node"] for c in way or [])) if x not in names})
+    if missing or loose:
+        raise ValueError("；".join([*(["没有装这些节点：" + "、".join(missing)] if missing else []), *(["连到了不存在的步骤：" + "、".join(loose)] if loose else [])]))
+    exits = {n["name"] for n in flow["nodes"] if n["type"].rsplit(".", 1)[-1] in {"splitInBatches", "if", "switch"}}
+    graph = {a: {c["node"] for ways in outs.values() for way in ways for c in way or []} - exits for a, outs in flow["connections"].items() if a not in exits}
+    try:
+        graphlib.TopologicalSorter(graph).prepare()
+    except graphlib.CycleError as exc:
+        raise ValueError("这几步会一直绕圈停不下来：" + "、".join(exc.args[1])) from exc
+
+
+def _door(client: httpx.Client) -> dict[str, str]:
+    """别的软件来叫时要带的口令，用 n8n 自带的请求头验证。"""
+    found = next((c for c in _data(client.get("/rest/credentials")) if c["name"] == DOOR), None)
+    if found is None or not keyring.get_password(PLACE, DOOR):
+        keyring.set_password(PLACE, DOOR, secrets.token_urlsafe(24))
+        body = {"name": DOOR, "type": "httpHeaderAuth", "data": {"name": DOOR_HEADER, "value": keyring.get_password(PLACE, DOOR)}}
+        found = _data(client.patch(f"/rest/credentials/{found['id']}", json=body) if found else client.post("/rest/credentials", json=body))
+    return {"id": found["id"], "name": DOOR}
+
+
+def _guard(client: httpx.Client, nodes: list[dict[str, Any]], fresh: bool) -> list[dict[str, Any]]:
+    """外部触发一律要口令；从模板新建的各用各的地址。"""
+    out = []
+    for n in nodes:
+        if n["type"] == "n8n-nodes-base.webhook":
+            path = f"{n['parameters'].get('path') or 'call'}-{secrets.token_hex(3)}" if fresh else n["parameters"].get("path")
+            n = {**n, "webhookId": path, "parameters": {**n["parameters"], "path": path, "authentication": "headerAuth"}, "credentials": {"httpHeaderAuth": _door(client)}}
+        out.append(n)
+    return out
+
+
+def _known(client: httpx.Client) -> set[str]:
+    return {n["name"] for n in client.get("/types/nodes.json", timeout=90).raise_for_status().json()}
+
+
+@router.get("/door")
+def flow_door():
+    with _n8n() as client:
+        _door(client)
+    return {"header": DOOR_HEADER, "key": keyring.get_password(PLACE, DOOR)}
+
+
+class FlowMakeReq(BaseModel):
+    template: str = ""
+    want: str = Field(default="", max_length=4000)
+    flow_id: str = ""  # 写了就是改这一个
+    flow: dict[str, Any] | None = None  # 看过改动、点了确定，或者从文件导入
+
+
+def _write(want: str, old: dict[str, Any] | None, known: set[str]) -> dict[str, Any]:
+    d = production.director("flows")
+    cfg = load_config("flows.json")
+    prompt = d.question("flow_write", {"now": old, "examples": [t["flow"] for t in _templates()]}, want, nodes="、".join(n for n in cfg["nodes"] if n in known))
+    cwd = settings.resolved_data_dir() / "director" / "flows"
+    cwd.mkdir(parents=True, exist_ok=True)
+    answer = d.consult("flow_write", prompt, cwd)
+    for _ in range(d.cfg["repair_rounds"]):
+        try:
+            _check(answer["flow"], known)
+            return answer
+        except ValueError as exc:
+            answer = d.consult("flow_write", f"{prompt}\n\n你上一次写的：\n{json.dumps(answer, ensure_ascii=False)}\n\n问题：{exc}。改好后整份交回。", cwd)
+    _check(answer["flow"], known)
+    return answer
+
+
+def _changes(old: dict[str, Any] | None, new: dict[str, Any]) -> list[dict[str, str]]:
+    was, now = ({n["name"]: n for n in f["nodes"]} if f else {} for f in (old, new))
+    differs = lambda n: any(was[n].get(k) != now[n].get(k) for k in ("type", "parameters")) or (old or {})["connections"].get(n) != new["connections"].get(n)  # noqa: E731
+    return [*({"do": "加上", "step": n} for n in now if n not in was), *({"do": "去掉", "step": n} for n in was if n not in now), *({"do": "改动", "step": n} for n in now if n in was and differs(n))]
+
+
+@router.post("")
+def make_flow(req: FlowMakeReq):
+    """用模板建、说一句话让 AI 写或改、从文件导入。AI 写的先给用户看改了什么，点了确定才存。"""
+    with _n8n() as client:
+        old = _data(client.get(f"/rest/workflows/{req.flow_id}")) if req.flow_id else None
+        if req.want:
+            try:
+                answer = _write(req.want, old and {k: old[k] for k in ("name", "nodes", "connections")}, _known(client))
+            except (jsonschema.ValidationError, DirectorError, ValueError) as exc:
+                raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": f"流程没写成：{getattr(exc, 'message', exc)}"[:500]}) from exc
+            return {"say": answer["say"], "flow": answer["flow"], "changes": _changes(old, answer["flow"])}
+        flow = req.flow or next((t["flow"] for t in _templates() if t["id"] == req.template), None)
+        if flow is None:
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个模板"})
+        try:
+            _check(flow, _known(client))
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(status_code=422, detail={"code": "flow_invalid", "message": f"这个流程用不了：{exc}"}) from exc
+        body = {"name": flow.get("name") or "新流程", "nodes": _guard(client, flow["nodes"], bool(req.template)), "connections": flow["connections"], "settings": flow.get("settings") or {"executionOrder": "v1"}}
+        saved = _data(client.patch(f"/rest/workflows/{req.flow_id}", json={**body, "versionId": old["versionId"]}) if old else client.post("/rest/workflows", json=body))
+    return _card(saved)
+
+
+# —— 供 n8n 里的“叙光”节点用 ——
+@router.get("/projects")
+def flow_projects(db: Session = Depends(get_db)):
+    return {"items": [{"name": "只放进素材库", "value": "library"}, *({"name": p.title, "value": p.id} for p in db.scalars(select(ProjectModel).order_by(desc(ProjectModel.updated_at)).limit(200)) if "trashed_at" not in (p.settings or {}))]}
+
+
+@router.get("/projects/{project_id}")
+def flow_project(project_id: str, db: Session = Depends(get_db)):
+    project = db.get(ProjectModel, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    shots = select(func.count()).select_from(ShotModel).where(ShotModel.project_id == project_id)
+    run = db.scalar(select(WorkflowRunModel).where(WorkflowRunModel.project_id == project_id).order_by(desc(WorkflowRunModel.created_at)).limit(1))
+    return {"project_id": project.id, "title": project.title, "shots": db.scalar(shots), "shots_ready": db.scalar(shots.where(ShotModel.status == "generated")), "state": run.state if run else None, "asset_id": (run.outputs or [None])[0] if run else None}
+
+
+@router.get("/models")
+def flow_models():
+    extra = load_config("flows.json")["models"]
+    return {"items": [{"name": m["label"], "value": m["id"]} for m in [*_models(load_config("canvas.json")), *extra]]}
+
+
+class FilmReq(BaseModel):
+    project_id: str = ""
+    title: str = ""
+    prompt: str = ""
+    aspect: str = "16:9"
+    seconds: float = Field(default=60, gt=0)
+    key: str = ""
+
+
+def _film(db: Session, run: WorkflowRunModel) -> dict[str, Any]:
+    glance = activity.glance(db, run)
+    return {"run_id": run.id, "project_id": run.project_id, "state": run.state, "percent": glance["percent"], "saying": glance.get("saying"), "asset_id": (run.outputs or [None])[0]}
+
+
+@router.post("/films")
+async def flow_film(req: FilmReq, db: Session = Depends(get_db)):
+    """无人值守地做一部：分镜不停下来等人确认。"""
+    done = check_idempotency(db, "flow_film", req.key or None, req.model_dump())
+    last = db.get(WorkflowRunModel, done["run_id"]) if done else None
+    if last and last.state not in {"FAILED", "CANCELED"}:
+        return _film(db, last)
+    # 上一次没做成又来叫：接着那部片子做，不另开一部
+    project = db.get(ProjectModel, last.project_id if last else req.project_id) if last or req.project_id else None
+    if project is None:
+        if not req.prompt.strip():
+            raise HTTPException(status_code=422, detail={"code": "empty", "message": "先写清楚想做什么片子"})
+        project = production.create_project(db, req.title or req.prompt[:20], req.prompt, settings={"aspect": req.aspect, "duration_seconds": req.seconds, "confirm_storyboard_before_generate": False})
+        db.commit()
+    run = await production.start_run(db, project, {"mode": "auto"})
+    out = _film(db, run)
+    if last is None:
+        save_idempotency(db, "flow_film", req.key or None, req.model_dump(), out)
+    db.commit()
+    return out
+
+
+@router.get("/films/{run_id}/wait")
+async def wait_film(run_id: str):
+    """做完马上回；没做完最多等一阵回一次现状，流程会接着等。"""
+    until = time.monotonic() + 50
+    while True:
+        with dbm.SessionLocal() as db:
+            run = db.get(WorkflowRunModel, run_id)
+            if run is None:
+                raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这次制作"})
+            if run.state in {"SUCCEEDED", "FAILED", "CANCELED"} or time.monotonic() > until:
+                return _film(db, run)
+        await asyncio.sleep(1)

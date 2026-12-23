@@ -541,3 +541,12 @@ test('爆款变体：写好几个版本，开做前先告诉要做多少、哪�
   await expect(page.getByTestId('film').filter({ hasText: '八千公里' }).first()).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS_DIR, '28-变体在做.png') });
 });
+
+test('自动工作流：工作台能进，工作流服务没开时说清楚，能再试', async ({ page }) => {
+  await page.goto('/studio');
+  await page.getByTestId('tool-自动工作流').click();
+  await expect(page.getByRole('heading', { name: '自动工作流' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('工作流服务还没有启动', { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: '再试一次' })).toBeVisible();
+  await expect(page.getByTestId('flow-write')).toBeDisabled();
+});

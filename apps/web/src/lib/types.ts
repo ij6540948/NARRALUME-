@@ -310,6 +310,20 @@ export interface Variant {
   idea: string;
 }
 
+export interface FlowCard {
+  id: string;
+  name: string;
+  on: boolean;
+  updated_at: string;
+}
+
+/** AI 写好、还没存的流程，和它相对原来改了什么。 */
+export interface FlowDraft {
+  say: string;
+  flow: { name: string; nodes: unknown[]; connections: Record<string, unknown> };
+  changes: Array<{ do: string; step: string }>;
+}
+
 /** 一批版本开工前算出来的活。 */
 export interface BatchCost {
   variant_count: number;

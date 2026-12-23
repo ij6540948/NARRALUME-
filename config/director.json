@@ -1428,5 +1428,53 @@
         }
       }
     }
+  },
+  "flow_write": {
+    "title": "工作流",
+    "methods": [],
+    "prompt": "用户想要一个能自动跑的工作流。你按 n8n 的导出格式写出整个流程，平台检查后先给用户看，用户点了确定才存。\n\n只能用这些步骤：{nodes}。\n\nCUSTOM.narralume 是平台自己的步骤，参数 does 有五种：make 做一件素材（model、prompt、control、assets、ratio、duration、wait），keep 把上一步的文件存进素材库（project），film 一句话做成片（title、prompt、ratio、seconds、wait），run 接着做一部片子（project、wait），look 查一部片子（project）。做完会带出 asset_id 给下一步用。写法照 examples 里的来。\n\n每一步的 name 用中文，说清楚这一步干什么。循环必须有退出的出口。now 有内容就是在改它，没提到的地方一个字都不要动。say 用一两句平常话说这个流程怎么跑、改了什么。\n\n现在的流程和参考写法：\n{context}\n\n用户说：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "say",
+        "flow"
+      ],
+      "properties": {
+        "say": {
+          "type": "string"
+        },
+        "flow": {
+          "type": "object",
+          "required": [
+            "name",
+            "nodes",
+            "connections"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "nodes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "type",
+                  "typeVersion",
+                  "position",
+                  "parameters"
+                ]
+              }
+            },
+            "connections": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
   }
 }

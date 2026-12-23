@@ -1,0 +1,6 @@
+{
+  "name": "@narralume/flows",
+  "private": true,
+  "description": "锁定的 n8n 原版和叙光节点；安装包里就是这个文件夹",
+  "dependencies": { "n8n": "2.50.19" }
+}

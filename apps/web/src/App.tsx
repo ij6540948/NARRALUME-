@@ -8,6 +8,7 @@ import { Notice, ProjectRoute } from './components/ProjectRoute';
 import { AssistedPage } from './pages/AssistedPage';
 import { AutoProducePage } from './pages/AutoProducePage';
 import { BoardPage } from './pages/BoardPage';
+import { FlowsPage } from './pages/FlowsPage';
 import { GuidedPage } from './pages/GuidedPage';
 import { HomePage } from './pages/HomePage';
 import { ManualEditorPage } from './pages/ManualEditorPage';
@@ -80,6 +81,7 @@ export const App: React.FC = () => (
           <Route path="/projects/:projectId/auto" element={<ProjectRoute><AutoProducePage /></ProjectRoute>} />
           <Route path="/media" element={<MediaPage />} />
           <Route path="/studio" element={<StudioPage />} />
+          <Route path="/flows" element={<FlowsPage />} />
           <Route path="/settings" element={<SettingsComputePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

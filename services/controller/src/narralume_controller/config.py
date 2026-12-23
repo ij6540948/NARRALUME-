@@ -34,6 +34,7 @@ class ControllerSettings(BaseSettings):
     temporal_address: str = "127.0.0.1:17233"
     temporal_namespace: str = "narralume"
     canvas_url: str = "http://127.0.0.1:8010"
+    flows_url: str = "http://127.0.0.1:8011"
     job_timeout_seconds: int = 7200
     pairing_code: str = ""
 

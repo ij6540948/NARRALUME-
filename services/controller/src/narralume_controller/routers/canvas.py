@@ -388,7 +388,7 @@ class CanvasJobReq(BaseModel):
 @router.post("/canvas/jobs")
 async def canvas_job(req: CanvasJobReq, db: Session = Depends(get_db)):
     """画布里点了生成：交给主控排队，和别处点的生成走同一条路。"""
-    if not db.get(ProjectModel, req.project_id):
+    if req.project_id != "library" and not db.get(ProjectModel, req.project_id):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     cfg = production.load_config("canvas.json")
     capability, _, model = req.model.partition("/")

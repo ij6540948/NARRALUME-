@@ -16,6 +16,7 @@ ALEMBIC_INI = ROOT / "services" / "controller" / "alembic.ini"
 datas = [(str(ROOT / "config" / n), "config") for n in sorted(p.name for p in (ROOT / "config").glob("*.json"))]
 binaries = []
 hiddenimports = [
+    "keyring.backends.Windows",
     "uvicorn.logging",
     "uvicorn.loops.auto",
     "uvicorn.protocols.http.auto",

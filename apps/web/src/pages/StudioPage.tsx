@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, ImagePlus, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, WandSparkles, X } from 'lucide-react';
+import { Box, ImagePlus, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, WandSparkles, Workflow, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -244,6 +244,11 @@ export const StudioPage: React.FC = () => {
             还没有发布过
           </Tool>
         </section>
+        <Link to="/flows" data-testid="tool-自动工作流" className="flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] px-5 py-3.5 text-[13.5px] text-[var(--muted)] hover:border-[var(--accent)]">
+          <Workflow className="h-5 w-5 shrink-0" />
+          <span className="font-medium text-[var(--text)]">自动工作流</span>
+          到点就做、来了文件就做、别的软件来叫就做
+        </Link>
 
         {made.length > 0 && (
           <section className="space-y-4">
