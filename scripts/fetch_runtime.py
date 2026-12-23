@@ -19,7 +19,7 @@ for name, spec in json.loads((ROOT / "locks/runtime-binaries.json").read_text(en
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if digest != spec[system]["sha256"]:
         sys.exit(f"{name} 校验值不符：{digest}")
-    if archive.suffix == ".bz2":
+    if archive.suffixes[-2:] != [".tar", ".bz2"] and archive.suffix == ".bz2":
         (dest / name).write_bytes(bz2.decompress(archive.read_bytes()))
         (dest / name).chmod(0o755)
     elif archive.suffix not in {".exe", ".isl", ".onnx"}:
