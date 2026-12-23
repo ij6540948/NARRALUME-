@@ -47,7 +47,7 @@ def _full(db: Session, item: ToolboxItemModel) -> dict[str, Any]:
 
 
 def _stage(db: Session, stage_id: str, project_id: str) -> dict[str, Any]:
-    spec = toolbox.stage(stage_id)
+    spec, engines = toolbox.stage(stage_id), load_config("generation_workflows.json")["engines"]
     picked, shared = toolbox.choice(db, project_id, stage_id), toolbox.choice(db, "", stage_id)
     cards = [_card(i) for i in toolbox.items(db, stage_id)]
     here = {c["id"] for c in cards}
@@ -57,6 +57,7 @@ def _stage(db: Session, stage_id: str, project_id: str) -> dict[str, Any]:
         "writing": "path" in spec,
         "kinds": toolbox.kinds(spec),
         "models": toolbox.models(spec),
+        "engines": [{"id": k, **{f: engines[k][f] for f in ("name", "upstream", "good_for")}} for k in toolbox.engines_of(toolbox.flows(stage_id))],
         "items": cards,
         "choice": {
             "model": toolbox.picked_model(spec, picked),
@@ -64,6 +65,7 @@ def _stage(db: Session, stage_id: str, project_id: str) -> dict[str, Any]:
             "workflow": picked.get("workflow") if picked.get("workflow") in here else "",
             "skills": [s for s in picked.get("skills", []) if s in here],
             "only_mine": bool(picked.get("only_mine")),
+            "engine": picked.get("engine", ""),
         },
         "own": picked is not shared and bool(project_id) and picked != shared,
     }
@@ -77,7 +79,7 @@ def list_stages(project_id: str = "", db: Session = Depends(get_db)):
 @router.get("/stages/{stage_id}")
 def get_stage(stage_id: str, project_id: str = "", db: Session = Depends(get_db)):
     spec, names = toolbox.stage(stage_id), load_config("generation_workflows.json")["model_names"]
-    own = {"prompt": toolbox.default_prompt(spec), "skills": production.director().methods_of(spec["path"]) if "path" in spec else [], "workflows": [{"template": e["template"], "model": names.get(e["model"], e["model"])} for e in {e["template"]: e for e in toolbox.flows(stage_id)}.values()]}
+    own = {"prompt": toolbox.default_prompt(spec), "skills": production.director().methods_of(spec["path"]) if "path" in spec else [], "workflows": [{"template": e["template"], "model": names.get(e["model"], e["model"])} for e in {e["template"]: e for e in toolbox.flows(stage_id) if "engine" not in e}.values()]}
     return {**_stage(db, stage_id, project_id), "builtin": own}
 
 
@@ -89,6 +91,7 @@ class ChoiceReq(BaseModel):
     workflow: str = ""
     skills: list[str] = Field(default_factory=list, max_length=10)
     only_mine: bool = False
+    engine: str = Field(default="", max_length=20)
 
 
 @router.put("/stages/{stage_id}/choice")
@@ -122,7 +125,7 @@ class NewItemReq(BaseModel):
 
 @router.post("/stages/{stage_id}/items")
 async def new_item(stage_id: str, req: NewItemReq, db: Session = Depends(get_db)):
-    known = {e["template"]: e for e in toolbox.flows(stage_id)}
+    known = {e["template"]: e for e in toolbox.flows(stage_id) if "engine" not in e}
     if req.kind == "workflow" and req.template not in known:
         raise HTTPException(status_code=422, detail={"code": "unknown_template", "message": "没有这份自带的工作流"})
     if req.kind == "workflow":

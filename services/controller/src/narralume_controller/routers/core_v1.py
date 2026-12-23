@@ -527,7 +527,7 @@ def list_assets(
         q = q.where(or_(AssetModel.project_id == project_id, AssetModel.id.in_((proj.settings or {}).get("linked_assets", []) if proj else [])))
     rows = db.scalars(q).all()
     proxies = {p for r in rows for p in r.proxy_ids or []}  # 预览小片不当素材列出来
-    rows = [r for r in rows if r.id not in proxies]
+    rows = [r for r in rows if r.id not in proxies and bool((r.source or {}).get("trashed")) == (filters == "trash")]
     if query:
         ql = query.lower()
         rows = [r for r in rows if ql in r.original_name.lower() or ql in r.mime.lower()]
@@ -540,6 +540,8 @@ def list_assets(
                 "size": a.size,
                 "mime": a.mime,
                 "media_info": a.media_info,
+                "tags": (a.source or {}).get("tags", []),
+                "starred": bool((a.source or {}).get("starred")),
                 "source": a.source,
                 "immutable": a.immutable,
                 "proxy_ids": a.proxy_ids,
@@ -834,6 +836,29 @@ async def download_model(req: ModelDownloadReq, db: Session = Depends(get_db)):
     return _serialize_job(job)
 
 
+@router.post("/workers/{worker_id}/engines/{engine_id}/install")
+async def install_engine(worker_id: str, engine_id: str, db: Session = Depends(get_db)):
+    """让那台电脑自己把第二个视频引擎装好，从官方地址取，不经过主控。"""
+    w = db.get(WorkerModel, worker_id)
+    if w is None or engine_id not in _engines(w):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "这台电脑用不上这个引擎"})
+    doing = next((j for j in db.scalars(select(JobModel).where(JobModel.kind == "engine.install", JobModel.state.in_(production.ACTIVE_JOB_STATES))) if (j.params["worker_id"], j.params["engine"]) == (worker_id, engine_id)), None)
+    if doing:
+        return _serialize_job(doing)
+    job = production.add_job(db, "system", "engine.install", {"worker_id": w.id, "engine": engine_id}, budget={"gpu_seconds": 24 * 3600})
+    db.commit()
+    await production.launch_job(db, job)
+    db.commit()
+    return _serialize_job(job)
+
+
+def _engines(w: WorkerModel) -> dict[str, dict[str, Any]]:
+    """这台电脑能用哪些本地视频引擎、装好没有。"""
+    live = (w.capability_manifest or {}).get("live_engines", {})
+    known = production.load_config("generation_workflows.json")["engines"]
+    return {k: {"id": k, **{f: v[f] for f in ("name", "upstream", "good_for")}, "installed": bool(live[k].get("installed")), "problem": live[k].get("problem", "")} for k, v in known.items() if k in live}
+
+
 def _missing_models(w: WorkerModel) -> list[dict[str, Any]]:
     found = (w.capability_manifest or {}).get("live_engines", {}).get("comfyui", {}).get("missing", {})
     return [{"template": k, "files": v} for k, v in found.items()]
@@ -848,10 +873,14 @@ def _model_sets(w: WorkerModel) -> list[dict[str, Any]]:
     ready, sets = {tuple(x) for x in comfy.get("ready", [])}, {}
     for kind, entries in flows["capabilities"].items():
         for e in entries:
+            if "engine" in e:
+                continue
             missing = comfy.get("missing", {}).get(e["template"], [])
             if missing or (kind, e["model"]) in ready:
-                one = sets.setdefault(e["template"], {"template": e["template"], "name": flows["model_names"].get(e["model"], e["model"]), "stages": [], "missing": missing})
-                one["stages"] += [names[kind]] if kind in names else []
+                one = sets.setdefault(e["model"], {"id": e["model"], "templates": [], "name": flows["model_names"].get(e["model"], e["model"]), "stages": [], "missing": []})
+                one["templates"] += [e["template"]] if e["template"] not in one["templates"] else []
+                one["stages"] += [names[kind]] if kind in names and names[kind] not in one["stages"] else []
+                one["missing"] += [f for f in missing if f not in one["missing"]]
     return list(sets.values())
 
 
@@ -1238,6 +1267,15 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
     return {"job": job_resp, "take_id": take.id}
 
 
+def _made_with(db: Session, take: TakeModel) -> str:
+    """这一版是哪个模型、哪个引擎做的，照电脑交活时报的写。"""
+    job = db.get(JobModel, take.job_id) if take.job_id else None
+    if not job or not job.model_ids:
+        return ""
+    used = next((e["metrics"].get("engine", "") for e in reversed(job.events or []) if e.get("metrics")), "").partition(":")[0]
+    return toolbox.made_with(f"{job.model_ids[0].partition('@')[0]}@{used or job.model_ids[0].partition('@')[2]}")
+
+
 @router.get("/projects/{project_id}/shots/{shot_id}/takes")
 def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)):
     """这个镜头出过的所有版本，新的在前。"""
@@ -1253,6 +1291,7 @@ def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)
                 "preview_url": f"/api/v1/assets/{t.output_asset_ids[0]}/content" if t.output_asset_ids else None,
                 "mime": db.get(AssetModel, t.output_asset_ids[0]).mime if t.output_asset_ids else None,
                 "own_media": (t.params or {}).get("source") == "own_media",
+                "made_with": _made_with(db, t),
                 "selected": t.id == shot.selected_take_id,
                 "created_at": t.created_at.isoformat(),
             }
@@ -1944,6 +1983,7 @@ def get_cluster(db: Session = Depends(get_db)):
                 "last_seen": w.last_seen.isoformat() if w.last_seen else None,
                 "role": (w.capability_manifest or {}).get("role", ""),
                 "models": _model_sets(w),
+                "engines": list(_engines(w).values()),
             }
             for w in workers
         ],

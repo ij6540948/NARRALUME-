@@ -56,5 +56,10 @@
     "plain": "default"
   },
   "new_shot_seconds": 6,
-  "sheet_aspect_ratio": "16:9"
+  "sheet_aspect_ratio": "16:9",
+  "touchup_megapixels": {
+    "image": 1.6,
+    "video": 0.92
+  },
+  "shot_megapixels": 0.4
 }

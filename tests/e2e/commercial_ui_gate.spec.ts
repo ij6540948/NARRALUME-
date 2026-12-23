@@ -186,6 +186,72 @@ test('素材：上传后马上出现，能看大图、能逐镜拆解；没有�
   await expect(page.locator('body')).toContainText(/等|排队/);
 });
 
+test('素材库：贴标签、收藏、改名、列表，删掉能撤回', async ({ page }) => {
+  await page.goto('/media?at=library');
+  await page.getByTestId('assets-upload').setInputFiles(clip('码头空镜.mp4', '320'));
+  await page.getByRole('checkbox', { name: '选中 码头空镜.mp4' }).click();
+  await page.getByTestId('asset-tag').click();
+  await page.getByLabel('贴什么标签').fill('空镜');
+  await page.keyboard.press('Enter');
+  await page.getByRole('group', { name: '标签' }).getByRole('button', { name: '空镜' }).click();
+  await expect(page.getByTestId('asset-card')).toHaveCount(1);
+  await page.getByTestId('asset-card').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '改名' }).click();
+  await page.getByLabel('新名字').fill('清晨码头.mp4');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: '打开 清晨码头.mp4' })).toBeVisible();
+  await page.getByRole('button', { name: '列表' }).click();
+  await expect(page.getByTestId('asset-wall')).toContainText('空镜');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '19-素材列表.png') });
+  await page.getByRole('checkbox', { name: '选中 清晨码头.mp4' }).check();
+  await page.getByTestId('asset-trash').click();
+  await expect(page.getByRole('button', { name: '打开 清晨码头.mp4' })).toHaveCount(0);
+  await page.getByRole('button', { name: '撤回' }).click();
+  await expect(page.getByRole('button', { name: '打开 清晨码头.mp4' })).toBeVisible();
+  await page.getByRole('button', { name: '网格' }).click();
+});
+
+test('处理素材：挑一种、只填它要的、排上队，结果就在旁边', async ({ page }) => {
+  await page.goto('/media?at=library');
+  await page.getByTestId('assets-upload').setInputFiles(clip('要处理的.mp4', '200'));
+  await page.getByRole('checkbox', { name: '选中 要处理的.mp4' }).click();
+  await page.getByTestId('asset-touchup').click();
+  const box = page.getByTestId('touchup');
+  await expect(box.getByTestId('tool-previz')).toBeVisible();
+  await expect(box.getByTestId('tool-cutout')).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '20-处理素材.png') });
+  await box.getByTestId('tool-say_edit').click();
+  await expect(box.getByTestId('touchup-go')).toBeDisabled();
+  await box.getByTestId('touchup-text').fill('把右边停着的红车去掉');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '21-处理素材-填写.png') });
+  await box.getByTestId('touchup-go').click();
+  await expect(box.getByTestId('touchup-result')).toContainText('说一句话改视频');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '22-处理素材-排队.png') });
+});
+
+test('两个本地视频引擎：设置里看各管什么、能装；环节里能指定用哪个', async ({ page, request }) => {
+  const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
+  const id = 'gpu-two-engines';
+  const { worker_token } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code, worker_public_id: id, nonce: '1' } })).json();
+  const live_engines = { comfyui: { installed: true, ready: [['video.generate', 'minimax-h3']], missing: {} }, wangp: { installed: false, ready: [] } };
+  const machine = { worker_id: id, capability_manifest: { pool: 'video', role: '出片显卡', live_engines }, hardware: { pool: 'video', gpu_name: 'NVIDIA GeForce RTX 5080', gpu_uuid: id, vram_bytes: 16 * 2 ** 30 } };
+  expect((await request.post('/api/v1/workers/register', { headers: { Authorization: `Bearer ${worker_token}` }, data: machine })).ok()).toBe(true);
+  await page.goto('/settings?at=models');
+  await expect(page.getByTestId('engines')).toContainText('第二引擎');
+  await page.getByTestId('engines').getByRole('button', { name: '装上' }).click();
+  await expect(page.getByTestId('engines').getByRole('button', { name: '停下' })).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '23-两个引擎.png') });
+  await page.getByTestId('engines').getByRole('button', { name: '停下' }).click();
+  await page.goto('/settings?at=stages');
+  await page.getByRole('button', { name: /出镜头|出片|生成镜头/ }).first().click();
+  await page.getByTestId('kit-engine-wangp').click();
+  await expect(page.getByTestId('kit-engine-wangp')).toHaveAttribute('aria-checked', 'true');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '24-指定引擎.png') });
+  await page.getByTestId('kit-engine-auto').click();
+});
+
 test('设置：配对码能换，新项目默认画幅会存下来', async ({ page }) => {
   await page.goto('/settings?at=machines');
   const code = page.getByTestId('settings-pairing-code');
@@ -327,8 +393,10 @@ test('工作台：不建项目直接出图，几份一起排队，进度就在�
   await page.getByRole('button', { name: /^做几份/ }).click();
   await page.getByRole('button', { name: '3 份' }).click();
   await page.keyboard.press('Escape');
+  await page.waitForLoadState('networkidle');
+  const before = await page.getByTestId('made').count();
   await page.getByTestId('make-go').click();
-  await expect(page.getByTestId('made')).toHaveCount(3);
+  await expect(page.getByTestId('made')).toHaveCount(before + 3);
   await page.screenshot({ path: path.join(SHOTS_DIR, '14-工作台排队.png') });
 });
 

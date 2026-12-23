@@ -81,6 +81,7 @@ def add_job(
     model_ids = model_ids or ["default"]
     if not as_is:
         params, model_ids = toolbox.dress(db, project_id, capability, params, model_ids)
+    model_ids = toolbox.engine(db, project_id, capability, params, model_ids, as_is)
     job = JobModel(
         project_id=project_id,
         kind=capability,
@@ -243,7 +244,7 @@ def reopen_job(job_id: str) -> dict[str, Any] | None:
                 return None
             spec = shot_job(project, shot)
             job.params = {**job.params, **spec["params"], **(run.inputs or {}).get("video", {})}
-            job.input_assets, job.model_ids = spec["asset_ids"], spec["model_ids"]
+            job.input_assets, job.model_ids = spec["asset_ids"], toolbox.engine(db, project.id, job.kind, job.params, spec["model_ids"])
         queue_job(db, job, "重新做")
         db.commit()
         return {**job_spec(db, job), "wait_for_user": True}
@@ -448,7 +449,7 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     if missing:
         raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
     refs = list(known.values()) or shot.ref_asset_ids
-    params = {"shot_id": shot.id, "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), "aspect_ratio": shot.camera.get("aspect_ratio") or project.settings["aspect"]}
+    params = {"shot_id": shot.id, "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], load_config("platform.json")["shot_megapixels"])}
     return {"params": params, "asset_ids": refs, "model_ids": [shot_models(project, shot)]}
 
 
@@ -543,7 +544,8 @@ def find_machine(job_id: str) -> str:
         only = job.params.get("worker_id")
         ready = [w for w in machines if is_online(w) and only in {None, w.id}]
         if not ready:
-            raise ApplicationError("还没有能做这项任务的电脑在线")
+            engine = load_config("generation_workflows.json")["engines"].get(job.model_ids[0].partition("@")[2])
+            raise ApplicationError(f"要用{engine['name']}做，还没有在线的电脑装好它。到设置的“模型”里点一下就能装" if engine else "还没有能做这项任务的电脑在线")
         return own_queue(only) if only else POOL_QUEUES[ready[0].pool]
 
 

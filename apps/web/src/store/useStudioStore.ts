@@ -5,6 +5,7 @@ import type {
   ColorConfig,
   CreationMode,
   Mentioned,
+  Touching,
   JobRecord,
   ProjectRecord,
   ShotItem,
@@ -56,6 +57,8 @@ interface StudioState {
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
   setToast: (msg: string) => void;
+  touching: Touching | null;
+  setTouching: (touching: Touching | null) => void;
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
   setActiveMode: (mode: CreationMode) => void;
@@ -157,6 +160,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     activeProjectId: '',
     activeMode: 'guided',
     asking: {},
+    touching: null,
+    setTouching: (touching) => set({ touching }),
     workflowRuns: {},
     jobs: {},
 

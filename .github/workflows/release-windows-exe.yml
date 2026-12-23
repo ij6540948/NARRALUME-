@@ -155,12 +155,16 @@ jobs:
           iscc /DMyAppVersion="${{ steps.ver.outputs.version }}" packaging/worker_installer.iss
 
       - name: 真装一遍主控包，等首页打开、任务跑通，再卸载
+        timeout-minutes: 20
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           Get-Process temporal-server, NarralumeController -ErrorAction SilentlyContinue | Stop-Process -Force
           $setup = (Get-Item Releases/Narralume-Controller-Setup-*.exe).FullName
-          $p = Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=install.log" -PassThru -Wait
+          # -Wait 会连安装时启动的主控一起等，永远等不到头；只等安装程序自己
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=install.log" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(600000)) { Get-Content install.log -Tail 80; throw "安装十分钟还没完" }
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; throw "安装失败 $($p.ExitCode)" }
           $ok = $false
           foreach ($i in 1..60) {
@@ -179,7 +183,24 @@ jobs:
           $made = Invoke-RestMethod http://127.0.0.1:8000/api/v1/projects -Method Post -ContentType "application/json" -Body '{"title":"check"}'
           $board = Invoke-RestMethod "http://127.0.0.1:8000/api/v1/projects/$($made.id)/canvas" -Method Post -ContentType "application/json" -Body "{}"
           if ((Invoke-WebRequest $board.url).Content -notmatch "Toonflow") { throw "画布打不开" }
-          $u = Start-Process "C:/Program Files/Narralume/Controller/unins000.exe" -ArgumentList "/VERYSILENT" -PassThru -Wait
+          # 同一台机器上再装算力机包：填主控地址和配对码，应该自己接上
+          $code = (Invoke-RestMethod http://127.0.0.1:8000/api/v1/pairing/code).pairing_code
+          $w = Start-Process (Get-Item Releases/Narralume-Worker-Setup-*.exe).FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /TASKS= /CONTROLLER=http://127.0.0.1:8000 /CODE=$code /LOG=worker.log" -PassThru
+          $null = $w.Handle
+          if (-not $w.WaitForExit(600000) -or $w.ExitCode -ne 0) { Get-Content worker.log -Tail 60; throw "算力机包安装失败" }
+          $joined = $false
+          foreach ($i in 1..45) {
+            $c = Invoke-RestMethod http://127.0.0.1:8000/api/v1/cluster -TimeoutSec 5
+            if (@($c.workers | Where-Object health -eq "online").Count -ge 2) { $joined = $true; break }
+            Start-Sleep 2
+          }
+          Get-Content "C:/Program Files/Narralume/Worker/services/narralume-gpu.xml" -Encoding utf8 | Select-Object -Skip 4 -First 2
+          Get-ChildItem C:/ProgramData/Narralume/logs/narralume-gpu* | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 15 }
+          if (-not $joined) { throw "算力机装完没有接上主控" }
+          $wu = Start-Process "C:/Program Files/Narralume/Worker/unins000.exe" -ArgumentList "/VERYSILENT" -PassThru
+          if (-not $wu.WaitForExit(300000)) { throw "算力机卸载五分钟还没完" }
+          $u = Start-Process "C:/Program Files/Narralume/Controller/unins000.exe" -ArgumentList "/VERYSILENT" -PassThru
+          if (-not $u.WaitForExit(300000)) { throw "卸载五分钟还没完" }
           if (-not (Test-Path C:/ProgramData/Narralume/data/narralume.db)) { throw "卸载把用户项目删掉了" }
 
       - name: Upload Windows One-Click Installer Artifacts

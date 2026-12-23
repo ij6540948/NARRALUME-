@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { dropTargetForElements, draggable } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { dropTargetForExternal } from '@atlaskit/pragmatic-drag-and-drop/external/adapter';
 import { containsFiles, getFiles } from '@atlaskit/pragmatic-drag-and-drop/external/file';
-import { Box, Check, ChevronDown, Copy, Film, FolderInput, Lock, Music, Pencil, Plus, Sparkles, Trash2, Unlock, WandSparkles, X } from 'lucide-react';
+import { Box, Check, ChevronDown, Copy, Film, FolderInput, Lock, Music, Pencil, Plus, SlidersHorizontal, Sparkles, Trash2, Unlock, WandSparkles, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 
@@ -207,7 +207,7 @@ const SceneHead: React.FC<{ scene: Scene; number: number; fps: number; open: boo
 /** 分镜板：按场分组，能拖着换顺序、换场，能一批一起改，每一步都能撤回。 */
 export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ project, fps }) => {
   const navigate = useNavigate();
-  const { jobs, changeShots, rollbackProjectRevision, submitShotGenerate, useOwnMedia, putAssetOnShot } = useStudioStore();
+  const { jobs, setTouching, changeShots, rollbackProjectRevision, submitShotGenerate, useOwnMedia, putAssetOnShot } = useStudioStore();
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState('');
   const [closed, setClosed] = useState<string[]>([]);
@@ -241,11 +241,13 @@ export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ p
   const fresh = () => `scene-${Date.now()}`;
   const places = (ids: string[]) => [...scenes.map((s, i) => ({ label: `第 ${i + 1} 场${s.name && `，${s.name}`}`, run: () => void move(ids, s.id) })), { label: '单独成一场', run: () => void move(ids, fresh()) }];
   const drawable = (s: ShotItem) => !s.locked && !['needs_media', 'needs_design'].includes(s.status) && (!jobOf(s) || JOB_ENDED.includes(jobOf(s)!.state));
+  const touchShot = (s: ShotItem) => setTouching({ title: s.title, assets: [{ id: s.preview_url!.split('/').at(-2)!, mime: s.preview_mime ?? 'image/png' }], projectId: project.id, shotId: s.id });
   const actionsOf = (s: ShotItem): Action[] => [
     { label: '在时间线里看', icon: Film, run: () => navigate(`/projects/${project.id}/manual?shot=${s.id}`) },
     { label: '改名字、内容和时长', icon: Pencil, off: s.locked, run: () => setEditing(s.id) },
     { label: s.preview_url ? '再出一版' : '出片', icon: Sparkles, off: !drawable(s), run: () => void submitShotGenerate(project.id, s.id) },
-    { label: '修改画面', icon: WandSparkles, off: s.locked || !s.preview_url, run: () => navigate(`/projects/${project.id}/canvas?shot=${s.id}`) },
+    { label: '处理画面', icon: SlidersHorizontal, off: s.locked || !s.preview_url, run: () => touchShot(s) },
+    { label: '到画布上改', icon: WandSparkles, off: s.locked || !s.preview_url, run: () => navigate(`/projects/${project.id}/canvas?shot=${s.id}`) },
     { label: '预演走位和镜头', icon: Box, run: () => navigate(`/projects/${project.id}/stage?shot=${s.id}`) },
     { label: '复制一个', icon: Copy, run: () => void changeShots(project.id, '复制镜头', 'add_shot', { title: s.title, prompt: s.prompt, duration_frames: s.duration_frames, camera: s.camera, scene_id: s.scene_id, after: s.id }) },
     { label: '挪到别的场', icon: FolderInput, more: places([s.id]) },

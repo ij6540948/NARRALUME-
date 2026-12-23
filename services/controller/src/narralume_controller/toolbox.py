@@ -56,13 +56,17 @@ def kinds(spec: dict[str, Any]) -> list[str]:
     return ["model", *(["prompt"] if any("prompt" in e["slots"] for e in entries) else []), *(["workflow"] if entries else [])]
 
 
-def models(spec: dict[str, Any]) -> list[dict[str, str]]:
+def models(spec: dict[str, Any]) -> list[dict[str, Any]]:
     if "path" in spec:
         director = load_config("director.json")
         return [{"id": m, "name": m} for m in director["clients"][director["active"]].get("models", [])]
     names = load_config("generation_workflows.json")["model_names"]
     known = dict.fromkeys(e["model"] for e in flows(spec["id"]))
-    return [{"id": m, "name": names.get(m, m)} for m in known] or [{"id": t, "name": t} for t in dict.fromkeys(t["name"] for t in load_config("tools.json")["capabilities"].get(spec["id"], []))]
+    return [{"id": m, "name": names.get(m, m), "engines": engines_of([e for e in flows(spec["id"]) if e["model"] == m])} for m in known] or [{"id": t, "name": t} for t in dict.fromkeys(t["name"] for t in load_config("tools.json")["capabilities"].get(spec["id"], []))]
+
+
+def engines_of(entries: list[dict[str, Any]]) -> list[str]:
+    return list(dict.fromkeys(e.get("engine", "comfyui") for e in entries))
 
 
 def default_prompt(spec: dict[str, Any]) -> str:
@@ -141,6 +145,24 @@ def dress(db: Session, project_id: str, capability: str, params: dict[str, Any],
     if picked.get("model") and automatic and flows(capability):
         model_ids = [picked["model"]]
     return params, model_ids
+
+
+def engine(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str], as_is: bool = False) -> list[str]:
+    """这个任务该用哪个本地引擎：用户指定的优先，其次按两个引擎各管什么来分；都没说就由领到任务的电脑按装了什么来定。"""
+    name = model_ids[0]
+    offered = engines_of([e for e in flows(capability) if name in {"default", e["model"]}])
+    if len(offered) < 2 or "@" in name or params.get("workflow"):
+        return model_ids
+    picked = "" if as_is else choice(db, project_id, capability).get("engine", "")
+    known = load_config("generation_workflows.json")["engines"]
+    wanted = next((k for k, v in known.items() if (params.get("duration_s") or 0) > v.get("over_seconds", float("inf"))), picked)
+    return [f"{name}@{wanted}"] if wanted in offered else model_ids
+
+
+def made_with(model_id: str) -> str:
+    """给人看的模型名和引擎名。"""
+    config, (name, _, used) = load_config("generation_workflows.json"), model_id.partition("@")
+    return "，".join(x for x in (config["model_names"].get(name, "" if name == "default" else name), config["engines"].get(used, {}).get("name", "")) if x)
 
 
 def entry(db: Session, job: JobModel) -> dict[str, Any] | None:

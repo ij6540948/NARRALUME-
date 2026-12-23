@@ -14,6 +14,7 @@ import { ManualEditorPage } from './pages/ManualEditorPage';
 import { MediaPage } from './pages/MediaPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsComputePage } from './pages/SettingsComputePage';
+import { Touchup } from './components/Touchup';
 import { StudioPage } from './pages/StudioPage';
 import { applyThemeToDom, useStudioStore } from './store/useStudioStore';
 
@@ -34,7 +35,8 @@ const AppBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   return (
     <>
       {children}
-      <Toaster theme={theme} position="bottom-right" offset={20} toastOptions={{ style: { background: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 14, fontSize: 13.5 }, actionButtonStyle: { background: 'var(--accent)', color: '#fff', borderRadius: 999 } }} />
+      <Touchup />
+      <Toaster theme={theme} position="bottom-right" offset={{ bottom: 92, right: 20 }} toastOptions={{ style: { background: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 14, fontSize: 13.5 }, actionButtonStyle: { background: 'var(--accent)', color: '#fff', borderRadius: 999 } }} />
     </>
   );
 };

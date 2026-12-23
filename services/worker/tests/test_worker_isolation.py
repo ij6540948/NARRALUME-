@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import socket
+import sys
 import threading
 from pathlib import Path
 
@@ -90,3 +92,58 @@ def test_catalog_picks_official_template_by_media_and_model():
     assert comfy.choose(catalog, "video.generate", "wan-2.2", image)["template"] == "video_wan2_2_14B_i2v"
     with pytest.raises(comfy.ComfyCliError):
         comfy.choose(catalog, "enhance.video", "default", {})
+
+
+def test_second_engine_takes_over_only_when_it_should():
+    """两个引擎都能做时先给主引擎；指明了、或主引擎没开着，才给第二引擎。平台的参数按配置填进它的官方配方。"""
+    from adapters import comfy_cli_bridge as comfy
+    from adapters.wangp.bridge import settings_for
+
+    catalog = comfy.load_catalog(config_path("generation_workflows.json"))
+    image = {"image": [Path("a.png")]}
+    second = {e["template"] for entries in catalog["capabilities"].values() for e in entries if e.get("engine") == "wangp"}
+    assert "engine" not in comfy.choose(catalog, "video.generate", "minimax-h3", image)
+    entry = comfy.choose(catalog, "video.generate", "minimax-h3@wangp", image)
+    assert entry == comfy.choose(catalog, "video.generate", "minimax-h3", image, ready=second)
+    made = settings_for(entry, {"prompt": "河边", "duration_s": 20.0, "width": 848, "height": 480, "seed": 7}, image)
+    assert made == {"template": entry["template"], "image_prompt_type": "S", "prompt": "河边", "seed": 7, "video_length": "20.0s", "resolution": "848x480", "image_start": "a.png"}
+    previz = comfy.choose(catalog, "video.generate", "previz", {"video": [Path("v.mp4")], "image": [Path("a.png"), Path("b.png")]})
+    made = settings_for(previz, {"prompt": "清晨的码头"}, {"video": [Path("v.mp4")], "image": [Path("a.png"), Path("b.png")]})
+    assert made["video_guide"] == "v.mp4" and made["image_refs"] == ["a.png", "b.png"] and made["prompt"].endswith("清晨的码头")
+
+
+def test_engine_install_is_verified_and_resumable(tmp_path, monkeypatch):
+    """装引擎：核对官方校验值，对不上就删掉重来；装完才算装好，换了版本要重装；能开能关，关了不留进程。"""
+    import hashlib
+    import http.server
+    import threading
+
+    from adapters.local_engine import EngineError, LocalEngine
+
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "engine-1.bin").write_bytes(b"official build")
+    handler = type("Quiet", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None, "__init__": lambda self, *a: http.server.SimpleHTTPRequestHandler.__init__(self, *a, directory=str(site))})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("NARRALUME_ENGINES_DIR", str(tmp_path / "engines"))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    source = {"url": f"http://127.0.0.1:{server.server_port}/engine-{{revision}}.bin", "revision": "1", "sha256": "0" * 64}
+    make = [sys.executable, "-c", "import subprocess,sys;subprocess.run([sys.executable,'-m','venv','--without-pip','env'],check=True)"]
+    spec = {"name": "试验引擎", "port": port, "source": source, "setup": [make], "python": "env/Scripts/python.exe" if os.name == "nt" else "env/bin/python", "serve": ["-m", "http.server", str(port), "--bind", "127.0.0.1"]}
+    engine, stop, said = LocalEngine("trial", spec), threading.Event(), []
+    with pytest.raises(EngineError, match="校验值"):
+        engine.install(os.environ["PATH"], lambda p, line: said.append(line), stop)
+    assert engine.python() is None and not list(engine.dir.glob("download-*"))
+    source["sha256"] = hashlib.sha256(b"official build").hexdigest()
+    engine.install(os.environ["PATH"], lambda p, line: said.append(line), stop)
+    assert engine.python().is_file() and "正在解开" in said
+    engine.start(stop)
+    assert engine.alive()
+    engine.close()
+    assert not engine.alive()
+    source["revision"] = "2"
+    assert engine.python() is None
+    server.shutdown()

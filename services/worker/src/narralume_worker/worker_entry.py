@@ -17,11 +17,14 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import keyring
 
 from adapters import comfy_cli_bridge as comfy
 from adapters import mlt_render, tool_runner
 from adapters.gpu_discovery import config_path, probe_local_hardware
 from adapters.temporal_worker import connect, serve
+from adapters.local_engine import EngineError, LocalEngine
+from adapters.wangp.bridge import WanGP
 
 VERSION = "1.4.0"
 
@@ -48,6 +51,9 @@ class NarralumeWorkerAgent:
         self.catalog = comfy.load_catalog(config_path("generation_workflows.json"))
         self.tools = tool_runner.load(config_path("tools.json"))
         self.templates: set[str] = set()
+        kinds = {"comfyui": LocalEngine, "wangp": WanGP}
+        self.engines = {k: kinds[k](k, spec) for k, spec in self.catalog["engines"].items() if k in self.hardware["engines"]}
+        self.second = self.engines.get("wangp")
         os.environ["UV_TORCH_BACKEND"] = self.hardware["acceleration"]["torch_backend"]  # 老显卡跑不了新版 CUDA，按配置用 CPU
         bundled = getattr(sys, "_MEIPASS", None)  # 安装包里自带 uv
         self.path = os.pathsep.join(filter(None, [bundled and str(Path(bundled) / "bin"), os.getenv("NARRALUME_SHOTCUT_DIR"), os.environ["PATH"]]))
@@ -68,26 +74,55 @@ class NarralumeWorkerAgent:
         wanted = {task: entries for task, entries in self.catalog["capabilities"].items() if self._allowed(task)}
         if not wanted:
             return engines
-        url, ready, missing = comfy.comfy_url(), [], {}
+        url, up, ready, missing = comfy.comfy_url(), self._main_up(), [], {}
         with tempfile.TemporaryDirectory(prefix="nrlm_probe_") as tmp:
             for task, entries in wanted.items():
                 for entry in entries:
+                    if "engine" in entry:
+                        continue
                     name = entry["template"]
-                    if name not in missing:
+                    if name not in missing and up:
                         try:
                             tpl = comfy.fetch_template(url, name, Path(tmp) / f"{name}.json")
                             missing[name] = [{k: m.get(k) for k in ("filename", "folder", "url")} for m in comfy.missing_models(url, tpl)]
                         except (httpx.HTTPError, comfy.ComfyCliError) as exc:
                             missing[name] = [{"error": str(exc)[:300]}]
-                    if not missing[name]:
+                    if up and not missing[name]:
                         ready.append([task, entry["model"]])
         self.templates = {name for name, lack in missing.items() if not lack}
-        return {**engines, "comfyui": {"url": url, "ready": ready, "missing": {k: v for k, v in missing.items() if v}}}
+        engines["comfyui"] = {"url": url, "installed": up, "ready": ready, "missing": {k: v for k, v in missing.items() if v}}
+        if "comfyui" in self.engines:
+            engines["comfyui"]["problem"] = self.engines["comfyui"].problem
+        if self.second:  # 它的模型第一次用时自己下，装好就能接活
+            engines["wangp"] = {"installed": bool(self.second.python()), "problem": self.second.problem, "ready": [[task, e["model"]] for task, entries in wanted.items() for e in entries if e.get("engine") == "wangp"] if self.second.python() else []}
+        return engines
+
+    def _main_up(self) -> bool:
+        """主引擎开着没有；是这里装的又没开着，就把它开起来。用户自己装好开着的直接用。"""
+        if comfy.alive(comfy.comfy_url()):
+            return True
+        main = self.engines.get("comfyui")
+        if not main or not main.python() or main.problem:
+            return False
+        try:
+            main.start(threading.Event())
+            return True
+        except EngineError:
+            logging.exception("主引擎没有开起来")
+            return False
+
+    def _ready_now(self) -> set[str]:
+        """这会儿真能用的配方：主引擎没开着，就只算第二引擎的。"""
+        second = {e["template"] for entries in self.catalog["capabilities"].values() for e in entries if e.get("engine") == "wangp"} if self.second and self.second.python() else set()
+        return second | (self.templates if self._main_up() else set())
 
     def qualified_pairs(self, engines: dict[str, Any]) -> list[tuple[str, str]]:
         pairs = {(task, "default") for task in engines["tools"]} | ({("render.final", "default")} if engines["melt"] else set())
-        for task, model in engines.get("comfyui", {}).get("ready", []):
-            pairs |= {(task, model), (task, "default")}
+        for engine in ("comfyui", "wangp"):
+            for task, model in engines.get(engine, {}).get("ready", []):
+                pairs |= {(task, m) for name in (model, "default") for m in (name, f"{name}@{engine}")}
+        if self.engines:
+            pairs.add(("engine.install", "default"))
         if any("url" in f for files in engines.get("comfyui", {}).get("missing", {}).values() for f in files):
             pairs.add(("model.download", "default"))
         if "comfyui" in engines:
@@ -95,9 +130,24 @@ class NarralumeWorkerAgent:
         return sorted(p for p in pairs if self._allowed(p[0]))
 
     def register(self) -> dict[str, Any]:
+        keep = os.getenv("NARRALUME_KEEP_PAIRING") == "1"  # 装成服务时，令牌存进 Windows 凭据库，配对码换了也不用重配
+        place = (f"narralume {self.controller_url}", self.worker_id)
+        saved = keyring.get_password(*place) if keep else None
+        if saved:
+            self.http.headers["Authorization"] = f"Bearer {saved}"
+            if self.http.post(f"/api/v1/workers/{self.worker_id}/heartbeat", json={}).status_code != 401:
+                return self.report()
         paired = self._post("/api/v1/pairing/redeem", {"pairing_code": self.pairing_code, "worker_public_id": self.worker_id, "nonce": str(time.time())})
+        if keep:
+            keyring.set_password(*place, paired["worker_token"])
         self.http.headers["Authorization"] = f"Bearer {paired['worker_token']}"
         return self.report()
+
+    def ask_for_engines(self) -> None:
+        """安装时勾了“自动装引擎”：没装的交给主控排队，进度在主控的设置页看。"""
+        for name, engine in self.engines.items():
+            if not engine.python() and not (name == "comfyui" and comfy.alive(comfy.comfy_url())):
+                self._post(f"/api/v1/workers/{self.worker_id}/engines/{name}/install", {})
 
     def report(self) -> dict[str, Any]:
         """把这台电脑现在真能做的事报给主控；模型下完后会再报一次。"""
@@ -203,17 +253,25 @@ class NarralumeWorkerAgent:
                 elif kind == "model.download":
                     engine, outputs = "comfy-cli", []
                     comfy.download_models(comfy.comfy_url(), params["files"], lambda p, name: emit("running", p, name), stop)
+                elif kind == "engine.install":
+                    engine, outputs = params["engine"], []
+                    self.engines[engine].install(self.path, lambda p, line: emit("running", p, line), stop)
                 elif kind in self.catalog["capabilities"]:
                     url = comfy.comfy_url()
                     media: dict[str, list[Path]] = {}
                     for f in inputs:
                         media.setdefault(comfy.media_kind(f), []).append(f)
-                    entry = lease.get("workflow") or comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media, self.templates)
-                    engine = f"comfyui:{entry['template']}"
-                    try:
-                        outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
-                    finally:
-                        comfy.release_memory(url)
+                    entry = lease.get("workflow") or comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media, self._ready_now())
+                    engine = f"{entry.get('engine', 'comfyui')}:{entry['template']}"
+                    if "engine" in entry:
+                        outputs = self.second.run(entry, params, media, work_dir, lease["attempt_id"], lambda p, line: emit("running", p, line), stop)
+                    else:
+                        if self.second:  # 两个引擎轮流用一块显卡，先让第二引擎把显存还回来
+                            self.second.close()
+                        try:
+                            outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
+                        finally:
+                            comfy.release_memory(url)
                 else:
                     engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, params, inputs, work_dir, self.path, lambda p, line: emit("running", p, line), stop)
                 saved = [self._upload(job["project_id"], p) for p in outputs]
@@ -227,7 +285,7 @@ class NarralumeWorkerAgent:
                         "metrics": {"engine": engine, "worker_id": self.worker_id, **extra},
                     },
                 )
-            if kind == "model.download":
+            if kind in {"model.download", "engine.install"}:
                 self.report()
             return done
         except Exception as exc:
@@ -253,6 +311,8 @@ class NarralumeWorkerAgent:
             await serve(client, t["task_queue"], t["own_queue"], self.run_job, self.hardware.get("together", 1))
         finally:
             beating.cancel()
+            for engine in self.engines.values():
+                engine.close()
 
 
 def main() -> None:
@@ -272,6 +332,8 @@ def main() -> None:
     reg = agent.register()
     logging.info("已登记 %s", reg)
     if not args.register_only:
+        if os.getenv("NARRALUME_AUTO_ENGINES") == "1":
+            agent.ask_for_engines()
         asyncio.run(agent.serve(reg))
 
 

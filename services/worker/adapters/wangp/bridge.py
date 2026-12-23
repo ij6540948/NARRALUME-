@@ -1,0 +1,94 @@
+"""第二个本地视频引擎 WanGP：提交官方配方、看进度、取消、取成品，全走它自带的服务。推理和排队都在上游。"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import threading
+from pathlib import Path
+from typing import Any
+
+import httpx
+from mcp import Client
+
+from adapters.local_engine import EngineError, LocalEngine, OnEvent
+
+
+def settings_for(entry: dict[str, Any], params: dict[str, Any], media: dict[str, list[Path]]) -> dict[str, Any]:
+    """把平台的参数和素材，按配置里写的对应关系填进官方配方。"""
+    out: dict[str, Any] = {"template" if "/" in entry["template"] else "model_type": entry["template"], **entry.get("set", {})}
+    given = {k: v for k, v in params.items() if v not in (None, "")}
+    out |= {key: given[name] for name, key in entry["slots"].items() if name in given}
+    for key, words in entry.get("forms", {}).items():
+        if set(re.findall(r"\{(\w+)", words)) <= given.keys():
+            out[key] = words.format(**given)
+    for kind, keys in entry["inputs"].items():
+        files = [str(p) for p in media[kind]]
+        if len(files) > len(keys) and not keys[-1].endswith("[]"):
+            raise EngineError(f"这种做法最多接受 {len(keys)} 个{kind}素材，现在有 {len(files)} 个")
+        for i, key in enumerate(keys):
+            out[key.removesuffix("[]")] = files[i:] if key.endswith("[]") else files[i]
+    return out
+
+
+class WanGP(LocalEngine):
+    idle: threading.Timer | None = None
+
+    def close(self) -> None:
+        if self.idle:
+            self.idle.cancel()
+        super().close()
+
+    def run(self, entry: dict[str, Any], params: dict[str, Any], media: dict[str, list[Path]], work_dir: Path, request_id: str, on_event: OnEvent, stop: threading.Event) -> list[Path]:
+        if self.idle:
+            self.idle.cancel()
+        on_event(None, "正在启动第二引擎")
+        self.start(stop)
+        try:
+            made = asyncio.run(self._make(settings_for(entry, params, media), work_dir, request_id, on_event, stop))
+        finally:
+            self.idle = threading.Timer(self.spec["keep_minutes"] * 60, self.close)  # 连着做的镜头不用重新装模型
+            self.idle.daemon = True
+            self.idle.start()
+        if isinstance(made, str):
+            raise EngineError(f"第二引擎没做成：{made}")
+        return made
+
+    async def _make(self, settings: dict[str, Any], work_dir: Path, request_id: str, on_event: OnEvent, stop: threading.Event) -> list[Path] | str:
+        """交回成品；没做成就交回原因。"""
+        async with Client(f"{self.url}/mcp", read_timeout_seconds=600) as client:
+
+            async def ask(tool: str, **arguments: Any) -> dict[str, Any]:
+                answer = await client.call_tool(tool, arguments)
+                if answer.is_error:
+                    raise RuntimeError(answer.content[0].text)
+                return answer.structured_content or json.loads(answer.content[0].text)
+
+            job = await ask("wangp_generate", settings=settings, wait=False, request_id=request_id)
+            asked, shown = False, None
+            while not job["done"]:
+                if stop.is_set() and not asked:
+                    asked = True
+                    await ask("wangp_session", action="cancel_job", arguments={"job_id": job["job_id"]})
+                now = job.get("progress") or {}
+                if now and (now.get("progress"), now.get("status")) != shown:
+                    shown = (now.get("progress"), now.get("status"))
+                    on_event((now.get("progress") or 0) / 100, now.get("status") or "")
+                job = await ask("wangp_session", action="get_job", arguments={"job_id": job["job_id"], "wait_s": 2})
+            result = job["result"]
+            made = [g for g in result.get("gallery_items", []) if g.get("role", "final") == "final"]
+            if not result.get("success") or not made:  # 它有时没做成也报成功，真正的原因写在过程里
+                past = await ask("wangp_session", action="get_job", arguments={"job_id": job["job_id"], "event_limit": 20})
+                said = [str(e["data"]) for e in past.get("events", []) if e["kind"] in {"info", "error"}]
+                return "；".join(said or [json.dumps(result.get("errors"), ensure_ascii=False)])[:1500]
+            outputs = []
+            for i, item in enumerate(made):
+                link = await ask("wangp_session", action="create_file_download", arguments={"source": item["media_id"]})
+                dest = work_dir / f"out_{i}_{Path(link['filename']).name}"
+                with httpx.stream("GET", f"{self.url}{link['download_url']}", timeout=300) as r:
+                    r.raise_for_status()
+                    with dest.open("wb") as f:
+                        for chunk in r.iter_bytes():
+                            f.write(chunk)
+                outputs.append(dest)
+            return outputs

@@ -20,5 +20,6 @@ export const JOB_NAMES: Record<string, string> = {
   'media.proxy': '做预览小样',
   'trend.collect': '采集热点',
   'model.download': '下载模型',
+  'engine.install': '装第二引擎',
   'workflow.check': '认工作流',
 };

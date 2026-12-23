@@ -104,6 +104,44 @@
     ],
     "media.proxy": [
       {
+        "name": "auto-editor",
+        "when": {
+          "mode": "tighten"
+        },
+        "uv": "auto-editor==31.13.0",
+        "python": "3.12",
+        "command": [
+          "auto-editor",
+          "{input}",
+          "--margin",
+          "{margin}sec",
+          "-o",
+          "{out}/tight.mp4"
+        ],
+        "outputs": [
+          "tight.mp4"
+        ]
+      },
+      {
+        "name": "FFmpeg",
+        "when": {
+          "mode": "sound"
+        },
+        "command": [
+          "ffmpeg",
+          "-y",
+          "-i",
+          "{input}",
+          "-vn",
+          "-ar",
+          "48000",
+          "{out}/sound.wav"
+        ],
+        "outputs": [
+          "sound.wav"
+        ]
+      },
+      {
         "name": "FFmpeg",
         "command": [
           "ffmpeg",
@@ -155,6 +193,26 @@
       }
     ],
     "scene.detect": [
+      {
+        "name": "PySceneDetect",
+        "when": {
+          "mode": "split"
+        },
+        "uv": "scenedetect[opencv-headless]==0.7.4",
+        "python": "3.12",
+        "command": [
+          "scenedetect",
+          "-i",
+          "{input}",
+          "-o",
+          "{out}",
+          "detect-adaptive",
+          "split-video"
+        ],
+        "outputs": [
+          "*.mp4"
+        ]
+      },
       {
         "name": "PySceneDetect",
         "uv": "scenedetect[opencv-headless]==0.7.4",

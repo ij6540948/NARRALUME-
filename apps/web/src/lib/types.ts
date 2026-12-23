@@ -207,6 +207,7 @@ export interface ShotTake {
   preview_url: string | null;
   mime: string | null;
   own_media: boolean;
+  made_with: string;
   selected: boolean;
   created_at: string;
 }
@@ -234,6 +235,8 @@ export interface AssetRecord {
   mime: string;
   original_name: string;
   proxy_ids?: string[];
+  tags: string[];
+  starred: boolean;
   size: number;
   media_info: { duration_s?: number | null; video?: { width: number; height: number; fps: string } | null; audio?: { sample_rate: number; channels: number } | null };
   source?: Record<string, unknown> | string | null;
@@ -312,7 +315,15 @@ export interface ClusterWorker {
   role: string;
   ram_bytes: number;
   disk_free_bytes: number;
-  models: Array<{ template: string; name: string; stages: string[]; missing: Array<MissingFile & { error?: string }> }>;
+  models: Array<{ id: string; templates: string[]; name: string; stages: string[]; missing: Array<MissingFile & { error?: string }> }>;
+  engines: Array<EngineInfo & { installed: boolean; problem: string }>;
+}
+/** 一个本地视频引擎：叫什么、管哪些情况。 */
+export interface EngineInfo {
+  id: string;
+  name: string;
+  upstream: string;
+  good_for: string[];
 }
 
 export interface Handoff {
@@ -454,13 +465,15 @@ export interface KitChoice {
   workflow: string;
   skills: string[];
   only_mine: boolean;
+  engine: string;
 }
 export interface KitStage {
   id: string;
   name: string;
   writing: boolean;
   kinds: KitKind[];
-  models: Array<{ id: string; name: string }>;
+  models: Array<{ id: string; name: string; engines?: string[] }>;
+  engines: EngineInfo[];
   items: KitCard[];
   choice: KitChoice;
   own: boolean;
@@ -495,4 +508,31 @@ export interface SeriesRecord {
   id: string;
   title: string;
   logline: string;
+}
+
+/** 对素材直接做的一种处理。 */
+export interface TouchupTool {
+  id: string;
+  name: string;
+  what: string;
+  takes: string[];
+  text?: { hint: string; optional?: boolean };
+  more?: { hint: string; required?: boolean };
+  with?: { kind: string; name: string };
+  choices?: Array<{ id: string; name: string; items: Array<{ name: string }> }>;
+  lengths?: number[];
+  ratio?: boolean;
+  model_name?: string | null;
+  ready: boolean;
+}
+export interface TouchupResult extends JobRecord {
+  name: string;
+  made: Array<{ id: string; name: string; mime: string; text: string | null }>;
+}
+/** 正在给哪些素材挑处理办法；从镜头上来的带着镜头。 */
+export interface Touching {
+  title: string;
+  assets: Array<{ id: string; mime: string }>;
+  projectId?: string;
+  shotId?: string;
 }

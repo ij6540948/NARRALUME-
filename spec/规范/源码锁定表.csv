@@ -125,3 +125,6 @@ kijai/ComfyUI-WanAnimatePreprocess,559,2026-05-27,Apache-2.0,无发布，按提�
 JuneYaooo/capsule-cinema,507,2026-12-21,Apache-2.0,无发布，按提交号,656e15b77ca7758306f248a6314292a9ddac947a,原方案所需,2026-12-22
 jtydhr88/ComfyReel,271,2026-12-21,GPL-3.0,v1.10.1,5733b162c8213e55f27494b18b414fe674c9c445,补15备选,2026-12-22
 hollisorg/iv-studio,209,2026-12-22,MIT,v1.3.1,b83b9d2ff5c3c4af33a97baf52bf0c837fdc4efe,原方案所需,2026-12-22
+modelcontextprotocol/python-sdk,25227,2026-12-23,MIT,v2.4.1,8472c8a24364fe3015cae5948de5f58904edd708,第二引擎对接用的官方客户端,2026-12-23
+jaraco/keyring,1526,2026-10-29,MIT,v25.7.0,38c040133559682902f25fe96496756ee6849820,算力机令牌存 Windows 凭据库,2026-12-23
+ip7z/7zip,4872,2026-11-07,LGPL-2.1,26.06,d3296e39e1f1f92c7b41c0c3848e65640428d42d,解开 ComfyUI 官方便携包,2026-12-23

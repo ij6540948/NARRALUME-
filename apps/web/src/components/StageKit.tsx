@@ -247,7 +247,21 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
               </div>
               {tab === 'model' ? (
                 <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 py-5">
-                  {[{ id: '', name: view.writing ? '用 AI 自己默认的' : '自动挑合适的' }, ...view.models].map((m) => (
+                  {view.engines.length > 1 && (
+                    <section className="space-y-3 pb-4">
+                      <h3 className="text-[14px] font-medium">用哪个本地引擎</h3>
+                      <div role="radiogroup" aria-label="用哪个本地引擎" className="grid grid-cols-3 gap-2.5">
+                        {[{ id: '', name: '按情况自动分', good_for: ['平常的镜头给主引擎，它做不了或没开着时给第二引擎'] }, ...view.engines].map((e) => (
+                          <button key={e.id} type="button" role="radio" data-testid={`kit-engine-${e.id || 'auto'}`} aria-checked={view.choice.engine === e.id} onClick={() => pick({ engine: e.id, ...(e.id && !view.models.find((m) => m.id === view.choice.model)?.engines?.includes(e.id) ? { model: '' } : {}) })} className="flex flex-col rounded-2xl border border-[var(--border)] px-4 py-3 text-left hover:border-[var(--accent)] aria-checked:border-[var(--accent)] aria-checked:bg-[var(--accent-soft)]">
+                            <span className="block text-[14px]">{e.name}</span>
+                            <span className="mt-1 block text-[12.5px] leading-relaxed text-[var(--muted)]">{e.good_for.join('；')}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <h3 className="pt-3 text-[14px] font-medium">用哪个模型</h3>
+                    </section>
+                  )}
+                  {[{ id: '', name: view.writing ? '用 AI 自己默认的' : '自动挑合适的' }, ...view.models.filter((m) => !view.choice.engine || !m.engines || m.engines.includes(view.choice.engine))].map((m) => (
                     <button key={m.id} type="button" data-testid={`kit-model-${m.id || 'auto'}`} aria-pressed={view.choice.model === m.id} onClick={() => pick({ model: m.id })} className="flex w-full items-center justify-between rounded-2xl border border-[var(--border)] px-5 py-3.5 text-left text-[14px] hover:border-[var(--accent)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)]">
                       {m.name}
                       {view.choice.model === m.id && <Check className="h-4 w-4 text-[var(--accent)]" />}

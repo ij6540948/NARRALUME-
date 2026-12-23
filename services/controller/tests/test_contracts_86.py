@@ -272,7 +272,7 @@ def test_director_cognition_and_viral_factory_e2e(client: TestClient):
 def _upload(client: TestClient, path: Path) -> dict:
     data = path.read_bytes()
     sha = hashlib.sha256(data).hexdigest()
-    mime = {".json": "application/json", ".mp4": "video/mp4"}.get(path.suffix, "text/markdown")
+    mime = {".json": "application/json", ".mp4": "video/mp4", ".png": "image/png"}.get(path.suffix, "text/markdown")
     base = f"/api/v1/assets/uploads/{client.post('/api/v1/assets/uploads', json={'sha256': sha, 'size': len(data), 'media_type': mime, 'filename': path.name}).json()['upload_id']}"
     client.put(f"{base}/chunks/0", content=data, headers={"x-chunk-sha256": sha})
     return client.post(f"{base}/commit", json={"sha256": sha}).json()
@@ -823,3 +823,87 @@ def test_director_talk_item_by_item(client: TestClient, monkeypatch):
     assert titles()[0] == "片头"
     assert [s["title"] for s in client.get(f"/api/v1/agent/sessions?project_id={pid}").json()["items"]] == ["加个片头", "收紧一点 @乙"]
     assert client.delete(f"/api/v1/agent/sessions/{sid}").status_code == 200 and titles()[0] == "片头"
+
+
+def test_touch_up_any_asset(client: TestClient, tmp_path: Path):
+    """一键处理：每一项用的能力和模型都登记过；补全说法、按原片时长和画幅、接着最后一帧拍；从镜头上做就是新一版。"""
+    clip = tmp_path / "片子.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=d=2:s=360x640:r=24", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    video = _upload(client, clip)["id"]
+
+    flows, tools = (json.loads((REPO_ROOT / "config" / f).read_text(encoding="utf-8"))["capabilities"] for f in ("generation_workflows.json", "tools.json"))
+    items = [t for g in client.get("/api/v1/touchup/options").json()["groups"] for t in g["items"]]
+    for t in items:
+        assert "model" not in t or any(e["model"] == t["model"] for e in flows[t["capability"]]), t["id"]
+        assert t["capability"] in flows or t["capability"] in tools, t["id"]
+
+    def do(tool: str, **body):
+        return client.post("/api/v1/touchup", json={"id": tool, "asset_ids": [video], **body})
+
+    erased = do("erase_video", text="背包的人", more="空雪坡").json()["items"][0]
+    assert erased["kind"] == "video.retake" and erased["model_ids"] == ["void"] and erased["params"]["subject"] == "背包的人" and erased["params"]["duration_s"] == 2.0
+    assert do("erase_video", text="背包的人").status_code == 422
+    assert do("cutout").status_code == 422 and do("swap_person_video").status_code == 422
+    assert do("tighten", choices={"margin": 2}).json()["items"][0]["params"]["margin"] == 0.08
+    longer = do("continue", text="她回头", seconds=8).json()["items"][0]
+    frame = client.get("/api/v1/assets").json()["items"]
+    assert next(a for a in frame if a["id"] == longer["input_assets"][0])["mime"] == "image/png" and longer["params"]["aspect_ratio"] == "9:16" and longer["params"]["duration_s"] == 8
+
+    pid = client.post("/api/v1/projects", json={"title": "镜头处理"}).json()["id"]
+    shot = client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一"}}).json()["project"]["shots"][0]["id"]
+    job = do("smooth", shot_id=shot, choices={"times": 1}).json()["items"][0]
+    assert job["project_id"] == pid and job["params"]["times"] == 4
+    assert [t["job_id"] for t in client.get(f"/api/v1/projects/{pid}/shots/{shot}/takes").json()["items"]] == [job["id"]]
+    assert {r["name"] for r in client.get(f"/api/v1/touchup/results?asset_id={video}").json()["items"]} == {"擦掉一样东西", "剪掉停顿", "接着往后拍", "动作更顺"}
+
+
+def test_two_local_video_engines(client: TestClient, tmp_path: Path):
+    """两个本地视频引擎按情况分工：平常的不指定，超过 15 秒给第二引擎，也能自己指定；每台电脑能单独装。"""
+    pid = client.post("/api/v1/projects", json={"title": "长镜头"}).json()["id"]
+
+    def models(seconds: float) -> list[str]:
+        return client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": "河边", "duration_s": seconds}}).json()["model_ids"]
+
+    assert models(6) == ["default"] and models(20) == ["default@wangp"]
+    stage = client.get("/api/v1/toolbox/stages/video.generate").json()
+    assert [e["id"] for e in stage["engines"]] == ["comfyui", "wangp"] and all(e["good_for"] for e in stage["engines"])
+    assert all("gen_video" not in w["template"] for w in stage["builtin"]["workflows"])
+    client.put("/api/v1/toolbox/stages/video.generate/choice", json={"project_id": pid, "engine": "wangp", "model": "minimax-h3"})
+    assert models(6) == ["minimax-h3@wangp"]
+    client.put("/api/v1/toolbox/stages/video.generate/choice", json={"project_id": pid, "engine": "comfyui"})
+    assert models(6) == ["default@comfyui"] and models(20) == ["default@wangp"]
+
+    head = _pair(client, "gpu-second")
+    manifest = {"pool": "video", "live_engines": {"comfyui": {"installed": True, "ready": [["video.generate", "minimax-h3"]]}, "wangp": {"installed": False, "ready": []}}}
+    client.post("/api/v1/workers/register", headers=head, json={"worker_id": "gpu-second", "capability_manifest": manifest, "hardware": {"pool": "video", "gpu_name": "RTX 5080"}})
+    machine = next(w for w in client.get("/api/v1/cluster").json()["workers"] if w["id"] == "gpu-second")
+    assert [(e["id"], e["installed"]) for e in machine["engines"]] == [("comfyui", True), ("wangp", False)]
+    assert [m["id"] for m in machine["models"]] == ["minimax-h3"]
+    job = client.post("/api/v1/workers/gpu-second/engines/wangp/install").json()
+    assert job["kind"] == "engine.install" and job["params"]["worker_id"] == "gpu-second"
+    assert client.post("/api/v1/workers/gpu-second/engines/wangp/install").json()["id"] == job["id"]  # 正在装就不重复排
+    assert client.post("/api/v1/workers/gpu-second/engines/nope/install").status_code == 404
+
+
+def test_arrange_library(client: TestClient, tmp_path: Path):
+    """素材能改名、贴标签、收藏、进回收站；彻底删掉时，片子里在用的留下并说明在哪里用。"""
+    ids = []
+    for i in range(2):
+        f = tmp_path / f"{i}.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{i}0{i}0{i}0:s=64x36", "-frames:v", "1", str(f)], check=True)
+        ids.append(_upload(client, f)["id"])
+    used, spare = ids
+    shown = lambda filters="": {a["id"]: a for a in client.get("/api/v1/assets", params={"filters": filters} if filters else {}).json()["items"]}  # noqa: E731
+    client.post("/api/v1/assets/arrange", json={"asset_ids": ids, "add_tags": ["雪景", " 雪景 "], "starred": True})
+    client.post("/api/v1/assets/arrange", json={"asset_ids": [spare], "name": "空镜.png", "remove_tags": ["雪景"]})
+    assert shown()[used]["tags"] == ["雪景"] and shown()[used]["starred"] and shown()[spare]["tags"] == [] and shown()[spare]["original_name"] == "空镜.png"
+
+    pid = client.post("/api/v1/projects", json={"title": "渡口"}).json()["id"]
+    shot = client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一"}}).json()["project"]["shots"][0]["id"]
+    assert client.post(f"/api/v1/projects/{pid}/shots/{shot}/media", json={"asset_id": used}).status_code == 200
+    assert client.post("/api/v1/assets/purge", json={"asset_ids": ids}).status_code == 409
+    client.post("/api/v1/assets/arrange", json={"asset_ids": ids, "trashed": True})
+    assert not set(ids) & shown().keys() and set(ids) <= shown("trash").keys()
+    result = client.post("/api/v1/assets/purge", json={"asset_ids": ids}).json()
+    assert result == {"deleted": 1, "kept": [{"name": "0.png", "used_in": "《渡口》"}]}
+    assert client.get(f"/api/v1/assets/{spare}/content").status_code == 404 and client.get(f"/api/v1/assets/{used}/content").status_code == 200

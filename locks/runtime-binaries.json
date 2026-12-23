@@ -38,5 +38,19 @@
    "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip",
    "sha256": "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
   }
+ },
+ "sevenzip": {
+  "version": "26.06",
+  "windows": {
+   "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
+   "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"
+  }
+ },
+ "innolang": {
+  "version": "6.7.1",
+  "windows": {
+   "url": "https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_1/Files/Languages/Unofficial/ChineseSimplified.isl",
+   "sha256": "7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278"
+  }
  }
 }

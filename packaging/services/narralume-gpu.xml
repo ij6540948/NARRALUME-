@@ -1,0 +1,20 @@
+<service>
+  <id>NarralumeGpu</id>
+  <name>叙光 算力机</name>
+  <description>接到主控，用这台电脑的显卡出图、出片、配音、合成</description>
+  <executable>%BASE%\..\NarralumeWorker.exe</executable>
+  <arguments>--controller-url @主控地址@</arguments>
+  <env name="NARRALUME_PAIRING_CODE" value="@配对码@"/>
+  <env name="NARRALUME_KEEP_PAIRING" value="1"/>
+  <env name="NARRALUME_AUTO_ENGINES" value="@自动装引擎@"/>
+  <env name="NARRALUME_ENGINES_DIR" value="@引擎目录@"/>
+  <env name="HF_HOME" value="@引擎目录@\hf"/>
+  <env name="UV_CACHE_DIR" value="@引擎目录@\uv"/>
+  <env name="UV_PYTHON_INSTALL_DIR" value="@引擎目录@\python"/>
+  <env name="UV_TOOL_DIR" value="@引擎目录@\tools"/>
+  <env name="NARRALUME_SHOTCUT_DIR" value="%BASE%\..\shotcut"/>
+  <env name="PATH" value="%BASE%\..\shotcut;%PATH%"/>
+  <logpath>%ProgramData%\Narralume\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>5120</sizeThreshold><keepFiles>4</keepFiles></log>
+  <onfailure action="restart" delay="10 sec"/>
+</service>

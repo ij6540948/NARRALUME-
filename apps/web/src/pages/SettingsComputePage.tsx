@@ -117,8 +117,52 @@ const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker,
   </li>
 );
 
+/** 一台电脑上的两个本地视频引擎：各管什么、装好没有，没装的点一下就装。 */
+const Engines: React.FC<{ worker: ClusterWorker; jobs: JobRecord[] }> = ({ worker, jobs }) => {
+  const setToast = useStudioStore((s) => s.setToast);
+  const cache = useQueryClient();
+  const command = useMutation({
+    mutationFn: async (what: string | JobRecord) => void (typeof what === 'string' ? await narralumeApi.installEngine(worker.id, what) : await narralumeApi.cancelJob(what.id)),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ['cluster'] }),
+    onError: (err) => setToast(err.message),
+  });
+  const jobOf = (engine: string) => jobs.find((j) => j.params.engine === engine);
+  return (
+    <ul data-testid="engines" className="grid grid-cols-2 gap-3">
+      {worker.engines.map((e) => (
+        <li key={e.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[13.5px]">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[15px] font-medium text-[var(--text)]">
+              {e.name}
+              <span className="ml-2 text-[12.5px] font-normal text-[var(--muted)]">{e.upstream}</span>
+            </span>
+            {e.installed && !e.problem ? (
+              <span className="text-[12.5px] text-[var(--success)]">能用</span>
+            ) : (
+              <button type="button" disabled={command.isPending || worker.health !== 'online'} onClick={() => command.mutate(jobOf(e.id) ?? e.id)} className={BUTTON}>
+                {jobOf(e.id) ? '停下' : e.problem ? '重新装' : '装上'}
+              </button>
+            )}
+          </div>
+          <ul className="mt-2.5 list-disc space-y-0.5 pl-5 leading-relaxed text-[var(--muted)]">
+            {e.good_for.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+          {e.problem && <p className="mt-3 break-words text-[12.5px] leading-relaxed text-[var(--danger)]">{e.problem}</p>}
+          {jobOf(e.id) && (
+            <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+              <JobLine name="装引擎" job={jobOf(e.id)!} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+};
+
 /** 一台电脑上的模型：哪套备齐了、哪套还缺，缺的一键下。 */
-const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, job }) => {
+const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; installing: JobRecord[] }> = ({ worker, job, installing }) => {
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
   const command = useMutation({
@@ -143,11 +187,12 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, 
           )
         )}
       </div>
+      {worker.engines.length > 0 && <Engines worker={worker} jobs={installing} />}
       {job && <JobLine name="正在下载" job={job} />}
       {worker.models.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">这台电脑还没有报告过模型。装好“叙光算力机”并开着，就能看到。</p>}
       <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
         {worker.models.map((m) => (
-          <li key={m.template} className="px-5 py-3.5 text-[13.5px] text-[var(--text)]">
+          <li key={m.id} className="px-5 py-3.5 text-[13.5px] text-[var(--text)]">
             <div className="flex items-center justify-between gap-4">
               <span className="min-w-0">
                 {m.name}
@@ -156,7 +201,7 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, 
               {m.missing.length === 0 ? (
                 <span className="shrink-0 text-[12.5px] text-[var(--success)]">能用</span>
               ) : m.missing.some((f) => f.url) ? (
-                <button type="button" disabled={Boolean(job) || command.isPending || worker.health !== 'online'} onClick={() => command.mutate([m.template])} className={BUTTON}>
+                <button type="button" disabled={Boolean(job) || command.isPending || worker.health !== 'online'} onClick={() => command.mutate(m.templates)} className={BUTTON}>
                   下载
                 </button>
               ) : (
@@ -241,9 +286,9 @@ export const SettingsComputePage: React.FC = () => {
         )}
 
         {at === 'models' && (
-          <Section title="模型" hint="模型装在各台显卡电脑上，从官方地址下载，断了会接着下，不经过主控。">
+          <Section title="引擎和模型" hint="出片有两个本地引擎，按镜头的情况自动分着用，也可以在各环节里指定。模型装在各台显卡电脑上，从官方地址下载，断了会接着下，不经过主控。">
             {workers.filter((w) => w.vram_bytes > 0).map((w) => (
-              <Models key={w.id} worker={w} job={jobOf(w, 'model.download')} />
+              <Models key={w.id} worker={w} job={jobOf(w, 'model.download')} installing={(machines.data?.active_jobs ?? []).filter((j) => j.kind === 'engine.install' && j.params.worker_id === w.id)} />
             ))}
             {machines.data && !workers.some((w) => w.vram_bytes > 0) && <p className="text-[13.5px] text-[var(--muted)]">还没有接入带显卡的电脑。</p>}
           </Section>

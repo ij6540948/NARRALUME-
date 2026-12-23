@@ -12,14 +12,20 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+from uv import find_uv_bin
 
 
 class ComfyCliError(RuntimeError):
     pass
 
 
+_cli: dict[str, str] = {}
+
+
 def load_catalog(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    _cli.update(catalog["cli"])
+    return catalog
 
 
 def comfy_url() -> str:
@@ -27,10 +33,10 @@ def comfy_url() -> str:
 
 
 def _command(*args: str) -> list[str]:
-    exe = os.getenv("NARRALUME_COMFY_CLI") or shutil.which("comfy")
-    if not exe:
-        raise ComfyCliError("未安装 comfy-cli")
-    return [exe, "--skip-prompt", "--no-enable-telemetry", *args]
+    """官方命令行由 uv 按锁定版本取用，第一次用时自动装好；NARRALUME_COMFY_CLI 可以指定现成的。"""
+    own = os.getenv("NARRALUME_COMFY_CLI")
+    start = [own] if own else [shutil.which("uv") or find_uv_bin(), "tool", "run", "--python", _cli["python"], "--from", _cli["uv"], "comfy"]
+    return [*start, "--skip-prompt", "--no-enable-telemetry", *args]
 
 
 def _server_args(url: str) -> list[str]:
@@ -98,11 +104,20 @@ def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[f
 
 
 def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str, list[Path]], ready: set[str] | None = None) -> dict[str, Any]:
+    """按要的模型、给的素材和这台电脑装了什么，挑一份官方配方。model 可以带 @引擎，指明用哪个本地引擎。"""
+    name, _, engine = model.partition("@")
     for entry in catalog["capabilities"].get(capability, []):
-        fits = all(media.get(kind) for kind in entry["inputs"])
-        if fits and (ready is None or entry["template"] in ready) and model in {"default", entry["model"]}:
+        fits = all(media.get(kind) for kind in entry["inputs"]) and engine in {"", entry.get("engine", "comfyui")}
+        if fits and (ready is None or entry["template"] in ready) and name in {"default", entry["model"]}:
             return entry
     raise ComfyCliError(f"没有适用于 {capability}（模型 {model}）的官方模板，或缺少所需素材")
+
+
+def alive(url: str) -> bool:
+    try:
+        return httpx.get(f"{url}/system_stats", timeout=10).is_success
+    except httpx.TransportError:
+        return False
 
 
 def run_template(

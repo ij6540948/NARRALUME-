@@ -1,5 +1,108 @@
 {
-  "说明": "能力→ComfyUI 官方模板；slots 是平台参数对应的模板位置。换模型、加模板只改这里。模板取自显卡机 ComfyUI 自带的官方模板包。按顺序选第一个模型匹配且素材够用的。",
+  "说明": "能力→ComfyUI 官方模板；slots 是平台参数对应的模板位置。换模型、加模板只改这里。模板取自显卡机 ComfyUI 自带的官方模板包。按顺序选第一个模型匹配且素材够用的。engine 是用哪个本地引擎，不写就是主引擎；engines 写着两个引擎各管什么。第二引擎的 template 带斜杠的是它自带的做片配方，不带的是模型名；slots 是平台参数对应它的哪个设置，forms 是要拼一下再填的，inputs 里带 [] 的能收多个。",
+  "cli": {
+    "uv": "comfy-cli==1.33.0",
+    "python": "3.12"
+  },
+  "engines": {
+    "comfyui": {
+      "name": "主引擎",
+      "upstream": "ComfyUI",
+      "good_for": [
+        "平常的单个镜头",
+        "你自己上传的工作流",
+        "出图、修图、放大、抠像"
+      ],
+      "port": 8188,
+      "source": {
+        "url": "https://github.com/Comfy-Org/ComfyUI/releases/download/{revision}/ComfyUI_windows_portable_nvidia.7z",
+        "revision": "v0.49.0",
+        "sha256": "e9b0c0ca2cb171082f814489e106e377aaa20034aa3a9acb3ffd32667e95405d"
+      },
+      "setup": [
+        [
+          "7zr",
+          "x",
+          "-y",
+          "-bso0",
+          "-bsp0",
+          "-o{dir}",
+          "{archive}"
+        ]
+      ],
+      "python": "ComfyUI_windows_portable/python_embeded/python.exe",
+      "serve": [
+        "-s",
+        "ComfyUI_windows_portable/ComfyUI/main.py",
+        "--windows-standalone-build",
+        "--disable-auto-launch",
+        "--listen",
+        "127.0.0.1",
+        "--port",
+        "8188"
+      ],
+      "cuda": 13
+    },
+    "wangp": {
+      "name": "第二引擎",
+      "upstream": "WanGP",
+      "good_for": [
+        "超过 15 秒的长镜头，分段接着算",
+        "照着预演小样出片",
+        "换横竖、向四周扩画面",
+        "把拍好的镜头换个机位重拍",
+        "按指定路线运镜",
+        "大段口播对口型",
+        "说一句话改视频",
+        "主引擎用不了时接着干活"
+      ],
+      "over_seconds": 15,
+      "port": 17866,
+      "keep_minutes": 10,
+      "source": {
+        "url": "https://github.com/deepbeepmeep/WanGP/archive/{revision}.zip",
+        "revision": "57dacc42903f0e7e7bff46c771edf6f232d5a801"
+      },
+      "serve": [
+        "wgp.py",
+        "--mcp",
+        "--mcp-transport",
+        "streamable-http",
+        "--mcp-host",
+        "127.0.0.1",
+        "--mcp-port",
+        "17866",
+        "--mcp-async",
+        "--mcp-allow-read-file-system",
+        "--attention",
+        "auto"
+      ],
+      "setup": [
+        [
+          "%SystemRoot%/System32/tar.exe",
+          "-xf",
+          "{archive}",
+          "-C",
+          "{dir}",
+          "--strip-components=1"
+        ],
+        [
+          "uv",
+          "run",
+          "--no-project",
+          "--python",
+          "3.11",
+          "python",
+          "setup.py",
+          "install",
+          "--env",
+          "uv",
+          "--auto"
+        ]
+      ],
+      "python": "env_uv/Scripts/python.exe"
+    }
+  },
   "value_maps": {
     "aspect_ratio": {
       "1:1": "1:1 (Square)",
@@ -12,6 +115,42 @@
       "21:9": "21:9 (Ultrawide)",
       "4:5": "3:4 (Portrait Standard)"
     }
+  },
+  "model_names": {
+    "minimax-h3": "MiniMax H3",
+    "minimax-h3-ref": "MiniMax H3 多图参考",
+    "wan-2.2": "Wan 2.2",
+    "minimax-h3-image": "MiniMax H3 出图",
+    "qwen-image": "Qwen Image",
+    "z-image-turbo": "Z-Image Turbo（显存小也能用）",
+    "ace-step-1.5": "ACE-Step 1.5",
+    "stable-audio-3": "Stable Audio 3",
+    "qwen-image-2.1": "Qwen Image 2.1",
+    "qwen-image-edit": "Qwen Image Edit",
+    "qwen-image-layered": "Qwen Image 分层",
+    "seedvr2": "SeedVR2 高清放大",
+    "minimax-h3-control": "MiniMax H3 照动作拍",
+    "void": "VOID 擦除物体",
+    "birefnet-v2": "BiRefNet 抠图",
+    "seedvr2-image": "SeedVR2 图片放大",
+    "qwen-relight": "Qwen 换光线",
+    "minimax-h3-swap-image": "MiniMax H3 图里换人",
+    "product-swap": "Qwen 换商品",
+    "product-scene": "Qwen 商品进场景",
+    "frame-interpolation": "补帧",
+    "ltx-restore": "LTX 老片修复",
+    "ltx-clean-text": "LTX 去画面文字",
+    "minimax-h3-swap": "MiniMax H3 换人演",
+    "ltx-talk": "LTX 开口说话",
+    "ltx-between": "LTX 首尾过渡",
+    "ace-step-edit": "ACE-Step 改编",
+    "previz": "照预演小样出片",
+    "camera-path": "按路线运镜",
+    "longcat-avatar": "LongCat 长段口播",
+    "reframe": "扩画换横竖",
+    "new-camera": "换机位重拍",
+    "say-edit": "一句话改视频",
+    "say-edit-ref": "照参考图改视频"
   },
   "capabilities": {
     "video.generate": [
@@ -100,6 +239,168 @@
           "aspect_ratio": "115.aspect_ratio",
           "megapixels": "115.megapixels"
         }
+      },
+      {
+        "model": "ltx-talk",
+        "template": "video_ltx2_3_ia2v",
+        "inputs": {
+          "image": [
+            "269.image"
+          ],
+          "audio": [
+            "276.audio"
+          ]
+        },
+        "slots": {
+          "prompt": "340.value",
+          "width": "340.value_1",
+          "height": "340.value_2",
+          "duration_s": "340.value_4",
+          "seed": "340.noise_seed"
+        }
+      },
+      {
+        "model": "ltx-between",
+        "template": "video_ltx2_5_flf2v",
+        "inputs": {
+          "image": [
+            "31.image",
+            "39.image"
+          ]
+        },
+        "slots": {
+          "prompt": "251.value",
+          "duration_s": "251.value_2",
+          "width": "251.value_3",
+          "height": "251.value_4",
+          "seed": "251.noise_seed"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "minimax-h3",
+        "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "image": [
+            "image_start"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "set": {
+          "image_prompt_type": "S"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "minimax-h3",
+        "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "inputs": {},
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "minimax-h3-ref",
+        "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "image": [
+            "image_refs[]"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "previz",
+        "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "video": [
+            "video_guide"
+          ],
+          "image": [
+            "image_refs[]"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}",
+          "prompt": "subject_definitions:\n<Video 1> is an untextured 3D mock-up of the target video: flat-coloured stand-ins and grey blocks on a bare gridded floor. It supplies the camera movement and framing, the positions and paths of the subjects, the timing of the action and the cuts. Its colours, shapes and floor never appear in the target video: every stand-in is replaced completely by its subject, and the grey blocks, walls and floor by the real setting with its materials and textures. The pictures show what the subjects look like.\nsummary:\n[reference generation] Filmed with the camera, the positions and the timing of <Video 1>, every stand-in replaced by its subject.\ndetailed_description:\n{prompt}"
+        },
+        "set": {
+          "video_prompt_type": "IVU"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "camera-path",
+        "template": "uni3c",
+        "inputs": {
+          "image": [
+            "image_start"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt",
+          "camera": "model_mode"
+        },
+        "set": {
+          "image_prompt_type": "S"
+        },
+        "forms": {
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "longcat-avatar",
+        "template": "gen_video_with_speech/LongCat Avatar 1.6",
+        "inputs": {
+          "image": [
+            "image_refs[]"
+          ],
+          "audio": [
+            "audio_guide"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
       }
     ],
     "video.extend": [
@@ -117,6 +418,28 @@
           "seed": "105.noise_seed",
           "aspect_ratio": "115.aspect_ratio",
           "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "minimax-h3",
+        "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "image": [
+            "image_start"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "set": {
+          "image_prompt_type": "S"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
         }
       }
     ],
@@ -158,7 +481,164 @@
           ]
         },
         "slots": {
+          "subject": "167.sam3_text_prompt",
+          "prompt": "167.positive_prompt",
+          "duration_s": "167.duration_seconds",
           "seed": "167.noise_seed"
+        }
+      },
+      {
+        "model": "ltx-clean-text",
+        "template": "template_ltx2_3_lora_remove_subtitles_from_video",
+        "inputs": {
+          "video": [
+            "5160.file"
+          ]
+        },
+        "slots": {
+          "seed": "5161.noise_seed"
+        }
+      },
+      {
+        "model": "minimax-h3-swap",
+        "template": "video_minimax_h3_character_swap",
+        "inputs": {
+          "video": [
+            "139.file"
+          ],
+          "image": [
+            "137.image"
+          ]
+        },
+        "slots": {
+          "prompt": "138.value",
+          "duration_s": "132.value",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "minimax-h3",
+        "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "image": [
+            "image_start"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "set": {
+          "image_prompt_type": "S"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "minimax-h3",
+        "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "inputs": {},
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "reframe",
+        "template": "minimax_h3_control_pruned",
+        "inputs": {
+          "video": [
+            "video_guide"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt",
+          "aspect_ratio": "video_guide_outpainting_ratio"
+        },
+        "set": {
+          "video_prompt_type": "V",
+          "video_guide_outpainting": "0 0 0 0",
+          "audio_prompt_type": "KS"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "new-camera",
+        "template": "vista4d",
+        "inputs": {
+          "video": [
+            "video_guide"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt",
+          "camera": "model_mode"
+        },
+        "set": {
+          "resolution": "672x384",
+          "video_length": 49
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "say-edit",
+        "template": "edit_video/Kiwi Edit Instruct-Only 5B",
+        "inputs": {
+          "video": [
+            "video_guide"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "say-edit-ref",
+        "template": "edit_video/Kiwi Edit Instruct-Reference 5B",
+        "inputs": {
+          "video": [
+            "video_guide"
+          ],
+          "image": [
+            "image_refs[]"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
         }
       }
     ],
@@ -252,6 +732,80 @@
           "prompt": "170.prompt",
           "seed": "170.seed"
         }
+      },
+      {
+        "model": "birefnet-v2",
+        "template": "utility_birefnet_v2_remove_background",
+        "inputs": {
+          "image": [
+            "17.image"
+          ]
+        },
+        "slots": {}
+      },
+      {
+        "model": "seedvr2-image",
+        "template": "utility_seedvr2_7b_int8_upscale_image",
+        "inputs": {
+          "image": [
+            "1.image"
+          ]
+        },
+        "slots": {
+          "times": "66.resize_type.multiplier",
+          "seed": "66.seed"
+        }
+      },
+      {
+        "model": "qwen-relight",
+        "template": "image_qwen_image_edit_2509_relight",
+        "inputs": {
+          "image": [
+            "11.image"
+          ]
+        },
+        "slots": {
+          "prompt": "15.value",
+          "seed": "10.seed"
+        }
+      },
+      {
+        "model": "minimax-h3-swap-image",
+        "template": "image_minimax_h3_image_character_swap",
+        "inputs": {
+          "image": [
+            "45.image",
+            "64.image"
+          ]
+        },
+        "slots": {
+          "prompt": "43.value",
+          "seed": "38.seed"
+        }
+      },
+      {
+        "model": "product-swap",
+        "template": "templates-subject_product_swap.app",
+        "inputs": {
+          "image": [
+            "10.image",
+            "11.image"
+          ]
+        },
+        "slots": {}
+      },
+      {
+        "model": "product-scene",
+        "template": "templates-product_scene_relight",
+        "inputs": {
+          "image": [
+            "1.image",
+            "2.image"
+          ]
+        },
+        "slots": {
+          "prompt": "14.value"
+        }
       }
     ],
     "image.layered": [
@@ -280,6 +834,31 @@
         },
         "slots": {
           "duration_s": "66.duration"
+        }
+      },
+      {
+        "model": "frame-interpolation",
+        "template": "utility_video_frame_interpolation",
+        "inputs": {
+          "video": [
+            "4.file"
+          ]
+        },
+        "slots": {
+          "times": "16.value"
+        }
+      },
+      {
+        "model": "ltx-restore",
+        "template": "template_ltx2_3_lora_restore_archival_footage",
+        "inputs": {
+          "video": [
+            "5188.file"
+          ]
+        },
+        "slots": {
+          "prompt": "5189.text",
+          "seed": "5189.noise_seed"
         }
       }
     ],
@@ -344,6 +923,20 @@
           "duration_s": "52.duration",
           "seed": "52.seed"
         }
+      },
+      {
+        "model": "ace-step-edit",
+        "template": "audio_ace_step_1_m2m_editing",
+        "inputs": {
+          "audio": [
+            "64.audio"
+          ]
+        },
+        "slots": {
+          "prompt": "14.tags",
+          "lyrics": "14.lyrics",
+          "seed": "52.seed"
+        }
       }
     ],
     "image.angles": [
@@ -358,21 +951,5 @@
         "slots": {}
       }
     ]
-  },
-  "model_names": {
-    "minimax-h3": "MiniMax H3",
-    "minimax-h3-ref": "MiniMax H3 多图参考",
-    "wan-2.2": "Wan 2.2",
-    "minimax-h3-image": "MiniMax H3 出图",
-    "qwen-image": "Qwen Image",
-    "z-image-turbo": "Z-Image Turbo（显存小也能用）",
-    "ace-step-1.5": "ACE-Step 1.5",
-    "stable-audio-3": "Stable Audio 3",
-    "qwen-image-2.1": "Qwen Image 2.1",
-    "qwen-image-edit": "Qwen Image Edit",
-    "qwen-image-layered": "Qwen Image 分层",
-    "seedvr2": "SeedVR2 高清放大",
-    "minimax-h3-control": "MiniMax H3 照动作拍",
-    "void": "VOID 擦除物体"
   }
 }

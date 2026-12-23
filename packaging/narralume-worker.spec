@@ -1,16 +1,17 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller --onedir spec for NARRALUME GPU/Aux Worker (6x16GB RTX 50xx & RTX 3050 8GB)
+# 叙光算力机的打包配方（PyInstaller 文件夹模式）
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).parent
-SCRIPTS_DIR = ROOT / "scripts"
 
 datas = [(str(ROOT / "config" / n), "config") for n in ("generation_workflows.json", "device_pools.json", "tools.json", "trendradar.yaml")]
 binaries = []
 from uv import find_uv_bin
 
 binaries.append((find_uv_bin(), "bin"))
+if (ROOT / "runtime/sevenzip/7zr.exe").is_file():  # 解开 ComfyUI 官方便携包用
+    binaries.append((str(ROOT / "runtime/sevenzip/7zr.exe"), "bin"))
 hiddenimports = [
     "uv",
     "temporalio",
@@ -23,13 +24,12 @@ hiddenimports = [
     "adapters.mlt_render",
     "adapters.tool_runner",
     "adapters.temporal_worker",
+    "adapters.local_engine",
+    "adapters.wangp.bridge",
+    "keyring.backends.Windows",
 ]
 
-if SCRIPTS_DIR.is_dir():
-    for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
-        datas.append((str(ps1), "scripts"))
-
-for pkg in ("temporalio", "certifi"):
+for pkg in ("temporalio", "certifi", "mcp"):
     try:
         p_datas, p_bins, p_hidden = collect_all(pkg)
         datas.extend(p_datas)

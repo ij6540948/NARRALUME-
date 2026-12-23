@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ImgComparisonSlider } from '@img-comparison-slider/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Director } from '@/components/Director';
@@ -138,7 +138,10 @@ const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
           <button key={t.id} type="button" aria-pressed={t === other} onClick={() => setLook(t.id)} className={`overflow-hidden rounded-xl border text-left ${t.selected || t === other ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
             <Frame src={t.preview_url} alt={`第 ${ready.length - i} 版`} className="aspect-video w-full object-cover" />
             <span className="flex items-center justify-between px-2.5 py-1.5 text-[12px] text-[var(--text)]">
-              {t.own_media ? '我的素材' : `第 ${ready.length - i} 版`}
+              <span className="min-w-0 truncate">
+                {t.own_media ? '我的素材' : `第 ${ready.length - i} 版`}
+                {t.made_with && <span className="ml-1.5 text-[var(--muted)]">{t.made_with}</span>}
+              </span>
               {t.selected && <span className="text-[var(--accent)]">在用</span>}
             </span>
           </button>
@@ -197,7 +200,7 @@ const TABS = [
 
 export const AssistedPage: React.FC = () => {
   const project = useProject();
-  const { addShot, updateShot, submitShotGenerate, putAssetOnShot, useOwnMedia, jobs } = useStudioStore();
+  const { addShot, updateShot, submitShotGenerate, putAssetOnShot, useOwnMedia, setTouching, jobs } = useStudioStore();
   const [params] = useSearchParams();
   const [shotId, setShotId] = useState(params.get('shot') ?? '');
   const stage = useRef<HTMLDivElement>(null);
@@ -271,9 +274,15 @@ export const AssistedPage: React.FC = () => {
                     <span>改这个镜头</span>
                   </button>
                   {shot.preview_url && !shot.locked && (
+                    <button type="button" data-testid="ai-touchup" title="变清楚、补帧、擦掉东西、换人演、去停顿、转文字" onClick={() => setTouching({ title: shot.title, assets: [{ id: shot.preview_url!.split('/').at(-2)!, mime: shot.preview_mime ?? 'image/png' }], projectId: project.id, shotId: shot.id })} className={PILL}>
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span>处理画面</span>
+                    </button>
+                  )}
+                  {shot.preview_url && !shot.locked && (
                     <Link to={`/projects/${project.id}/canvas?shot=${shot.id}`} data-testid="ai-retouch" title="抠掉、替换、重画一块，换背景、调光、变速、去字幕" className={PILL}>
                       <WandSparkles className="h-3.5 w-3.5" />
-                      <span>修改画面</span>
+                      <span>到画布上改</span>
                     </Link>
                   )}
                   <button type="button" data-testid="ai-takes-compare-btn" aria-expanded={drawer === 'takes'} onClick={() => setDrawer(drawer === 'takes' ? null : 'takes')} className={PILL}>

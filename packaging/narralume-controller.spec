@@ -12,7 +12,6 @@ SPEC_DIR = ROOT / "spec"
 VENDOR_DIR = ROOT / "vendor"
 ALEMBIC_DIR = ROOT / "services" / "controller" / "alembic"
 ALEMBIC_INI = ROOT / "services" / "controller" / "alembic.ini"
-SCRIPTS_DIR = ROOT / "scripts"
 
 datas = [(str(ROOT / "config" / n), "config") for n in sorted(p.name for p in (ROOT / "config").glob("*.json"))]
 binaries = []
@@ -37,6 +36,8 @@ hiddenimports = [
     "narralume_controller.routers.toolbox",
     "narralume_controller.routers.desk",
     "narralume_controller.routers.assist",
+    "narralume_controller.routers.touchup",
+    "narralume_controller.routers.library",
     "narralume_controller.routers.core_v1",
     "narralume_controller.routers.v3_cluster_cognition",
     "narralume_controller.routers.v3_viral_factory",
@@ -86,9 +87,6 @@ if ALEMBIC_DIR.is_dir():
     datas.append((str(ALEMBIC_DIR), "alembic"))
 if ALEMBIC_INI.is_file():
     datas.append((str(ALEMBIC_INI), "."))
-if SCRIPTS_DIR.is_dir():
-    for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
-        datas.append((str(ps1), "scripts"))
 
 # 6. Collect native binaries, lazy submodules & package metadata/plugins required in frozen builds
 for pkg in (

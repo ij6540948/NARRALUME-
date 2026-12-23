@@ -16,7 +16,8 @@
           "image.keyframe",
           "enhance.video",
           "model.download",
-          "workflow.check"
+          "workflow.check",
+          "engine.install"
         ],
         "deny_tasks": [
           "asr.*",
@@ -65,7 +66,8 @@
           "image.keyframe",
           "enhance.video",
           "model.download",
-          "workflow.check"
+          "workflow.check",
+          "engine.install"
         ],
         "deny_tasks": [
           "asr.*",
@@ -129,7 +131,8 @@
           "video.segment",
           "video.depth",
           "video.pose",
-          "workflow.check"
+          "workflow.check",
+          "engine.install"
         ],
         "deny_tasks": [
           "video.generate",
@@ -213,10 +216,15 @@
     "workflow.check": [
       "video",
       "aux_cuda"
+    ],
+    "engine.install": [
+      "video",
+      "aux_cuda"
     ]
   },
   "maintenance": [
     "model.download",
-    "workflow.check"
+    "workflow.check",
+    "engine.install"
   ]
 }

@@ -1,0 +1,1070 @@
+{
+  "说明": "对一件素材或一个镜头能直接做的处理。takes 是能处理哪种素材；text 是要用户写的话，say 是替用户补全的说法；with 是还要再给的素材；seconds 为 true 就按原片时长做；seconds_of_with 为 true 就按配合用的那段声音的时长做；aspect 为 true 就按原来的画幅做。能力和模型名同 generation_workflows.json、tools.json。",
+  "groups": [
+    {
+      "name": "修清楚",
+      "items": [
+        {
+          "id": "upscale_image",
+          "name": "放大变清楚",
+          "what": "把图放大，补出细节",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "model": "seedvr2-image",
+          "choices": [
+            {
+              "id": "times",
+              "name": "倍数",
+              "items": [
+                {
+                  "name": "2 倍",
+                  "params": {
+                    "times": 2
+                  }
+                },
+                {
+                  "name": "4 倍",
+                  "params": {
+                    "times": 4
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "upscale_video",
+          "name": "变清楚",
+          "what": "压糊了的、太小的，重新做清楚",
+          "takes": [
+            "video"
+          ],
+          "capability": "enhance.video",
+          "model": "seedvr2",
+          "seconds": true
+        },
+        {
+          "id": "smooth",
+          "name": "动作更顺",
+          "what": "在每两帧之间补上中间的画面",
+          "takes": [
+            "video"
+          ],
+          "capability": "enhance.video",
+          "model": "frame-interpolation",
+          "choices": [
+            {
+              "id": "times",
+              "name": "倍数",
+              "items": [
+                {
+                  "name": "2 倍",
+                  "params": {
+                    "times": 2
+                  }
+                },
+                {
+                  "name": "4 倍",
+                  "params": {
+                    "times": 4
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "restore",
+          "name": "老片修复",
+          "what": "去划痕、去噪点，黑白的上颜色",
+          "takes": [
+            "video"
+          ],
+          "capability": "enhance.video",
+          "model": "ltx-restore",
+          "text": {
+            "param": "prompt",
+            "hint": "修好以后应该是什么样？可以不写",
+            "optional": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "去掉不要的",
+      "items": [
+        {
+          "id": "cutout",
+          "name": "抠掉背景",
+          "what": "只留主体，背景变透明",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "model": "birefnet-v2"
+        },
+        {
+          "id": "erase_image",
+          "name": "擦掉一样东西",
+          "what": "擦掉的地方自然补上",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "text": {
+            "param": "prompt",
+            "hint": "擦掉什么？比如：右边的路人",
+            "say": "把图里的{text}去掉，露出来的地方按周围的样子自然补上。其余的人、东西、构图、光线都保持原样。"
+          },
+          "aspect": true
+        },
+        {
+          "id": "erase_video",
+          "name": "擦掉一样东西",
+          "what": "整段里都擦掉，影子和倒影也一起处理",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "void",
+          "seconds": true,
+          "text": {
+            "param": "subject",
+            "hint": "擦掉什么？比如：背包的人"
+          },
+          "more": {
+            "param": "prompt",
+            "hint": "擦掉以后那里应该是什么？比如：空荡荡的雪坡",
+            "required": true
+          }
+        },
+        {
+          "id": "clean_text",
+          "name": "去掉画面上的字幕",
+          "what": "烧在画面里的字也能去",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "ltx-clean-text"
+        },
+        {
+          "id": "tighten",
+          "name": "剪掉停顿",
+          "what": "没声音的地方自动剪掉，口播更紧凑",
+          "takes": [
+            "video",
+            "audio"
+          ],
+          "capability": "media.proxy",
+          "params": {
+            "mode": "tighten"
+          },
+          "choices": [
+            {
+              "id": "margin",
+              "name": "说话前后留多少",
+              "items": [
+                {
+                  "name": "留一点",
+                  "params": {
+                    "margin": 0.2
+                  }
+                },
+                {
+                  "name": "多留一点",
+                  "params": {
+                    "margin": 0.5
+                  }
+                },
+                {
+                  "name": "紧一点",
+                  "params": {
+                    "margin": 0.08
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "换一换",
+      "items": [
+        {
+          "id": "swap_person_image",
+          "name": "换成另一个人",
+          "what": "动作、衣服和场景不变，换成你给的人",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "model": "minimax-h3-swap-image",
+          "with": {
+            "kind": "image",
+            "name": "换成谁"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "还有别的要求吗？可以不写",
+            "optional": true,
+            "say": "Swap the human in <Picture 1> with human <Picture 2>. {text}"
+          }
+        },
+        {
+          "id": "swap_person_video",
+          "name": "换个人来演",
+          "what": "动作和场景不变，换成你给的人",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "minimax-h3-swap",
+          "seconds": true,
+          "aspect": true,
+          "with": {
+            "kind": "image",
+            "name": "换成谁"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "还有别的要求吗？可以不写",
+            "optional": true,
+            "say": "Replace the person in <Video 1> with the person in <Picture 1>. Match the face, hair and clothes of <Picture 1>, keep the motion, camera and background of <Video 1>. {text}"
+          }
+        },
+        {
+          "id": "clothes",
+          "name": "换衣服",
+          "what": "只换衣服",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "text": {
+            "param": "prompt",
+            "hint": "换成什么？比如：深蓝色粗布长衫",
+            "say": "只把人物的衣服换成：{text}。脸、发型、姿势都不变，其余的人、东西、构图、光线都保持原样。"
+          },
+          "aspect": true
+        },
+        {
+          "id": "pose",
+          "name": "换姿势",
+          "what": "人还是这个人",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "text": {
+            "param": "prompt",
+            "hint": "换成什么姿势？比如：侧过身，手搭在栏杆上",
+            "say": "让人物换成这个姿势：{text}。长相、发型、衣服都不变，其余的人、东西、构图、光线都保持原样。"
+          },
+          "aspect": true
+        },
+        {
+          "id": "face",
+          "name": "换表情",
+          "what": "只动表情",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "text": {
+            "param": "prompt",
+            "hint": "什么表情？比如：强忍着笑",
+            "say": "只把人物的表情改成：{text}。长相、姿势、衣服都不变，其余的人、东西、构图、光线都保持原样。"
+          },
+          "aspect": true
+        },
+        {
+          "id": "words",
+          "name": "改图上的字",
+          "what": "字体和排版照原来的",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "text": {
+            "param": "prompt",
+            "hint": "把什么改成什么？比如：把“春茶”改成“秋茶”",
+            "say": "修改图里的文字：{text}。字体、颜色、大小、位置照原来的，其余的人、东西、构图、光线都保持原样。"
+          },
+          "aspect": true
+        },
+        {
+          "id": "light",
+          "name": "换光线",
+          "what": "白天变黄昏，平光变侧光",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "model": "qwen-relight",
+          "text": {
+            "param": "prompt",
+            "hint": "什么样的光？比如：傍晚的逆光，暖色，雾里透出来",
+            "say": "重新打光：{text}。人和东西都不变。"
+          }
+        },
+        {
+          "id": "weather",
+          "name": "换天气和季节",
+          "what": "下雨、下雪、起雾、入秋",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "text": {
+            "param": "prompt",
+            "hint": "变成什么？比如：下着大雪，地上有积雪",
+            "say": "把天气和季节变成：{text}。人和东西的样子、位置不变，光线跟着天气走。"
+          },
+          "aspect": true
+        },
+        {
+          "id": "style",
+          "name": "换画风",
+          "what": "水墨、油画、手绘、黏土",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "text": {
+            "param": "prompt",
+            "hint": "什么画风？比如：水墨，留白多",
+            "say": "用这种画风重画整张图：{text}。内容、构图和人物动作都不变。"
+          },
+          "aspect": true
+        },
+        {
+          "id": "product",
+          "name": "换手里的商品",
+          "what": "人不变，商品换成你的",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "model": "product-swap",
+          "with": {
+            "kind": "image",
+            "name": "换成哪个商品"
+          }
+        },
+        {
+          "id": "product_scene",
+          "name": "把商品放进场景",
+          "what": "光线和影子自动合上",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "model": "product-scene",
+          "with": {
+            "kind": "image",
+            "name": "放进哪个场景"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "商品是什么？比如：透明玻璃瓶，金色瓶盖"
+          }
+        },
+        {
+          "id": "expand",
+          "name": "补宽画面",
+          "what": "改成别的画幅，四周接着画出来，不裁掉原来的",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.edit",
+          "ratio": true,
+          "text": {
+            "param": "prompt",
+            "hint": "四周补什么？可以不写",
+            "optional": true,
+            "say": "把画面向四周自然延伸，填满新的画幅。原有的内容、大小和位置都不变。{text}"
+          }
+        },
+        {
+          "id": "say_edit",
+          "name": "说一句话改视频",
+          "what": "换衣服、去掉东西、改天气和场景",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "say-edit",
+          "seconds": true,
+          "aspect": true,
+          "text": {
+            "param": "prompt",
+            "hint": "改什么？比如：把右边停着的红车去掉"
+          }
+        },
+        {
+          "id": "say_edit_ref",
+          "name": "照一张图改视频",
+          "what": "把图里的衣服、东西或样子换到视频里",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "say-edit-ref",
+          "seconds": true,
+          "aspect": true,
+          "with": {
+            "kind": "image",
+            "name": "照哪张图"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "怎么改？比如：把她的外套换成图里这件"
+          }
+        },
+        {
+          "id": "new_camera",
+          "name": "换个机位重拍",
+          "what": "人和动作不变，镜头换个走法",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "new-camera",
+          "choices": [
+            {
+              "id": "camera",
+              "name": "怎么动",
+              "items": [
+                {
+                  "name": "推进",
+                  "params": {
+                    "camera": "push_in"
+                  }
+                },
+                {
+                  "name": "拉远",
+                  "params": {
+                    "camera": "pull_back"
+                  }
+                },
+                {
+                  "name": "向左平移",
+                  "params": {
+                    "camera": "truck_left"
+                  }
+                },
+                {
+                  "name": "向右平移",
+                  "params": {
+                    "camera": "truck_right"
+                  }
+                },
+                {
+                  "name": "升高",
+                  "params": {
+                    "camera": "pedestal_up"
+                  }
+                },
+                {
+                  "name": "降低",
+                  "params": {
+                    "camera": "pedestal_down"
+                  }
+                },
+                {
+                  "name": "向左环绕",
+                  "params": {
+                    "camera": "arc_left_45"
+                  }
+                },
+                {
+                  "name": "向右环绕",
+                  "params": {
+                    "camera": "arc_right_45"
+                  }
+                },
+                {
+                  "name": "向左摇",
+                  "params": {
+                    "camera": "pan_left_45"
+                  }
+                },
+                {
+                  "name": "向右摇",
+                  "params": {
+                    "camera": "pan_right_45"
+                  }
+                },
+                {
+                  "name": "抬头",
+                  "params": {
+                    "camera": "tilt_up_45"
+                  }
+                },
+                {
+                  "name": "低头",
+                  "params": {
+                    "camera": "tilt_down_45"
+                  }
+                },
+                {
+                  "name": "升到右上方俯看",
+                  "params": {
+                    "camera": "crane_above_right"
+                  }
+                },
+                {
+                  "name": "升到左上方俯看",
+                  "params": {
+                    "camera": "crane_above_left"
+                  }
+                },
+                {
+                  "name": "降到右下方仰看",
+                  "params": {
+                    "camera": "crane_below_right"
+                  }
+                },
+                {
+                  "name": "降到左下方仰看",
+                  "params": {
+                    "camera": "crane_below_left"
+                  }
+                },
+                {
+                  "name": "高空俯瞰",
+                  "params": {
+                    "camera": "bird_view"
+                  }
+                },
+                {
+                  "name": "变焦推进",
+                  "params": {
+                    "camera": "zoom_in"
+                  }
+                },
+                {
+                  "name": "变焦拉远",
+                  "params": {
+                    "camera": "zoom_out"
+                  }
+                },
+                {
+                  "name": "希区柯克变焦",
+                  "params": {
+                    "camera": "dolly_zoom"
+                  }
+                }
+              ]
+            }
+          ],
+          "text": {
+            "param": "prompt",
+            "hint": "画面里有什么？可以不写",
+            "optional": true,
+            "say": "a cinematic video of the scene with realistic motion and consistent geometry. {text}"
+          }
+        },
+        {
+          "id": "reframe",
+          "name": "换横竖、扩画面",
+          "what": "横的变竖的、竖的变横的，四周按画面补全",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.retake",
+          "model": "reframe",
+          "seconds": true,
+          "ratio": true,
+          "text": {
+            "param": "prompt",
+            "hint": "四周是什么样？可以不写",
+            "optional": true,
+            "say": "The same scene extended naturally beyond the original frame. {text}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "接着做",
+      "items": [
+        {
+          "id": "angles",
+          "name": "换几个机位看",
+          "what": "同一个地方，多个角度各出一张",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.angles"
+        },
+        {
+          "id": "layers",
+          "name": "拆成图层",
+          "what": "人、东西、背景分开，能单独挪",
+          "takes": [
+            "image"
+          ],
+          "capability": "image.layered",
+          "text": {
+            "param": "prompt",
+            "hint": "画面里有什么？可以不写",
+            "optional": true
+          }
+        },
+        {
+          "id": "continue",
+          "name": "接着往后拍",
+          "what": "从最后一帧接下去",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.extend",
+          "last_frame": true,
+          "aspect": true,
+          "lengths": [
+            3,
+            5,
+            8,
+            10
+          ],
+          "text": {
+            "param": "prompt",
+            "hint": "接下来发生什么？"
+          }
+        },
+        {
+          "id": "between",
+          "name": "两张图之间连起来",
+          "what": "从这一张慢慢变到那一张",
+          "takes": [
+            "image"
+          ],
+          "capability": "video.generate",
+          "model": "ltx-between",
+          "aspect": true,
+          "lengths": [
+            3,
+            5,
+            8,
+            10
+          ],
+          "with": {
+            "kind": "image",
+            "name": "最后停在哪张"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "中间怎么变过去？比如：镜头绕到身后，天慢慢黑下来"
+          }
+        },
+        {
+          "id": "talk",
+          "name": "让照片开口说话",
+          "what": "照着你给的声音张嘴、动表情",
+          "takes": [
+            "image"
+          ],
+          "capability": "video.generate",
+          "model": "ltx-talk",
+          "aspect": true,
+          "with": {
+            "kind": "audio",
+            "name": "说哪段声音"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "边说边做什么？可以不写",
+            "optional": true,
+            "say": "The person in the image is talking to the camera. {text}"
+          },
+          "seconds_of_with": true
+        },
+        {
+          "id": "speech",
+          "name": "大段口播",
+          "what": "一张照片配一段长录音，对着口型说完",
+          "takes": [
+            "image"
+          ],
+          "capability": "video.generate",
+          "model": "longcat-avatar",
+          "aspect": true,
+          "seconds_of_with": true,
+          "with": {
+            "kind": "audio",
+            "name": "说哪段声音"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "边说边做什么？可以不写",
+            "optional": true,
+            "say": "A person speaking naturally with expressive eye contact and relaxed gestures. {text}"
+          }
+        },
+        {
+          "id": "camera_move",
+          "name": "按路线运镜",
+          "what": "让一张图活起来，镜头按你选的路线走",
+          "takes": [
+            "image"
+          ],
+          "capability": "video.generate",
+          "model": "camera-path",
+          "aspect": true,
+          "choices": [
+            {
+              "id": "camera",
+              "name": "怎么动",
+              "items": [
+                {
+                  "name": "推进",
+                  "params": {
+                    "camera": "push_in"
+                  }
+                },
+                {
+                  "name": "拉远",
+                  "params": {
+                    "camera": "pull_back"
+                  }
+                },
+                {
+                  "name": "向左平移",
+                  "params": {
+                    "camera": "truck_left"
+                  }
+                },
+                {
+                  "name": "向右平移",
+                  "params": {
+                    "camera": "truck_right"
+                  }
+                },
+                {
+                  "name": "升高",
+                  "params": {
+                    "camera": "pedestal_up"
+                  }
+                },
+                {
+                  "name": "降低",
+                  "params": {
+                    "camera": "pedestal_down"
+                  }
+                },
+                {
+                  "name": "向左环绕",
+                  "params": {
+                    "camera": "arc_left_45"
+                  }
+                },
+                {
+                  "name": "向右环绕",
+                  "params": {
+                    "camera": "arc_right_45"
+                  }
+                },
+                {
+                  "name": "向左摇",
+                  "params": {
+                    "camera": "pan_left_45"
+                  }
+                },
+                {
+                  "name": "向右摇",
+                  "params": {
+                    "camera": "pan_right_45"
+                  }
+                },
+                {
+                  "name": "抬头",
+                  "params": {
+                    "camera": "tilt_up_45"
+                  }
+                },
+                {
+                  "name": "低头",
+                  "params": {
+                    "camera": "tilt_down_45"
+                  }
+                },
+                {
+                  "name": "升到右上方俯看",
+                  "params": {
+                    "camera": "crane_above_right"
+                  }
+                },
+                {
+                  "name": "升到左上方俯看",
+                  "params": {
+                    "camera": "crane_above_left"
+                  }
+                },
+                {
+                  "name": "降到右下方仰看",
+                  "params": {
+                    "camera": "crane_below_right"
+                  }
+                },
+                {
+                  "name": "降到左下方仰看",
+                  "params": {
+                    "camera": "crane_below_left"
+                  }
+                },
+                {
+                  "name": "高空俯瞰",
+                  "params": {
+                    "camera": "bird_view"
+                  }
+                },
+                {
+                  "name": "变焦推进",
+                  "params": {
+                    "camera": "zoom_in"
+                  }
+                },
+                {
+                  "name": "变焦拉远",
+                  "params": {
+                    "camera": "zoom_out"
+                  }
+                },
+                {
+                  "name": "希区柯克变焦",
+                  "params": {
+                    "camera": "dolly_zoom"
+                  }
+                }
+              ]
+            }
+          ],
+          "text": {
+            "param": "prompt",
+            "hint": "画面里什么在动？比如：河水流动，云慢慢飘"
+          }
+        },
+        {
+          "id": "previz",
+          "name": "照预演小样出片",
+          "what": "机位、走位和节奏照小样，人和场景按你给的图",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.generate",
+          "model": "previz",
+          "seconds": true,
+          "aspect": true,
+          "with": {
+            "kind": "image",
+            "name": "人物长什么样"
+          },
+          "text": {
+            "param": "prompt",
+            "hint": "这一镜拍什么？比如：清晨的码头，她从左边跑到船边"
+          }
+        },
+        {
+          "id": "follow",
+          "name": "照着动作拍新的",
+          "what": "动作一样，人和场景全换",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.generate",
+          "model": "minimax-h3-control",
+          "aspect": true,
+          "length_frames": true,
+          "text": {
+            "param": "prompt",
+            "hint": "新的画面是什么？比如：沙子做的人在荒漠里跳舞"
+          }
+        },
+        {
+          "id": "split",
+          "name": "按镜头切开",
+          "what": "一整条自动切成一个个镜头",
+          "takes": [
+            "video"
+          ],
+          "capability": "scene.detect",
+          "params": {
+            "mode": "split"
+          }
+        },
+        {
+          "id": "subject",
+          "name": "单独抠出一样东西",
+          "what": "整段跟着抠，留着合成用",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.segment",
+          "text": {
+            "param": "prompt",
+            "hint": "抠什么？比如：穿红衣服的人"
+          }
+        },
+        {
+          "id": "depth",
+          "name": "取出远近层次",
+          "what": "给后面照着拍用",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.depth",
+          "seconds": true
+        },
+        {
+          "id": "skeleton",
+          "name": "取出动作",
+          "what": "给后面照着拍用",
+          "takes": [
+            "video"
+          ],
+          "capability": "video.pose"
+        }
+      ]
+    },
+    {
+      "name": "声音和文字",
+      "items": [
+        {
+          "id": "transcribe",
+          "name": "转成文字和字幕",
+          "what": "说了什么，几分几秒说的",
+          "takes": [
+            "video",
+            "audio"
+          ],
+          "capability": "asr.transcribe"
+        },
+        {
+          "id": "read",
+          "name": "认出图上的字",
+          "what": "招牌、文件、截图都行",
+          "takes": [
+            "image"
+          ],
+          "capability": "ocr.extract"
+        },
+        {
+          "id": "sound",
+          "name": "单独取出声音",
+          "what": "",
+          "takes": [
+            "video"
+          ],
+          "capability": "media.proxy",
+          "params": {
+            "mode": "sound"
+          }
+        },
+        {
+          "id": "voices",
+          "name": "人声和伴奏分开",
+          "what": "",
+          "takes": [
+            "video",
+            "audio"
+          ],
+          "capability": "audio.mix",
+          "params": {
+            "mode": "separate"
+          }
+        },
+        {
+          "id": "denoise",
+          "name": "去掉噪声",
+          "what": "风声、电流声、空调声",
+          "takes": [
+            "video",
+            "audio"
+          ],
+          "capability": "audio.mix",
+          "params": {
+            "mode": "denoise"
+          }
+        },
+        {
+          "id": "loudness",
+          "name": "音量调到标准",
+          "what": "",
+          "takes": [
+            "video",
+            "audio"
+          ],
+          "capability": "audio.mix",
+          "params": {
+            "mode": "loudnorm"
+          },
+          "choices": [
+            {
+              "id": "lufs",
+              "name": "发到哪",
+              "items": [
+                {
+                  "name": "短视频平台",
+                  "params": {
+                    "lufs": -14
+                  }
+                },
+                {
+                  "name": "电视和影院",
+                  "params": {
+                    "lufs": -23
+                  }
+                },
+                {
+                  "name": "播客",
+                  "params": {
+                    "lufs": -16
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "clone",
+          "name": "用这个声音说话",
+          "what": "先确认声音是你自己的，或者对方同意",
+          "takes": [
+            "audio"
+          ],
+          "capability": "audio.tts",
+          "text": {
+            "param": "text",
+            "hint": "要说的话"
+          },
+          "more": {
+            "param": "control",
+            "hint": "什么语气？可以不写"
+          }
+        },
+        {
+          "id": "rework",
+          "name": "改编成另一种风格",
+          "what": "旋律还在，编曲换掉",
+          "takes": [
+            "audio"
+          ],
+          "capability": "audio.music",
+          "model": "ace-step-edit",
+          "text": {
+            "param": "prompt",
+            "hint": "什么风格？比如：慢速钢琴，雨夜"
+          },
+          "more": {
+            "param": "lyrics",
+            "hint": "新歌词，可以不写"
+          }
+        }
+      ]
+    }
+  ]
+}

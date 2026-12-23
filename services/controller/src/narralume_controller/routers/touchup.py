@@ -1,0 +1,156 @@
+"""对一件素材或一个镜头直接做的处理：放大、补帧、擦东西、换人、去停顿、转文字……做法全在 config/touchup.json。
+
+每次都出新文件，原来的不动；从镜头上做的，结果就是这个镜头的新一版。
+"""
+from __future__ import annotations
+
+import random
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from adapters.media_engine import find_ffmpeg_binary, probe_media
+
+from .. import production
+from ..db import get_db
+from ..helpers import load_config
+from ..models import AssetModel, JobModel, ProjectModel, QualificationModel, ShotModel, TakeModel
+from .core_v1 import _serialize_job, _vault
+from .desk import DESK
+
+router = APIRouter(prefix="/api/v1/touchup", tags=["touchup"])
+READABLE = (".srt", ".txt", ".vtt", ".tsv")
+
+
+def _tools() -> dict[str, dict[str, Any]]:
+    return {t["id"]: t for g in load_config("touchup.json")["groups"] for t in g["items"]}
+
+
+@router.get("/options")
+def touchup_options(db: Session = Depends(get_db)):
+    """能做哪些，以及现在有没有电脑做得了。"""
+    able = {(q.task_type, q.model_lock) for q in db.scalars(select(QualificationModel).where(QualificationModel.enabled.is_(True)))}
+    names = load_config("generation_workflows.json")["model_names"]
+    return {"groups": [{"name": g["name"], "items": [{**t, "model_name": names.get(t.get("model", "")), "ready": (t["capability"], t.get("model", "default")) in able} for t in g["items"]]} for g in load_config("touchup.json")["groups"]]}
+
+
+class TouchupReq(BaseModel):
+    id: str
+    asset_ids: list[str] = Field(min_length=1, max_length=60)
+    with_id: str = ""
+    text: str = Field(default="", max_length=8000)
+    more: str = Field(default="", max_length=8000)
+    choices: dict[str, int] = Field(default_factory=dict)
+    ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")
+    seconds: float | None = Field(default=None, gt=0, le=60)
+    project_id: str = ""
+    shot_id: str = ""
+
+
+def _asset(db: Session, asset_id: str, kinds: list[str]) -> AssetModel:
+    asset = db.get(AssetModel, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在"})
+    if asset.mime.split("/")[0] not in kinds:
+        raise HTTPException(status_code=422, detail={"code": "wrong_kind", "message": f"“{asset.original_name}”不是这一项能处理的素材"})
+    return asset
+
+
+def _shape(asset: AssetModel) -> str:
+    """最接近原来画幅的那个比例。"""
+    v = (asset.media_info or {}).get("video") or probe_media(_vault().object_path(asset.sha256)).get("video") or {}
+    options = list(load_config("platform.json")["aspects"])
+    if not v.get("width"):
+        return options[0]
+    return min(options, key=lambda a: abs(int(a.split(":")[0]) / int(a.split(":")[1]) - v["width"] / v["height"]))
+
+
+def _last_frame(db: Session, asset: AssetModel) -> AssetModel:
+    vault = _vault()
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "last.png"
+        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-sseof", "-0.5", "-i", str(vault.object_path(asset.sha256)), "-update", "1", str(out)], check=True, timeout=120)
+        _, size, digest = vault.store_bytes(out.read_bytes())
+    frame = AssetModel(project_id=asset.project_id, sha256=digest, size=size, mime="image/png", media_info={"bytes": size}, source={"origin": "touchup", "from": asset.id}, original_name=f"{Path(asset.original_name).stem} 最后一帧.png")
+    db.add(frame)
+    db.flush()
+    return frame
+
+
+def _params(tool: dict[str, Any], req: TouchupReq, asset: AssetModel) -> dict[str, Any]:
+    params: dict[str, Any] = {**tool.get("params", {}), "seed": random.randrange(2**31)}
+    for c in tool.get("choices", []):
+        params |= c["items"][min(req.choices.get(c["id"], 0), len(c["items"]) - 1)]["params"]
+    ask = tool.get("text")
+    if ask:
+        said = req.text.strip()
+        if not said and not ask.get("optional"):
+            raise HTTPException(status_code=422, detail={"code": "say_something", "message": ask["hint"]})
+        params[ask["param"]] = ask.get("say", "{text}").replace("{text}", said).strip()
+    if more := tool.get("more"):
+        if more.get("required") and not req.more.strip():
+            raise HTTPException(status_code=422, detail={"code": "say_something", "message": more["hint"]})
+        params[more["param"]] = req.more.strip()
+    long = (asset.media_info or {}).get("duration_s")
+    if tool.get("seconds") and long:
+        params["duration_s"] = long
+    if tool.get("lengths"):
+        params["duration_s"] = req.seconds or tool["lengths"][1]
+    if tool.get("length_frames") and long:
+        params["length"] = round(long * 24)
+    if tool.get("aspect") or tool.get("ratio"):
+        params |= production.frame(req.ratio if tool.get("ratio") and req.ratio else _shape(asset), load_config("platform.json")["touchup_megapixels"][tool["capability"].split(".")[0]])
+    return {k: v for k, v in params.items() if v not in (None, "")}
+
+
+@router.post("")
+async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
+    tool = _tools().get(req.id)
+    if tool is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这种处理"})
+    shot = db.get(ShotModel, req.shot_id) if req.shot_id else None
+    if req.shot_id and (shot is None or shot.locked):
+        raise HTTPException(status_code=409, detail={"code": "locked", "message": "这个镜头锁着或者已经不在了"})
+    if req.project_id and db.get(ProjectModel, req.project_id) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    extra = []
+    if "with" in tool:
+        if not req.with_id:
+            raise HTTPException(status_code=422, detail={"code": "need_more", "message": f"还要选一个：{tool['with']['name']}"})
+        extra = [_asset(db, req.with_id, [tool["with"]["kind"]])]
+    jobs = []
+    for asset in [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]:
+        start = _last_frame(db, asset) if tool.get("last_frame") else asset
+        params = _params(tool, req, asset) | {"touchup": tool["id"], "source_asset": asset.id}
+        if tool.get("seconds_of_with"):
+            params["duration_s"] = (extra[0].media_info or {}).get("duration_s")
+        job = production.add_job(db, shot.project_id if shot else req.project_id or DESK, tool["capability"], params, asset_ids=[start.id, *(e.id for e in extra)], model_ids=[tool.get("model", "default")], as_is="model" in tool)
+        if shot:
+            db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params={"source": "touchup", "touchup": tool["id"]}, model_lock_ids=job.model_ids))
+        jobs.append(job)
+    db.commit()
+    for job in jobs:
+        await production.launch_job(db, job)
+    return {"items": [_serialize_job(j) for j in jobs]}
+
+
+@router.get("/results")
+def touchup_results(asset_id: str, db: Session = Depends(get_db)):
+    """这件素材处理过什么、做出了什么。能读的文字直接带上。"""
+    names = {i: t["name"] for i, t in _tools().items()}
+    rows = db.scalars(select(JobModel).where(JobModel.params["source_asset"].as_string() == asset_id, JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(40))
+    items = []
+    for job in rows:
+        made = [a for a in (db.get(AssetModel, i) for i in job.outputs or []) if a]
+        items.append({
+            **_serialize_job(job),
+            "name": names.get(job.params.get("touchup"), "处理"),
+            "made": [{"id": a.id, "name": a.original_name, "mime": a.mime, "text": _vault().object_path(a.sha256).read_text(encoding="utf-8", errors="replace")[:200_000] if a.original_name.endswith(READABLE) else None} for a in made],
+        })
+    return {"items": items}

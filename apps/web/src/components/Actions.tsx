@@ -49,7 +49,7 @@ export const RightClick: React.FC<{ actions: Action[]; children: React.ReactElem
   <Context.Root>
     <Context.Trigger asChild>{children}</Context.Trigger>
     <Context.Portal>
-      <Context.Content className={BOX}>
+      <Context.Content onCloseAutoFocus={(e) => e.preventDefault()} className={BOX}>
         <Lines kit={Context} actions={actions} />
       </Context.Content>
     </Context.Portal>
@@ -63,7 +63,7 @@ export const MoreButton: React.FC<{ actions: Action[]; label: string; className?
       <MoreHorizontal className="h-4 w-4" />
     </Dropdown.Trigger>
     <Dropdown.Portal>
-      <Dropdown.Content align="end" sideOffset={6} onClick={(e) => e.stopPropagation()} className={BOX}>
+      <Dropdown.Content align="end" sideOffset={6} onCloseAutoFocus={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className={BOX}>
         <Lines kit={Dropdown} actions={actions} />
       </Dropdown.Content>
     </Dropdown.Portal>

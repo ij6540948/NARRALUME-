@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, ImagePlus, Paperclip, RotateCcw, Sparkles, Square, WandSparkles, X } from 'lucide-react';
+import { Box, ImagePlus, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -133,7 +133,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
 /** 做出来的一份：能看能听，右键能接着改、再来一份、停掉。 */
 const Made: React.FC<{ job: JobRecord; onChange: () => void }> = ({ job, onChange }) => {
   const navigate = useNavigate();
-  const { setToast, projects, createProjectFromPrompt } = useStudioStore();
+  const { setToast, setTouching, projects, createProjectFromPrompt } = useStudioStore();
   const out = job.outputs?.[0];
   const said = String(job.params.original_prompt ?? job.params.prompt ?? job.params.text ?? '');
   const sound = ['voice', 'music'].includes(String(job.params.made));
@@ -147,7 +147,8 @@ const Made: React.FC<{ job: JobRecord; onChange: () => void }> = ({ job, onChang
   return (
     <RightClick
       actions={[
-        { label: '拿去修改', icon: WandSparkles, off: !out || sound, run: () => void retouch() },
+        { label: '处理', icon: SlidersHorizontal, off: !out, run: () => setTouching({ title: said || '刚做的', assets: [{ id: out!, mime: sound ? 'audio/wav' : job.params.made === 'video' ? 'video/mp4' : 'image/png' }] }) },
+        { label: '到画布上改', icon: WandSparkles, off: !out || sound, run: () => void retouch() },
         { label: '在我的素材里看', icon: ImagePlus, off: !out, run: () => navigate('/media?at=library') },
         ...(ended ? [{ label: '再做一次', icon: RotateCcw, run: () => act(() => narralumeApi.retryJob(job.id)) }] : [{ label: '停掉', icon: Square, run: () => act(() => narralumeApi.cancelJob(job.id)) }]),
       ]}

@@ -1,4 +1,4 @@
-import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
+import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -201,6 +201,7 @@ export const narralumeApi = {
     apiFetch<Record<string, unknown>>('/api/v1/characters', { method: 'POST', body: JSON.stringify(payload) }),
   updateCharacter: (id: string, payload: { name: string; appearance: string; costume: string }) =>
     apiFetch<Record<string, unknown>>(`/api/v1/characters/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  installEngine: (worker_id: string, engine: string) => apiFetch<JobRecord>(`/api/v1/workers/${worker_id}/engines/${engine}/install`, { method: 'POST' }),
   downloadModels: (worker_id: string, templates: string[] = []) => apiFetch<JobRecord>('/api/v1/models/download', { method: 'POST', body: JSON.stringify({ worker_id, templates }) }),
   getCluster: () => apiFetch<{ workers: ClusterWorker[]; active_jobs: JobRecord[] }>('/api/v1/cluster'),
   preferences: () => apiFetch<Preferences>('/api/v1/platform/preferences'),
@@ -283,4 +284,10 @@ export const narralumeApi = {
   duplicateProject: (id: string) => apiFetch<ProjectRecord>(`/api/v1/projects/${id}/duplicate`, { method: 'POST', body: '{}' }),
   arrangeProjects: (project_ids: string[], change: { series_id?: string; cover_asset_id?: string }) => apiFetch<unknown>('/api/v1/projects/arrange', { method: 'POST', body: JSON.stringify({ project_ids, ...change }) }),
   deleteSeries: (id: string) => apiFetch<unknown>(`/api/v1/series/${id}`, { method: 'DELETE' }),
+  touchupOptions: () => apiFetch<{ groups: Array<{ name: string; items: TouchupTool[] }> }>('/api/v1/touchup/options'),
+  touchUp: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup', { method: 'POST', body: JSON.stringify(body) }),
+  touchupResults: (assetId: string) => apiFetch<{ items: TouchupResult[] }>(`/api/v1/touchup/results?asset_id=${assetId}`),
+  listAssetTrash: () => apiFetch<{ items: AssetRecord[] }>('/api/v1/assets?filters=trash'),
+  arrangeAssets: (asset_ids: string[], change: { name?: string; add_tags?: string[]; remove_tags?: string[]; starred?: boolean; trashed?: boolean }) => apiFetch<unknown>('/api/v1/assets/arrange', { method: 'POST', body: JSON.stringify({ asset_ids, ...change }) }),
+  purgeAssets: (asset_ids: string[]) => apiFetch<{ deleted: number; kept: Array<{ name: string; used_in: string }> }>('/api/v1/assets/purge', { method: 'POST', body: JSON.stringify({ asset_ids }) }),
 };

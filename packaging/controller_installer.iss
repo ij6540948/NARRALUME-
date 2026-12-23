@@ -20,7 +20,7 @@ PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
-Name: "chs"; MessagesFile: "compiler:Default.isl"
+Name: "chs"; MessagesFile: "..\runtime\innolang\ChineseSimplified.isl"
 
 [Dirs]
 Name: "{commonappdata}\Narralume\data"; Permissions: users-modify
@@ -54,6 +54,9 @@ Name: "{autodesktop}\叙光 NARRALUME"; Filename: "{app}\叙光.url"; IconFilena
 Name: "{autostartup}\叙光 NARRALUME"; Filename: "{app}\NarralumeController.exe"; Parameters: "--no-browser"
 
 [Run]
+; 只对局域网放行：8000 是叙光，17233 是给算力机派活的调度
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Narralume"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Narralume"" dir=in action=allow protocol=TCP localport=8000,17233 remoteip=localsubnet"; Flags: runhidden
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "install"; Flags: runhidden
 Filename: "{app}\services\narralume-worker.exe"; Parameters: "install"; Flags: runhidden
 Filename: "{app}\services\narralume-canvas.exe"; Parameters: "install"; Flags: runhidden
@@ -64,6 +67,7 @@ Filename: "{app}\NarralumeController.exe"; Parameters: "--no-browser"; Flags: no
 Filename: "http://127.0.0.1:8000"; Description: "打开叙光"; Flags: shellexec postinstall skipifsilent
 
 [UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Narralume"""; Flags: runhidden; RunOnceId: "Firewall"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im NarralumeController.exe"; Flags: runhidden; RunOnceId: "StopController"
 Filename: "{app}\services\narralume-worker.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopWorker"
 Filename: "{app}\services\narralume-canvas.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopCanvas"

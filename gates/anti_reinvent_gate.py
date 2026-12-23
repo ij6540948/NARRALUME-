@@ -227,7 +227,7 @@ def check_cloud_and_e2e_assets() -> None:
         "cloud/colab_gpu_verify.ipynb",
         "scripts/setup_vendor_repos.sh",
         "scripts/setup_vendor_repos.ps1",
-        "scripts/install_gpu_50xx_engines.ps1",
+        "services/worker/adapters/local_engine.py",
         "config/tools.json",
         "tests/line/test_temporal_line.py",
         "config/temporal-server.yaml",
