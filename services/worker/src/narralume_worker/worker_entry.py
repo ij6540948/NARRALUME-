@@ -286,13 +286,6 @@ class NarralumeWorkerAgent:
 
 
 def main() -> None:
-    try:
-        import velopack  # type: ignore
-
-        velopack.App().run()
-    except Exception:
-        pass
-
     ap = argparse.ArgumentParser(description="NARRALUME GPU/Aux Worker")
     ap.add_argument("--controller-url", default=os.getenv("NARRALUME_CONTROLLER_URL", "http://127.0.0.1:8000"))
     ap.add_argument("--worker-id", default=None)
@@ -303,6 +296,14 @@ def main() -> None:
     ap.add_argument("--once", action="store_true", help="Register, execute at most one job, and exit")
     ap.add_argument("--interval", type=float, default=3.0)
     args = ap.parse_args()
+
+    if not args.probe_only and not args.once:
+        try:
+            import velopack  # type: ignore
+
+            velopack.App().run()
+        except Exception:
+            pass
 
     agent = NarralumeWorkerAgent(args.controller_url, worker_id=args.worker_id, pairing_code=args.pairing_code, comfy_url=args.comfy_url)
     engines = agent.probe_live_engines()

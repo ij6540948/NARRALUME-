@@ -3,7 +3,7 @@
 # Bundles COMPLETE runtime assets: frontend dist, deploy/, spec/ policies & schemas,
 # upstream vendor/ repos, alembic migrations, engine setup scripts, and OTIO/Temporal/LiteLLM data.
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 WEB_DIST = ROOT / "apps" / "web" / "dist"
@@ -80,27 +80,37 @@ if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
 
-# 6. Collect native binaries & package metadata/plugins required at runtime in frozen builds
-for pkg in ("opentimelineio", "temporalio", "certifi", "imageio_ffmpeg"):
-    try:
-        p_datas, p_bins, p_hidden = collect_all(pkg)
-        datas.extend(p_datas)
-        binaries.extend(p_bins)
-        hiddenimports.extend(p_hidden)
-    except Exception:
-        pass
+# 6. Collect native binaries, lazy submodules & package metadata/plugins required in frozen builds
+for pkg in (
+    "litellm",
+    "tiktoken",
+    "tiktoken_ext",
+    "prefect",
+    "mcp",
+    "langgraph",
+    "langchain_core",
+    "opentimelineio",
+    "temporalio",
+    "certifi",
+    "imageio_ffmpeg",
+    "av",
+    "jsonschema",
+    "jsonschema_specifications",
+    "referencing",
+    "scenedetect",
+    "librosa",
+    "sklearn",
+):
+    d = collect_data_files(pkg, include_py_files=True)
+    b = collect_dynamic_libs(pkg)
+    h = collect_submodules(pkg, on_error="ignore")
+    print(f"[SPEC] collected {pkg}: datas={len(d)} bins={len(b)} hidden={len(h)}")
+    datas.extend(d)
+    binaries.extend(b)
+    hiddenimports.extend(h)
 
-for pkg in ("litellm", "scenedetect", "librosa"):
-    try:
-        datas.extend(collect_data_files(pkg))
-    except Exception:
-        pass
-
-for pkg in ("opentimelineio.adapters", "uvicorn.protocols", "uvicorn.loops"):
-    try:
-        hiddenimports.extend(collect_submodules(pkg))
-    except Exception:
-        pass
+for pkg in ("uvicorn.protocols", "uvicorn.loops", "sqlalchemy.dialects"):
+    hiddenimports.extend(collect_submodules(pkg, on_error="ignore"))
 
 a = Analysis(
     [str(ROOT / "services" / "controller" / "src" / "narralume_controller" / "desktop_entry.py")],

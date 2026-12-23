@@ -138,13 +138,15 @@ def run_smoke_check() -> int:
 
 
 def main() -> None:
-    _init_velopack()
     ap = argparse.ArgumentParser(description="NARRALUME Master Controller")
     ap.add_argument("--host", default=os.getenv("NARRALUME_HOST", "0.0.0.0"))
     ap.add_argument("--port", type=int, default=int(os.getenv("NARRALUME_PORT", "8000")))
     ap.add_argument("--no-browser", action="store_true", default=os.getenv("NARRALUME_NO_BROWSER") == "1")
     ap.add_argument("--smoke-check", action="store_true", help="Verify bundled assets & APIs and exit")
     args, _ = ap.parse_known_args()
+
+    if not args.smoke_check:
+        _init_velopack()
 
     log_file = _setup_logging()
     logger = logging.getLogger("narralume.desktop")
