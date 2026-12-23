@@ -47,7 +47,7 @@ export const NowWriting: React.FC<{ writing: LiveWriting; className?: string }> 
 /** 要你拿主意的事，一件一条，每条都给得出下一步。 */
 export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> = ({ project, items }) => {
   const navigate = useNavigate();
-  const { approveRunStep, updateGuidedStep, useOwnMedia: ownMedia, useOwnSheet: ownSheet, setToast, watchRun } = useStudioStore();
+  const { approveRunStep, updateGuidedStep, useOwnMedia: ownMedia, useOwnSheet: ownSheet, submitShotGenerate: shoot, selectTake, setToast, watchRun } = useStudioStore();
   const redo = async (jobId: string) => {
     try {
       await narralumeApi.retryJob(jobId);
@@ -55,6 +55,9 @@ export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> 
     } catch (err) {
       setToast((err as Error).message);
     }
+  };
+  const retake = async (shotId: string) => {
+    if (await shoot(project.id, shotId)) setToast('排上了，出好自动检查');
   };
   const look = async (page: number) => {
     await updateGuidedStep(project.id, page);
@@ -64,7 +67,7 @@ export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> 
   return (
     <ul data-testid="needs-you" className="space-y-2.5">
       {items.map((a) => (
-        <li key={a.job_id ?? a.kind} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] px-5 py-3.5">
+        <li key={a.kind + (a.job_id ?? '')} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] px-5 py-3.5">
           <div className="flex min-w-0 flex-1 items-start gap-3 text-[13.5px] text-[var(--text)]">
             <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
             <div className="min-w-0">
@@ -73,12 +76,13 @@ export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> 
                 {a.kind === 'item' && `${nameOf(a)}停在这里，等你决定`}
                 {a.kind === 'machine' && '能做这一步的电脑还没有上线'}
                 {a.kind === 'stopped' && `“${a.title}”没有完成`}
+                {a.kind === 'check' && `镜头 ${a.number} 检查没过，请你看一眼`}
               </p>
               <p className="mt-0.5 line-clamp-3 break-words text-[12.5px] text-[var(--muted)]">
                 {a.kind === 'approve' && '前面做好的都可以改。点继续之前不会往下做。'}
                 {a.kind === 'item' && `${a.reason ? `${a.reason}。` : ''}其他的照常在做。`}
                 {a.kind === 'machine' && '打开那台电脑就会自动开始，不用重新点。'}
-                {a.kind === 'stopped' && a.reason}
+                {(a.kind === 'stopped' || a.kind === 'check') && a.reason}
               </p>
             </div>
           </div>
@@ -120,6 +124,18 @@ export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> 
                     }}
                   />
                 </label>}
+              </>
+            )}
+            {a.kind === 'check' && (
+              <>
+                <button type="button" data-testid="retake" onClick={() => void retake(a.shot_id!)} className={PILL}>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  再拍一版
+                </button>
+                <button type="button" data-testid="keep-take" onClick={() => void selectTake(project.id, a.shot_id!, a.take_id!)} className={PILL}>
+                  <Check className="h-3.5 w-3.5" />
+                  就用这版
+                </button>
               </>
             )}
             {a.kind === 'machine' && (

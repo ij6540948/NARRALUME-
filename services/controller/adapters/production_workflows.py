@@ -82,6 +82,8 @@ class ProductionWorkflow:
                 await workflow.execute_child_workflow(JobWorkflow.run, job, id=job["job_id"])
                 return
             except ChildWorkflowError:
+                if job.get("optional") and workflow.cancellation_reason() is None:  # 检查和自动重拍没做成，用原来那一版接着走
+                    return
                 if workflow.cancellation_reason() is not None or not job.get("wait_for_user"):
                     raise
             job_id = job["job_id"]
@@ -124,6 +126,12 @@ class ProductionWorkflow:
                     "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
                 )
                 await asyncio.gather(*[self._until_done(j) for j in jobs])
+                while jobs and step.get("repeat"):  # 出完再检查，不合格的重拍，直到没有要做的
+                    await workflow.wait_condition(lambda: not self.paused)
+                    jobs = await workflow.execute_activity(
+                        "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
+                    )
+                    await asyncio.gather(*[self._until_done(j) for j in jobs])
                 await self._mark(run_id, step_id, "SUCCEEDED")
             except (ActivityError, ChildWorkflowError, asyncio.CancelledError) as exc:
                 await self._mark(run_id, step_id, "CANCELED" if is_cancelled_exception(exc) else "FAILED", str(exc.__cause__ or exc))

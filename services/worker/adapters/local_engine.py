@@ -49,7 +49,7 @@ class LocalEngine:
     # —— 安装 ——
     def _run(self, cmd: list[str], path: str, on_event: OnEvent, stop: threading.Event) -> None:
         exe = shutil.which(cmd[0], path=path) or cmd[0]
-        proc = subprocess.Popen([exe, *cmd[1:]], cwd=self.dir, env={**os.environ, "PATH": path, "PYTHONUTF8": "1", **self.spec.get("env", {})}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        proc = subprocess.Popen([exe, *cmd[1:]], cwd=self.dir, env={**os.environ, "PATH": path, "PYTHONUTF8": "1", **{k: v.replace("{home}", str(self.dir)) for k, v in self.spec.get("env", {}).items()}}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         done = threading.Event()
 
         def watch() -> None:

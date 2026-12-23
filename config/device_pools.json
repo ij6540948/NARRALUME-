@@ -133,7 +133,8 @@
           "video.pose",
           "workflow.check",
           "engine.install",
-          "publish.video"
+          "publish.video",
+          "quality.score"
         ],
         "deny_tasks": [
           "video.generate",
@@ -225,6 +226,9 @@
     ],
     "publish.video": [
       "cpu",
+      "aux_cuda"
+    ],
+    "quality.score": [
       "aux_cuda"
     ]
   },

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import math
 import threading
 import uuid
@@ -24,7 +25,7 @@ from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import live, toolbox
+from . import live, quality, toolbox
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -453,7 +454,7 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     if previz := shot.camera.get("previz"):  # 有预演小样：机位、走位和节奏照它，人和场景照设定图。只有第二引擎会做
         refs = [previz, *(r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/"))]
         models = [load_config("platform.json")["video_models"]["with_previz"]]
-    params = {"shot_id": shot.id, "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], load_config("platform.json")["shot_megapixels"])}
+    params = {"shot_id": shot.id, "seed": random.randrange(2**31), "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], load_config("platform.json")["shot_megapixels"])}
     return {"params": params, "asset_ids": refs, "model_ids": models}
 
 
@@ -594,6 +595,15 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
         sheets = (project.script_data or {}).get("sheets", {})
         platform = load_config("platform.json")
         jobs: list[JobModel | None] = []
+
+        def film(shot: ShotModel, key: str) -> JobModel | None:
+            spec = shot_job(project, shot)
+            spec["params"].update((run.inputs or {}).get("video", {}))
+            job = _step_job(db, run, existing, key, "video.generate", spec["params"], asset_ids=spec["asset_ids"], model_ids=spec["model_ids"])
+            if job is not None and job.idempotency_key not in existing:
+                db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params=job.params, model_lock_ids=job.model_ids))
+            return job
+
         if step_id == "storyboard":
             apply_storyboard(db, project)
         elif step_id == "references":
@@ -605,12 +615,12 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
             for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
                 if shot.locked or shot.selected_take_id or shot.status in ("needs_media", "needs_design"):
                     continue
-                spec = shot_job(project, shot)
-                spec["params"].update((run.inputs or {}).get("video", {}))
-                job = _step_job(db, run, existing, shot.id, "video.generate", spec["params"], asset_ids=spec["asset_ids"], model_ids=spec["model_ids"])
-                if job is not None and job.idempotency_key not in existing:
-                    db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params=job.params, model_lock_ids=job.model_ids))
-                jobs.append(job)
+                jobs.append(film(shot, shot.id))
+            if not any(jobs):  # 都出完了：检查、不合格的重拍。这一段没做成不拦着往下走
+                extra = quality.next_round(db, project, run_id, existing, film)
+                specs = [{**job_spec(db, j), "optional": True} for j in extra]
+                db.commit()
+                return specs
         specs = [{**job_spec(db, j), "wait_for_user": True} for j in jobs if j is not None]
         db.commit()
         return specs

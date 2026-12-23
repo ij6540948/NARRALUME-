@@ -259,6 +259,23 @@ def test_storyboard_to_film(line, video):
     assert abs(float(probe.stdout) - 119) < 0.5
 
 
+def test_bad_take_is_reshot_by_itself(line):
+    """自动成片：第一版是黑屏，检查出来后自己重拍，换上好的那版再合成；查成片，记录都留着。"""
+    svc = ROOT / "services/worker"
+    line.start("gpu", str(svc / ".venv" / BIN / "python"), str(ROOT / "tests/line/stand_in_gpu.py"), HOST, cwd=svc)
+    pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "重拍", "prompt": "x", "settings": {"confirm_storyboard_before_generate": False}}).json()["id"]
+    httpx.post(f"{HOST}/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾里的船", "duration_frames": 72}}).raise_for_status()
+    wf = httpx.post(f"{HOST}/api/v1/workflows", json={"schema": {}}).json()["id"]
+    run = httpx.post(f"{HOST}/api/v1/workflows/{wf}/runs", json={"project_id": pid, "inputs": {"render_preset": "h264_standard"}}, timeout=30).json()
+    _wait(lambda: _run(run["id"])["state"] == "SUCCEEDED", 90, f"重拍后成片，现在是 {_run(run['id'])}")
+    line.stop("gpu")
+    shot = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots").json()["items"][0]
+    new, old = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots/{shot['id']}/takes").json()["items"]
+    assert (new["selected"], new["passed"], old["selected"], old["passed"]) == (True, True, False, False)
+    film = _wait(lambda: httpx.get(f"{HOST}/api/v1/projects/{pid}").json()["settings"]["film"].get("check"), 30, "成片检查")
+    assert film and all(c["ok"] for c in film)
+
+
 def test_job_survives_controller_and_temporal_restart(line, video):
     line.stop("worker")
     job = _create(video)

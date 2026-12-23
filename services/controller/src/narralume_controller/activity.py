@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from adapters.route_admission import allowed_pools_for_task
 
-from . import live, production
+from . import live, production, quality
 from .models import JobModel, ProjectModel, ShotModel, WorkerModel, WorkflowRunModel
 
 _HELD = {"failed", "cancelled"}
@@ -45,7 +45,7 @@ def _left(db: Session, jobs: list[JobModel]) -> float | None:
     return sum(max(0.0, e - (_seconds(a) if j.state == "running" and (a := _at(j, "running")) else 0)) for j, e in zip(waiting, each)) / min(machines, len(waiting))
 
 
-def _attention(run: WorkflowRunModel | None, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _attention(run: WorkflowRunModel | None, items: list[dict[str, Any]], doubts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """要用户拿主意的事：等确认的、停在原地的、没电脑能做的、整条没完成的。"""
     asks: list[dict[str, Any]] = []
     going = run is not None and run.state not in production.RUN_ENDED
@@ -58,7 +58,14 @@ def _attention(run: WorkflowRunModel | None, items: list[dict[str, Any]]) -> lis
     for i in items:
         if not i["has_picture"] and (i["state"] == "failed" or i["state"] == "cancelled" and going and i["in_run"]):
             asks.append({"kind": "item", **{k: i[k] for k in ("job_id", "job_kind", "shot_id", "sheet", "number", "reason")}})
+    asks += [{"kind": "check", **d} for d in doubts]
     return asks + ([{"kind": "machine"}] if any(i["state"] == "WAITING_DEVICE" for i in items) else [])
+
+
+def _doubts(db: Session, project_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """检查没过的镜头；正在重拍的先不打扰。"""
+    busy = {i["shot_id"] for i in items if i["state"] in production.ACTIVE_JOB_STATES}
+    return [d for d in quality.doubts(db, project_id) if d["shot_id"] not in busy]
 
 
 def _items(db: Session, project_id: str, run: WorkflowRunModel | None) -> list[dict[str, Any]]:
@@ -93,7 +100,7 @@ def scene(db: Session, project_id: str) -> dict[str, Any]:
     return {
         "writing": live.writing(project_id),
         "items": items,
-        "attention": _attention(run, items),
+        "attention": _attention(run, items, _doubts(db, project_id, items)),
         "seconds_left": _left(db, [db.get(JobModel, i["job_id"]) for i in items]),
         "history": [{k: entry.get(k) for k in ("ts", "step_id", "state")} for entry in (run.logs or [])[-60:]] if run else [],
     }
@@ -113,7 +120,7 @@ def glance(db: Session, run: WorkflowRunModel) -> dict[str, Any]:
         "shots_ready": ready,
         "shots": len(shots),
         "saying": writing["lines"][-1] if writing and writing["lines"] else "",
-        "attention": _attention(run, items),
+        "attention": _attention(run, items, _doubts(db, run.project_id, items)),
     }
 
 

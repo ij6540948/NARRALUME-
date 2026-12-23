@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Film, ListTodo, Loader2, Maximize, MonitorCheck, Pencil, Play, Proportions, RotateCcw, Square, Timer, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Film, ListTodo, Loader2, Maximize, MonitorCheck, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
@@ -163,9 +163,12 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
           </span>
         </Setting>
       </fieldset>
-      <div className="border-t border-[var(--border-subtle)] pt-4">
+      <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
         <Setting icon={Clapperboard} label="生成前确认分镜">
           <StudioSwitch ariaLabel="生成前确认分镜" checked={s.confirm_storyboard_before_generate !== false} onCheckedChange={(v) => set({ confirm_storyboard_before_generate: v })} />
+        </Setting>
+        <Setting icon={ScanSearch} label="检查没过自动重拍">
+          <StudioSelect ariaLabel="检查没过自动重拍" value={String(s.auto_redo ?? 1)} onValueChange={(v) => set({ auto_redo: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `最多 ${n} 次` : '不重拍' }))} />
         </Setting>
       </div>
       <div className="border-t border-[var(--border-subtle)] pt-4">
@@ -225,7 +228,9 @@ export const AutoProducePage: React.FC = () => {
         : now?.step_id === 'video_gen' && active
           ? `正在生成镜头 ${Math.min(ready + 1, shots.length)} / ${shots.length}`
           : `${now?.title ?? ''}${STATE_NAMES[run.state] ?? ''}`;
-  const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，左边能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : '在左边看成片，想改哪一步都可以点下面的卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
+  const flaws = project.settings.film?.asset_id === film ? project.settings.film?.check?.filter((c) => !c.ok) : undefined;
+  const checked = flaws && (flaws.length ? `自动检查提醒：${flaws.map((c) => `${c.name}（${c.detail}）`).join('；')}。是故意的就不用管。` : '自动检查过了，没有黑屏和卡住的地方。');
+  const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，左边能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : (checked ?? '') + '在左边看成片，想改哪一步都可以点下面的卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
 
   const open = async (stepId: string) => {
     await updateGuidedStep(project.id, STEP_PAGE[stepId].page);

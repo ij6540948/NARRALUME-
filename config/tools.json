@@ -196,20 +196,24 @@
     ],
     "quality.technical": [
       {
-        "name": "ffprobe",
+        "name": "ffmpeg",
         "command": [
-          "ffprobe",
+          "ffmpeg",
           "-v",
           "error",
-          "-print_format",
-          "json",
-          "-show_format",
-          "-show_streams",
-          "{input}"
+          "-i",
+          "{input}",
+          "-vf",
+          "blackdetect=d=0.2:pix_th=0.08,freezedetect=n=-60dB:d=1,scdet=threshold=20,metadata=print:file=video.txt",
+          "-af",
+          "silencedetect=n=-50dB:d=0.5,ametadata=print:file=audio.txt",
+          "-f",
+          "null",
+          "-"
         ],
-        "stdout": "quality.json",
         "outputs": [
-          "quality.json"
+          "video.txt",
+          "audio.txt"
         ]
       }
     ],
@@ -760,6 +764,112 @@
           ]
         ],
         "quiet": true
+      }
+    ],
+    "quality.score": [
+      {
+        "name": "VBench",
+        "dir": "vbench",
+        "source": {
+          "url": "https://codeload.github.com/Vchitect/VBench/tar.gz/{revision}",
+          "revision": "fd18b3d055cb0fc6f066ca90fe2c3c8cbb698490"
+        },
+        "parts": {
+          "musiq": {
+            "url": "https://github.com/chaofengc/IQA-PyTorch/releases/download/v0.1-weights/{revision}.pth",
+            "revision": "musiq_spaq_ckpt-358bb6af",
+            "sha256": "358bb6af275e28ea56821d44fb55c6cb83645db11f394d3ad65b2d149965ab50"
+          },
+          "amt": {
+            "url": "https://huggingface.co/lalala125/AMT/resolve/main/{revision}.pth",
+            "revision": "amt-s",
+            "sha256": "07e7e03405c213fe4405678db9b42d05671e48c56faf6a441b99bb0047d3cf77"
+          }
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "--exclude",
+            "*/VBench-2.0",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "venv",
+            "--clear",
+            "--python",
+            "3.10",
+            ".venv"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "--torch-backend",
+            "cu121",
+            "torch==2.5.1",
+            "torchvision==0.20.1",
+            "setuptools<81",
+            "wheel",
+            "numpy==1.26.4",
+            "cython"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "--torch-backend",
+            "cu121",
+            "--no-build-isolation",
+            "setuptools<81",
+            "{dir}"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "mkdir",
+            "weights\\pyiqa_model",
+            "weights\\amt_model"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "copy",
+            "/y",
+            "{musiq}",
+            "weights\\pyiqa_model\\musiq_spaq_ckpt-358bb6af.pth"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "copy",
+            "/y",
+            "{amt}",
+            "weights\\amt_model\\amt-s.pth"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "env": {
+          "VBENCH_CACHE_DIR": "{home}/weights",
+          "TORCH_HOME": "{home}/weights/torch"
+        },
+        "command": [
+          "-c",
+          "import json, os, sys, torch, vbench\njudge = vbench.VBench(torch.device('cuda'), os.path.join(os.path.dirname(vbench.__file__), 'VBench_full_info.json'), 'out')\nscores = {}\nfor name in sys.argv[2:]:\n    try:\n        judge.evaluate(videos_path=sys.argv[1], name=name, dimension_list=[name], mode='custom_input')\n        scores |= json.load(open(f'out/{name}_eval_results.json'))\n    except torch.OutOfMemoryError:\n        print(name, 'out of memory')\n    torch.cuda.empty_cache()\njson.dump(scores, open('scores.json', 'w'))",
+          "{input}",
+          "{scores}"
+        ],
+        "outputs": [
+          "scores.json"
+        ]
       }
     ]
   }

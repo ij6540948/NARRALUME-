@@ -8,6 +8,7 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -724,6 +725,61 @@ def test_publish_only_when_asked_and_only_once(client, tmp_path):
     assert next(a for a in client.get(url).json()["accounts"] if a["platform"] == "douyin")["state"] == "expired"
     client.delete(f"{url}/accounts/{accounts['douyin']['id']}")
     assert last("forget").params["account"] == accounts["douyin"]["id"] and len(client.get(url).json()["accounts"]) == 1
+
+
+def test_shots_are_checked_and_better_take_wins(client, tmp_path):
+    """出片后自动查黑屏、卡住、突然跳切、太短；坏的一版会被好的一版换下，用户自己定的不换；没过的请用户看。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller import quality
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import AssetModel, JobModel, ShotModel, TakeModel
+
+    black = "lavfi.black_start=0\nlavfi.black_end=1.2\nlavfi.freezedetect.freeze_start=3.2\n"
+    found = {c["id"]: c for c in quality.look({"video.txt": black + "lavfi.scd.time=2.5\n"}, 6.0, 10.0, True)}
+    assert [k for k, c in found.items() if not c["ok"]] == ["black", "freeze", "silence", "jump", "short"] and found["freeze"]["detail"] == "第 3.2 秒起，2.8 秒"
+    assert all(c["ok"] for c in quality.look({"video.txt": "lavfi.scd.mafd=0.1\n", "audio.txt": "lavfi.silence_start=1\nlavfi.silence_end=2\n"}, 6.0, 6.0, True))
+    assert [c["id"] for c in quality.look({"video.txt": black}, 60.0, None, False, film=True)] == ["black", "freeze"]
+
+    project = client.post("/api/v1/projects", json={"title": "质检", "prompt": "x"}).json()["id"]
+    shot = client.post(f"/api/v1/projects/{project}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾"}}).json()
+    shot_id = client.get(f"/api/v1/projects/{project}/shots").json()["items"][0]["id"]
+    assert shot
+    raw = tmp_path / "take.mp4"
+    subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x180:rate=24", str(raw)], check=True)
+    video, bad, good = _upload(client, raw)["id"], tmp_path / "b" / "video.txt", tmp_path / "g" / "video.txt"
+    for f, text in ((bad, black), (good, "lavfi.scd.mafd=0.1\n")):
+        f.parent.mkdir()
+        f.write_text(text, encoding="utf-8")
+
+    def checked(report: Path) -> str:
+        """出一版，再把检查结果交回来。"""
+        written = _upload(client, report)["id"]
+        with SessionLocal() as db:
+            made = JobModel(project_id=project, kind="video.generate", idempotency_key=uuid.uuid4().hex, params={"shot_id": shot_id}, input_assets=[], outputs=[video], state="succeeded")
+            db.add(made)
+            db.flush()
+            take = TakeModel(shot_id=shot_id, job_id=made.id, output_asset_ids=[video])
+            db.add(take)
+            db.flush()
+            s = db.get(ShotModel, shot_id)
+            s.selected_take_id = s.selected_take_id or take.id
+            check = quality.after(db, made)[0]
+            check.outputs = [written]
+            quality.after(db, check)
+            db.commit()
+            assert check.outputs == [] and db.get(AssetModel, written) is None  # 检查记录不混进素材库
+            return take.id
+
+    first = checked(bad)
+    ask = client.get(f"/api/v1/projects/{project}/activity").json()["attention"]
+    assert ask[0]["kind"] == "check" and "画面黑掉（第 0.0 秒起，1.2 秒）" in ask[0]["reason"]
+    second = checked(good)
+    takes = {t["id"]: t for t in client.get(f"/api/v1/projects/{project}/shots/{shot_id}/takes").json()["items"]}
+    assert takes[second]["selected"] and takes[second]["passed"] and takes[first]["passed"] is False
+    assert not client.get(f"/api/v1/projects/{project}/activity").json()["attention"]
+    client.post(f"/api/v1/projects/{project}/shots/{shot_id}/select", json={"take_id": first})
+    checked(good)
+    assert next(t for t in client.get(f"/api/v1/projects/{project}/shots/{shot_id}/takes").json()["items"] if t["id"] == first)["selected"]
 
 
 def test_cast_studio(client: TestClient, tmp_path, monkeypatch):

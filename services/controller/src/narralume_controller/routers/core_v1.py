@@ -36,7 +36,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, production, toolbox, viral
+from .. import activity, casting, live, production, quality, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -1210,7 +1210,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
 
     if (job.params or {}).get("cast"):
         casting.on_job_done(db, job)
-    following = viral.on_job_done(db, job)
+    following = [*viral.on_job_done(db, job), *quality.after(db, job)]
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
     db.commit()
     for nxt in following:
@@ -1313,6 +1313,8 @@ def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)
                 "own_media": (t.params or {}).get("source") == "own_media",
                 "made_with": _made_with(db, t),
                 "selected": t.id == shot.selected_take_id,
+                "checks": t.scores,
+                "passed": quality.passed(t),
                 "created_at": t.created_at.isoformat(),
             }
             for t in takes
@@ -1378,7 +1380,7 @@ async def select_shot_take(project_id: str, shot_id: str, req: TakeSelectReq, db
     take = db.get(TakeModel, req.take_id)
     if not take or take.shot_id != shot_id or not take.output_asset_ids:
         raise HTTPException(status_code=409, detail={"code": "take_not_ready", "message": "这个版本还没有画面"})
-    shot.selected_take_id = take.id
+    shot.selected_take_id, take.approved = take.id, True
     production.show_on_shot(db, shot, take.output_asset_ids[0])
     rev = record_revision(db, proj, "shot.select_take", {"shot_id": shot_id, "take_id": req.take_id})
     db.commit()

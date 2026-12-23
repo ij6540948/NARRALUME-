@@ -144,6 +144,11 @@ const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
               </span>
               {t.selected && <span className="text-[var(--accent)]">在用</span>}
             </span>
+            {t.checks.length > 0 && (
+              <span title={t.checks.map((c) => `${c.name}：${c.value !== undefined ? c.value : c.ok ? '没有问题' : c.detail || '有问题'}`).join('\n')} className="block truncate px-2.5 pb-2 text-[12px] text-[var(--muted)]">
+                {t.passed ? '检查过了' : t.checks.filter((c) => !c.ok).map((c) => c.name).join('、')}
+              </span>
+            )}
           </button>
         ))}
       </div>

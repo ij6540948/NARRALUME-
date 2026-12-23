@@ -284,7 +284,8 @@
     {
       "step_id": "video_gen",
       "title": "视频生成",
-      "subtitle": "逐镜出片"
+      "subtitle": "逐镜出片，不合格重拍",
+      "repeat": true
     },
     {
       "step_id": "export",

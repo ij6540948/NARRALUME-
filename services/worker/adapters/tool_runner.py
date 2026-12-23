@@ -84,7 +84,7 @@ def run(
         values["home"] = home.dir
     for name, key in tool.get("writes", {}).items():  # 有的工具认现成文件，内容从任务参数来
         (out / name.format_map(values)).write_text(values[key], encoding="utf-8")
-    env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **tool.get("env", {})}
+    env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **{k: v.replace("{home}", str(values.get("home", ""))) for k, v in tool.get("env", {}).items()}}
     stdout = (out / tool["stdout"]).open("wb") if "stdout" in tool else subprocess.STDOUT
     proc = subprocess.Popen(
         _command(tool, values, path), cwd=out, env=env, stdin=subprocess.DEVNULL,

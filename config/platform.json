@@ -15,7 +15,8 @@
     },
     "locale": "zh-CN",
     "confirm_storyboard_before_generate": true,
-    "render_preset": "h264_standard"
+    "render_preset": "h264_standard",
+    "auto_redo": 1
   },
   "aspects": {
     "16:9": [

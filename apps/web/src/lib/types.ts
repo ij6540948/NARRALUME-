@@ -91,6 +91,8 @@ export interface ProjectRecord {
     height?: number;
     duration_seconds?: number;
     confirm_storyboard_before_generate?: boolean;
+    auto_redo?: number;
+    film?: { asset_id: string; seconds?: number; check?: QualityCheck[] };
     [k: string]: unknown;
   };
   script_data?: {
@@ -201,6 +203,14 @@ export interface DirectorTip {
   change: Partial<ShotItem>;
 }
 
+/** 出片后自动检查的一项。value 是打分，detail 是毛病在哪。 */
+export interface QualityCheck {
+  id: string;
+  name: string;
+  ok: boolean;
+  detail: string;
+  value?: number;
+}
 export interface ShotTake {
   id: string;
   job_id: string;
@@ -209,6 +219,8 @@ export interface ShotTake {
   own_media: boolean;
   made_with: string;
   selected: boolean;
+  passed: boolean | null;
+  checks: QualityCheck[];
   created_at: string;
 }
 
@@ -358,7 +370,8 @@ export interface LiveItem {
 }
 /** 要用户拿主意的事。 */
 export interface Attention {
-  kind: 'approve' | 'item' | 'machine' | 'stopped';
+  kind: 'approve' | 'item' | 'machine' | 'stopped' | 'check';
+  take_id?: string;
   step_id?: string;
   title?: string;
   job_id?: string;

@@ -51,6 +51,7 @@ hiddenimports = [
     "adapters.orchestrator_bridge",
     "adapters.production_workflows",
     "narralume_controller.production",
+    "narralume_controller.quality",
     "adapters.route_admission",
     "adapters.timeline_exchange",
     "adapters.viral_breakdown",
