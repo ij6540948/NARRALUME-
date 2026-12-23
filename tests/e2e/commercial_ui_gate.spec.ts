@@ -178,7 +178,7 @@ test('素材：上传后马上出现，能看大图、能逐镜拆解；没有�
 });
 
 test('设置：配对码能换，新项目默认画幅会存下来', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?at=machines');
   const code = page.getByTestId('settings-pairing-code');
   await expect(code).not.toBeEmpty();
   const old = await code.innerText();

@@ -6,6 +6,7 @@ import { ArrowLeft, Check, Clapperboard, MessageSquareShare, Play, RotateCcw, Sp
 
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
+import { StageKit } from '@/components/StageKit';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import type { CastItem, CastOptions, CastView, JobRecord } from '@/lib/types';
@@ -258,6 +259,12 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
                     </>
                   )
                 )}
+                {!choosing && (
+                  <div className="flex gap-2">
+                    <StageKit stage="image.edit" className={PILL} />
+                    {item.kind === 'scene' && <StageKit stage="image.angles" className={PILL} />}
+                  </div>
+                )}
                 <ul aria-label="各个角度" className="flex shrink-0 gap-3 overflow-x-auto pb-1">
                   {item.views.map((v) => {
                     const working = jobsOf(v).some((j) => j.state !== 'failed');
@@ -325,7 +332,10 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
 
                 {item.kind === 'character' && (
                   <section className="space-y-3">
-                    <h2 className="text-[15px] font-semibold">声音</h2>
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-[15px] font-semibold">声音</h2>
+                      <StageKit stage="audio.tts" className={PILL} />
+                    </div>
                     {(item.voice.all ?? []).map((a, i) => (
                       <div key={a} className={`flex items-center gap-3 rounded-2xl border p-2.5 ${item.voice.current === a ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}>
                         <button type="button" aria-label={playing === a ? '停下' : `听第 ${i + 1} 个声音`} onClick={() => hear(a)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white">

@@ -74,6 +74,13 @@ def missing_models(url: str, template: Path) -> list[dict[str, Any]]:
     return [m for m in data["models"] if m["status"] != "present"]
 
 
+def recognize(url: str, workflow: Path, work_dir: Path) -> dict[str, Any]:
+    """用官方命令行认一份工作流：哪些位置能填内容、这台电脑还缺哪些模型。"""
+    slots = call("workflow", "slots", str(workflow), *_catalog_args(url, work_dir))["slots"]
+    missing = [{k: m.get(k) for k in ("filename", "folder", "url")} for m in missing_models(url, workflow)]
+    return {"graph": json.loads(workflow.read_text(encoding="utf-8")), "slots": slots, "missing": missing}
+
+
 def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[float | None, str], None], stop: threading.Event) -> None:
     """用官方命令行把缺的模型下到这台 ComfyUI 会扫描的文件夹；断线重试、去重、清理半截文件都由它负责。"""
     for i, f in enumerate(files):
@@ -108,7 +115,11 @@ def run_template(
     on_event: Callable[[dict[str, Any]], None],
     stop: threading.Event,
 ) -> list[Path]:
-    workflow = fetch_template(url, entry["template"], work_dir / "workflow.json")
+    workflow = work_dir / "workflow.json"
+    if "graph" in entry:  # 用户自己的工作流随任务一起发来
+        workflow.write_text(json.dumps(entry["graph"], ensure_ascii=False), encoding="utf-8")
+    else:
+        fetch_template(url, entry["template"], workflow)
     nodes = _catalog_args(url, work_dir)
     values = [f"{address}={json.dumps(value)}" for address, value in entry.get("set", {}).items()]
     for name, address in entry["slots"].items():

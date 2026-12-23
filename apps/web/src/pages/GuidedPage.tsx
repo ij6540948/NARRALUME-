@@ -8,6 +8,7 @@ import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
+import { StageKit } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration, fpsOf } from '@/lib/time';
@@ -517,6 +518,19 @@ const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ 
   );
 };
 
+/** 每一步用到哪些环节；剧情片和其他片型写稿的路子不同。 */
+const kitsOf = (step: number, type: string) => {
+  const drama = ['auto', 'drama'].includes(type);
+  const other = drama && type !== 'auto' ? [] : ['montage'];
+  return [
+    [...(drama ? ['story', 'outline'] : []), ...other],
+    [...(drama ? ['characters', 'art', 'script'] : []), ...other],
+    [...(drama ? ['storyboard'] : []), ...other, 'tip'],
+    ['image.generate', 'image.edit', 'video.generate', 'video.retake', 'audio.tts'],
+    ['audio.music', 'enhance.video'],
+  ][step - 1];
+};
+
 export const GuidedPage: React.FC = () => {
   const navigate = useNavigate();
   const project = useProject();
@@ -626,6 +640,13 @@ export const GuidedPage: React.FC = () => {
             );
           })}
         </ol>
+
+        <div data-testid="guided-kits" className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
+          <span>这一步用</span>
+          {kitsOf(step, idea.production_type).map((stage) => (
+            <StageKit key={stage} stage={stage} projectId={project.id} />
+          ))}
+        </div>
 
         {step === 1 && <IdeaStep idea={idea} onChange={(patch) => setIdea((cur) => ({ ...cur, ...patch }))} />}
         {step === 2 && <ScriptStep project={project} edits={edits} onEdit={(key, text) => setEdits((cur) => ({ ...cur, [key]: text }))} />}

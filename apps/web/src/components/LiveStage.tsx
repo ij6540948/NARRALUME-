@@ -5,13 +5,13 @@ import { BellRing, Check, ImageUp, Loader2, MonitorCheck, Pencil, RotateCcw, Squ
 import { Frame } from '@/components/Frame';
 import { JOB_TEXT, RunControls } from '@/components/RunPanel';
 import { narralumeApi } from '@/lib/api';
+import { JOB_NAMES } from '@/lib/jobNames';
 import { spell, useNow } from '@/lib/useActivity';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { Attention, LiveItem, LiveWriting, ProjectActivity, ProjectRecord } from '@/lib/types';
 
 const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]';
-const KIND_NAMES: Record<string, string> = { 'render.final': '成片', 'audio.tts': '配音', 'audio.music': '配乐', 'audio.mix': '声音处理' };
-export const nameOf = (i: { number?: number | null; sheet?: string | null; job_kind?: string }) => (i.number ? `镜头 ${i.number}` : i.sheet ? `“${i.sheet}”的形象图` : (KIND_NAMES[i.job_kind ?? ''] ?? '这一件'));
+export const nameOf = (i: { number?: number | null; sheet?: string | null; job_kind?: string }) => (i.number ? `镜头 ${i.number}` : i.sheet ? `“${i.sheet}”的形象图` : (JOB_NAMES[i.job_kind ?? ''] ?? '这一件'));
 
 /** AI 正在写什么：字是真的一句句写出来的。 */
 export const NowWriting: React.FC<{ writing: LiveWriting; className?: string }> = ({ writing, className = '' }) => {

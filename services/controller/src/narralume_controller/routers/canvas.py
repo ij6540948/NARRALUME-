@@ -339,7 +339,7 @@ async def canvas_job(req: CanvasJobReq, db: Session = Depends(get_db)):
     if req.ratio:
         mega = {**cfg["resolutions"], **cfg["image_sizes"]}.get(req.size) or next(reversed(cfg["resolutions"].values()))
         params |= production.frame(req.ratio, mega)
-    job = production.add_job(db, req.project_id, capability, params, asset_ids=req.asset_ids, model_ids=[model])
+    job = production.add_job(db, req.project_id, capability, params, asset_ids=req.asset_ids, model_ids=[model], as_is=True)
     db.commit()
     await production.launch_job(db, job)
     return _serialize_job(job)

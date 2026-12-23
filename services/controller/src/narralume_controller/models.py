@@ -68,6 +68,20 @@ class CastModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
+class ToolboxItemModel(Base):
+    """某个环节里用户自己存的一份提示词、技能或工作流，连同改过的每一版。"""
+
+    __tablename__ = "toolbox_items"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    stage: Mapped[str] = mapped_column(String(48), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(128))
+    versions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    current: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
 class ProjectModel(Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)

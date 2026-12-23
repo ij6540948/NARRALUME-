@@ -90,6 +90,8 @@ class NarralumeWorkerAgent:
             pairs |= {(task, model), (task, "default")}
         if any("url" in f for files in engines.get("comfyui", {}).get("missing", {}).values() for f in files):
             pairs.add(("model.download", "default"))
+        if "comfyui" in engines:
+            pairs.add(("workflow.check", "default"))
         return sorted(p for p in pairs if self._allowed(p[0]))
 
     def register(self) -> dict[str, Any]:
@@ -185,11 +187,19 @@ class NarralumeWorkerAgent:
         emit("running", None, f"{self.worker_id} 开始执行 {kind}")
         try:
             with tempfile.TemporaryDirectory(prefix="nrlm_job_", ignore_cleanup_errors=True) as tmp:
-                work_dir = Path(tmp)
+                work_dir, extra = Path(tmp), {}
                 inputs = self._download_inputs(lease.get("download_refs") or [], work_dir)
                 if kind == "render.final":
                     engine = "mlt"
                     outputs = mlt_render.render(params["plan"], inputs, work_dir, lambda p: emit("running", p, "合成中"), stop)
+                elif kind == "workflow.check":
+                    engine, outputs, url = "comfy-cli", [], comfy.comfy_url()
+                    flow = work_dir / "mine.json"
+                    if params["template"]:
+                        comfy.fetch_template(url, params["template"], flow)
+                    else:
+                        flow.write_text(json.dumps(lease["workflow"]["graph"], ensure_ascii=False), encoding="utf-8")
+                    extra = {"found": comfy.recognize(url, flow, work_dir)}
                 elif kind == "model.download":
                     engine, outputs = "comfy-cli", []
                     comfy.download_models(comfy.comfy_url(), params["files"], lambda p, name: emit("running", p, name), stop)
@@ -198,7 +208,7 @@ class NarralumeWorkerAgent:
                     media: dict[str, list[Path]] = {}
                     for f in inputs:
                         media.setdefault(comfy.media_kind(f), []).append(f)
-                    entry = comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media, self.templates)
+                    entry = lease.get("workflow") or comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media, self.templates)
                     engine = f"comfyui:{entry['template']}"
                     try:
                         outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
@@ -214,7 +224,7 @@ class NarralumeWorkerAgent:
                         "fence": lease["fence"],
                         "output_asset_ids": [a["id"] for a in saved],
                         "output_hashes": [a["sha256"] for a in saved],
-                        "metrics": {"engine": engine, "worker_id": self.worker_id},
+                        "metrics": {"engine": engine, "worker_id": self.worker_id, **extra},
                     },
                 )
             if kind == "model.download":

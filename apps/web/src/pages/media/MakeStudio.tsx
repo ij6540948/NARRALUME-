@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, ExternalLink, MessageSquareShare, RotateCcw, Sparkles, X } from 'lucide-react';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
+import { StageKit } from '@/components/StageKit';
 import { NowWriting } from '@/components/LiveStage';
 import { narralumeApi } from '@/lib/api';
 import { useWriting } from '@/lib/useActivity';
@@ -281,6 +282,9 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                         }
                       </Choice>
                     )}
+                  </div>
+                  <div className="flex">
+                    <StageKit stage="adapt" name="写稿" className={PILL} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <button type="button" data-testid="make-elsewhere" disabled={busy || (ids.length > 0 && !ready)} title={ids.length > 0 && !ready ? '拆完才能拿去问' : undefined} onClick={() => void ask()} className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50">

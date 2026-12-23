@@ -87,7 +87,7 @@ def design(item: CastModel, answer: str = "", context: dict[str, Any] | None = N
                 else:
                     cwd = settings.resolved_data_dir() / "director" / f"cast-{uuid.uuid4().hex[:12]}"
                     cwd.mkdir(parents=True)
-                    text = d._ask(prompt, cwd, title=d.cfg[ask]["title"])
+                    text = d._ask(prompt, cwd, title=d.cfg[ask]["title"], model=d.cfg[ask]["model"])
                 made = d.read_answer(ask, text)
                 problems = "\n".join(_refs("check", intake=made)) if item.kind == "character" else _novel_art(item.kind, made)
             except jsonschema.ValidationError as exc:

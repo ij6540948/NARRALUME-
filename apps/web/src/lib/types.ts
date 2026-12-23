@@ -153,6 +153,7 @@ export interface JobRecord {
   wait_reason?: string | null;
   progress?: number | null;
   params: { shot_id?: string; sheet?: string; [k: string]: unknown };
+  worker_id?: string | null;
   outputs?: string[] | null;
   created_at?: string;
 }
@@ -273,7 +274,6 @@ export interface Batch {
 
 export interface Preferences {
   ai: Array<{ id: string; name: string; installed: boolean; login_help: string; model: string; active: boolean }>;
-  video_models: Array<{ id: string; name: string }>;
   defaults: Record<string, unknown>;
 }
 
@@ -284,7 +284,9 @@ export interface ClusterWorker {
   vram_bytes: number;
   health: 'online' | 'offline';
   role: string;
-  missing_models: Array<{ template: string; files: Array<{ filename?: string; folder?: string; url?: string; error?: string }> }>;
+  ram_bytes: number;
+  disk_free_bytes: number;
+  models: Array<{ template: string; name: string; stages: string[]; missing: Array<MissingFile & { error?: string }> }>;
 }
 
 export interface Handoff {
@@ -392,4 +394,51 @@ export interface CastOptions {
   default_look: string;
   candidates: number;
   voice_line: string;
+}
+
+export type KitKind = 'model' | 'prompt' | 'skill' | 'workflow';
+export interface MissingFile {
+  filename?: string;
+  folder?: string;
+  url?: string | null;
+}
+/** 某个环节里自己存的一份提示词、技能或工作流。 */
+export interface KitCard {
+  id: string;
+  kind: Exclude<KitKind, 'model'>;
+  name: string;
+  updated_at: string;
+  versions: number;
+  recognized?: boolean;
+  missing?: MissingFile[];
+}
+export interface KitItem extends KitCard {
+  current: number;
+  history: Array<{ version: number; at: string; note: string }>;
+  body?: string;
+  slots?: Array<{ address: string; name: string; type: string; current_value: unknown; node_type: string }>;
+  fill?: { slots: Record<string, string>; inputs: Record<string, string[]> } | null;
+  fields?: Record<string, string>;
+  media?: Record<string, string>;
+  checking?: { state: string; detail: string } | null;
+}
+export interface KitChoice {
+  model: string;
+  prompt: string;
+  workflow: string;
+  skills: string[];
+  only_mine: boolean;
+}
+export interface KitStage {
+  id: string;
+  name: string;
+  writing: boolean;
+  kinds: KitKind[];
+  models: Array<{ id: string; name: string }>;
+  items: KitCard[];
+  choice: KitChoice;
+  own: boolean;
+}
+export interface KitStageDetail extends KitStage {
+  builtin: { prompt: string; skills: Array<{ name: string; body: string }>; workflows: Array<{ template: string; model: string }> };
 }

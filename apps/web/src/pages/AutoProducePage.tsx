@@ -9,8 +9,10 @@ import { useProject } from '@/components/ProjectRoute';
 import { LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
 import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
 import { ShotPlayer } from '@/components/ShotPlayer';
+import { StageList } from '@/components/StageKit';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
+import { JOB_NAMES } from '@/lib/jobNames';
 import { formatShortDuration, fpsOf } from '@/lib/time';
 import { useActivity } from '@/lib/useActivity';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
@@ -35,7 +37,6 @@ const STEP_PAGE: Record<string, { page: number; label: string }> = {
   video_gen: { page: 4, label: '镜头' },
   export: { page: 5, label: '成片' },
 };
-const KIND_NAMES: Record<string, string> = { 'video.generate': '出镜头', 'image.generate': '画图', 'render.final': '合成影片', 'audio.tts': '配音', 'audio.music': '配乐', 'audio.mix': '处理声音' };
 const Spin: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => <Loader2 className={`animate-spin text-[var(--accent)] motion-reduce:animate-none ${className}`} />;
 
 const StepMark: React.FC<{ state: string }> = ({ state }) => {
@@ -82,7 +83,7 @@ const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: 
                 <li key={j.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3.5 py-2.5 text-[13px]">
                   <div className="flex items-center justify-between gap-3">
                     <span className="truncate">
-                      {KIND_NAMES[j.kind] ?? j.kind} {nameOf(j)}
+                      {JOB_NAMES[j.kind] ?? j.kind} {nameOf(j)}
                     </span>
                     <span className="flex shrink-0 items-center gap-2 text-[12px] text-[var(--muted)]">
                       {j.state === 'succeeded' ? '已完成' : jobText(j)}
@@ -172,6 +173,10 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
           <span className="text-[12.5px] text-[var(--muted)]">{videoWorkersOnline > 0 ? `${videoWorkersOnline} 台在线` : '没有在线的'}</span>
         </Setting>
       </div>
+      <details className="border-t border-[var(--border-subtle)] pt-4">
+        <summary className="cursor-pointer text-[13px] text-[var(--text)]">各环节用什么模型和方法</summary>
+        <StageList projectId={project.id} className="mt-3 space-y-4" />
+      </details>
     </aside>
   );
 };

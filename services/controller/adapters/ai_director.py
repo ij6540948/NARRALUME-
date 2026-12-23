@@ -5,6 +5,7 @@ AI 没有任何文件和命令权限；客户端、步骤、提示词都在 conf
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -33,15 +34,25 @@ class Director:
             sys.path.append(str(montage))
         self.client = config["clients"][config["active"]]
 
-    def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "") -> str:
-        return ask(self.client, self.cfg["call_timeout_seconds"], self.watch, prompt, cwd, stop, title)
+    def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", model: str = "") -> str:
+        return ask({**self.client, "model": model or self.client.get("model", "")}, self.cfg["call_timeout_seconds"], self.watch, prompt, cwd, stop, title)
 
     def _tool(self, skill: str, args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run([script_runner(), str(self.skills / skill / "scripts" / f"{skill}.mjs"), *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=120)
 
     def _methods(self, spec: dict[str, Any]) -> str:
         root = self.montage / "skills" if "artifact" in spec else self.skills / spec.get("skill", "")
-        return "\n\n".join(f"【方法 {name}】\n{(root / name).read_text(encoding='utf-8')}" for name in spec["methods"])
+        own = [] if spec.get("only_mine") else [f"【方法 {name}】\n{(root / name).read_text(encoding='utf-8')}" for name in spec["methods"]]
+        return "\n\n".join([*own, *(f"【用户自己的技能 {name}】\n{body}" for name, body in spec.get("my_skills", []))])
+
+    def methods_of(self, path: str) -> list[dict[str, str]]:
+        """某个写作环节自带的方法，给用户看。"""
+        node = self.cfg
+        for part in path.split("."):
+            node = node[part]
+        docs = {m: (self.skills / node["skill"] / m).read_text(encoding="utf-8") for m in node.get("methods", []) if node.get("skill")}
+        titles = {m: re.search(r"^# (.+)$", body, re.M) for m, body in docs.items()}
+        return [{"name": titles[m][1] if titles[m] else m, "body": body} for m, body in docs.items()]
 
     def production_types(self) -> list[dict[str, Any]]:
         return self.cfg["production_types"]
@@ -74,6 +85,7 @@ class Director:
                     "title": cfg["titles"][artifact], "step": cfg["steps"][stage["name"]], "output": f"{artifact}.json", "artifact": artifact,
                     "inputs": ["request.json", *(s["output"] for a, s in stages.items() if a in needs)],
                     "methods": [f"{stage['skill']}.md"], "style_roles": cfg["style_roles"].get(artifact, []), "prompt": prompt,
+                    **{k: cfg[k] for k in ("model", "my_skills", "only_mine") if k in cfg},
                 }
             if stage["name"] == cfg["last_stage"]:
                 break
@@ -153,7 +165,7 @@ class Director:
     def run_stage(self, name: str, cwd: Path, stop: threading.Event | None = None) -> None:
         stage, prompt = self.stages(cwd)[name], self.prompt(name, cwd)
         for _ in range(self.cfg["repair_rounds"] + 1):
-            problems = self.accept(name, cwd, self._ask(prompt, cwd, stop, stage["title"]))
+            problems = self.accept(name, cwd, self._ask(prompt, cwd, stop, stage["title"], stage.get("model", "")))
             if not problems:
                 return
             prompt = self.repair(name, cwd, problems)
@@ -273,9 +285,8 @@ class Director:
     def question(self, name: str, context: dict[str, Any], message: str, **fields: str) -> str:
         """要问 AI 的完整内容。交给主控上的客户端和让用户自己拿去问，用的是同一份。"""
         spec = self.cfg[name]
-        task = spec["prompt"]
-        for key, value in {**fields, "context": json.dumps(context, ensure_ascii=False), "message": message}.items():
-            task = task.replace(f"{{{key}}}", value)
+        values = {**fields, "context": json.dumps(context, ensure_ascii=False), "message": message}
+        task = re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), spec["prompt"])
         return "\n\n".join([self.cfg["common"], self._methods(spec), task, self.cfg["json_rule"], json.dumps(spec["schema"], ensure_ascii=False)])
 
     def read_answer(self, name: str, text: str) -> dict[str, Any]:
@@ -284,7 +295,7 @@ class Director:
         return answer
 
     def consult(self, name: str, prompt: str, cwd: Path) -> dict[str, Any]:
-        return self.read_answer(name, self._ask(prompt, cwd, title=self.cfg[name]["title"]))
+        return self.read_answer(name, self._ask(prompt, cwd, title=self.cfg[name]["title"], model=self.cfg[name].get("model", "")))
 
 
 def build_handoff_envelope(task_id: str, role: str, schema_id: str, prompt: str, input_asset_ids: list[str]) -> dict[str, Any]:

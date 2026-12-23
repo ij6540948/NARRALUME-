@@ -1,0 +1,280 @@
+"""各环节的工具箱：每个环节各自的模型、提示词、技能、工作流，以及每次改动的旧版本。
+
+这里只管存取和选用。写作方法来自锁定的方法库，工作流由 ComfyUI 官方命令行认和跑。
+"""
+from __future__ import annotations
+
+import io
+import json
+import re
+import zipfile
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .helpers import load_config, save_preference
+from .models import JobModel, ProjectModel, ToolboxItemModel
+
+PACKAGE = "narralume-toolbox/1"
+WHOLE = "{prompt}"
+
+
+def _refuse(code: str, message: str, status: int = 422) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message})
+
+
+def groups() -> list[dict[str, Any]]:
+    return load_config("toolbox.json")["groups"]
+
+
+def stage(stage_id: str) -> dict[str, Any]:
+    found = next((s for g in groups() for s in g["stages"] if s["id"] == stage_id), None)
+    if found is None:
+        raise _refuse("not_found", "没有这个环节", 404)
+    return found
+
+
+def _node(config: dict[str, Any], path: str) -> dict[str, Any]:
+    for part in path.split("."):
+        config = config[part]
+    return config
+
+
+def flows(stage_id: str) -> list[dict[str, Any]]:
+    return load_config("generation_workflows.json")["capabilities"].get(stage_id, [])
+
+
+def kinds(spec: dict[str, Any]) -> list[str]:
+    """这个环节能换什么。写作环节换提示词和技能，生成环节换提示词和工作流。"""
+    if "path" in spec:
+        return ["model", "prompt", "skill"]
+    entries = flows(spec["id"])
+    return ["model", *(["prompt"] if any("prompt" in e["slots"] for e in entries) else []), *(["workflow"] if entries else [])]
+
+
+def models(spec: dict[str, Any]) -> list[dict[str, str]]:
+    if "path" in spec:
+        director = load_config("director.json")
+        return [{"id": m, "name": m} for m in director["clients"][director["active"]].get("models", [])]
+    names = load_config("generation_workflows.json")["model_names"]
+    known = dict.fromkeys(e["model"] for e in flows(spec["id"]))
+    return [{"id": m, "name": names.get(m, m)} for m in known] or [{"id": t, "name": t} for t in dict.fromkeys(t["name"] for t in load_config("tools.json")["capabilities"].get(spec["id"], []))]
+
+
+def default_prompt(spec: dict[str, Any]) -> str:
+    return _node(load_config("director.json"), spec["path"])["prompt"] if "path" in spec else WHOLE
+
+
+# —— 选用 ——
+def choice(db: Session, project_id: str, stage_id: str) -> dict[str, Any]:
+    """这个环节现在用什么：片子里单独选过的优先，否则用所有片子共用的。"""
+    project = db.get(ProjectModel, project_id) if project_id else None
+    mine = ((project.settings or {}).get("toolbox") or {}).get(stage_id) if project else None
+    return mine if mine is not None else load_config("toolbox.json")["choices"].get(stage_id, {})
+
+
+def choose(db: Session, project_id: str, stage_id: str, picked: dict[str, Any] | None) -> None:
+    """picked 为空表示这部片子不再单独设置。"""
+    spec = stage(stage_id)
+    if picked is not None:
+        if picked["model"] and "path" not in spec and picked["model"] not in {m["id"] for m in models(spec)}:
+            raise _refuse("unknown_model", "没有这个模型")
+        for kind, item_id in [("prompt", picked["prompt"]), ("workflow", picked["workflow"]), *(("skill", s) for s in picked["skills"])]:
+            if not item_id:
+                continue
+            item = db.get(ToolboxItemModel, item_id)
+            if item is None or (item.stage, item.kind) != (stage_id, kind):
+                raise _refuse("wrong_item", f"“{spec['name']}”这个环节里没有存过它")
+            if kind == "workflow" and not now(item).get("slots"):
+                raise _refuse("not_checked", "这份工作流还没认出来该往哪里填内容，先让显卡电脑认一遍")
+        if "path" in spec:  # 模型名只对当时用的那家 AI 有意义，换一家时各记各的
+            active = load_config("director.json")["active"]
+            picked = {**picked, "models": {**choice(db, project_id, stage_id).get("models", {}), active: picked.pop("model")}}
+    if project_id:
+        project = db.get(ProjectModel, project_id)
+        if project is None:
+            raise _refuse("not_found", "项目不存在", 404)
+        rest = {k: v for k, v in ((project.settings or {}).get("toolbox") or {}).items() if k != stage_id}
+        project.settings = {**(project.settings or {}), "toolbox": rest if picked is None else {**rest, stage_id: picked}}
+    elif picked is not None:
+        save_preference("toolbox.json", {"choices": {stage_id: picked}})
+
+
+def picked_model(spec: dict[str, Any], picked: dict[str, Any]) -> str:
+    return picked.get("models", {}).get(load_config("director.json")["active"], "") if "path" in spec else picked.get("model", "")
+
+
+def _body(db: Session, item_id: str | None) -> str:
+    item = db.get(ToolboxItemModel, item_id) if item_id else None
+    return now(item)["body"] if item else ""
+
+
+def apply_writing(db: Session, project_id: str, config: dict[str, Any]) -> dict[str, Any]:
+    """把写作环节选用的模型、提示词、技能放进导演配置。"""
+    for spec in (s for g in groups() for s in g["stages"] if "path" in s):
+        picked, node = choice(db, project_id, spec["id"]), _node(config, spec["path"])
+        if picked.get("prompt"):
+            node["prompt"] = _body(db, picked["prompt"]) or node["prompt"]
+        skills = [i for s in picked.get("skills", []) if (i := db.get(ToolboxItemModel, s))]
+        if skills:
+            node["my_skills"] = [[i.name, now(i)["body"]] for i in skills]
+            node["only_mine"] = bool(picked.get("only_mine"))
+        node["model"] = picked_model(spec, picked)
+    return config
+
+
+def dress(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str]) -> tuple[dict[str, Any], list[str]]:
+    """生成任务提交时，按这个环节选用的模型、提示词、工作流来做。原来的描述另外留着，随时能对照。"""
+    if not any(s["id"] == capability for g in groups() for s in g["stages"]):
+        return params, model_ids
+    picked, automatic = choice(db, project_id, capability), model_ids == ["default"]
+    frame = _body(db, picked.get("prompt"))
+    if frame and params.get("prompt"):
+        params = {**params, "original_prompt": params["prompt"], "prompt": frame.replace(WHOLE, params["prompt"])}
+    flow = db.get(ToolboxItemModel, picked["workflow"]) if picked.get("workflow") else None
+    if flow and automatic:
+        return {**params, "workflow": {"id": flow.id, "version": flow.current}}, model_ids
+    if picked.get("model") and automatic and flows(capability):
+        model_ids = [picked["model"]]
+    return params, model_ids
+
+
+def entry(db: Session, job: JobModel) -> dict[str, Any] | None:
+    """任务绑定的那一版工作流，随任务一起发给显卡电脑。"""
+    bound = (job.params or {}).get("workflow")
+    if not bound:
+        return None
+    item = db.get(ToolboxItemModel, bound["id"])
+    if item is None:
+        raise _refuse("workflow_gone", "这个任务用的工作流已经删掉了，换一份再做", 409)
+    version = item.versions[bound["version"]]
+    return {"model": "mine", "template": item.name, "graph": version["body"], **(version.get("fill") or {"slots": {}, "inputs": {}})}
+
+
+# —— 存取 ——
+def now(item: ToolboxItemModel) -> dict[str, Any]:
+    return item.versions[item.current]
+
+
+def _check_body(spec: dict[str, Any], kind: str, body: Any) -> None:
+    if kind not in kinds(spec):
+        raise _refuse("wrong_kind", f"“{spec['name']}”这个环节用不上这种东西")
+    if kind == "workflow":
+        if not isinstance(body, dict) or not isinstance(body.get("nodes"), list):
+            raise _refuse("wrong_workflow", "这不是 ComfyUI 保存的工作流。在 ComfyUI 里用“保存”或“导出”，不要用“导出（API）”")
+        return
+    if not isinstance(body, str) or not body.strip():
+        raise _refuse("empty", "内容是空的")
+    if kind == "prompt":
+        lost = sorted(set(re.findall(r"\{[a-z_]+\}", default_prompt(spec))) - set(re.findall(r"\{[a-z_]+\}", body)))
+        if lost:
+            raise _refuse("lost_blanks", f"这几处要原样留着，系统会把实际内容填进去：{'、'.join(lost)}")
+
+
+def _version(body: Any, note: str, **more: Any) -> dict[str, Any]:
+    return {"at": datetime.now(timezone.utc).isoformat(), "note": note, "body": body, **more}
+
+
+def add(db: Session, stage_id: str, kind: str, name: str, body: Any, note: str = "新建", **more: Any) -> ToolboxItemModel:
+    _check_body(stage(stage_id), kind, body)
+    item = ToolboxItemModel(stage=stage_id, kind=kind, name=name.strip()[:80] or "没起名", versions=[_version(body, note, **more)], current=0)
+    db.add(item)
+    db.flush()
+    return item
+
+
+def save(item: ToolboxItemModel, body: Any, note: str, **more: Any) -> None:
+    """改动总是存成新的一版，旧版都留着。"""
+    _check_body(stage(item.stage), item.kind, body)
+    item.versions = [*item.versions, _version(body, note, **more)]
+    item.current = len(item.versions) - 1
+
+
+def restore(item: ToolboxItemModel, version: int) -> None:
+    if not 0 <= version < len(item.versions):
+        raise _refuse("not_found", "没有这一版", 404)
+    item.current = version
+
+
+def package(item: ToolboxItemModel) -> dict[str, Any]:
+    v = now(item)
+    return {"narralume": PACKAGE, "stage": item.stage, "kind": item.kind, "name": item.name, "body": v["body"], "fill": v.get("fill")}
+
+
+def _skill_text(raw: bytes) -> str:
+    """技能包里的说明都读进来，SKILL.md 排最前。里面的脚本不会运行。"""
+    limit = load_config("toolbox.json")["max_upload_mb"] * 1024 * 1024
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        docs = [i for i in z.infolist() if PurePosixPath(i.filename).suffix.lower() in {".md", ".txt"}]
+        if sum(i.file_size for i in docs) > limit:
+            raise _refuse("too_big", "技能包里的文字太多了")
+        docs.sort(key=lambda i: (PurePosixPath(i.filename).name != "SKILL.md", i.filename))
+        return "\n\n".join(f"【{i.filename}】\n{z.read(i).decode('utf-8')}" for i in docs)
+
+
+def bring_in(db: Session, stage_id: str, kind: str, filename: str, raw: bytes) -> ToolboxItemModel:
+    path = PurePosixPath(filename.replace("\\", "/"))
+    try:
+        if path.suffix.lower() == ".zip":
+            return add(db, stage_id, "skill", path.stem, _skill_text(raw), "上传")
+        text = raw.decode("utf-8-sig")
+        if path.suffix.lower() != ".json":
+            return add(db, stage_id, kind, path.stem, text, "上传")
+        doc = json.loads(text)
+    except (UnicodeDecodeError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
+        raise _refuse("unreadable", "这个文件打不开，换一个试试") from exc
+    if isinstance(doc, dict) and doc.get("narralume") == PACKAGE:
+        if doc.get("stage") != stage_id:
+            raise _refuse("other_stage", f"这是“{stage(str(doc.get('stage')))['name']}”环节用的，到那个环节里去导入")
+        return add(db, stage_id, doc["kind"], doc["name"], doc["body"], "导入", **({"fill": doc["fill"]} if doc.get("fill") else {}))
+    return add(db, stage_id, "workflow", path.stem, doc, "上传")
+
+
+# —— 认工作流 ——
+def fields(stage_id: str) -> dict[str, dict[str, Any]]:
+    """平台在这个环节会给出的内容，都来自官方模板已经登记的填法。"""
+    known, names = {s for e in flows(stage_id) for s in e["slots"]}, load_config("toolbox.json")["fields"]
+    return {k: v for k, v in names.items() if k in known}
+
+
+def _guess(stage_id: str, slots: list[dict[str, Any]]) -> dict[str, Any]:
+    """先按名字对上，用户可以自己改。"""
+    free, fill = [s for s in slots if not s.get("linked_from")], {}
+    for key, want in fields(stage_id).items():
+        fits = [s for s in free if s["name"] in want["slots"] and want.get("type", s["type"]) == s["type"] and s["address"] not in fill.values()]
+        fits.sort(key=lambda s: want["slots"].index(s["name"]))
+        if fits:
+            fill[key] = fits[0]["address"]
+    media = load_config("toolbox.json")["media"]
+    inputs = {k: found for k, m in media.items() if (found := [s["address"] for s in free if s["node_type"] in m["nodes"] and s["name"] == m["slot"]])}
+    return {"slots": fill, "inputs": inputs}
+
+
+def on_job_done(db: Session, job: JobModel, metrics: dict[str, Any]) -> None:
+    """显卡电脑认完一份工作流：能填的位置、缺的模型都记到那一版上。"""
+    found = metrics.pop("found", None)
+    item = db.get(ToolboxItemModel, job.params.get("item", "")) if found else None
+    if item is None:
+        return
+    versions = [dict(v) for v in item.versions]
+    v = versions[job.params["version"]]
+    keep = ("address", "name", "type", "current_value", "node_type", "linked_from")
+    slots = [{k: s.get(k) for k in keep} for s in found["slots"]]
+    v |= {"body": found["graph"], "slots": slots, "missing": found["missing"], "worker_id": metrics.get("worker_id"), "fill": v.get("fill") or _guess(item.stage, slots)}
+    item.versions = versions
+
+
+def refill(item: ToolboxItemModel, slots: dict[str, str], inputs: dict[str, list[str]]) -> None:
+    v = now(item)
+    known = {s["address"] for s in v.get("slots", [])}
+    if not {*slots.values(), *(a for x in inputs.values() for a in x)} <= known or not set(slots) <= set(fields(item.stage)):
+        raise _refuse("unknown_slot", "工作流里没有这个位置")
+    save(item, v["body"], "改了填内容的位置", **{k: v[k] for k in ("slots", "missing", "worker_id")}, fill={**(v.get("fill") or {}), "slots": slots, "inputs": {k: x for k, x in inputs.items() if x}})
+
+
+def items(db: Session, stage_id: str) -> list[ToolboxItemModel]:
+    return list(db.scalars(select(ToolboxItemModel).where(ToolboxItemModel.stage == stage_id).order_by(ToolboxItemModel.updated_at.desc())))

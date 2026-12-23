@@ -4,6 +4,7 @@ import { ImagePlus, Search, Sparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 
 import { Frame } from '@/components/Frame';
+import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
 import type { CastKind, CastOptions } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -99,6 +100,8 @@ const Maker: React.FC<{ options: CastOptions; kind: CastKind; onMade: (id: strin
             )}
           </Choice>
         )}
+        <StageKit stage={`cast_${kind}`} className={PILL} />
+        <StageKit stage="image.generate" className={PILL} />
         <button type="submit" data-testid="cast-make" disabled={busy || !(text.trim() || (kind === 'character' && photos.length))} className={`${PRIMARY} ml-auto`}>
           {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
           做出来看看

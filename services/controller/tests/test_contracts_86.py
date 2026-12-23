@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import subprocess
+import zipfile
 import threading
 import time
 from functools import partial
@@ -326,7 +328,7 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     # 改编：AI 拿到的是真拆解；版本改完确认后各开一部真项目
     asked = []
 
-    def answer(self, prompt, cwd, stop=None, title=""):
+    def answer(self, prompt, cwd, stop=None, title="", model=""):
         asked.append(prompt)
         return json.dumps({"summary": "学它三秒亮出冲突", "alternatives": [{"title": f"版本{n}", "change": f"换开头{n}", "idea": f"故事{n}"} for n in "甲乙"]}, ensure_ascii=False)
 
@@ -365,13 +367,13 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
 
 def test_preferences_and_handing_a_stage_to_any_ai(client: TestClient):
     prefs = client.get("/api/v1/platform/preferences").json()
-    assert {c["id"] for c in prefs["ai"]} == {"claude", "gemini", "codex"} and len(prefs["video_models"]) >= 2
-    saved = client.put("/api/v1/platform/preferences", json={"ai": "gemini", "ai_model": "gemini-x", "defaults": {"aspect": "9:16", "video_model": "wan-2.2"}}).json()
+    assert {c["id"] for c in prefs["ai"]} == {"claude", "gemini", "codex"}
+    saved = client.put("/api/v1/platform/preferences", json={"ai": "gemini", "ai_model": "gemini-x", "defaults": {"aspect": "9:16"}}).json()
     assert next(c for c in saved["ai"] if c["active"])["model"] == "gemini-x"
     assert client.put("/api/v1/platform/preferences", json={"defaults": {"乱写": 1}}).status_code == 422
     proj = client.post("/api/v1/projects", json={"title": "转交", "prompt": "灯塔下的告别", "settings": {"production_type": "drama"}}).json()
-    assert proj["settings"]["aspect"] == "9:16" and proj["settings"]["video_model"] == "wan-2.2"
-    client.put("/api/v1/platform/preferences", json={"ai": "claude", "defaults": {"aspect": "16:9", "video_model": ""}})
+    assert proj["settings"]["aspect"] == "9:16"
+    client.put("/api/v1/platform/preferences", json={"ai": "claude", "defaults": {"aspect": "16:9"}})
     url = f"/api/v1/projects/{proj['id']}/director/handoff"
     step = client.get(url).json()
     assert step["stage"] == "style" and "灯塔下的告别" in step["prompt"]
@@ -573,7 +575,7 @@ def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
     said = [json.dumps({**intake, "face": {**intake["face"], "en": "anime style face"}}, ensure_ascii=False), json.dumps(intake, ensure_ascii=False)]
     asked = []
 
-    def answer(self, prompt, cwd, stop=None, title=""):
+    def answer(self, prompt, cwd, stop=None, title="", model=""):
         asked.append(prompt)
         return said[len(asked) - 1]
 
@@ -625,3 +627,72 @@ def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
     again = client.post(f"{path}/pick", json={"view": "front-full", "asset_id": front["all"][0]}).json()
     assert all(v["stale"] for v in again["views"][1:4])
     assert client.delete(path).json() == {"deleted": item["id"]} and client.get(path).status_code == 404
+
+
+def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_path):
+    """每个环节各存各的：提示词有版本能恢复，技能能传，工作流由显卡电脑认过才能用，片子可以单独设置。"""
+    from adapters.ai_director import Director
+    from narralume_controller import production
+
+    box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
+    stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
+    assert len(stages) == 22 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow"]
+
+    # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
+    tip = client.get(f"{box}/stages/tip").json()
+    assert "{context}" in tip["builtin"]["prompt"] and tip["builtin"]["skills"][0]["body"]
+    assert client.post(f"{box}/stages/tip/items", json={"kind": "prompt", "name": "短", "body": "随便写"}).status_code == 422
+    mine = client.post(f"{box}/stages/tip/items", json={"kind": "prompt", "name": "狠一点", "body": "狠狠改：{message}{context}"}).json()
+    mine = client.put(f"{box}/items/{mine['id']}", json={"body": "再狠一点：{message}{context}"}).json()
+    assert [h["note"] for h in mine["history"]] == ["新建", "改了内容"] and client.post(f"{box}/items/{mine['id']}/restore", json={"version": 0}).json()["body"].startswith("狠狠改")
+    pack = client.get(f"{box}/items/{mine['id']}/export").content
+    assert client.post(f"{box}/stages/assist/upload", files={"file": ("狠一点.json", pack)}).json()["detail"]["code"] == "other_stage"
+    assert client.post(f"{box}/stages/tip/upload", files={"file": ("狠一点.json", pack)}).json()["name"] == "狠一点"
+
+    # 技能包：说明文字全收，脚本不收；别的环节的东西选不上
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w") as z:
+        z.writestr("k/references/a.md", "第二篇")
+        z.writestr("k/SKILL.md", "第一篇")
+        z.writestr("k/run.py", "print(1)")
+    skill = client.post(f"{box}/stages/tip/upload?kind=skill", files={"file": ("镜头语言.zip", file.getvalue())}).json()
+    assert skill["body"].index("第一篇") < skill["body"].index("第二篇") and "print" not in skill["body"]
+    assert client.put(f"{box}/stages/assist/choice", json={"skills": [skill["id"]]}).status_code == 422
+
+    # 只给这部片子换：导演真的用上了，别的片子不受影响
+    client.put(f"{box}/stages/tip/choice", json={"project_id": film, "prompt": mine["id"], "skills": [skill["id"]], "only_mine": True, "model": "sonnet"})
+    asked = production.director(project_id=film)
+    said = asked.question("tip", {"a": "{message}"}, "换个机位")
+    assert "狠狠改：换个机位" in said and "第一篇" in said and '"{message}"' in said and "【方法 " not in said and asked.cfg["tip"]["model"] == "sonnet"
+    assert "狠狠改" not in production.director().question("tip", {}, "x")
+    assert client.put(f"{box}/stages/tip/choice", json={"project_id": film, "follow": True}).json()["own"] is False
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, cwd, **_: json.dumps({"text": "改好：{message}{context}", "why": "更直接"}, ensure_ascii=False))
+    assert client.post(f"{box}/stages/tip/polish", json={"body": "原文{message}", "want": "直接点"}).json()["why"] == "更直接"
+
+    # 工作流：先存着，显卡电脑认过才能选；做任务时绑定那一版
+    assert client.post(f"{box}/stages/image.generate/upload", files={"file": ("接口.json", b'{"3": {}}')}).status_code == 422
+    flow = client.post(f"{box}/stages/image.generate/upload", files={"file": ("我的出图.json", b'{"nodes": [{"id": 6}]}')}).json()
+    assert client.put(f"{box}/stages/image.generate/choice", json={"workflow": flow["id"]}).json()["detail"]["code"] == "not_checked"
+    assert client.post(f"{box}/items/{flow['id']}/recognize").status_code == 409
+    headers = _pair(client, "w-box")
+    client.post("/api/v1/workers/register", json={"worker_id": "w-box", "hardware": {"pool": "aux_cuda", "gpu_uuid": "GPU-BOX", "gpu_name": "RTX 3060", "vram_bytes": 12 << 30}}, headers=headers)
+    assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-BOX", "pool": "aux_cuda", "task_type": "image.generate", "model_lock": "default", "evidence_hash": "0" * 64}, headers=headers).status_code == 200
+    client.post(f"{box}/items/{flow['id']}/recognize")
+    check = next(j for j in client.get("/api/v1/jobs?project_id=toolbox").json()["items"] if j["kind"] == "workflow.check")
+    lease = client.post("/api/v1/workers/w-box/lease", json={"job_id": check["id"]}, headers=headers).json()
+    slot = lambda a, t, n, **m: {"address": a, "name": a.split(".")[1], "type": t, "node_type": n, "current_value": "", **m}  # noqa: E731
+    slots = [slot("9.text", "STRING", "CLIPTextEncode", linked_from="8"), slot("6.text", "STRING", "CLIPTextEncode"), slot("7.text", "STRING", "CLIPTextEncode"), slot("3.seed", "INT", "KSampler"), slot("5.width", "INT", "EmptyLatentImage")]
+    found = {"graph": lease["workflow"]["graph"], "slots": slots, "missing": [{"filename": "a.safetensors", "folder": "vae", "url": None}]}
+    client.post(f"/api/v1/workers/w-box/jobs/{check['id']}/commit", json={"attempt_id": lease["attempt_id"], "fence": lease["fence"], "metrics": {"worker_id": "w-box", "found": found}}, headers=headers)
+    flow = client.get(f"{box}/items/{flow['id']}").json()
+    assert flow["fill"]["slots"] == {"prompt": "6.text", "negative_prompt": "7.text", "width": "5.width", "seed": "3.seed"} and flow["missing"][0]["folder"] == "vae"
+    flow = client.put(f"{box}/items/{flow['id']}", json={"slots": {"prompt": "7.text", "seed": "3.seed"}}).json()
+    assert flow["fill"]["slots"]["prompt"] == "7.text" and client.put(f"{box}/items/{flow['id']}", json={"slots": {"prompt": "99.text"}}).status_code == 422
+    look = client.post(f"{box}/stages/image.generate/items", json={"kind": "prompt", "name": "胶片", "body": "{prompt}, 35mm film"}).json()
+    client.put(f"{box}/stages/image.generate/choice", json={"workflow": flow["id"], "prompt": look["id"]})
+    job = client.post("/api/v1/jobs", json={"project_id": film, "capability": "image.generate", "params": {"prompt": "灯塔"}}).json()
+    assert job["params"]["prompt"] == "灯塔, 35mm film" and job["params"]["original_prompt"] == "灯塔"
+    sent = client.post("/api/v1/workers/w-box/lease", json={"job_id": job["id"]}, headers=headers).json()["workflow"]
+    assert sent["graph"] == {"nodes": [{"id": 6}]} and sent["slots"]["prompt"] == "7.text"
+    client.put(f"{box}/stages/image.generate/choice", json={})
+    assert client.delete(f"{box}/items/{flow['id']}").status_code == 200

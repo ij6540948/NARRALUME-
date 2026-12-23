@@ -18,7 +18,13 @@
       "model": "",
       "model_flag": "--model",
       "delta": "event.delta.text",
-      "final": "result"
+      "final": "result",
+      "models": [
+        "opus",
+        "sonnet",
+        "haiku",
+        "fable"
+      ]
     },
     "gemini": {
       "name": "Gemini",
@@ -1072,5 +1078,27 @@
       }
     }
   },
-  "check": "只回复两个字：正常"
+  "check": "只回复两个字：正常",
+  "polish": {
+    "title": "修改后的内容",
+    "methods": [],
+    "prompt": "用户在下面这个环节里存了一段给 AI 用的说明，想改出更好的效果。照用户的要求改，没提到的保持原意；花括号里的占位（例如 { }）必须原样保留，那是系统填内容的地方。text 是改好的完整内容，why 用一两句平常话说改了哪里、为什么。\n\n现在的内容：\n{context}\n\n用户想要：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "text",
+        "why"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
 }

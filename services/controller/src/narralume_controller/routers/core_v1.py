@@ -35,7 +35,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, production, viral
+from .. import activity, casting, live, production, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -831,6 +831,22 @@ def _missing_models(w: WorkerModel) -> list[dict[str, Any]]:
     return [{"template": k, "files": v} for k, v in found.items()]
 
 
+def _model_sets(w: WorkerModel) -> list[dict[str, Any]]:
+    """这台电脑上每套模型备齐了没有、给哪些环节用。"""
+    comfy = (w.capability_manifest or {}).get("live_engines", {}).get("comfyui")
+    if not comfy:
+        return []
+    flows, names = production.load_config("generation_workflows.json"), {s["id"]: s["name"] for g in toolbox.groups() for s in g["stages"]}
+    ready, sets = {tuple(x) for x in comfy.get("ready", [])}, {}
+    for kind, entries in flows["capabilities"].items():
+        for e in entries:
+            missing = comfy.get("missing", {}).get(e["template"], [])
+            if missing or (kind, e["model"]) in ready:
+                one = sets.setdefault(e["template"], {"template": e["template"], "name": flows["model_names"].get(e["model"], e["model"]), "stages": [], "missing": missing})
+                one["stages"] += [names[kind]] if kind in names else []
+    return list(sets.values())
+
+
 # 19. POST /api/v1/workers/register
 class WorkerRegisterReq(BaseModel):
     worker_id: str
@@ -948,6 +964,7 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
             "fence": job.fence,
             "expiry": (datetime.now(timezone.utc) + timedelta(seconds=settings.lease_seconds)).isoformat(),
             "job_snapshot": _serialize_job(job),
+            "workflow": toolbox.entry(db, job),
             "download_refs": [f"/api/v1/assets/{aid}/content" for aid in job.input_assets],
         }
     return None
@@ -1105,6 +1122,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
     job = db.get(JobModel, job_id)
     if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
         raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效或 fence 不匹配"})
+    toolbox.on_job_done(db, job, req.metrics)
     job.outputs = req.output_asset_ids
     job.state = "succeeded"
     job.events = [*(job.events or []), {"seq": len(job.events or []), "state": "succeeded", "ts": datetime.now(timezone.utc).isoformat(), "metrics": req.metrics}]
@@ -1543,11 +1561,9 @@ def platform_options():
 @router.get("/platform/preferences")
 def get_preferences():
     """设置页要显示和能改的全部选择。"""
-    platform, flows = production.load_config("platform.json"), production.load_config("generation_workflows.json")
-    models = list(dict.fromkeys(e["model"] for e in flows["capabilities"]["video.generate"]))
+    platform = production.load_config("platform.json")
     return {
         "ai": production.director().clients(),
-        "video_models": [{"id": m, "name": flows["model_names"].get(m, m)} for m in models],
         "defaults": platform["project_defaults"],
     }
 
@@ -1561,7 +1577,7 @@ class PreferencesReq(BaseModel):
 @router.put("/platform/preferences")
 def put_preferences(req: PreferencesReq):
     known = get_preferences()
-    if req.ai is not None and req.ai not in {c["id"] for c in known["ai"]} or not set(req.defaults) <= {*known["defaults"], "video_model"}:
+    if req.ai is not None and req.ai not in {c["id"] for c in known["ai"]} or not set(req.defaults) <= set(known["defaults"]):
         raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这个选项"})
     if req.ai is not None:
         save_preference("director.json", {"active": req.ai})
@@ -1583,7 +1599,7 @@ def check_ai():
 
 
 def _next_handoff(proj: ProjectModel) -> tuple[Any, Path, str | None]:
-    d, cwd = production.director(), production.director_dir(proj)
+    d, cwd = production.director(project_id=proj.id), production.director_dir(proj)
     waiting = (n for n, s in d.stages(cwd).items() if not (cwd / s["output"]).is_file() or d.problems(n, cwd))
     return d, cwd, next(waiting, None)
 
@@ -2049,7 +2065,7 @@ def get_cluster(db: Session = Depends(get_db)):
                 "active_attempt": w.active_attempt,
                 "last_seen": w.last_seen.isoformat() if w.last_seen else None,
                 "role": (w.capability_manifest or {}).get("role", ""),
-                "missing_models": _missing_models(w),
+                "models": _model_sets(w),
             }
             for w in workers
         ],

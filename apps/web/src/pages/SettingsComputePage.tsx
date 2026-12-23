@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { Check, Copy, Loader2, Moon, RefreshCw, Sun } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { StageList } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
+import { JOB_NAMES } from '@/lib/jobNames';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ClusterWorker, JobRecord, Preferences } from '@/lib/types';
@@ -21,12 +24,19 @@ const JobLine: React.FC<{ job: Pick<JobRecord, 'state' | 'progress' | 'wait_reas
 );
 
 const BUTTON = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
-const AUTO = 'auto';
+const PLACES = [
+  ['ai', '写内容的 AI'],
+  ['stages', '各环节的模型和方法'],
+  ['machines', '电脑和显卡'],
+  ['models', '模型'],
+  ['defaults', '新项目默认'],
+  ['look', '外观'],
+] as const;
 
 const Section: React.FC<{ title: string; hint: string; children: React.ReactNode }> = ({ title, hint, children }) => (
-  <section className="grid grid-cols-1 gap-5 border-t border-[var(--border-subtle)] py-8 lg:grid-cols-[240px_minmax(0,1fr)]">
+  <section className="space-y-6">
     <div>
-      <h2 className="text-[16px] font-semibold text-[var(--text)]">{title}</h2>
+      <h2 className="text-[18px] font-semibold text-[var(--text)]">{title}</h2>
       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">{hint}</p>
     </div>
     <div className="min-w-0 space-y-4">{children}</div>
@@ -86,15 +96,7 @@ const AiChoice: React.FC<{ prefs: Preferences; save: (change: Parameters<typeof 
   );
 };
 
-const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, job }) => {
-  const setToast = useStudioStore((s) => s.setToast);
-  const cache = useQueryClient();
-  const command = useMutation({
-    mutationFn: async () => void (job ? await narralumeApi.cancelJob(job.id) : await narralumeApi.downloadModels(worker.id)),
-    onSuccess: () => cache.invalidateQueries({ queryKey: ['cluster'] }),
-    onError: (err) => setToast(err.message),
-  });
-  return (
+const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, job }) => (
   <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[13px]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-[15px] font-medium text-[var(--text)]">{worker.vram_bytes ? worker.gpu_name.replace('NVIDIA GeForce ', '') : '没有独立显卡'}</span>
@@ -104,32 +106,77 @@ const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker,
     <p className="mt-1 truncate text-[12px] text-[var(--muted-dim)]" title={worker.id}>
       {worker.id}
     </p>
-    {worker.missing_models.length > 0 && (
-      <details className="mt-3 border-t border-[var(--border-subtle)] pt-3">
-        <summary className="cursor-pointer text-[var(--text)]">还有 {worker.missing_models.length} 套模型没备齐</summary>
-        <ul className="mt-2 space-y-2 text-[12px] text-[var(--muted)]">
-          {worker.missing_models.map((m) => (
-            <li key={m.template}>
-              <span className="text-[var(--text)]">{m.template}</span>
-              {m.files.map((f, i) => (
-                <span key={i} className="block break-all">
-                  {f.filename ? `缺 ${f.folder}/${f.filename}` : f.error}
-                </span>
-              ))}
-            </li>
-          ))}
-        </ul>
-      </details>
-    )}
-    {(job || (worker.health === 'online' && worker.missing_models.some((m) => m.files.some((f) => f.url)))) && (
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="min-w-0">{job && <JobLine name="下载模型" job={job} />}</span>
-        <button type="button" disabled={command.isPending} onClick={() => command.mutate()} className={BUTTON}>
-          {job ? '停止' : '下载缺的模型'}
-        </button>
+    <p className="mt-3 text-[12.5px] text-[var(--muted)]">
+      {[worker.vram_bytes > 0 && `显存 ${Math.round(worker.vram_bytes / 2 ** 30)} G`, worker.ram_bytes > 0 && `内存 ${Math.round(worker.ram_bytes / 2 ** 30)} G`, worker.disk_free_bytes > 0 && `硬盘还空 ${Math.round(worker.disk_free_bytes / 2 ** 30)} G`].filter(Boolean).join('，')}
+    </p>
+    {job && (
+      <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+        <JobLine name={JOB_NAMES[job.kind] ?? job.kind} job={job} />
       </div>
     )}
   </li>
+);
+
+/** 一台电脑上的模型：哪套备齐了、哪套还缺，缺的一键下。 */
+const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, job }) => {
+  const setToast = useStudioStore((s) => s.setToast);
+  const cache = useQueryClient();
+  const command = useMutation({
+    mutationFn: async (templates: string[] | null) => void (templates ? await narralumeApi.downloadModels(worker.id, templates) : await narralumeApi.cancelJob(job!.id)),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ['cluster'] }),
+    onError: (err) => setToast(err.message),
+  });
+  const lacking = worker.models.filter((m) => m.missing.some((f) => f.url));
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-[15px] font-medium text-[var(--text)]">{worker.gpu_name.replace('NVIDIA GeForce ', '')}</h3>
+        {job ? (
+          <button type="button" disabled={command.isPending} onClick={() => command.mutate(null)} className={BUTTON}>
+            停止下载
+          </button>
+        ) : (
+          lacking.length > 0 && (
+            <button type="button" disabled={command.isPending || worker.health !== 'online'} onClick={() => command.mutate([])} className={BUTTON}>
+              把缺的全下齐
+            </button>
+          )
+        )}
+      </div>
+      {job && <JobLine name="正在下载" job={job} />}
+      {worker.models.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">这台电脑还没有报告过模型，装好 ComfyUI 并开着就能看到。</p>}
+      <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+        {worker.models.map((m) => (
+          <li key={m.template} className="px-5 py-3.5 text-[13.5px] text-[var(--text)]">
+            <div className="flex items-center justify-between gap-4">
+              <span className="min-w-0">
+                {m.name}
+                <span className="ml-2 text-[12.5px] text-[var(--muted)]">{m.stages.join('、')}</span>
+              </span>
+              {m.missing.length === 0 ? (
+                <span className="shrink-0 text-[12.5px] text-[var(--success)]">能用</span>
+              ) : m.missing.some((f) => f.url) ? (
+                <button type="button" disabled={Boolean(job) || command.isPending || worker.health !== 'online'} onClick={() => command.mutate([m.template])} className={BUTTON}>
+                  下载
+                </button>
+              ) : (
+                <span className="shrink-0 text-[12.5px] text-[var(--muted)]">不能自动下</span>
+              )}
+            </div>
+            {m.missing.length > 0 && (
+              <details className="mt-1 text-[12.5px] text-[var(--muted)]">
+                <summary className="cursor-pointer">还缺 {m.missing.length} 个文件</summary>
+                {m.missing.map((f, i) => (
+                  <span key={i} className="block break-all">
+                    {f.filename ? `${f.folder}/${f.filename}` : f.error}
+                  </span>
+                ))}
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 };
 
@@ -160,20 +207,49 @@ export const SettingsComputePage: React.FC = () => {
       setRenewing(false);
     }
   };
+  const [params, setParams] = useSearchParams();
+  const at = params.get('at') ?? 'ai';
   const d = prefs.data?.defaults ?? {};
   const setDefault = (defaults: Record<string, unknown>) => save.mutate({ defaults });
   const workers = machines.data?.workers ?? [];
+  const jobOf = (w: ClusterWorker, kind = '') => machines.data?.active_jobs.find((j) => (j.worker_id === w.id || j.params.worker_id === w.id) && (!kind || j.kind === kind));
   const offline = prefs.error ?? machines.error;
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1080px] px-8 py-8">
-        <h1 className="mb-7 text-[24px] font-semibold text-[var(--text)]">设置</h1>
+      <div className="mx-auto grid max-w-[1180px] grid-cols-[190px_minmax(0,1fr)] gap-10 px-8 py-8">
+        <nav aria-label="设置分类" className="space-y-1">
+          <h1 className="mb-5 px-3 text-[22px] font-semibold text-[var(--text)]">设置</h1>
+          {PLACES.map(([id, label]) => (
+            <button key={id} type="button" data-testid={`settings-${id}`} aria-current={at === id ? 'page' : undefined} onClick={() => setParams({ at: id })} className="block w-full rounded-xl px-3 py-2 text-left text-[14px] text-[var(--muted)] hover:text-[var(--text)] aria-[current=page]:bg-[var(--accent-soft)] aria-[current=page]:text-[var(--text)]">
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="min-w-0">
         {offline && <p role="alert" className="mb-6 text-[13.5px]">{(offline as Error).message}</p>}
 
+        {at === 'ai' && (
         <Section title="写内容的 AI" hint="剧本、分镜和建议由你自己订阅的 AI 来写，同时只用一家，随时可以换。">
           {prefs.data && <AiChoice prefs={prefs.data} save={(c) => save.mutate(c)} />}
         </Section>
+        )}
 
+        {at === 'stages' && (
+          <Section title="各环节的模型和方法" hint="每个环节单独存自己的模型、提示词、技能和工作流。这里改的对所有片子有效；只想改一部，到那部片子里点同样的按钮。">
+            <StageList />
+          </Section>
+        )}
+
+        {at === 'models' && (
+          <Section title="模型" hint="模型装在各台显卡电脑上，从官方地址下载，断了会接着下，不经过主控。">
+            {workers.filter((w) => w.vram_bytes > 0).map((w) => (
+              <Models key={w.id} worker={w} job={jobOf(w, 'model.download')} />
+            ))}
+            {machines.data && !workers.some((w) => w.vram_bytes > 0) && <p className="text-[13.5px] text-[var(--muted)]">还没有接入带显卡的电脑。</p>}
+          </Section>
+        )}
+
+        {at === 'machines' && (
         <Section title="电脑和显卡" hint="在别的电脑上装“叙光算力机”，填上主控地址和配对码，就会出现在这里，任务自动分配。">
           <Row label="配对码">
             <span className="flex items-center gap-2">
@@ -191,12 +267,14 @@ export const SettingsComputePage: React.FC = () => {
           </Row>
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {workers.map((w) => (
-              <Machine key={w.id} worker={w} job={machines.data?.active_jobs.find((j) => j.kind === 'model.download' && j.params.worker_id === w.id)} />
+              <Machine key={w.id} worker={w} job={jobOf(w)} />
             ))}
           </ul>
           {machines.data && workers.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">还没有接入电脑。</p>}
         </Section>
+        )}
 
+        {at === 'defaults' && (
         <Section title="新项目默认" hint="只影响以后新建的项目，每个项目里还可以单独改。">
           {options && prefs.data && (
             <>
@@ -206,19 +284,12 @@ export const SettingsComputePage: React.FC = () => {
               <Row label="成片规格">
                 <StudioSelect ariaLabel="默认成片规格" value={String(d.render_preset)} onValueChange={(render_preset) => setDefault({ render_preset })} options={options.render_presets.map((p) => ({ value: p.id, label: p.name }))} />
               </Row>
-              <Row label="出片模型">
-                <StudioSelect
-                  ariaLabel="默认出片模型"
-                  testId="default-video-model"
-                  value={String(d.video_model || AUTO)}
-                  onValueChange={(v) => setDefault({ video_model: v === AUTO ? '' : v })}
-                  options={[{ value: AUTO, label: '自动挑合适的' }, ...prefs.data.video_models.map((m) => ({ value: m.id, label: m.name }))]}
-                />
-              </Row>
             </>
           )}
         </Section>
+        )}
 
+        {at === 'look' && (
         <Section title="外观" hint="深色和浅色随时切换。">
           <div role="radiogroup" aria-label="外观" className="flex gap-3">
             {(
@@ -234,6 +305,8 @@ export const SettingsComputePage: React.FC = () => {
             ))}
           </div>
         </Section>
+        )}
+        </div>
       </div>
     </AppShell>
   );

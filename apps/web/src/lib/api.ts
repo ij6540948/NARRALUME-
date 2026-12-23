@@ -1,4 +1,4 @@
-import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
+import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -213,7 +213,7 @@ export const narralumeApi = {
     apiFetch<Record<string, unknown>>('/api/v1/characters', { method: 'POST', body: JSON.stringify(payload) }),
   updateCharacter: (id: string, payload: { name: string; appearance: string; costume: string }) =>
     apiFetch<Record<string, unknown>>(`/api/v1/characters/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
-  downloadModels: (worker_id: string) => apiFetch<JobRecord>('/api/v1/models/download', { method: 'POST', body: JSON.stringify({ worker_id }) }),
+  downloadModels: (worker_id: string, templates: string[] = []) => apiFetch<JobRecord>('/api/v1/models/download', { method: 'POST', body: JSON.stringify({ worker_id, templates }) }),
   getCluster: () => apiFetch<{ workers: ClusterWorker[]; active_jobs: JobRecord[] }>('/api/v1/cluster'),
   preferences: () => apiFetch<Preferences>('/api/v1/platform/preferences'),
   savePreferences: (change: { ai?: string; ai_model?: string; defaults?: Record<string, unknown> }) =>
@@ -267,4 +267,22 @@ export const narralumeApi = {
   castPrompt: (id: string) => apiFetch<{ prompt: string }>(`/api/v1/cast/${id}/design`, { method: 'POST', body: JSON.stringify({ handoff: true }) }),
   castStep: (id: string, step: 'design' | 'draw' | 'pick' | 'speak', body: Record<string, unknown>) => apiFetch<CastItem>(`/api/v1/cast/${id}/${step}`, { method: 'POST', body: JSON.stringify(body) }),
   joinCast: (projectId: string, castId: string, name = '') => apiFetch<{ name: string }>(`/api/v1/projects/${projectId}/cast`, { method: 'POST', body: JSON.stringify({ cast_id: castId, name }) }),
+  listStages: (projectId = '') => apiFetch<{ groups: Array<{ id: string; name: string; stages: KitStage[] }> }>(`/api/v1/toolbox?project_id=${projectId}`),
+  getStage: (stage: string, projectId = '') => apiFetch<KitStageDetail>(`/api/v1/toolbox/stages/${stage}?project_id=${projectId}`),
+  /** choice 为空：这部片子不再单独设置，跟着所有片子用。 */
+  chooseKit: (stage: string, projectId: string, choice: KitChoice | null) =>
+    apiFetch<KitStageDetail>(`/api/v1/toolbox/stages/${stage}/choice`, { method: 'PUT', body: JSON.stringify({ project_id: projectId, ...(choice ?? { follow: true }) }) }),
+  newKitItem: (stage: string, body: { kind: string; name: string; body?: string; template?: string }) => apiFetch<KitItem>(`/api/v1/toolbox/stages/${stage}/items`, { method: 'POST', body: JSON.stringify(body) }),
+  uploadKitItem: (stage: string, kind: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiFetch<KitItem>(`/api/v1/toolbox/stages/${stage}/upload?kind=${kind}`, { method: 'POST', body: form, headers: {} });
+  },
+  getKitItem: (id: string) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}`),
+  editKitItem: (id: string, body: { name?: string; body?: string; note?: string; slots?: Record<string, string>; inputs?: Record<string, string[]> }) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  restoreKitItem: (id: string, version: number) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
+  recognizeKitItem: (id: string) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}/recognize`, { method: 'POST', body: '{}' }),
+  downloadForKitItem: (id: string) => apiFetch<{ job_id: string }>(`/api/v1/toolbox/items/${id}/download`, { method: 'POST', body: '{}' }),
+  deleteKitItem: (id: string) => apiFetch<{ deleted: string }>(`/api/v1/toolbox/items/${id}`, { method: 'DELETE' }),
+  polishPrompt: (stage: string, body: string, want: string) => apiFetch<{ text: string; why: string }>(`/api/v1/toolbox/stages/${stage}/polish`, { method: 'POST', body: JSON.stringify({ body, want }) }),
 };

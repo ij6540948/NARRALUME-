@@ -10,6 +10,7 @@ import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
 import { RevisionList } from '@/components/RevisionList';
 import { ShotPlayer } from '@/components/ShotPlayer';
+import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration, fpsOf } from '@/lib/time';
 import { useActivity } from '@/lib/useActivity';
@@ -184,8 +185,11 @@ const Director: React.FC<{ project: ProjectRecord; shot?: ShotItem; fps: number;
           </button>
         </div>
       )}
+      <div className="mt-3 flex">
+        <StageKit stage="assist" projectId={project.id} name="导演" />
+      </div>
       <form
-        className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5"
+        className="mt-2 flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           if (text.trim()) send(text);
@@ -311,7 +315,8 @@ export const AssistedPage: React.FC = () => {
                   <div className="truncate text-[14px] font-semibold text-[var(--text)]">{shot.title}</div>
                   <p className="line-clamp-1 max-w-[520px] text-[12px] text-[var(--muted)]">{String(shot.camera.summary ?? shot.prompt)}</p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <StageKit stage="video.generate" projectId={project.id} />
                   <button type="button" data-testid="ai-quick-edit-btn" aria-expanded={drawer === 'edit'} disabled={shot.locked} onClick={() => setDrawer(drawer === 'edit' ? null : 'edit')} className={PILL}>
                     <Pencil className="h-3.5 w-3.5" />
                     <span>改这个镜头</span>

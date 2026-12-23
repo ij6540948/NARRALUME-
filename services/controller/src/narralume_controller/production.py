@@ -24,7 +24,7 @@ from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import live
+from . import live, toolbox
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -72,16 +72,21 @@ def add_job(
     budget: dict[str, Any] | None = None,
     priority: int = 0,
     idempotency_key: str | None = None,
+    as_is: bool = False,
 ) -> JobModel:
+    """as_is：用户当场指定好了怎么做，不再套这个环节平时的设置。"""
     pools = allowed_pools_for_task(capability)
     if not pools:
         raise HTTPException(status_code=422, detail={"code": "unsupported_capability", "message": f"还没有登记这种任务：{capability}"})
+    model_ids = model_ids or ["default"]
+    if not as_is:
+        params, model_ids = toolbox.dress(db, project_id, capability, params, model_ids)
     job = JobModel(
         project_id=project_id,
         kind=capability,
         input_digest=canonical_sha256({"params": params, "assets": asset_ids or []}),
         input_assets=asset_ids or [],
-        model_ids=model_ids or ["default"],
+        model_ids=model_ids,
         params=params,
         budget=budget or {},
         priority=priority,
@@ -315,9 +320,10 @@ async def start_run(db: Session, proj: ProjectModel, inputs: dict[str, Any], *, 
     return run
 
 
-def director(writing: str = "") -> Director:
-    """writing：正在写的内容挂在哪个项目名下给界面看。"""
-    config = load_config("director.json")
+def director(writing: str = "", project_id: str = "") -> Director:
+    """writing：正在写的内容挂在哪个项目名下给界面看。用这个项目各环节选好的模型、提示词和技能。"""
+    with dbm.SessionLocal() as db:
+        config = toolbox.apply_writing(db, project_id or writing, load_config("director.json"))
     return Director(
         config,
         find_resource("vendor", "shuohao-skills", "skills"),
@@ -419,8 +425,11 @@ def show_on_shot(db: Session, shot: ShotModel, asset_id: str) -> None:
 
 def shot_models(project: ProjectModel, shot: ShotModel) -> str:
     """这个镜头默认用哪个模型：项目里选过的优先，没选过按有没有参考图。"""
+    picked = toolbox.choice(object_session(project), project.id, "video.generate")
+    if picked.get("model") or picked.get("workflow"):
+        return picked["model"] if not picked.get("workflow") else "default"
     models = load_config("platform.json")["video_models"]
-    return project.settings.get("video_model") or models["with_references" if shot.camera.get("references") or shot.ref_asset_ids else "plain"]
+    return models["with_references" if shot.camera.get("references") or shot.ref_asset_ids else "plain"]
 
 
 def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:

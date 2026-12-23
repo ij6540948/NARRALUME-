@@ -15,7 +15,8 @@
           "image.generate",
           "image.keyframe",
           "enhance.video",
-          "model.download"
+          "model.download",
+          "workflow.check"
         ],
         "deny_tasks": [
           "asr.*",
@@ -63,7 +64,8 @@
           "image.generate",
           "image.keyframe",
           "enhance.video",
-          "model.download"
+          "model.download",
+          "workflow.check"
         ],
         "deny_tasks": [
           "asr.*",
@@ -126,7 +128,8 @@
           "image.layered",
           "video.segment",
           "video.depth",
-          "video.pose"
+          "video.pose",
+          "workflow.check"
         ],
         "deny_tasks": [
           "video.generate",
@@ -206,9 +209,14 @@
     ],
     "video.pose": [
       "aux_cuda"
+    ],
+    "workflow.check": [
+      "video",
+      "aux_cuda"
     ]
   },
   "maintenance": [
-    "model.download"
+    "model.download",
+    "workflow.check"
   ]
 }
