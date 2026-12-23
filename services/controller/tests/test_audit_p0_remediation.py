@@ -878,8 +878,9 @@ def test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution(audi
     assert '<?svml using="@hypit/markup@1"?>' in svml_doc and '<import as="text" from="@hypit/text@1"/>' in svml_doc
     assert '<?svml using="@hypit/markup/run@1"?>' in svrun_doc
 
-    if shutil.which("node") or shutil.which("node.exe"):
-        # In Linux CI / Node 22 hosts, REAL `vendor/hypit/bin/hypit.mjs check` runs end-to-end!
+    hypit_ready = (vas.repo_root() / "vendor" / "hypit" / "node_modules").is_dir()
+    if (shutil.which("node") or shutil.which("node.exe")) and hypit_ready:
+        # In Linux CI / Node 22 hosts with vendor/hypit deps installed, REAL `vendor/hypit/bin/hypit.mjs check` runs end-to-end!
         v = vas.validate_svml_with_vendor_hypit(svml_doc, svrun_doc)
         assert v["hypit_repo_present"] is True and v["hypit_cli_executed"] is True
         assert v["hypit_check_executed"] is True and v["svml_structure_valid"] is True
