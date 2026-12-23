@@ -1,5 +1,5 @@
 {
-  "说明": "对一件素材或一个镜头能直接做的处理。takes 是能处理哪种素材；text 是要用户写的话，say 是替用户补全的说法；with 是还要再给的素材；seconds 为 true 就按原片时长做；seconds_of_with 为 true 就按配合用的那段声音的时长做；aspect 为 true 就按原来的画幅做。能力和模型名同 generation_workflows.json、tools.json。",
+  "说明": "对一件素材或一个镜头能直接做的处理。takes 是能处理哪种素材；text 是要用户写的话，say 是替用户补全的说法；with 是还要再给的素材；seconds 为 true 就按原片时长做；seconds_of_with 为 true 就按配合用的那段声音的时长做；aspect 为 true 就按原来的画幅做。能力和模型名同 generation_workflows.json、tools.json。 choices 里某一项写了 model，就换成那个模型做。",
   "groups": [
     {
       "name": "修清楚",
@@ -43,7 +43,33 @@
           ],
           "capability": "enhance.video",
           "model": "seedvr2",
-          "seconds": true
+          "seconds": true,
+          "choices": [
+            {
+              "id": "way",
+              "name": "做法",
+              "items": [
+                {
+                  "name": "细致，补出细节",
+                  "params": {}
+                },
+                {
+                  "name": "快，放大 2 倍",
+                  "params": {
+                    "times": 2
+                  },
+                  "model": "video2x-upscale"
+                },
+                {
+                  "name": "快，放大 4 倍",
+                  "params": {
+                    "times": 4
+                  },
+                  "model": "video2x-upscale"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "smooth",
@@ -70,6 +96,21 @@
                   "params": {
                     "times": 4
                   }
+                }
+              ]
+            },
+            {
+              "id": "way",
+              "name": "做法",
+              "items": [
+                {
+                  "name": "细致",
+                  "params": {}
+                },
+                {
+                  "name": "快",
+                  "params": {},
+                  "model": "video2x-smooth"
                 }
               ]
             }

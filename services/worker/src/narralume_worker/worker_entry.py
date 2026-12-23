@@ -22,7 +22,7 @@ import keyring
 
 from adapters import comfy_cli_bridge as comfy
 from adapters import mlt_render, tool_runner
-from adapters.gpu_discovery import config_path, probe_local_hardware
+from adapters.gpu_discovery import config_path, probe_local_hardware, vitals
 from adapters.temporal_worker import connect, serve
 from adapters.local_engine import EngineError, LocalEngine
 from adapters.wangp.bridge import WanGP
@@ -52,6 +52,7 @@ class NarralumeWorkerAgent:
         self.catalog = comfy.load_catalog(config_path("generation_workflows.json"))
         self.tools = tool_runner.load(config_path("tools.json"))
         self.templates: set[str] = set()
+        self.flows: set[tuple[str, str]] = set()  # 主引擎、第二引擎真能做的；它们做不了的才找别的工具
         kinds = {"comfyui": LocalEngine, "wangp": WanGP}
         self.engines = {k: kinds[k](k, spec) for k, spec in self.catalog["engines"].items() if k in self.hardware["engines"]}
         self.second = self.engines.get("wangp")
@@ -132,7 +133,8 @@ class NarralumeWorkerAgent:
         return second | (self.templates if self._main_up() else set())
 
     def qualified_pairs(self, engines: dict[str, Any]) -> list[tuple[str, str]]:
-        pairs = {(task, "default") for task in engines["tools"]} | ({("render.final", "default")} if engines["melt"] else set())
+        pairs = {(task, model) for task in engines["tools"] for model in tool_runner.models(self.tools, task)} | ({("render.final", "default")} if engines["melt"] else set())
+        self.flows = {(task, name) for engine in ("comfyui", "wangp") for task, model in engines.get(engine, {}).get("ready", []) for name in (model, "default")}
         for engine in ("comfyui", "wangp"):
             for task, model in engines.get(engine, {}).get("ready", []):
                 pairs |= {(task, m) for name in (model, "default") for m in (name, f"{name}@{engine}")}
@@ -193,7 +195,10 @@ class NarralumeWorkerAgent:
         return reg
 
     def heartbeat(self) -> dict[str, Any]:
-        return self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": {}, "available_models": []})
+        return self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": vitals(), "available_models": []})
+
+    def ask_queue(self, slot: int, now: str | None) -> str | None:
+        return self._post(f"/api/v1/workers/{self.worker_id}/watch", {"slot": slot, "now": now})["queue"]
 
     def _download_inputs(self, refs: list[str], work_dir: Path) -> list[Path]:
         files = []
@@ -205,6 +210,16 @@ class NarralumeWorkerAgent:
             path.write_bytes(r.content)
             files.append(path)
         return files
+
+    def _bring(self, asset_id: str, dest: Path) -> None:
+        """用户从自己电脑传上来的模型，边收边写，不占内存。"""
+        half = dest.with_suffix(".part")
+        with self.http.stream("GET", f"/api/v1/assets/{asset_id}/content") as r:
+            r.raise_for_status()
+            with half.open("wb") as f:
+                for chunk in r.iter_bytes():
+                    f.write(chunk)
+        half.replace(dest)
 
     def _upload(self, project_id: str, path: Path) -> dict[str, Any]:
         raw = path.read_bytes()
@@ -223,7 +238,7 @@ class NarralumeWorkerAgent:
         if lease is None:
             raise RuntimeError(f"主控未放行任务 {job_id}")
         job = lease["job_snapshot"]
-        kind, params = job["kind"], job.get("params") or {}
+        kind, params, model = job["kind"], job.get("params") or {}, (job.get("model_ids") or ["default"])[0]
         seq = 0
 
         def emit(state: str, progress: float | None, detail: str, picture: Path | None = None) -> None:
@@ -271,12 +286,12 @@ class NarralumeWorkerAgent:
                 elif kind == "engine.install":
                     engine, outputs = params["engine"], []
                     self.engines[engine].install(self.path, lambda p, line: emit("running", p, line), stop)
-                elif kind in self.catalog["capabilities"]:
+                elif kind in self.catalog["capabilities"] and (lease.get("workflow") or (kind, model) in self.flows or model not in tool_runner.models(self.tools, kind)):
                     url = comfy.comfy_url()
                     media: dict[str, list[Path]] = {}
                     for f in inputs:
                         media.setdefault(comfy.media_kind(f), []).append(f)
-                    entry = lease.get("workflow") or comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media, self._ready_now())
+                    entry = lease.get("workflow") or comfy.choose(self.catalog, kind, model, media, self._ready_now())
                     engine = f"{entry.get('engine', 'comfyui')}:{entry['template']}"
                     if "engine" in entry:
                         self._unload()
@@ -287,6 +302,8 @@ class NarralumeWorkerAgent:
                         if self.resting:
                             self.resting.cancel()
                         try:
+                            if params.get("loras") and "graph" not in entry:
+                                comfy.fetch_loras(url, params["loras"], self._bring, lambda p, name: emit("running", p, name), stop)
                             outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
                             self._keep()
                         except Exception:  # 没做成多半是显存不够，全部还回去再来
@@ -295,7 +312,7 @@ class NarralumeWorkerAgent:
                 else:
                     if tool_runner.uses_gpu(self.tools, kind):
                         self._unload()
-                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, {**params, "job_id": job_id, "controller": self.controller_url, "token": self.http.headers["Authorization"].removeprefix("Bearer ")}, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
+                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, {**params, "model": model, "gpu": self.hardware.get("vulkan_index", 0), "job_id": job_id, "controller": self.controller_url, "token": self.http.headers["Authorization"].removeprefix("Bearer ")}, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
                 saved = [self._upload(job["project_id"], p) for p in outputs]
                 done = self._post(
                     f"/api/v1/workers/{self.worker_id}/jobs/{job_id}/commit",
@@ -318,19 +335,21 @@ class NarralumeWorkerAgent:
     async def serve(self, reg: dict[str, Any]) -> None:
         host = httpx.URL(self.controller_url).host
         t = reg["temporal"]
-        client = await connect(f"{host}:{t['port']}", t["namespace"], t["token"])
+        clients = [await connect(f"{host}:{t['port']}", t["namespace"], t["token"]) for _ in range(self.hardware.get("together", 1))]
 
         async def beat() -> None:
             while True:
                 try:
-                    client.api_key = (await asyncio.to_thread(self.heartbeat))["temporal_token"]
+                    token = (await asyncio.to_thread(self.heartbeat))["temporal_token"]
+                    for client in clients:
+                        client.api_key = token
                 except Exception:
                     logging.exception("心跳没送到主控，稍后再试")
                 await asyncio.sleep(10)
 
         beating = asyncio.create_task(beat())
         try:
-            await serve(client, t["task_queue"], t["own_queue"], self.run_job, self.hardware.get("together", 1))
+            await serve(clients, t["own_queue"], self.ask_queue, self.run_job)
         finally:
             beating.cancel()
             for engine in self.engines.values():

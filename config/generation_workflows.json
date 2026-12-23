@@ -154,7 +154,10 @@
     "say-edit": "一句话改视频",
     "say-edit-ref": "照参考图改视频",
     "yue2-cover": "YuE2 翻唱",
-    "one-scene": "JoyAI-Echo 连着拍"
+    "one-scene": "JoyAI-Echo 连着拍",
+    "video2x-upscale": "Real-ESRGAN 快速放大",
+    "video2x-smooth": "RIFE 快速补帧",
+    "flux3-klein": "FLUX.3 小模型（AMD 也能画）"
   },
   "capabilities": {
     "video.generate": [
@@ -1095,6 +1098,98 @@
           ]
         },
         "slots": {}
+      }
+    ]
+  },
+  "loras": {
+    "说明": "用户自己的画风、人物模型。families 是它们各自适配的底子模型，靠前的先认；loaders 是官方工作流里装底子模型的节点；halves 是分两半的模型，文件名带哪个词就只接哪一半。",
+    "max_gb": 4,
+    "max_worn": 3,
+    "types": [
+      "LORA",
+      "LoCon",
+      "DoRA"
+    ],
+    "loaders": [
+      "UNETLoader",
+      "UnetLoaderGGUF",
+      "CheckpointLoaderSimple"
+    ],
+    "halves": [
+      "high",
+      "low"
+    ],
+    "families": [
+      {
+        "id": "minimax-h3",
+        "name": "MiniMax H3",
+        "base": [
+          "minimax",
+          "hailuo"
+        ],
+        "models": [
+          "minimax-h3",
+          "minimax-h3-ref",
+          "minimax-h3-image",
+          "minimax-h3-control"
+        ]
+      },
+      {
+        "id": "qwen-image-2.1",
+        "name": "Qwen-Image 2.1",
+        "base": [
+          "qwen-image-2",
+          "qwen image 2"
+        ],
+        "models": [
+          "qwen-image-2.1"
+        ]
+      },
+      {
+        "id": "qwen-image",
+        "name": "Qwen-Image",
+        "base": [
+          "qwen"
+        ],
+        "models": [
+          "qwen-image",
+          "qwen-image-edit"
+        ]
+      },
+      {
+        "id": "z-image",
+        "name": "Z-Image",
+        "base": [
+          "z-image",
+          "zimage",
+          "z image"
+        ],
+        "models": [
+          "z-image-turbo"
+        ]
+      },
+      {
+        "id": "wan-2.2",
+        "name": "Wan 2.2",
+        "base": [
+          "wan2.2",
+          "wan video 2.2",
+          "wan-2.2"
+        ],
+        "models": [
+          "wan-2.2"
+        ]
+      },
+      {
+        "id": "ltx",
+        "name": "LTX",
+        "base": [
+          "ltx"
+        ],
+        "models": [
+          "ltx-between",
+          "ltx-talk"
+        ]
       }
     ]
   }

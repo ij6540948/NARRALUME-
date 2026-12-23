@@ -83,10 +83,14 @@ def take_frame(db: Session, asset: AssetModel, at: float | None = None) -> Asset
     return frame
 
 
+def _picked(choice: dict[str, Any], req: TouchupReq) -> dict[str, Any]:
+    return choice["items"][min(req.choices.get(choice["id"], 0), len(choice["items"]) - 1)]
+
+
 def _params(tool: dict[str, Any], req: TouchupReq, asset: AssetModel) -> dict[str, Any]:
     params: dict[str, Any] = {**tool.get("params", {}), "seed": random.randrange(2**31)}
     for c in tool.get("choices", []):
-        params |= c["items"][min(req.choices.get(c["id"], 0), len(c["items"]) - 1)]["params"]
+        params |= _picked(c, req)["params"]
     for name, rule in tool.get("lookup", {}).items():
         params[name] = rule["table"][params[rule["by"]]][params[name]]
     if tool.get("words") == "translate":
@@ -144,7 +148,7 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
         params = _params(tool, req, asset) | {"touchup": tool["id"], "source_asset": asset.id}
         if tool.get("seconds_of_with"):
             params["duration_s"] = (extra[0].media_info or {}).get("duration_s")
-        job = production.add_job(db, shot.project_id if shot else req.project_id or DESK, tool["capability"], params, asset_ids=[start.id, *(e.id for e in extra)], model_ids=[tool.get("model", "default")], as_is="model" in tool)
+        job = production.add_job(db, shot.project_id if shot else req.project_id or DESK, tool["capability"], params, asset_ids=[start.id, *(e.id for e in extra)], model_ids=[next((p["model"] for c in tool.get("choices", []) if "model" in (p := _picked(c, req))), tool.get("model", "default"))], as_is="model" in tool)
         if shot:
             db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params={"source": "touchup", "touchup": tool["id"]}, model_lock_ids=job.model_ids))
         jobs.append(job)

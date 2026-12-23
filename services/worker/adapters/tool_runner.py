@@ -33,6 +33,11 @@ def ready(catalog: dict[str, Any], path: str) -> list[str]:
     return [task for task, tools in catalog.items() if all(bool(LocalEngine(t["dir"], t).python()) if "engine" in t else "uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools) and all(shutil.which(program, path=path) for t in tools for program in t.get("own", []))]
 
 
+def models(catalog: dict[str, Any], task: str) -> list[str]:
+    """同一件事有几种工具、要用户点名的，按名字登记；不分的就是 default。"""
+    return list(dict.fromkeys(t.get("when", {}).get("model", "default") for t in catalog.get(task, [])))
+
+
 def uses_gpu(catalog: dict[str, Any], task: str) -> bool:
     """带自己模型的工具会占显存；FFmpeg 这类现成程序不会。"""
     return any("uv" in t or "source" in t or "own" in t for t in catalog.get(task, []))
@@ -172,6 +177,8 @@ def run(
             server.wait()
         for parts in tool.get("finally", []):  # 停下来也要做：把工具自己留在后台的程序关掉
             step(parts, threading.Event())
+    if "done" in tool and any(re.search(tool["done"], line) for line in tail):  # 有的工具做完了、退出时才崩，以它自己说的为准
+        code = 0
     found = [p for pattern in tool["outputs"] for p in sorted(out.glob(pattern)) if p.stat().st_size]
     if code != 0 or (tool["outputs"] and not found):
         raise ToolError(f"{tool['name']} 没有完成（{code}）：" + "\n".join(tail)[-1200:])

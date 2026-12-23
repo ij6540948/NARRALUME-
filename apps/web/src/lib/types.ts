@@ -229,6 +229,14 @@ export interface ShotTake {
   created_at: string;
 }
 
+/** 盲比：两版并排，不说是哪个模型拍的。 */
+export interface BlindTest {
+  sides: Array<{ side: 'left' | 'right'; state: string; preview_url: string | null }>;
+  models: Array<{ id: string; name: string }>;
+  score: Array<{ model: string; name: string; won: number; same: number; seen: number }>;
+  favourite: string | null;
+}
+
 export interface PlatformOptions {
   aspects: Array<{ id: string; width: number; height: number }>;
   render_presets: Array<{ id: string; name: string; description: string }>;
@@ -539,7 +547,17 @@ export interface CastOptions {
   voice_line: string;
 }
 
-export type KitKind = 'model' | 'prompt' | 'skill' | 'workflow';
+export type KitKind = 'model' | 'prompt' | 'skill' | 'workflow' | 'lora';
+/** 链接里看到的画风或人物模型，还没导入。 */
+export interface LoraFound {
+  name: string;
+  base: string;
+  words: string;
+  family: string;
+  page: string;
+  files: Array<{ filename: string; sha256: string; size: number }>;
+  families: Array<{ id: string; name: string }>;
+}
 export interface MissingFile {
   filename?: string;
   folder?: string;
@@ -564,12 +582,14 @@ export interface KitItem extends KitCard {
   fields?: Record<string, string>;
   media?: Record<string, string>;
   checking?: { state: string; detail: string } | null;
+  lora?: { filename: string; page: string; family: string; words: string; strength: number };
 }
 export interface KitChoice {
   model: string;
   prompt: string;
   workflow: string;
   skills: string[];
+  loras: string[];
   only_mine: boolean;
   engine: string;
 }
@@ -697,4 +717,28 @@ export interface Publishing {
   title: string;
   assetId: string;
   projectId?: string;
+}
+
+interface FloorJob {
+  job_id: string;
+  kind: string;
+  progress: number | null;
+  seconds: number | null;
+  detail: string;
+}
+/** 制作现场：几部片子各做到哪，几台电脑各在做什么。 */
+export interface Floor {
+  films: Array<{ id: string | null; title: string; urgency: number; doing: Array<FloorJob & { worker_id: string }>; waiting: Array<{ kind: string; model: string; count: number; able: number }> }>;
+  machines: Array<{
+    id: string;
+    name: string;
+    pool: string;
+    role: string;
+    online: boolean;
+    vitals: { cpu?: number; ram?: number; disk_free?: number; vram?: number; gpu?: number; heat?: number; heat_limit?: number; watts?: number };
+    doing: Array<FloorJob & { film: string }>;
+    guarding: string[];
+    done: number;
+    busy: number;
+  }>;
 }

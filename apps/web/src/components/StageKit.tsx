@@ -3,12 +3,13 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Download, History, Loader2, Plus, SlidersHorizontal, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 
+import { LoraImport, LoraTune } from '@/components/LoraKit';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import type { KitChoice, KitItem, KitKind, KitStageDetail } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 
-const TAB: Record<KitKind, string> = { model: '模型', prompt: '提示词', skill: '技能', workflow: '工作流' };
+const TAB: Record<KitKind, string> = { model: '模型', prompt: '提示词', skill: '技能', workflow: '工作流', lora: '画风与人物' };
 const BUTTON = 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
 const MAIN = 'btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13px] font-medium disabled:opacity-50';
 const TEXT = 'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--text)]';
@@ -208,9 +209,10 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
       const name = `我的${TAB[tab]} ${view.items.filter((i) => i.kind === tab).length + 1}`;
       bring(await narralumeApi.newKitItem(stage, tab === 'workflow' ? { kind: tab, name, template: view.builtin.workflows[0].template } : { kind: tab, name, body: tab === 'prompt' ? view.builtin.prompt : '# 这个技能要做到的事\n\n' }));
     });
-  const used = (id: string) => (tab === 'prompt' ? view?.choice.prompt === id : tab === 'workflow' ? view?.choice.workflow === id : view?.choice.skills.includes(id));
+  const used = (id: string) => (tab === 'prompt' ? view?.choice.prompt === id : tab === 'workflow' ? view?.choice.workflow === id : tab === 'lora' ? view?.choice.loras.includes(id) : view?.choice.skills.includes(id));
   const use = (id: string) => {
     if (tab === 'skill') pick({ skills: used(id) ? view!.choice.skills.filter((s) => s !== id) : [...view!.choice.skills, id] });
+    else if (tab === 'lora') pick({ loras: used(id) ? view!.choice.loras.filter((s) => s !== id) : [...view!.choice.loras, id].slice(-3) });
     else pick({ [tab]: used(id) ? '' : id });
   };
   const line = 'flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13.5px] hover:bg-[var(--surface-hover)] aria-[current=true]:bg-[var(--accent-soft)]';
@@ -280,8 +282,8 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
                   <div className="flex min-h-0 flex-col border-r border-[var(--border-subtle)] p-3">
                     <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
                       <button type="button" aria-current={open === BUILTIN || !open} onClick={() => setOpen(BUILTIN)} className={line}>
-                        <span className="min-w-0 flex-1 truncate">自带的</span>
-                        {(tab === 'skill' ? !view.choice.only_mine : !view.choice[tab]) && <Check className="h-4 w-4 text-[var(--accent)]" />}
+                        <span className="min-w-0 flex-1 truncate">{tab === 'lora' ? '导入一个' : '自带的'}</span>
+                        {tab !== 'lora' && (tab === 'skill' ? !view.choice.only_mine : !view.choice[tab]) && <Check className="h-4 w-4 text-[var(--accent)]" />}
                       </button>
                       {view.items.filter((i) => i.kind === tab).map((i) => (
                         <button key={i.id} type="button" data-testid="kit-item" aria-current={open === i.id} onClick={() => setOpen(i.id)} className={line}>
@@ -290,7 +292,7 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
                         </button>
                       ))}
                     </div>
-                    <div className="flex gap-2 pt-3">
+                    <div className={tab === 'lora' ? 'hidden' : 'flex gap-2 pt-3'}>
                       <button type="button" data-testid="kit-new" onClick={add} className={BUTTON}>
                         <Plus className="h-3.5 w-3.5" />
                         新建
@@ -329,10 +331,12 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
                               {used(item.id) ? '不用它了' : '用这个'}
                             </button>
                           </div>
-                          {item.kind === 'workflow' ? <Flow item={item} attempt={attempt} reload={reload} /> : <Words key={`${item.id}-${item.current}`} stage={stage} item={item} attempt={attempt} reload={reload} />}
+                          {item.kind === 'workflow' ? <Flow item={item} attempt={attempt} reload={reload} /> : item.lora ? <LoraTune key={`${item.id}-${item.current}`} item={item} onSaved={reload} /> : <Words key={`${item.id}-${item.current}`} stage={stage} item={item} attempt={attempt} reload={reload} />}
                           <Versions item={item} onRestore={(version) => void attempt(() => narralumeApi.restoreKitItem(item.id, version)).then(reload)} />
                         </>
                       )
+                    ) : tab === 'lora' ? (
+                      <LoraImport stage={stage} onDone={(id) => (reload(), setOpen(id))} />
                     ) : tab === 'prompt' ? (
                       <>
                         <pre className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap font-[inherit] text-[13.5px] leading-relaxed">{view.builtin.prompt === '{prompt}' ? '原样使用你写的画面描述，不加别的。想每次都带上固定的画风或要求，点“新建”，在 {prompt} 前后写上就行。' : view.builtin.prompt}</pre>
@@ -389,7 +393,7 @@ export const StageKit: React.FC<{ stage: string; projectId?: string; name?: stri
   const c = data?.choice;
   const named = (id?: string) => data?.items.find((i) => i.id === id)?.name;
   const now = c && (named(c.workflow) ?? data.models.find((m) => m.id === c.model)?.name ?? (c.model || '自动'));
-  const extra = c ? [named(c.prompt), ...c.skills.map(named)].filter(Boolean).length : 0;
+  const extra = c ? [named(c.prompt), ...c.skills.map(named), ...c.loras.map(named)].filter(Boolean).length : 0;
   return (
     <>
       <button type="button" data-testid={`kit-${stage}`} title={`${name ?? data?.name ?? ''}用什么模型、提示词${data?.writing ? '和技能' : '和工作流'}`} onClick={() => setOpen(true)} className={className}>

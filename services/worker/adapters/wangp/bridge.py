@@ -34,7 +34,14 @@ def settings_for(entry: dict[str, Any], params: dict[str, Any], media: dict[str,
             raise EngineError(f"这种做法最多接受 {len(keys)} 个{kind}素材，现在有 {len(files)} 个")
         for i, key in enumerate(keys):
             out[key.removesuffix("[]")] = files[i:] if key.endswith("[]") else files[i]
+    if worn := [x for x in params.get("loras", []) if _takes(x)]:  # 它自己会下载，不用先放好
+        out |= {"activated_loras": [x["url"] for x in worn], "loras_multipliers": " ".join(str(x["strength"]) for x in worn)}
     return out
+
+
+def _takes(lora: dict[str, Any]) -> bool:
+    """它只认直接指到文件的地址。"""
+    return str(lora.get("url", "")).endswith(".safetensors")
 
 
 class WanGP(LocalEngine):
@@ -50,6 +57,9 @@ class WanGP(LocalEngine):
             self.idle.cancel()
         on_event(None, "正在启动第二引擎")
         self.start(stop)
+        for lora in params.get("loras", []):
+            if not _takes(lora):
+                on_event(None, f"第二引擎下不了 {lora['filename']}，这次没用上它")
         try:
             made = asyncio.run(self._make(settings_for(entry, params, media), work_dir, request_id, on_event, stop))
         finally:

@@ -1,4 +1,4 @@
-import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { SoundDeskData, AssetRecord, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -35,6 +35,8 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
 
 export const narralumeApi = {
   activity: (projectId: string) => apiFetch<ProjectActivity>(`/api/v1/projects/${projectId}/activity`),
+  floor: () => apiFetch<Floor>('/api/v1/floor'),
+  setUrgency: (projectId: string, urgency: number) => apiFetch<{ urgency: number }>(`/api/v1/projects/${projectId}/urgency`, { method: 'PUT', body: JSON.stringify({ urgency }) }),
   runsAttention: () => apiFetch<{ items: RunOverview[] }>('/api/v1/runs/attention'),
   setCheckpoint: (runId: string, stepId: string, on: boolean) =>
     apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/checkpoint`, { method: 'POST', body: JSON.stringify({ step_id: stepId, on }) }),
@@ -144,6 +146,9 @@ export const narralumeApi = {
   directorScript: (projectId: string) => apiFetch<DirectorScript>(`/api/v1/projects/${projectId}/director/script`),
   editDirectorScript: (projectId: string, edits: Record<string, string>) =>
     apiFetch<DirectorScript>(`/api/v1/projects/${projectId}/director/script`, { method: 'PUT', body: JSON.stringify({ edits }) }),
+  blind: (projectId: string, shotId: string) => apiFetch<BlindTest>(`/api/v1/projects/${projectId}/shots/${shotId}/blind`),
+  startBlind: (projectId: string, shotId: string, models: string[]) => apiFetch<BlindTest>(`/api/v1/projects/${projectId}/shots/${shotId}/blind`, { method: 'POST', body: JSON.stringify({ models }) }),
+  voteBlind: (projectId: string, shotId: string, vote: string) => apiFetch<{ names: Record<string, string>; score: BlindTest['score'] }>(`/api/v1/projects/${projectId}/shots/${shotId}/blind/vote`, { method: 'POST', body: JSON.stringify({ vote }) }),
   /** 这一场几个镜头连着拍。 */
   filmScene: (projectId: string, sceneId: string) => apiFetch<{ job: JobRecord }>(`/api/v1/projects/${projectId}/scenes/${encodeURIComponent(sceneId)}/film`, { method: 'POST' }),
   /** 改过人物、气质或描述以后，还是旧样子的镜头。 */
@@ -292,7 +297,10 @@ export const narralumeApi = {
     return apiFetch<KitItem>(`/api/v1/toolbox/stages/${stage}/upload?kind=${kind}`, { method: 'POST', body: form, headers: {} });
   },
   getKitItem: (id: string) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}`),
-  editKitItem: (id: string, body: { name?: string; body?: string; note?: string; slots?: Record<string, string>; inputs?: Record<string, string[]> }) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  editKitItem: (id: string, body: { name?: string; body?: string; note?: string; words?: string; strength?: number; slots?: Record<string, string>; inputs?: Record<string, string[]> }) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  lookAtModel: (link: string) => apiFetch<LoraFound>('/api/v1/models/look', { method: 'POST', body: JSON.stringify({ link }) }),
+  loraFamilies: () => apiFetch<LoraFound['families']>('/api/v1/models/families'),
+  importModel: (body: { stage: string; family: string; name: string; words: string; strength: number; link: string; sha256: string; asset_id: string }) => apiFetch<{ id: string }>('/api/v1/models/import', { method: 'POST', body: JSON.stringify(body) }),
   restoreKitItem: (id: string, version: number) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
   recognizeKitItem: (id: string) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}/recognize`, { method: 'POST', body: '{}' }),
   downloadForKitItem: (id: string) => apiFetch<{ job_id: string }>(`/api/v1/toolbox/items/${id}/download`, { method: 'POST', body: '{}' }),

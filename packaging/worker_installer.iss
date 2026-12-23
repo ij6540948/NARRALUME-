@@ -32,6 +32,8 @@ Name: "{commonappdata}\Narralume\logs"; Permissions: users-modify
 Source: "..\services\worker\dist\NarralumeWorker\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\shotcut\Shotcut\*"; DestDir: "{app}\shotcut"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\llama\*"; DestDir: "{app}\llama"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\sdcpp\*"; DestDir: "{app}\sdcpp"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\video2x\*"; DestDir: "{app}\video2x"; Excludes: "*.lib,include,cmake,pkgconfig"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-gpu.exe"; Flags: ignoreversion
 Source: "services\narralume-gpu.xml"; DestDir: "{app}\services"; Flags: ignoreversion; AfterInstall: FillService
 

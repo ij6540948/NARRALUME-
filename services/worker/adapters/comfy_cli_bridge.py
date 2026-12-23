@@ -1,6 +1,7 @@
 """调用 ComfyUI 官方命令行 comfy-cli：取官方模板、填参数、运行、取消。流程全部来自 ComfyUI 自带的官方模板包。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import os
@@ -8,7 +9,7 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -103,6 +104,71 @@ def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[f
                 return
 
 
+def fetch_loras(url: str, loras: list[dict[str, Any]], bring: Callable[[str, Path], None], on_event: Callable[[float | None, str], None], stop: threading.Event) -> None:
+    """用户自己的画风、人物模型：缺的先下到 ComfyUI 的文件夹里，校验值对不上的不许用。"""
+    r = httpx.get(f"{url}/experiment/models", timeout=30)
+    r.raise_for_status()
+    folders = [Path(f) for m in r.json() if m["name"] == "loras" for f in m["folders"]]
+    for lora in loras:
+        name = Path(lora["filename"]).name
+        here = lambda: next((f / name for f in folders if (f / name).is_file()), None)  # noqa: E731
+        if here() is None:
+            if lora.get("asset_id"):
+                bring(lora["asset_id"], folders[0] / name)
+            else:
+                download_models(url, [{"url": lora["url"], "folder": "loras", "filename": name}], on_event, stop)
+        file = here()
+        if file is None:
+            raise ComfyCliError(f"{name} 没有下完")
+        with file.open("rb") as f:
+            same = hashlib.file_digest(f, "sha256").hexdigest() == lora["sha256"]
+        if not same:
+            file.unlink()
+            raise ComfyCliError(f"{name} 和模型站上的不一样，已经删掉，没有使用")
+
+
+def _places(doc: dict[str, Any]) -> Iterator[tuple[list[str], list[dict[str, Any]], list[tuple[Any, Any, Any]]]]:
+    """工作流的每一层：怎么走到这层、有哪些节点、模型那条线从谁到谁的第几个口。"""
+    inside = {s["id"]: s for s in doc.get("definitions", {}).get("subgraphs", [])}
+
+    def walk(path: list[str], layer: dict[str, Any]) -> Iterator[Any]:
+        rows = [(k["origin_id"], k["target_id"], k["target_slot"], k["type"]) if isinstance(k, dict) else (k[1], k[3], k[4], k[5]) for k in layer.get("links", [])]
+        yield path, layer["nodes"], [r[:3] for r in rows if r[3] == "MODEL"]
+        for node in layer["nodes"]:
+            if node["type"] in inside:
+                yield from walk([*path, str(node["id"])], inside[node["type"]])
+
+    yield from walk([], doc)
+
+
+def wear_loras(workflow: Path, rules: dict[str, Any], loras: list[dict[str, Any]], nodes: list[str]) -> None:
+    """接在底子模型后面，原来用底子模型的地方都改用接好的。节点和连线都由官方命令行加。"""
+    worn = 0
+    for lora in loras:
+        halves = [h for h in rules["halves"] if h in lora["filename"].lower()]
+        doc = json.loads(workflow.read_text(encoding="utf-8"))
+        loaders = [(path, n["id"]) for path, layer, _ in _places(doc) for n in layer if n["type"] in rules["loaders"] and (not halves or any(h in str(n.get("widgets_values")).lower() for h in halves))]
+        for path, loader in loaders:
+            added = call("workflow", "add-node", str(workflow), "LoraLoaderModelOnly", *nodes)["op"]["node_id"]
+            doc = json.loads(workflow.read_text(encoding="utf-8"))
+            layer, links = next((layer, links) for p, layer, links in _places(doc) if p == path)
+            if path:  # 官方命令只能加在最外层，挪到底子模型所在的那层
+                node = next(n for n in doc["nodes"] if n["id"] == added)
+                doc["nodes"].remove(node)
+                layer.append(node)
+                workflow.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            known = {n["id"]: n for n in layer}
+            at = "/".join([*path, ""])
+            for origin, target, slot in links:
+                if origin == loader:
+                    call("workflow", "connect", str(workflow), f"{at}{added}.MODEL", f"{at}{target}.{known[target]['inputs'][slot]['name']}", *nodes)
+            call("workflow", "connect", str(workflow), f"{at}{loader}.MODEL", f"{at}{added}.model", *nodes)
+            call("workflow", "set-slot", str(workflow), f"{at}{added}.lora_name={lora['filename']}", f"{at}{added}.strength_model={lora['strength']}", *nodes)
+            worn += 1
+    if not worn:
+        raise ComfyCliError("这份工作流里没有能接画风、人物模型的地方")
+
+
 def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str, list[Path]], ready: set[str] | None = None) -> dict[str, Any]:
     """按要的模型、给的素材和这台电脑装了什么，挑一份官方配方。model 可以带 @引擎，指明用哪个本地引擎。"""
     name, _, engine = model.partition("@")
@@ -157,6 +223,8 @@ def run_template(
             values.append(f"{node}.{more['widget']}={src.name}")
     if values:
         call("workflow", "set-slot", str(workflow), *values, *nodes)
+    if params.get("loras") and "graph" not in entry:
+        wear_loras(workflow, catalog["loras"], params["loras"], nodes)
 
     cmd = _command("run", "--workflow", str(workflow), "--wait", "--json", "--timeout", "900", *_server_args(url))
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=_env())

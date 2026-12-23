@@ -36,6 +36,7 @@ Source: "..\services\worker\dist\NarralumeWorker\*"; DestDir: "{app}\worker"; Fl
 Source: "..\runtime\shotcut\Shotcut\*"; DestDir: "{app}\shotcut"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\temporal\temporal-server.exe"; DestDir: "{app}\temporal"; Flags: ignoreversion
 Source: "..\config\temporal-server.yaml"; DestDir: "{app}\config"; Flags: ignoreversion
+Source: "..\config\temporal-dynamic.yaml"; DestDir: "{app}\config"; Flags: ignoreversion
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-temporal.exe"; Flags: ignoreversion
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-worker.exe"; Flags: ignoreversion
 Source: "..\vendor\toonflow\build\*"; DestDir: "{app}\canvas\build"; Excludes: "multiTenant,multiTenantDev"; Flags: ignoreversion recursesubdirs createallsubdirs

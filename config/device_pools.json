@@ -7,7 +7,6 @@
       "profile": {
         "pool": "video",
         "role": "出片显卡（50 系，16GB 起）",
-        "task_queue": "narralume-video",
         "allow_tasks": [
           "video.generate",
           "video.extend",
@@ -57,7 +56,6 @@
       "profile": {
         "pool": "video",
         "role": "出片显卡（其他 16GB 起的 N 卡）",
-        "task_queue": "narralume-video",
         "allow_tasks": [
           "video.generate",
           "video.extend",
@@ -105,7 +103,6 @@
       "profile": {
         "pool": "aux_cuda",
         "role": "杂活显卡（设定图、配音、识别、音乐，不出片）",
-        "task_queue": "narralume-aux",
         "allow_tasks": [
           "asr.transcribe",
           "asr.diarize",
@@ -156,12 +153,46 @@
       }
     },
     {
+      "name_pattern": "radeon.*(rx|pro)",
+      "min_vram_gb": 7,
+      "profile": {
+        "pool": "aux_amd",
+        "role": "杂活显卡（AMD：画设定图、改图、看画面、放大补帧、听写、转码、合成和检查，不出片）",
+        "allow_tasks": [
+          "vision.breakdown",
+          "quality.match",
+          "enhance.video",
+          "media.ingest",
+          "media.proxy",
+          "render.final",
+          "asr.transcribe",
+          "ocr.extract",
+          "audio.mix",
+          "quality.technical",
+          "image.generate",
+          "image.edit"
+        ],
+        "deny_tasks": [
+          "video.generate",
+          "video.extend",
+          "video.retake"
+        ],
+        "acceleration": {
+          "arch": "vulkan",
+          "torch_backend": "cpu"
+        },
+        "engines": [
+          "tools",
+          "mlt"
+        ]
+      }
+    },
+    {
       "name_pattern": "",
       "min_vram_gb": 0,
       "profile": {
         "pool": "cpu",
         "role": "没有合用的显卡，做采集、拉片、转码、合成和检查",
-        "task_queue": "narralume-cpu",
         "allow_tasks": [
           "trend.collect",
           "media.ingest",
@@ -203,7 +234,8 @@
       "aux_cuda"
     ],
     "image.edit": [
-      "aux_cuda"
+      "aux_cuda",
+      "aux_amd"
     ],
     "image.angles": [
       "aux_cuda"
@@ -242,15 +274,24 @@
       "aux_cuda"
     ],
     "vision.breakdown": [
-      "aux_cuda"
+      "aux_cuda",
+      "aux_amd"
     ],
     "quality.match": [
-      "aux_cuda"
+      "aux_cuda",
+      "aux_amd"
     ]
   },
   "maintenance": [
     "model.download",
     "workflow.check",
     "engine.install"
-  ]
+  ],
+  "scheduling": {
+    "说明": "patience_minutes：一条队等了这么久还没人守，闲下来的电脑就先去做它，哪怕要换模型。last_resort：这些组只在别的组都做不了时才接大家都能做的活，出片显卡留着出片",
+    "patience_minutes": 15,
+    "last_resort": [
+      "video"
+    ]
+  }
 }

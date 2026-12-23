@@ -660,3 +660,96 @@ test('一场几个镜头连着拍：点一下就排上，每个镜头都显示�
   expect(jobs[0].model_ids).toEqual(['one-scene@wangp']);
   expect(jobs[0].params.one_scene).toHaveLength(3);
 });
+
+test('制作现场：几部片子一起排，谁在等什么说得清，能加急', async ({ page, request }) => {
+  const machine = async (id: string, gpu_name: string, pool: string, role: string, ready: string[][], vitals: object) => {
+    const code = (await (await request.get('/api/v1/pairing/code')).json()).pairing_code;
+    const token = (await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code: code, worker_public_id: id, nonce: id } })).json()).worker_token;
+    const headers = { Authorization: `Bearer ${token}` };
+    await request.post('/api/v1/workers/register', { headers, data: { worker_id: id, capability_manifest: { pool, role, live_engines: {} }, hardware: { pool, gpu_name, gpu_uuid: id, vram_bytes: 16 * 2 ** 30 } } });
+    for (const [task_type, model_lock] of ready) expect((await request.post('/api/v3/cluster/qualifications', { headers, data: { device_uuid: id, pool, task_type, model_lock, workflow_sha: 'default', evidence_hash: 'x', metrics: {} } })).ok()).toBeTruthy();
+    await request.post(`/api/v1/workers/${id}/heartbeat`, { headers, data: { metrics: vitals } });
+  };
+  await machine('gpu-a', 'NVIDIA GeForce RTX 5080', 'video', '出片显卡（50 系，16GB 起）', [['video.generate', 'minimax-h3']], { gpu: 0, vram: 71, heat: 48, heat_limit: 90, watts: 31, cpu: 6, ram: 40, disk_free: 600 * 2 ** 30 });
+  await machine('gpu-b', 'AMD Radeon RX 6700', 'aux_amd', '杂活显卡（AMD：看画面、放大补帧、听写、转码、合成和检查，不出片）', [['enhance.video', 'video2x-upscale']], { cpu: 4, ram: 35, disk_free: 12 * 2 ** 30 });
+  const film = async (title: string, model: string, count: number) => {
+    const id = (await (await request.post('/api/v1/projects', { data: { title } })).json()).id;
+    for (let i = 0; i < count; i++) await request.post('/api/v1/jobs', { data: { project_id: id, capability: 'video.generate', params: { prompt: title, duration_s: 5, seed: i }, model_selection: [model] } });
+    return id;
+  };
+  const ship = await film('渡船', 'minimax-h3', 3);
+  await film('新品广告', 'wan-2.2', 2);
+  await page.goto('/projects');
+  await page.getByRole('button', { name: '制作现场' }).click();
+  const row = page.getByTestId('floor-film').filter({ hasText: '渡船' });
+  await expect(row).toContainText('还排着 3 件');
+  await expect(row).toContainText('1 台电脑能做');
+  await expect(page.getByTestId('floor-film').filter({ hasText: '新品广告' })).toContainText('还没有在线的电脑能做它');
+  await expect(page.getByTestId('floor-machine').filter({ hasText: 'gpu-a' })).toContainText('温度 48°');
+  await expect(page.getByTestId('floor-machine').filter({ hasText: 'gpu-b' })).toContainText('闲着');
+  await row.getByRole('radio', { name: '加急' }).click();
+  await expect(row.getByRole('radio', { name: '加急' })).toHaveAttribute('aria-checked', 'true');
+  expect((await (await request.get(`/api/v1/projects/${ship}`)).json()).settings.urgency).toBe(1);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '35-制作现场.png') });
+});
+
+test('盲比：挑两个模型各拍一版，选之前不露名字，选完揭晓', async ({ page, request }) => {
+  const projectId = (await (await request.post('/api/v1/projects', { data: { title: '盲比' } })).json()).id;
+  for (const title of ['靠岸', '离岸']) await request.post(`/api/v1/projects/${projectId}/commands`, { data: { command: 'add_shot', payload: { title, prompt: `雾里的船${title}` } } });
+  let [shot, second] = (await (await request.get(`/api/v1/projects/${projectId}`)).json()).shots;
+  for (const [i, s] of [shot, second].entries()) await request.post(`/api/v1/projects/${projectId}/shots/${s.id}/media`, { data: { asset_id: await upload(request, clip(`盲比${i}.mp4`, `${i * 120}`), 'video/mp4', projectId) } });
+  [shot, second] = (await (await request.get(`/api/v1/projects/${projectId}`)).json()).shots;
+  await page.goto(`/projects/${projectId}/assisted`);
+  await page.getByTestId('ai-takes-compare-btn').click();
+  await page.getByRole('button', { name: '让两个模型盲比' }).click();
+  await page.getByRole('button', { name: '各拍一版' }).click();
+  await expect(page.getByTestId('blind')).toContainText('两个模型都在拍');
+  const names = (await (await request.get(`/api/v1/projects/${projectId}/shots/${shot.id}/blind`)).json()).models.map((m: { name: string }) => m.name);
+  // 这里没有显卡出不了片，用两段现成的片子顶上，看并排放、选、揭晓这一段
+  await page.route('**/blind', async (route) => {
+    const real = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...real, sides: real.sides.map((s: object, i: number) => ({ ...s, state: 'succeeded', preview_url: [shot, second][i].preview_url })) } });
+  });
+  await expect(page.getByTestId('blind')).toContainText('哪一版更好', { timeout: 10_000 });
+  for (const name of names) await expect(page.getByTestId('blind')).not.toContainText(name);
+  await page.getByRole('button', { name: '两边一起放' }).click();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '36-盲比.png') });
+  await page.route('**/blind/vote', (route) => route.fulfill({ json: { names: { left: names[0], right: names[1] }, score: [] } }));
+  await page.unroute('**/blind');
+  await page.route('**/blind', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), sides: [] } }));
+  await page.getByRole('button', { name: '左边好' }).click();
+  await expect(page.getByTestId('blind')).toContainText(`左边是 ${names[0]}`);
+  await request.post(`/api/v1/projects/${projectId}/shots/${shot.id}/blind/vote`, { data: { vote: 'drop' } });
+});
+
+test('画风与人物：贴链接先看是什么，存进来就能用，本机文件也收', async ({ page, request }) => {
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '水墨短片' } })).json()).id;
+  await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title: '靠岸', prompt: '雾里的船' } } });
+  await page.route('**/models/look', (route) =>
+    route.fulfill({ json: { name: '水墨画风', base: 'MiniMax H3', words: 'shuimo', family: 'minimax-h3', page: 'https://huggingface.co/a/b', files: [{ filename: 'shuimo.safetensors', sha256: 'a'.repeat(64), size: 3e8 }, { filename: 'shuimo_v2.safetensors', sha256: 'b'.repeat(64), size: 3e8 }], families: [{ id: 'minimax-h3', name: 'MiniMax H3' }] } }),
+  );
+  await page.goto(`/projects/${id}/assisted`);
+  await page.getByTestId('kit-video.generate').first().click();
+  await page.getByTestId('kit-tab-lora').click();
+  await page.getByLabel('模型的链接').fill('https://huggingface.co/a/b');
+  await page.getByRole('button', { name: '看看' }).click();
+  await expect(page.getByTestId('lora-found')).toContainText('页面上写的是 MiniMax H3');
+  await expect(page.getByTestId('lora-found').getByPlaceholder('没有就空着')).toHaveValue('shuimo');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '37-导入画风.png') });
+  await page.getByTestId('lora-file').setInputFiles({ name: '我的人物.safetensors', mimeType: 'application/octet-stream', buffer: Buffer.from('示例') });
+  await expect(page.getByTestId('lora-found').locator('input').first()).toHaveValue('我的人物');
+  await page.getByLabel('给哪个模型用').click();
+  await page.getByRole('option', { name: 'MiniMax H3' }).click();
+  await page.getByTestId('lora-found').getByPlaceholder('没有就空着').fill('阿青');
+  await page.getByRole('button', { name: '存进来' }).click();
+  await page.getByTestId('kit-use').click();
+  await expect(page.getByTestId('kit-use')).toHaveText('不用它了');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '38-我的人物模型.png') });
+  const shot = (await (await request.get(`/api/v1/projects/${id}`)).json()).shots[0].id;
+  const { job } = await (await request.post(`/api/v1/projects/${id}/shots/${shot}/takes`, { data: {} })).json();
+  expect(job.params.loras[0].filename).toBe('我的人物.safetensors');
+  expect(job.params.prompt).toContain('阿青');
+  await page.getByTestId('kit-use').click();
+  await expect(page.getByTestId('kit-use')).toHaveText('用这个');
+});

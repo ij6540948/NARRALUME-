@@ -9,6 +9,7 @@ import { AssistedPage } from './pages/AssistedPage';
 import { AutoProducePage } from './pages/AutoProducePage';
 import { BoardPage } from './pages/BoardPage';
 import { VoiceLayer } from './components/Voice';
+import { FloorPage } from './pages/FloorPage';
 import { FlowsPage } from './pages/FlowsPage';
 import { GuidedPage } from './pages/GuidedPage';
 import { HomePage } from './pages/HomePage';
@@ -83,6 +84,7 @@ export const App: React.FC = () => (
           <Route path="/projects/:projectId/auto" element={<ProjectRoute><AutoProducePage /></ProjectRoute>} />
           <Route path="/media" element={<MediaPage />} />
           <Route path="/studio" element={<StudioPage />} />
+          <Route path="/floor" element={<FloorPage />} />
           <Route path="/flows" element={<FlowsPage />} />
           <Route path="/settings" element={<SettingsComputePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

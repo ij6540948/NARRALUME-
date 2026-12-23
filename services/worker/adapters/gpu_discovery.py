@@ -1,15 +1,17 @@
-"""用 NVML 和 psutil 读本机硬件，按配置归类。"""
+"""用 NVML、llama.cpp 和 psutil 读本机硬件，按配置归类。"""
 from __future__ import annotations
 
 import json
 import platform
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import psutil
+import pynvml
 
 
 def config_path(name: str) -> Path:
@@ -22,6 +24,30 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
     vram_gb = vram_bytes / (1024**3)
     rules = json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))["rules"]
     return next(r["profile"] for r in rules if re.search(r["name_pattern"], gpu_name, re.IGNORECASE) and vram_gb >= r["min_vram_gb"])
+
+
+def _vulkan_cards() -> list[dict[str, Any]]:
+    """llama.cpp 自带的命令，任何牌子的显卡都列得出来，编号和别的 Vulkan 程序一致。核显也在里面，归类时按名字挑。"""
+    program = shutil.which("llama-server")
+    said = subprocess.run([program, "--list-devices"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False).stdout if program else ""
+    return [{"index": int(i), "name": name, "vram_bytes": int(mib) * 2**20} for i, name, mib in re.findall(r"Vulkan(\d+): (.+) \((\d+) MiB", said)]
+
+
+def vitals() -> dict[str, Any]:
+    """这台电脑这会儿怎么样：显卡的温度、功耗、显存只有英伟达的读得到，读不到的就不报。"""
+    out: dict[str, Any] = {"cpu": psutil.cpu_percent(), "ram": psutil.virtual_memory().percent, "disk_free": shutil.disk_usage(".").free}
+    try:
+        pynvml.nvmlInit()
+        try:
+            card = pynvml.nvmlDeviceGetHandleByIndex(0)
+            memory = pynvml.nvmlDeviceGetMemoryInfo(card)
+            out |= {"vram": round(100 * memory.used / memory.total, 1), "gpu": pynvml.nvmlDeviceGetUtilizationRates(card).gpu, "heat": pynvml.nvmlDeviceGetTemperature(card, pynvml.NVML_TEMPERATURE_GPU), "heat_limit": pynvml.nvmlDeviceGetTemperatureThreshold(card, pynvml.NVML_TEMPERATURE_THRESHOLD_SLOWDOWN)}
+            out["watts"] = round(pynvml.nvmlDeviceGetPowerUsage(card) / 1000)
+        finally:
+            pynvml.nvmlShutdown()
+    except pynvml.NVMLError:  # 没有英伟达卡，或这张卡不报某一项
+        pass
+    return out
 
 
 def probe_local_hardware() -> dict[str, Any]:
@@ -67,6 +93,13 @@ def probe_local_hardware() -> dict[str, Any]:
             pynvml.nvmlShutdown()
     except Exception:
         pass
+
+    cards = _vulkan_cards()
+    if base["nvml_available"]:
+        card = next((c for c in cards if c["name"] == base["gpu_name"]), None)
+    elif card := max((c for c in cards if classify_gpu_pool(c["name"], c["vram_bytes"])["pool"] != "cpu"), key=lambda c: c["vram_bytes"], default=None):
+        base |= {"gpu_uuid": f"{platform.node()}-Vulkan{card['index']}", "gpu_name": card["name"], "vram_bytes": card["vram_bytes"]}
+    base["vulkan_index"] = card["index"] if card else 0
 
     profile = classify_gpu_pool(base["gpu_name"], base["vram_bytes"])
     return {**base, **profile, "local_engines": profile["engines"]}

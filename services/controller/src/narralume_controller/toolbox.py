@@ -53,7 +53,12 @@ def kinds(spec: dict[str, Any]) -> list[str]:
     if "path" in spec:
         return ["model", "prompt", "skill"]
     entries = flows(spec["id"])
-    return ["model", *(["prompt"] if any("prompt" in e["slots"] for e in entries) else []), *(["workflow"] if entries else [])]
+    return ["model", *(["prompt"] if any("prompt" in e["slots"] for e in entries) else []), *(["workflow"] if entries else []), *(["lora"] if _wears(entries) else [])]
+
+
+def _wears(entries: list[dict[str, Any]]) -> bool:
+    known = {m for f in load_config("generation_workflows.json")["loras"]["families"] for m in f["models"]}
+    return any(e["model"] in known for e in entries)
 
 
 def models(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -87,11 +92,11 @@ def choose(db: Session, project_id: str, stage_id: str, picked: dict[str, Any] |
     if picked is not None:
         if picked["model"] and "path" not in spec and picked["model"] not in {m["id"] for m in models(spec)}:
             raise _refuse("unknown_model", "没有这个模型")
-        for kind, item_id in [("prompt", picked["prompt"]), ("workflow", picked["workflow"]), *(("skill", s) for s in picked["skills"])]:
+        for kind, item_id in [("prompt", picked["prompt"]), ("workflow", picked["workflow"]), *(("skill", s) for s in picked["skills"]), *(("lora", s) for s in picked.get("loras", []))]:
             if not item_id:
                 continue
             item = db.get(ToolboxItemModel, item_id)
-            if item is None or (item.stage, item.kind) != (stage_id, kind):
+            if item is None or item.kind != kind or (kind != "lora" and item.stage != stage_id):
                 raise _refuse("wrong_item", f"“{spec['name']}”这个环节里没有存过它")
             if kind == "workflow" and not now(item).get("slots"):
                 raise _refuse("not_checked", "这份工作流还没认出来该往哪里填内容，先让显卡电脑认一遍")
@@ -144,7 +149,9 @@ def dress(db: Session, project_id: str, capability: str, params: dict[str, Any],
         return {**params, "workflow": {"id": flow.id, "version": flow.current}}, model_ids
     if picked.get("model") and automatic and flows(capability):
         model_ids = [picked["model"]]
-    return params, model_ids
+    from . import loras  # 它要用这里的存取，放到用时再引
+
+    return loras.wear(db, capability, picked, params, model_ids)
 
 
 def engine(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str], as_is: bool = False) -> list[str]:
@@ -188,6 +195,8 @@ def _check_body(spec: dict[str, Any], kind: str, body: Any) -> None:
     if kind == "workflow":
         if not isinstance(body, dict) or not isinstance(body.get("nodes"), list):
             raise _refuse("wrong_workflow", "这不是 ComfyUI 保存的工作流。在 ComfyUI 里用“保存”或“导出”，不要用“导出（API）”")
+        return
+    if kind == "lora":
         return
     if not isinstance(body, str) or not body.strip():
         raise _refuse("empty", "内容是空的")
@@ -296,6 +305,10 @@ def refill(item: ToolboxItemModel, slots: dict[str, str], inputs: dict[str, list
     if not {*slots.values(), *(a for x in inputs.values() for a in x)} <= known or not set(slots) <= set(fields(item.stage)):
         raise _refuse("unknown_slot", "工作流里没有这个位置")
     save(item, v["body"], "改了填内容的位置", **{k: v[k] for k in ("slots", "missing", "worker_id")}, fill={**(v.get("fill") or {}), "slots": slots, "inputs": {k: x for k, x in inputs.items() if x}})
+
+
+def of_kind(db: Session, kind: str) -> list[ToolboxItemModel]:
+    return list(db.scalars(select(ToolboxItemModel).where(ToolboxItemModel.kind == kind).order_by(ToolboxItemModel.created_at)))
 
 
 def items(db: Session, stage_id: str) -> list[ToolboxItemModel]:

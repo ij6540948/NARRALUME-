@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, AudioLines, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { Blind } from '@/components/Blind';
 import { Director } from '@/components/Director';
 import { NeedsYou, ShotLive } from '@/components/LiveStage';
 import { Frame } from '@/components/Frame';
@@ -127,6 +128,7 @@ const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
   const other = ready.find((t) => t.id === look && !t.selected) ?? ready.find((t) => !t.selected);
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+      <Blind key={shot.id} project={project} shot={shot} />
       {ready.length === 0 && <p className="text-[12.5px] text-[var(--muted)]">这个镜头还没有出过画面。</p>}
       {ready.length === 1 && <p className="text-[12.5px] text-[var(--muted)]">只有这一版。再出一版就能并着比。</p>}
       {now && other && (

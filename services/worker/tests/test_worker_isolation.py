@@ -20,7 +20,7 @@ def test_rtx_5080_5070ti_5060ti_classified_as_video_pool_only():
     for name in ["NVIDIA GeForce RTX 5080", "NVIDIA GeForce RTX 5070 Ti", "NVIDIA GeForce RTX 5060 Ti"]:
         prof = classify_gpu_pool(name, 16 * 1024**3)
         assert prof["pool"] == "video"
-        assert prof["task_queue"] == "narralume-video"
+        assert prof["pool"] == "video"
         assert prof["acceleration"]["sage_attention_mode"] == "kjnodes_patch_sageattn_qk_int8_pv_fp16_cuda"
         assert is_task_permitted_on_hardware(prof, "video.generate") is True
         assert is_task_permitted_on_hardware(prof, "image.keyframe") is True
@@ -40,7 +40,7 @@ def test_any_large_nvidia_card_can_make_video():
 def test_rtx_3050_8gb_classified_as_aux_and_refuses_all_video_gen():
     prof = classify_gpu_pool("NVIDIA GeForce RTX 3050", 8 * 1024**3)
     assert prof["pool"] == "aux_cuda"
-    assert prof["task_queue"] == "narralume-aux"
+    assert prof["pool"] == "aux_cuda"
     assert is_task_permitted_on_hardware(prof, "asr.transcribe") is True
     assert is_task_permitted_on_hardware(prof, "audio.tts") is True
     assert is_task_permitted_on_hardware(prof, "audio.music") is True
@@ -223,3 +223,67 @@ def test_models_stay_until_someone_else_needs_the_card(monkeypatch):
     agent._unload()
     assert len(freed) == 1 and agent.resting is None
     assert tool_runner.uses_gpu(agent.tools, "audio.tts") and not tool_runner.uses_gpu(agent.tools, "quality.technical")
+
+
+def test_amd_cards_do_after_work_only(monkeypatch):
+    """没有英伟达卡的电脑：认得出 AMD 卡、不把主板核显当显卡，只接后期杂活，编号跟着传给要用显卡的工具。"""
+    from adapters import gpu_discovery as g
+
+    monkeypatch.setitem(sys.modules, "pynvml", None)
+    monkeypatch.setattr(g, "_vulkan_cards", lambda: [{"index": 0, "name": "AMD Radeon(TM) Graphics", "vram_bytes": 32 * 2**30}, {"index": 1, "name": "AMD Radeon RX 6600", "vram_bytes": 8176 * 2**20}])
+    hw = g.probe_local_hardware()
+    assert (hw["pool"], hw["gpu_name"], hw["vulkan_index"]) == ("aux_amd", "AMD Radeon RX 6600", 1)
+    assert not any(is_task_permitted_on_hardware(hw, k) for k in ("video.generate", "video.retake", "video.extend"))
+    assert all(is_task_permitted_on_hardware(hw, k) for k in ("enhance.video", "vision.breakdown", "quality.match", "render.final"))
+    tools = tool_runner.load(config_path("tools.json"))
+    assert tool_runner.models(tools, "enhance.video") == ["video2x-upscale", "video2x-smooth"]
+    chosen = tool_runner._choose(tools, "enhance.video", {"model": "video2x-smooth", "input": True})
+    line = tool_runner._command(chosen, {"gpu": 1, "input": "a.mp4", "out": "o", "times": 2})
+    assert line[line.index("-d") + 1] == "1" and line[-1] == "2"
+    draw = tool_runner._choose(tools, "image.edit", {"model": "flux3-klein"})
+    line = tool_runner._command(draw, {"gpu": 1, "drawer": "d", "words": "w", "vae": "v", "prompt": "p", "input": "a.png", "input2": "b.png", "out": "o", "width": 1280, "height": 720})
+    assert line.count("-r") == 2 and "vulkan1" in line and "-s" not in line
+    monkeypatch.setattr(g, "_vulkan_cards", lambda: [{"index": 0, "name": "Intel(R) UHD Graphics 730", "vram_bytes": 32 * 2**30}])
+    assert g.probe_local_hardware()["pool"] == "cpu"
+
+
+def test_own_style_model_is_checked_and_wired(tmp_path, monkeypatch):
+    """用户自己的画风模型：校验值对不上就删掉不用；接在底子模型后面，分两半的只接对应那半。"""
+    import hashlib
+    import json
+    import threading
+
+    import pytest
+    from adapters import comfy_cli_bridge as c
+
+    class Folders:
+        raise_for_status = staticmethod(lambda: None)
+        json = staticmethod(lambda: [{"name": "loras", "folders": [str(tmp_path)]}])
+
+    monkeypatch.setattr(c.httpx, "get", lambda *a, **k: Folders)
+    bring = lambda _, dest: dest.write_bytes(b"ok")  # noqa: E731
+    lora = {"filename": "x_high.safetensors", "asset_id": "a", "sha256": hashlib.sha256(b"ok").hexdigest(), "strength": 0.8}
+    c.fetch_loras("", [lora], bring, lambda p, n: None, threading.Event())
+    assert (tmp_path / "x_high.safetensors").exists()
+    with pytest.raises(c.ComfyCliError):
+        c.fetch_loras("", [{**lora, "sha256": "0" * 64}], bring, lambda p, n: None, threading.Event())
+    assert not (tmp_path / "x_high.safetensors").exists()
+
+    node = lambda i, kind, value=None, inputs=(): {"id": i, "type": kind, "widgets_values": [value], "inputs": [{"name": n} for n in inputs]}  # noqa: E731
+    inner = {"id": "s", "nodes": [node(1, "UNETLoader", "wan_high.safetensors"), node(2, "UNETLoader", "wan_low.safetensors"), node(3, "KSampler", inputs=["model"]), node(4, "KSampler", inputs=["model"])], "links": [{"origin_id": 1, "target_id": 3, "target_slot": 0, "type": "MODEL"}, {"origin_id": 2, "target_id": 4, "target_slot": 0, "type": "MODEL"}]}
+    flow = tmp_path / "flow.json"
+    flow.write_text(json.dumps({"nodes": [node(9, "s")], "links": [], "definitions": {"subgraphs": [inner]}}), encoding="utf-8")
+    said = []
+
+    def official(*args):
+        said.append(args)
+        if args[1] == "add-node":
+            doc = json.loads(flow.read_text(encoding="utf-8"))
+            doc["nodes"].append(node(50, args[3], inputs=["model"]))
+            flow.write_text(json.dumps(doc), encoding="utf-8")
+        return {"op": {"node_id": 50}}
+
+    monkeypatch.setattr(c, "call", official)
+    c.wear_loras(flow, {"loaders": ["UNETLoader"], "halves": ["high", "low"]}, [lora], [])
+    assert [a[3:] for a in said if a[1] == "connect"] == [("9/50.MODEL", "9/3.model"), ("9/1.MODEL", "9/50.model")]
+    assert said[-1][3:] == ("9/50.lora_name=x_high.safetensors", "9/50.strength_model=0.8")

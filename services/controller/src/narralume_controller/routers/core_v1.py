@@ -11,7 +11,7 @@ import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, AsyncIterable
+from typing import Any, AsyncIterable, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, object_session
 from adapters.asset_vault import AssetVault
 from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary, probe_media
-from adapters.orchestrator_bridge import POOL_QUEUES, OrchestratorUnavailable
+from adapters.orchestrator_bridge import OrchestratorUnavailable
 from adapters.route_admission import (
     bundled_spec_status,
     check_admission,
@@ -36,7 +36,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, one_scene, production, quality, sound, toolbox, viral
+from .. import activity, casting, live, loras, one_scene, production, quality, scheduling, sound, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -785,7 +785,6 @@ def list_capabilities(engine: str | None = None, device: str | None = None, qual
                 "engine_lock": "2026-12-22-locked-mature-oss",
                 "schema_version": settings.schema_version,
                 "allowed_pools": pools,
-                "task_queue": POOL_QUEUES[pools[0]] if pools else None,
                 "offline": True,
             }
         )
@@ -805,28 +804,39 @@ def list_models(capability: str | None = None, device: str | None = None, query:
 
 
 # 17. POST /api/v1/models/import
+class ModelLookReq(BaseModel):
+    link: str = Field(min_length=8, max_length=500)
+
+
+@router.post("/models/look")
+def look_at_model(req: ModelLookReq):
+    """看看链接里是什么模型，配哪个底子模型，还没导入。"""
+    return {**loras.look_up(req.link), "families": lora_families()}
+
+
+@router.get("/models/families")
+def lora_families():
+    return [{"id": f["id"], "name": f["name"]} for f in loras.rules()["families"]]
+
+
 class ModelImportReq(BaseModel):
-    registered_source_id: str
-    revision: str
-    sha256: str
-    files: list[dict[str, Any]] = Field(default_factory=list)
-    idempotency_key: str | None = None
+    stage: str
+    family: str
+    name: str = Field(min_length=1, max_length=80)
+    words: str = Field(default="", max_length=400)
+    strength: float = Field(default=0.8, ge=-2, le=2)
+    link: str = Field(default="", max_length=500)
+    sha256: str = ""  # 链接里有好几个文件时，要哪一个
+    asset_id: str = ""  # 从本机传上来的
 
 
 @router.post("/models/import")
 def import_model(req: ModelImportReq, db: Session = Depends(get_db)):
-    manifest = {
-        "id": f"imported-{req.registered_source_id}-{req.revision[:8]}",
-        "family": req.registered_source_id,
-        "provider": "registered_local_import",
-        "revision": req.revision,
-        "sha256": req.sha256,
-        "files": req.files,
-        "offline_ready": True,
-    }
-    emit_event(db, "model.imported", manifest)
+    """导入一个画风或人物模型。哪台电脑要用时，自己去下并核对。"""
+    item = loras.bring_in(db, req.stage, **req.model_dump(exclude={"stage"}))
+    emit_event(db, "model.imported", {"item": item.id, "name": item.name})
     db.commit()
-    return manifest
+    return {"id": item.id, "kind": item.kind, "name": item.name}
 
 
 @router.get("/auth/jwks.json", dependencies=[Depends(local_only)])
@@ -946,8 +956,7 @@ def register_worker(req: WorkerRegisterReq, paired: str = Depends(paired_worker)
         "temporal": {
             "port": int(settings.temporal_address.rsplit(":", 1)[1]),
             "namespace": settings.temporal_namespace,
-            "task_queue": POOL_QUEUES[w.pool],
-            "own_queue": production.own_queue(w.id),
+            "own_queue": scheduling.own_queue(w.id),
             "token": production.orchestrator.worker_token(w.id),
         },
     }
@@ -978,6 +987,20 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
         "commands": [],
         "lease_seconds": settings.lease_seconds,
     }
+
+
+class WorkerWatchReq(BaseModel):
+    slot: int = 0
+    now: str | None = None
+
+
+@router.post("/workers/{worker_id}/watch", dependencies=[Depends(paired_worker)])
+def worker_watch(worker_id: str, req: WorkerWatchReq, db: Session = Depends(get_db)):
+    """闲下来的电脑来问该守哪条队。"""
+    w = db.get(WorkerModel, worker_id)
+    if not w:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
+    return {"queue": scheduling.next_queue(db, w, req.slot, req.now)}
 
 
 # 21. POST /api/v1/workers/{worker_id}/lease
@@ -1201,7 +1224,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
             take.output_asset_ids = req.output_asset_ids
         shot = db.get(ShotModel, shot_id) if shot_id else None
         if shot:
-            if take and not shot.selected_take_id:
+            if take and not shot.selected_take_id and not (take.params or {}).get("blind"):  # 盲比的要用户选了才算
                 shot.selected_take_id = take.id
             if shot.selected_take_id == (take.id if take else None):
                 production.show_on_shot(db, shot, first_asset_id)
@@ -1245,6 +1268,28 @@ async def sse_events(cursor: int | None = None, last_event_id: str | None = Head
 
 
 # 30. GET /api/v1/projects/{project_id}/shots
+class UrgencyReq(BaseModel):
+    urgency: Literal[-1, 0, 1]
+
+
+@router.put("/projects/{project_id}/urgency")
+async def set_project_urgency(project_id: str, req: UrgencyReq, db: Session = Depends(get_db)):
+    """加急、平常、不急。已经排上队的跟着提前或让后，正在做的不打断。"""
+    proj = db.get(ProjectModel, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    proj.settings = {**(proj.settings or {}), "urgency": req.urgency}
+    db.commit()
+    await production.set_urgency(db, proj)
+    return {"urgency": req.urgency}
+
+
+@router.get("/floor")
+def who_does_what(db: Session = Depends(get_db)):
+    """制作现场：几部片子各做到哪，几台电脑各在做什么。"""
+    return scheduling.floor(db)
+
+
 @router.get("/projects/{project_id}/out-of-date")
 def shots_out_of_date(project_id: str, db: Session = Depends(get_db)):
     """人物、场景、气质或描述改过之后，还照旧样子的镜头；要不要重拍由用户定。"""
@@ -1330,6 +1375,7 @@ def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)
     if not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
     takes = db.scalars(select(TakeModel).where(TakeModel.shot_id == shot_id).order_by(desc(TakeModel.created_at))).all()
+    takes = [t for t in takes if "vote" in (t.params or {}).get("blind", {"vote": ""})]  # 正在盲比的先不露面
     return {
         "items": [
             {

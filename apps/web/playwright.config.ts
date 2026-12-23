@@ -22,7 +22,7 @@ export default defineConfig({
     {
       command: `"${process.env.TEMPORAL_SERVER_EXE}" --config-file "${slash(path.join(root, 'config/temporal-server.yaml'))}" start --service history --service matching --service frontend --service internal-frontend --service worker`,
       port: 17233,
-      env: { NARRALUME_PORT: '18102', TEMPORAL_SQLITE_FILE: slash(path.join(data, 'temporal.db')) },
+      env: { NARRALUME_PORT: '18102', TEMPORAL_DYNAMIC_FILE: slash(path.join(root, 'config/temporal-dynamic.yaml')), TEMPORAL_SQLITE_FILE: slash(path.join(data, 'temporal.db')) },
     },
     {
       command: `"${python}" -m uvicorn narralume_controller.main:app --port 18102`,

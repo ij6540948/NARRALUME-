@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Check, Copy, Loader2, Moon, RefreshCw, Sun } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
@@ -174,7 +174,9 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; installing: Job
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-[15px] font-medium text-[var(--text)]">{worker.gpu_name.replace('NVIDIA GeForce ', '')}</h3>
+        <h3 className="text-[15px] font-medium text-[var(--text)]">{worker.gpu_name.replace(/NVIDIA GeForce |AMD Radeon /, '')}
+          <span className="ml-2 text-[13px] font-normal text-[var(--muted)]">{worker.id.replace(`worker-${worker.pool}-`, '')}</span>
+        </h3>
         {job ? (
           <button type="button" disabled={command.isPending} onClick={() => command.mutate(null)} className={BUTTON}>
             停止下载
@@ -296,6 +298,11 @@ export const SettingsComputePage: React.FC = () => {
 
         {at === 'machines' && (
         <Section title="电脑和显卡" hint="在别的电脑上装“叙光算力机”，填上主控地址和配对码，就会出现在这里，任务自动分配。">
+          <Row label="谁在做什么、谁在等">
+            <Link to="/floor" className={BUTTON}>
+              打开制作现场
+            </Link>
+          </Row>
           <Row label="配对码">
             <span className="flex items-center gap-2">
               <code data-testid="settings-pairing-code" className="timecode rounded-lg bg-[var(--surface-raised)] px-4 py-1.5 text-[15px] text-[var(--text)]">

@@ -1,92 +1,106 @@
 {
- "temporal": {
-  "version": "1.33.0",
-  "windows": {
-   "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_windows_amd64.zip",
-   "sha256": "5eb465b263e45678e8406ea76dc67b778b575670d2d27f07695f26d098a13a14"
+  "temporal": {
+    "version": "1.33.0",
+    "windows": {
+      "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_windows_amd64.zip",
+      "sha256": "5eb465b263e45678e8406ea76dc67b778b575670d2d27f07695f26d098a13a14"
+    },
+    "linux": {
+      "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_linux_amd64.tar.gz",
+      "sha256": "71914205fa84166d34900eba3d7a4f0769051aef30578acfefb5e9a4676e89ff"
+    }
   },
-  "linux": {
-   "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_linux_amd64.tar.gz",
-   "sha256": "71914205fa84166d34900eba3d7a4f0769051aef30578acfefb5e9a4676e89ff"
-  }
- },
- "winsw": {
-  "version": "2.15.0",
-  "windows": {
-   "url": "https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe",
-   "sha256": "224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a"
-  }
- },
- "shotcut": {
-  "version": "26.11.15",
-  "windows": {
-   "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-win64-26.11.15.zip",
-   "sha256": "d704c12a8ce6d1fbe1a13155578ee5cf36b749a26503500cce38d8e68f900b0d"
+  "winsw": {
+    "version": "2.15.0",
+    "windows": {
+      "url": "https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe",
+      "sha256": "224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a"
+    }
   },
-  "linux": {
-   "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-linux-x86_64-26.11.15.txz",
-   "sha256": "9b92e233b8ce672991908ccf07d0f7c69639dc4a4c1302f6097c288fa303eeb5"
-  }
- },
- "bun": {
-  "version": "1.4.5",
-  "windows": {
-   "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip",
-   "sha256": "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30"
+  "shotcut": {
+    "version": "26.11.15",
+    "windows": {
+      "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-win64-26.11.15.zip",
+      "sha256": "d704c12a8ce6d1fbe1a13155578ee5cf36b749a26503500cce38d8e68f900b0d"
+    },
+    "linux": {
+      "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-linux-x86_64-26.11.15.txz",
+      "sha256": "9b92e233b8ce672991908ccf07d0f7c69639dc4a4c1302f6097c288fa303eeb5"
+    }
   },
-  "linux": {
-   "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip",
-   "sha256": "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
-  }
- },
- "sevenzip": {
-  "version": "26.06",
-  "windows": {
-   "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
-   "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"
-  }
- },
- "innolang": {
-  "version": "6.7.1",
-  "windows": {
-   "url": "https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_1/Files/Languages/Unofficial/ChineseSimplified.isl",
-   "sha256": "7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278"
-  }
- },
- "node": {
-  "version": "24.22.1",
-  "windows": {
-   "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip",
-   "sha256": "d2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5"
-  }
- },
- "llama": {
-  "version": "b13656",
-  "windows": {
-   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13656/llama-b13656-bin-win-vulkan-x64.zip",
-   "sha256": "8235422914b401f9f7c59ec2e7f735ac77f4e6b9ef8779617b0c131c09dba1fb"
-  }
- },
- "voice": {
-  "version": "2024-07-17",
-  "windows": {
-   "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
-   "sha256": "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"
+  "bun": {
+    "version": "1.4.5",
+    "windows": {
+      "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip",
+      "sha256": "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30"
+    },
+    "linux": {
+      "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip",
+      "sha256": "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
+    }
   },
-  "linux": {
-   "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
-   "sha256": "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"
-  }
- },
- "voice_pause": {
-  "version": "2025-07-11",
-  "windows": {
-   "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-   "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+  "sevenzip": {
+    "version": "26.06",
+    "windows": {
+      "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
+      "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"
+    }
   },
-  "linux": {
-   "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-   "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+  "innolang": {
+    "version": "6.7.1",
+    "windows": {
+      "url": "https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_1/Files/Languages/Unofficial/ChineseSimplified.isl",
+      "sha256": "7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278"
+    }
+  },
+  "node": {
+    "version": "24.22.1",
+    "windows": {
+      "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip",
+      "sha256": "d2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5"
+    }
+  },
+  "llama": {
+    "version": "b13656",
+    "windows": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13656/llama-b13656-bin-win-vulkan-x64.zip",
+      "sha256": "8235422914b401f9f7c59ec2e7f735ac77f4e6b9ef8779617b0c131c09dba1fb"
+    }
+  },
+  "voice": {
+    "version": "2024-07-17",
+    "windows": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+      "sha256": "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"
+    },
+    "linux": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+      "sha256": "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"
+    }
+  },
+  "voice_pause": {
+    "version": "2025-07-11",
+    "windows": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+      "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+    },
+    "linux": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+      "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+    }
+  },
+  "video2x": {
+    "version": "6.4.0",
+    "windows": {
+      "url": "https://github.com/k4yt3x/video2x/releases/download/6.4.0/video2x-windows-amd64.zip",
+      "sha256": "0337b6dcae2bad2fd13e43fbdb73ef728d2f6289f37cc3617e87ac3a1a5cf793"
+    }
+  },
+  "sdcpp": {
+    "version": "master-1288-addada6",
+    "windows": {
+      "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1288-addada6/sd-master-addada6-bin-win-vulkan-x64.zip",
+      "sha256": "0dcd9653125f842912ee925caa1b2f483f1494934fcc5aff9709dcedc55032a0"
+    }
   }
- }
 }

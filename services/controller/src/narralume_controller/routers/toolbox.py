@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from adapters.ai_director import DirectorError
 from adapters.route_admission import allowed_pools_for_task
 
-from .. import production, toolbox
+from .. import loras, production, toolbox
 from ..db import get_db
 from ..helpers import load_config
 from ..models import JobModel, ToolboxItemModel
@@ -38,6 +38,8 @@ def _card(item: ToolboxItemModel) -> dict[str, Any]:
 def _full(db: Session, item: ToolboxItemModel) -> dict[str, Any]:
     v = toolbox.now(item)
     out = {**_card(item), "stage": item.stage, "current": item.current, "history": [{"version": i, "at": x["at"], "note": x["note"]} for i, x in enumerate(item.versions)]}
+    if item.kind == "lora":
+        return {**out, "lora": v["body"]}
     if item.kind != "workflow":
         return {**out, "body": v["body"]}
     job = db.get(JobModel, v["job_id"]) if v.get("job_id") else None
@@ -49,7 +51,7 @@ def _full(db: Session, item: ToolboxItemModel) -> dict[str, Any]:
 def _stage(db: Session, stage_id: str, project_id: str) -> dict[str, Any]:
     spec, engines = toolbox.stage(stage_id), load_config("generation_workflows.json")["engines"]
     picked, shared = toolbox.choice(db, project_id, stage_id), toolbox.choice(db, "", stage_id)
-    cards = [_card(i) for i in toolbox.items(db, stage_id)]
+    cards = [_card(i) for i in [*(i for i in toolbox.items(db, stage_id) if i.kind != "lora"), *loras.items(db, stage_id)]]
     here = {c["id"] for c in cards}
     return {
         "id": spec["id"],
@@ -64,6 +66,7 @@ def _stage(db: Session, stage_id: str, project_id: str) -> dict[str, Any]:
             "prompt": picked.get("prompt") if picked.get("prompt") in here else "",
             "workflow": picked.get("workflow") if picked.get("workflow") in here else "",
             "skills": [s for s in picked.get("skills", []) if s in here],
+            "loras": [s for s in picked.get("loras", []) if s in here],
             "only_mine": bool(picked.get("only_mine")),
             "engine": picked.get("engine", ""),
         },
@@ -90,6 +93,7 @@ class ChoiceReq(BaseModel):
     prompt: str = ""
     workflow: str = ""
     skills: list[str] = Field(default_factory=list, max_length=10)
+    loras: list[str] = Field(default_factory=list, max_length=3)
     only_mine: bool = False
     engine: str = Field(default="", max_length=20)
 
@@ -160,6 +164,8 @@ class EditItemReq(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     body: str | None = None
     note: str = Field(default="改了内容", max_length=80)
+    words: str | None = Field(default=None, max_length=400)
+    strength: float | None = Field(default=None, ge=-2, le=2)
     slots: dict[str, str] | None = None
     inputs: dict[str, list[str]] = Field(default_factory=dict)
 
@@ -171,6 +177,8 @@ def edit_item(item_id: str, req: EditItemReq, db: Session = Depends(get_db)):
         item.name = req.name.strip()
     if req.body is not None and req.body != toolbox.now(item)["body"]:
         toolbox.save(item, req.body, req.note)
+    if item.kind == "lora" and (tuned := {k: v for k in ("words", "strength") if (v := getattr(req, k)) is not None}):
+        toolbox.save(item, {**toolbox.now(item)["body"], **tuned}, "改了用法")
     if req.slots is not None:
         toolbox.refill(item, req.slots, req.inputs)
     db.commit()

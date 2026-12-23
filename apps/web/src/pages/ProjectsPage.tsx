@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, FolderPlus, LayoutGrid, List, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { Clapperboard, Check, FolderPlus, LayoutGrid, List, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { MoreButton, RightClick } from '@/components/Actions';
@@ -105,6 +105,10 @@ export const ProjectsPage: React.FC = () => {
               </button>
             ))}
           </div>
+          <button type="button" onClick={() => navigate('/floor')} className={PILL}>
+            <Clapperboard className="h-3.5 w-3.5" />
+            制作现场
+          </button>
           <button type="button" onClick={() => navigate('/')} className={PRIMARY}>
             <Plus className="h-4 w-4" />
             新建项目

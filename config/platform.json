@@ -87,5 +87,19 @@
     "least": 17,
     "max_seconds": 60,
     "window": "[/duration={frames},/new_shot,/store_mem={name}]{words}"
+  },
+  "sheet_megapixels": 1.0,
+  "blind": {
+    "trust_after": 3,
+    "models": {
+      "with_references": [
+        "minimax-h3-ref@comfyui",
+        "minimax-h3-ref@wangp"
+      ],
+      "plain": [
+        "minimax-h3@comfyui",
+        "minimax-h3@wangp"
+      ]
+    }
   }
 }

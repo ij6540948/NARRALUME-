@@ -19,11 +19,9 @@ class JobWorkflow:
     @workflow.run
     async def run(self, job: dict[str, Any]) -> dict[str, Any]:
         try:
-            # 等到有能做这件事的电脑在线再派：没有就由调度程序隔一会儿再问，同样可以暂停和取消
-            queue = await workflow.execute_activity(
-                "find_machine",
+            place = await workflow.execute_activity(
+                "find_place",
                 job["job_id"],
-                activity_id=JOB_ACTIVITY_ID,
                 start_to_close_timeout=timedelta(seconds=30),
                 retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=1.5, maximum_interval=timedelta(seconds=15)),
             )
@@ -31,12 +29,12 @@ class JobWorkflow:
                 "execute_job",
                 job["job_id"],
                 activity_id=JOB_ACTIVITY_ID,
-                task_queue=queue,
+                task_queue=place["queue"],
                 start_to_close_timeout=timedelta(seconds=job["timeout_seconds"]),
                 heartbeat_timeout=timedelta(seconds=60),
                 retry_policy=RetryPolicy(initial_interval=timedelta(seconds=5), maximum_attempts=job["max_attempts"]),
                 cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
-                priority=Priority(priority_key=job["priority_key"]),
+                priority=Priority(priority_key=place["priority_key"], fairness_key=place["project_id"]),  # 急的先做，几部片子轮流
             )
         except (ActivityError, asyncio.CancelledError) as exc:
             state = "cancelled" if is_cancelled_exception(exc) else "failed"

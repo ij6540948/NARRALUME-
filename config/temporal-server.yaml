@@ -32,6 +32,9 @@ global:
       refreshInterval: 5s
       keySourceURIs:
         - "http://127.0.0.1:{{ default "8000" (env "NARRALUME_PORT") }}/api/v1/auth/jwks.json"
+dynamicConfigClient:
+  filepath: {{ default "config/temporal-dynamic.yaml" (env "TEMPORAL_DYNAMIC_FILE") | quote }}
+  pollInterval: "60s"
 services:
   frontend:
     rpc: { grpcPort: 17233, membershipPort: 16933, bindOnIP: {{ default "127.0.0.1" (env "TEMPORAL_BIND_IP") | quote }} }

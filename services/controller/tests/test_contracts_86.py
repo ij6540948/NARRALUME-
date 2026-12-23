@@ -42,7 +42,7 @@ def client(tmp_path_factory):
     threading.Thread(target=site.serve_forever, daemon=True).start()
     temporal = subprocess.Popen(
         [os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(REPO_ROOT / "config/temporal-server.yaml"), "start", "--service", "history", "--service", "matching", "--service", "frontend", "--service", "internal-frontend", "--service", "worker"],
-        env={**os.environ, "TEMPORAL_SQLITE_FILE": (data_dir / "temporal.db").as_posix(), "NARRALUME_PORT": str(site.server_port)},
+        env={**os.environ, "TEMPORAL_DYNAMIC_FILE": (REPO_ROOT / "config/temporal-dynamic.yaml").as_posix(), "TEMPORAL_SQLITE_FILE": (data_dir / "temporal.db").as_posix(), "NARRALUME_PORT": str(site.server_port)},
         stdout=subprocess.DEVNULL,
     )
     try:
@@ -969,7 +969,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
-    assert len(stages) == 23 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow"]
+    assert len(stages) == 23 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
 
     # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
     tip = client.get(f"{box}/stages/tip").json()
@@ -1401,3 +1401,68 @@ def test_one_scene_in_one_go(client: TestClient, tmp_path: Path):
         more.outputs = [whole]
         assert one_scene.on_job_done(db, more) == [] and db.get(ShotModel, shots[2]["id"]).preview_url
         db.rollback()
+
+
+def test_blind_comparison_sets_the_default(client: TestClient, tmp_path: Path):
+    """盲比：不告诉是谁拍的，选完才揭晓；比够三次，默认就换成赢的那个。"""
+    from narralume_controller import db as dbm
+    from narralume_controller.models import TakeModel
+
+    film = tmp_path / "片.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=1:s=64x36", str(film)], check=True)
+    video = _upload(client, film)["id"]
+    pid = client.post("/api/v1/projects", json={"title": "盲比"}).json()["id"]
+    shot = client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾里的船"}}).json()["project"]["shots"][0]["id"]
+    url = f"/api/v1/projects/{pid}/shots/{shot}"
+    models = [m["id"] for m in client.get(f"{url}/blind").json()["models"]]
+    assert client.post(f"{url}/blind", json={"models": models[:1] * 2}).status_code == 422
+    for _ in range(3):
+        began = client.post(f"{url}/blind", json={"models": models[:2]})
+        assert began.status_code == 200, began.text
+        assert [set(s) for s in began.json()["sides"]] == [{"side", "state", "preview_url"}] * 2  # 不漏模型名
+        assert client.post(f"{url}/blind", json={"models": models[:2]}).status_code == 409
+        assert client.post(f"{url}/blind/vote", json={"vote": "left"}).status_code == 409
+        with dbm.SessionLocal() as db:
+            takes = [t for t in db.query(TakeModel).filter_by(shot_id=shot) if "vote" not in t.params["blind"]]
+            jobs = {t.params["blind"]["side"]: t.job_id for t in takes}
+            liked = next(t.params["blind"]["side"] for t in takes if t.params["blind"]["model"] == models[1])
+            for t in takes:
+                t.output_asset_ids = [video]
+            db.commit()
+        done = [client.get(f"/api/v1/jobs/{j}").json() for j in jobs.values()]
+        assert done[0]["params"]["seed"] == done[1]["params"]["seed"] and {p["model_ids"][0] for p in done} == set(models[:2])
+        assert set(client.post(f"{url}/blind/vote", json={"vote": liked}).json()["names"]) == {"left", "right"}
+    assert client.get(f"{url}/blind").json()["favourite"] == models[1]
+    assert client.post(f"{url}/takes", json={}).json()["job"]["model_ids"] == [models[1]]
+
+
+def test_own_style_model_travels_with_the_shot(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """画风、人物模型：两家模型站都认得出底子模型和校验值；只跟着它配得上的模型走，触发词写进描述。"""
+    from narralume_controller import loras
+
+    hf = {"sha": "abc", "cardData": {"base_model": ["Qwen/Qwen-Image"], "instance_prompt": "gongbi"}, "siblings": [{"rfilename": "v1/gongbi.safetensors", "size": 5 * 2**20, "lfs": {"sha256": "1" * 64}}, {"rfilename": "gongbi.ckpt", "size": 9, "lfs": {"sha256": "2" * 64}}]}
+    civitai = {"model": {"name": "老街", "type": "LORA"}, "baseModel": "Wan Video 2.2 T2V-A14B", "trainedWords": ["laojie"], "files": [{"name": "laojie_high.safetensors", "sizeKB": 1024, "hashes": {"SHA256": "3F" * 32}, "downloadUrl": "https://civitai.com/api/download/models/7"}]}
+    asked: list[str] = []
+    monkeypatch.setattr(loras, "_get", lambda url: asked.append(url) or (hf if "huggingface" in url else civitai))
+    look = lambda link: client.post("/api/v1/models/look", json={"link": link})  # noqa: E731
+    page = "https://huggingface.co/me/gongbi"
+    found = look(page).json()
+    assert (found["family"], found["words"], [f["filename"] for f in found["files"]]) == ("qwen-image", "gongbi", ["gongbi.safetensors"])  # 能夹带程序的格式不列
+    assert found["files"][0]["url"] == "https://huggingface.co/me/gongbi/resolve/abc/v1/gongbi.safetensors"
+    assert look("https://civitai.com/models/5?modelVersionId=7").json()["family"] == "wan-2.2" and asked[-1].endswith("/model-versions/7")
+    assert [look(x).status_code for x in ("http://huggingface.co/a/b", "https://127.0.0.1/a/b", "https://huggingface.co.evil.com/a/b", "https://huggingface.co/../x")] == [422, 422, 422, 404]
+
+    body = {"stage": "image.generate", "family": "qwen-image", "name": "工笔", "words": "gongbi", "link": page, "sha256": "1" * 64}
+    assert client.post("/api/v1/models/import", json={**body, "family": "没有"}).status_code == 422
+    item = client.post("/api/v1/models/import", json=body).json()["id"]
+    assert item in {i["id"] for i in client.get("/api/v1/toolbox/stages/image.edit").json()["items"]}  # 同一个底子模型的别的环节也用得上
+    assert item not in {i["id"] for i in client.get("/api/v1/toolbox/stages/video.generate").json()["items"]}
+    pid = client.post("/api/v1/projects", json={"title": "画风"}).json()["id"]
+    assert client.put("/api/v1/toolbox/stages/image.generate/choice", json={"project_id": pid, "loras": [item]}).status_code == 200
+    draw = lambda **more: client.post("/api/v1/jobs", json={"project_id": pid, "capability": "image.generate", "params": {"prompt": "桃花"}, **more}).json()  # noqa: E731
+    job = draw()
+    assert job["model_ids"] == ["qwen-image"] and job["params"]["prompt"] == "桃花\ngongbi"
+    assert job["params"]["loras"] == [{"filename": "gongbi.safetensors", "url": found["files"][0]["url"], "sha256": "1" * 64, "strength": 0.8}]
+    assert "loras" not in draw(model_selection=["z-image-turbo"])["params"]
+    tuned = client.put(f"/api/v1/toolbox/items/{item}", json={"strength": 0.5}).json()
+    assert tuned["lora"]["strength"] == 0.5 and len(tuned["history"]) == 2

@@ -1,0 +1,7 @@
+# 几部片子轮流出活、急的先做，都是 Temporal 自带的；一条队只用一个分区，先后顺序才准
+matching.enableFairness:
+  - value: true
+matching.numTaskqueueReadPartitions:
+  - value: 1
+matching.numTaskqueueWritePartitions:
+  - value: 1

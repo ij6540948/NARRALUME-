@@ -16,19 +16,18 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 from temporalio import activity
-from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 from adapters.ai_director import Director
 from adapters.asset_vault import AssetVault
 from adapters.media_engine import probe_media
 from adapters.mlt_project import MltProject, TimelineNotReady
-from adapters.orchestrator_bridge import POOL_QUEUES, Orchestrator, OrchestratorUnavailable
+from adapters.orchestrator_bridge import Orchestrator, OrchestratorUnavailable
 from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import live, quality, sound, toolbox, variants
+from . import live, quality, scheduling, sound, toolbox, variants
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -105,6 +104,8 @@ def add_job(
     if not as_is:
         params, model_ids = toolbox.dress(db, project_id, capability, params, model_ids)
     model_ids = toolbox.engine(db, project_id, capability, params, model_ids, as_is)
+    if capability.startswith("image.") and params.get("aspect_ratio") and not params.get("width"):  # 有的出图模型只认宽高
+        params = {**params, **{k: v for k, v in frame(params["aspect_ratio"], params.get("megapixels") or load_config("platform.json")["sheet_megapixels"]).items() if k in {"width", "height"}}}
     job = JobModel(
         project_id=project_id,
         kind=capability,
@@ -125,10 +126,9 @@ def add_job(
 
 
 def queue_job(db: Session, job: JobModel, detail: str) -> None:
-    waiting = not online_workers(db, allowed_pools_for_task(job.kind))
-    job.wait_reason = "还没有能做这项任务的电脑在线，上线后自动开始" if waiting else None
+    job.wait_reason = scheduling.nobody(db, job)
     job.progress = None
-    _event(job, "WAITING_DEVICE" if waiting else "queued", job.wait_reason or detail)
+    _event(job, "WAITING_DEVICE" if job.wait_reason else "queued", job.wait_reason or detail)
 
 
 def project_setting(db: Session, project_id: str, key: str) -> Any:
@@ -159,17 +159,12 @@ def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: s
     return add_job(db, project_id, "render.final", {"preset": preset, "aspect": aspect, "plan": plan}, asset_ids=plan["asset_ids"], idempotency_key=idempotency_key)
 
 
-def own_queue(worker_id: str) -> str:
-    return f"narralume-{worker_id}"
-
-
 def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
     budget = job.budget or {}
     return {
         "job_id": job.id,
         "timeout_seconds": int(budget.get("gpu_seconds") or settings.job_timeout_seconds),
         "max_attempts": int(budget.get("retries") or 3),
-        "priority_key": max(1, min(5, 3 - (job.priority or 0))),
     }
 
 
@@ -218,6 +213,17 @@ async def pause_jobs(db: Session, jobs: list[JobModel], paused: bool) -> None:
                 _event(job, "paused", "已暂停")
             else:
                 queue_job(db, job, "已继续")
+
+
+async def set_urgency(db: Session, project: ProjectModel) -> None:
+    for job in db.scalars(select(JobModel).where(JobModel.project_id == project.id, JobModel.state.in_(scheduling.WAITING))):
+        try:
+            await orchestrator.set_urgency(job.id, scheduling.urgency(project, job))
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:  # 刚好做完了的，不用管
+                raise unavailable(exc) from exc
+        except OrchestratorUnavailable as exc:
+            raise unavailable(exc) from exc
 
 
 def current_job(db: Session, run: WorkflowRunModel, key: str) -> JobModel | None:
@@ -460,8 +466,17 @@ def shot_models(project: ProjectModel, shot: ShotModel) -> str:
     picked = toolbox.choice(object_session(project), project.id, "video.generate")
     if picked.get("model") or picked.get("workflow"):
         return picked["model"] if not picked.get("workflow") else "default"
-    models = load_config("platform.json")["video_models"]
-    return models["with_references" if shot.camera.get("references") or shot.ref_asset_ids else "plain"]
+    from .routers import blind  # 盲比要用这里的出片参数，放到用时再引
+
+    return blind.favourite(object_session(project), shot_way(shot)) or load_config("platform.json")["video_models"][shot_way(shot)]
+
+
+def shot_way(shot: ShotModel) -> str:
+    return "with_references" if shot.camera.get("references") or shot.ref_asset_ids else "plain"
+
+
+def job_of(db: Session, take: TakeModel) -> JobModel | None:
+    return db.get(JobModel, take.job_id) if take.job_id else None
 
 
 def named_in(project: ProjectModel, text: str) -> list[str]:
@@ -538,12 +553,12 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
     refs, prompt = list(known.values()) or shot.ref_asset_ids, shot.prompt
     platform, models = load_config("platform.json"), [shot_models(project, shot)]
-    if look and models[0] in {platform["video_models"]["with_references"], platform["video_models"]["plain"]}:
-        refs, models = [*refs, look], [platform["video_models"]["with_references"]]  # 只有吃参考图的模型能照着气质拍
+    if look and models[0].partition("@")[0] in {"default", *(m.partition("@")[0] for way in platform["blind"]["models"].values() for m in way)}:
+        refs, models = [*refs, look], [models[0] if shot_way(shot) == "with_references" else platform["video_models"]["with_references"]]  # 只有吃参考图的模型能照着气质拍
     if previz := shot.camera.get("previz"):  # 有预演小样：机位、走位和节奏照它，人和场景照设定图。只有第二引擎会做
         refs = [previz, *(r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/"))]
         models = [platform["video_models"]["with_previz"]]
-    elif models == [platform["video_models"]["with_references"]]:  # 只有这个模型吃声音样本，样本不能比参考图多
+    elif models[0].partition("@")[0] == platform["video_models"]["with_references"]:  # 只有这个模型吃声音样本，样本不能比参考图多
         voices, note = sound.voices_for(db, project, shot, len(refs))
         refs, prompt = [*refs, *voices], f"{prompt}\n\n{note}".strip()
     pictures = [r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/")]
@@ -641,20 +656,12 @@ def _step_job(db: Session, run: WorkflowRunModel, existing: dict[str, JobModel],
     return job
 
 
-@activity.defn(name="find_machine")
-def find_machine(job_id: str) -> str:
-    """挑一台登记过能做这件事、现在在线的电脑，返回它的队列。没有就报错，由调度程序按间隔再问。"""
+@activity.defn(name="find_place")
+def find_place(job_id: str) -> dict[str, Any]:
+    """这件活排哪条队、多急、是哪部片子的。没有电脑在线也先排上，谁先谁后由 Temporal 一次排好。"""
     with dbm.SessionLocal() as db:
         job = db.get(JobModel, job_id)
-        able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == job.kind, QualificationModel.model_lock == (job.model_ids or ["default"])[0], QualificationModel.enabled.is_(True))
-        order = allowed_pools_for_task(job.kind)  # 排在前面的优先：小活先给杂活显卡，出片显卡留着出片
-        machines = sorted(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(order), WorkerModel.gpu_uuid.in_(able))), key=lambda w: order.index(w.pool))
-        only = job.params.get("worker_id")
-        ready = [w for w in machines if is_online(w) and only in {None, w.id}]
-        if not ready:
-            engine = load_config("generation_workflows.json")["engines"].get(job.model_ids[0].partition("@")[2])
-            raise ApplicationError(f"要用{engine['name']}做，还没有在线的电脑装好它。到设置的“模型”里点一下就能装" if engine else "还没有能做这项任务的电脑在线")
-        return own_queue(only) if only else POOL_QUEUES[ready[0].pool]
+        return {"queue": scheduling.queue_of(job), "priority_key": scheduling.urgency(db.get(ProjectModel, job.project_id), job), "project_id": job.project_id}
 
 
 @activity.defn(name="record_job_end")
@@ -700,7 +707,6 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
         project = db.get(ProjectModel, run.project_id)
         existing = {j.idempotency_key: j for j in run_jobs(db, run_id)}
         sheets = (project.script_data or {}).get("sheets", {})
-        platform = load_config("platform.json")
         jobs: list[JobModel | None] = []
         extras: list[JobModel] = []  # 锦上添花的活，没做成不拦着往下走
 
@@ -734,4 +740,4 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
         return specs
 
 
-ACTIVITIES = [find_machine, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]
+ACTIVITIES = [find_place, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]

@@ -9,19 +9,19 @@ from typing import Any, Callable
 
 import temporalio.service
 from google.protobuf.duration_pb2 import Duration
-from temporalio.api.common.v1 import WorkflowExecution
-from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest
+from google.protobuf.field_mask_pb2 import FieldMask
+from temporalio.api.activity.v1 import ActivityOptions
+from temporalio.api.common.v1 import Priority, WorkflowExecution
+from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest, UpdateActivityOptionsRequest
 from temporalio.client import Client, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
-from .route_admission import load_device_pools
 from .temporal_tokens import TemporalTokens
 from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, JobWorkflow, ProductionWorkflow
 
 log = logging.getLogger("narralume.temporal")
-POOL_QUEUES = {r["profile"]["pool"]: r["profile"]["task_queue"] for r in load_device_pools()["rules"]}
 
 
 class OrchestratorUnavailable(RuntimeError):
@@ -58,7 +58,7 @@ class Orchestrator:
                 connected = await self._client.service_client.check_health(timeout=timedelta(seconds=2))
             except (RPCError, temporalio.service.RPCError):
                 connected = False
-        return {"active_engine": "temporal", "endpoint": self.address, "namespace": self.namespace, "connected": connected, "task_queues": sorted(POOL_QUEUES.values())}
+        return {"active_engine": "temporal", "endpoint": self.address, "namespace": self.namespace, "connected": connected}
 
     async def serve(self, activities: list[Callable[..., Any]]) -> None:
         """连上后常驻处理主控自己的流程；断线由 SDK 自动重连，启动时服务未就绪则等待。"""
@@ -98,9 +98,25 @@ class Orchestrator:
         """执行机只能领活和交活，一天有效，随心跳换新。"""
         return self.tokens.issue(worker_id, [f"{self.namespace}:write"], timedelta(days=1))
 
+    async def _on_job(self, call: Callable[..., Any], request: Any) -> None:
+        """刚提交的活可能还差一瞬间才进队，这时说找不到就等一下再发。"""
+        for wait in (0.3, 0.6, 1.2, 0):
+            try:
+                await call(request)
+                return
+            except RPCError as exc:
+                if exc.status != RPCStatusCode.NOT_FOUND or not wait:
+                    raise
+                await asyncio.sleep(wait)
+
+    async def set_urgency(self, job_id: str, priority_key: int) -> None:
+        """已经排上队的也跟着提前或让后。"""
+        target = {"namespace": self.namespace, "execution": WorkflowExecution(workflow_id=job_id), "id": JOB_ACTIVITY_ID, "identity": "narralume"}
+        await self._on_job(self.client.workflow_service.update_activity_options, UpdateActivityOptionsRequest(**target, activity_options=ActivityOptions(priority=Priority(priority_key=priority_key)), update_mask=FieldMask(paths=["priority.priority_key"])))
+
     async def set_job_paused(self, job_id: str, paused: bool) -> None:
         target = {"namespace": self.namespace, "execution": WorkflowExecution(workflow_id=job_id), "id": JOB_ACTIVITY_ID, "identity": "narralume"}
         if paused:
-            await self.client.workflow_service.pause_activity(PauseActivityRequest(**target))
+            await self._on_job(self.client.workflow_service.pause_activity, PauseActivityRequest(**target))
         else:
-            await self.client.workflow_service.unpause_activity(UnpauseActivityRequest(**target))
+            await self._on_job(self.client.workflow_service.unpause_activity, UnpauseActivityRequest(**target))

@@ -1,9 +1,10 @@
 """替身显卡机：登记、领活、交活都走真执行机的代码，只有生成换成 FFmpeg 做的测试画面和声音。出片第一次故意交黑屏。
-第二个参数写 aux_cuda，就当那台只做声音的杂活机。"""
+第二个参数写 aux_cuda，就当那台只做声音的杂活机；第三个参数是这台的名字。"""
 import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +21,7 @@ KINDS = {"video": ["video.generate"], "aux_cuda": ["image.generate", "audio.tts"
 
 def film(tools, config_dir, task, params, inputs, work_dir, path, on_event, stop: threading.Event):
     global made
+    time.sleep(params.get("takes_s", 0))  # 真出片一条要好几分钟，要看几台怎么分活时不能瞬间做完
     if task in ("audio.tts", "audio.sfx"):
         out = Path(work_dir) / f"{task}.wav"
         subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", f"sine=duration={params.get('duration_s', 1)}", str(out)], check=True)
@@ -44,9 +46,9 @@ def film(tools, config_dir, task, params, inputs, work_dir, path, on_event, stop
 
 
 tool_runner.run = film
-agent = entry.NarralumeWorkerAgent(sys.argv[1], worker_id=f"stand-in-{POOL}")
+agent = entry.NarralumeWorkerAgent(sys.argv[1], worker_id=f"stand-in-{sys.argv[3] if len(sys.argv) > 3 else POOL}")
 profile = next(r["profile"] for r in entry.json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))["rules"] if r["profile"]["pool"] == POOL)
-agent.hardware |= {**profile, "gpu_uuid": f"STAND-IN-{POOL}", "gpu_name": "NVIDIA GeForce RTX 5080", "vram_bytes": 16 * 2**30}
+agent.hardware |= {"together": 1, **profile, "gpu_uuid": agent.worker_id, "gpu_name": "NVIDIA GeForce RTX 5080", "vram_bytes": 16 * 2**30}
 models = {(kind, e["model"]) for kind in KINDS for e in agent.catalog["capabilities"].get(kind, [])}
 agent.catalog = {**agent.catalog, "capabilities": {}}
 agent.qualified_pairs = lambda engines: sorted({*models, *((kind, "default") for kind in KINDS)})

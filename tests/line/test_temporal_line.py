@@ -344,6 +344,42 @@ def test_variants_share_the_same_shots(line):
         assert "video" in seen and "audio" in seen and abs(float(seen.split()[-1]) - 11) < 0.2, seen
 
 
+def test_many_films_share_the_machines(line):
+    """几部片子一起做：轮流出镜头，同一个模型连着做完再换，加急的插到前面，两台一起时各守各的模型。"""
+    python = str(ROOT / "services/worker/.venv" / BIN / "python")
+
+    def queue(title: str, model: str, count: int, takes: float = 0) -> tuple[str, list[str]]:
+        pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": title}).json()["id"]
+        jobs = [httpx.post(f"{HOST}/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": title, "duration_s": 1, "seed": i, "takes_s": takes}, "model_selection": [model]}, timeout=30).json()["id"] for i in range(count)]
+        return pid, jobs
+
+    def gpu(name: str) -> None:
+        line.start(name, python, str(ROOT / "tests/line/stand_in_gpu.py"), HOST, "video", name, cwd=ROOT / "services/worker")
+
+    def order(ids: list[str], seconds: float = 120) -> list[str]:
+        for i in ids:
+            _until(i, "succeeded", seconds)
+        began = {i: next(e["ts"] for e in _job(i)["events"] if e["state"] == "running") for i in ids}
+        return sorted(ids, key=began.get)
+
+    (_, a), (_, b), (_, c), (rush, d) = queue("甲", "minimax-h3", 5), queue("乙", "minimax-h3", 2), queue("丙", "wan-2.2", 3), queue("急", "minimax-h3", 2)
+    assert httpx.put(f"{HOST}/api/v1/projects/{rush}/urgency", json={"urgency": 1}, timeout=30).status_code == 200
+    gpu("one")
+    done = order([*a, *b, *c, *d])
+    names = "".join("甲" if i in a else "乙" if i in b else "丙" if i in c else "急" for i in done)
+    assert names[:2] == "急急", names  # 加急的先做
+    assert "丙丙丙" in names, names  # 同一个模型连着做完
+    assert set(names.replace("丙", "")[2:6]) == {"甲", "乙"} and "乙" in names.replace("丙", "")[2:5], names  # 轮流，不是先来的一口气占满
+    gpu("two")
+    _wait(lambda: sum(w["id"] in {"stand-in-one", "stand-in-two"} for w in httpx.get(f"{HOST}/api/v1/cluster").json()["workers"]) == 2, 30, "两台都上线")
+    (_, e), (_, f) = queue("丁", "minimax-h3", 4, 2), queue("戊", "wan-2.2", 4, 2)
+    order([*e, *f])
+    who = [{next(x["metrics"]["worker_id"] for x in reversed(_job(i)["events"]) if x.get("metrics")) for i in ids} for ids in (e, f)]
+    assert who[0] != who[1], who
+    line.stop("one")
+    line.stop("two")
+
+
 def test_job_survives_controller_and_temporal_restart(line, video):
     line.stop("worker")
     job = _create(video)
