@@ -143,7 +143,7 @@ export const Discussions: React.FC<{ source: ViralOptions['sources'][number]; op
                       {compact(v!)} {options.metric_names[k]}
                     </span>
                   ))}
-                <span>{c.published_at ? new Date(c.published_at).toLocaleDateString('zh-CN') : '没写发布时间'}</span>
+                <span>{c.published_at ? new Date(c.published_at).toLocaleDateString('zh-CN', { timeZone: 'UTC' }) : '没写发布时间'}</span>
               </p>
             ))}
           </li>

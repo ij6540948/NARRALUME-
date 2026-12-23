@@ -63,7 +63,7 @@ def viral_options():
     """界面上能选的来源、市场和可变化的地方。"""
     cfg = load_config("viral.json")
     return {
-        "sources": [{k: s[k] for k in ("id", "name", "hint", "needs_keyword", "windows", "region")} for s in cfg["sources"]],
+        "sources": [{k: s[k] for k in ("id", "name", "hint", "needs_keyword", "asks_ai", "windows", "region")} for s in cfg["sources"]],
         **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality", "start", "place_states", "periods", "view_steps", "clip_lengths", "few_samples", "show_most", "metric_names", "rank_by", "imported")},
         "import_columns": [names[-1] for names in cfg["import_columns"].values()],
     }
@@ -82,8 +82,14 @@ class TrendImportReq(BaseModel):
 
 def _numbers(row: dict[str, Any], names: list[str]) -> dict[str, Any]:
     """数字栏归到 metrics；没有的不补零，写的不是整数就报错。"""
-    said = {k: int(str(row[k]).replace(",", "")) for k in names if row.get(k) not in (None, "")}
-    viral.when(row.get("published_at"))
+    said = {k: str(row[k]).replace(",", "") for k in names if row.get(k) not in (None, "")}
+    if wrong := [v for v in said.values() if not v.isdecimal()]:
+        raise ValueError(f"“{wrong[0]}”不是整数")
+    said = {k: int(v) for k, v in said.items()}
+    try:
+        viral.when(row.get("published_at"))
+    except ValueError as exc:
+        raise ValueError(f"看不懂这个日期：{row['published_at']}") from exc
     return {**{k: v for k, v in row.items() if k not in names}, "metrics": {**(row.get("metrics") or {}), **said}}
 
 
@@ -103,7 +109,7 @@ def create_trend_import(req: TrendImportReq, db: Session = Depends(get_db)):
         try:
             accepted.append(_numbers(row, cfg["import_numbers"]))
         except ValueError as exc:
-            rejected.append({"row_index": idx, "title": row.get("title"), "reason": f"数字或日期看不懂：{exc}"})
+            rejected.append({"row_index": idx, "title": row.get("title"), "reason": str(exc)})
     imp = TrendImportModel(
         source_id=req.source_id,
         market=req.market,
@@ -255,7 +261,12 @@ class Narrow:
         self.wants += [column == value for column, value in ((c.platform, platform), (c.market, market), (c.language, language), (c.category, cohort), (c.provenance["collection_scope"].as_string(), scope)) if value]
         if date_range:
             self.wants.append(func.coalesce(c.published_at, c.observed_at) >= datetime.now(timezone.utc) - timedelta(days=int(date_range[:-1])))
-        self.wants += [want for want, value in ((views >= min_views, min_views), (seconds >= min_seconds, min_seconds), (seconds <= max_seconds, max_seconds)) if value is not None]
+        if min_views is not None:
+            self.wants.append(views >= min_views)
+        if min_seconds is not None:
+            self.wants.append(seconds >= min_seconds)
+        if max_seconds is not None:
+            self.wants.append(seconds <= max_seconds)
 
     def __call__(self, q: Select[Any]) -> Select[Any]:
         return q.where(*self.wants)

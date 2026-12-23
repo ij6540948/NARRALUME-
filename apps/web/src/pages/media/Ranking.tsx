@@ -248,7 +248,7 @@ export const Ranking: React.FC<{ options: ViralOptions }> = ({ options }) => {
                     {c.title}
                   </a>
                   <span className="shrink-0 tabular-nums text-[var(--text)]">{compact(c.metric_value)}</span>
-                  {c.percentile !== null && <span className="w-[92px] shrink-0 text-right text-[12px] tabular-nums text-[var(--muted)]">同类第 {Math.round(c.percentile * 100)} 百分位</span>}
+                  {c.percentile !== null && <span className="w-[104px] shrink-0 whitespace-nowrap text-right text-[12px] tabular-nums text-[var(--muted)]">高过 {Math.round(c.percentile * 100)}% 的同类</span>}
                 </li>
               ))}
             </ol>
