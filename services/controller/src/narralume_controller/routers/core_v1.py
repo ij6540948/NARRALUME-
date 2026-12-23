@@ -31,6 +31,7 @@ from adapters.route_admission import (
     is_maintenance,
     load_route_policy,
 )
+from adapters.jianying_draft import drafts_folder, export_jianying
 from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
@@ -1516,13 +1517,20 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     if req.format == "mp4":
         return await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, idempotency_key=req.idempotency_key), db=db)
-    if req.format not in EXPORTERS:
+    if req.format not in {*EXPORTERS, "jianying"}:
         raise HTTPException(status_code=422, detail={"code": "unknown_format", "message": f"不支持导出这种格式：{req.format}"})
-    suffix, build = EXPORTERS[req.format]
     ids = {c.get("asset_id") for t in (proj.timeline_data or {}).get("tracks", []) for c in t["clips"]}
     media = {a.id: (a.original_name, _vault().object_path(a.sha256)) for a in db.scalars(select(AssetModel).where(AssetModel.id.in_(ids)))}
-    out = _vault().exports_dir / f"{project_id}{suffix}"
     try:
+        if req.format == "jianying":  # 直接写进剪映的草稿列表，打开剪映就能看到
+            cfg = production.load_config("platform.json")
+            folder = drafts_folder(cfg["jianying"])
+            if folder is None:
+                raise HTTPException(status_code=409, detail={"code": "no_jianying", "message": "这台电脑上没有找到剪映。装好并打开过一次后再转"})
+            size = tuple(cfg["aspects"][production.project_setting(db, project_id, "aspect")])
+            return {"state": "succeeded", **await asyncio.to_thread(export_jianying, proj.title, proj.timeline_data or {}, media, folder, size)}
+        suffix, build = EXPORTERS[req.format]
+        out = _vault().exports_dir / f"{project_id}{suffix}"
         info = await asyncio.to_thread(build, proj.title, proj.timeline_data or {}, media, out)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"code": "nothing_to_export", "message": str(exc)}) from exc

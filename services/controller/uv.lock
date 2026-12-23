@@ -478,6 +478,15 @@ wheels = [
 ]
 
 [[package]]
+name = "comtypes"
+version = "1.5.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/21/cf/cd2f9e605c258d216ae48d86918ecff5bc652de338e090df3df4cd5d0d27/comtypes-1.5.0.tar.gz", hash = "sha256:831ddb867bc17bc89cac525b4f32132ebd4bef1ffe6432406ec9f5d858c1a122", size = 289180, upload-time = "2026-11-09T22:42:37.287Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/dc/818b43a6766800973e1611aeaff55e20cb38e36f3c499db1795838675f44/comtypes-1.5.0-py3-none-any.whl", hash = "sha256:c648ed3b243b1eb3b7cb893a873d1b35104ca1c8922061f4b1efafeb255bacb5", size = 325563, upload-time = "2026-11-09T22:42:35.97Z" },
+]
+
+[[package]]
 name = "constantly"
 version = "23.10.4"
 source = { registry = "https://pypi.org/simple" }
@@ -950,6 +959,21 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f4/93/83426e4c44739bb1a111a50d9bbb4a6153da9626b0a662a5abf646d95a02/idna-3.22.tar.gz", hash = "sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed", size = 227462, upload-time = "2026-12-10T23:00:32.737Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl", hash = "sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4", size = 70668, upload-time = "2026-12-10T23:00:31.536Z" },
+]
+
+[[package]]
+name = "imageio"
+version = "2.39.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "packaging" },
+    { name = "pillow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4d/50/309b525c908083c02bf50108a6d50b67915b867acbb22d03f542ccd84a11/imageio-2.39.0.tar.gz", hash = "sha256:964de3ec7f562f43f5bce8f8240da1bfca0b0d20f37883f2fe0fe10317ccf8c1", size = 407202, upload-time = "2026-12-21T08:03:17.606Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/43/a8e50e1599d43ca2486b5f5279cf6c2c7ac276a37c629bdda094627c46ff/imageio-2.39.0-py3-none-any.whl", hash = "sha256:e8590eccf59aea1e4667dbf83e700a037e38b8377daf2e7c88cca43c18b49267", size = 328883, upload-time = "2026-12-21T08:03:16.234Z" },
 ]
 
 [[package]]
@@ -1521,6 +1545,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "pyjianyingdraft" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pysubs2", version = "1.8.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "pysubs2", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -1559,7 +1584,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.15.0" },
     { name = "av", specifier = ">=14.3.0" },
     { name = "faiss-cpu", marker = "extra == 'vector'", specifier = ">=1.10.0" },
-    { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "fastapi", specifier = ">=0.135.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "huggingface-hub", specifier = ">=0.31.0" },
     { name = "imageio-ffmpeg", specifier = ">=0.6.0" },
@@ -1576,6 +1601,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.11.0" },
     { name = "pydantic-settings", specifier = ">=2.9.0" },
     { name = "pyinstaller", marker = "extra == 'packaging'", specifier = ">=6.13.0" },
+    { name = "pyjianyingdraft", specifier = "==0.3.1" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10.0" },
     { name = "pysubs2", specifier = ">=1.8.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.5" },
@@ -2413,6 +2439,20 @@ wheels = [
 ]
 
 [[package]]
+name = "pyjianyingdraft"
+version = "0.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "imageio" },
+    { name = "pymediainfo" },
+    { name = "uiautomation", marker = "sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0c/ed/59a64e5a1c88577261bbaa8a98dc5332a8d07ca09561f9947de943c5fe51/pyjianyingdraft-0.3.1.tar.gz", hash = "sha256:9c2299d03f85f5f8fbd9ef92620f3a7f5c10cd2dcbde2da38c6b5e0a98e765d0", size = 325711, upload-time = "2026-10-14T13:43:13.028Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b7/4a/2ad80da9f30d6bbfac2079b3a89543f63e145c6a1669ff429d9c4ba2b830/pyjianyingdraft-0.3.1-py3-none-any.whl", hash = "sha256:6ce5efb014caff01b6d1ae433d109d8fb4861924d3ec06b6fc8f9431c89c7ae8", size = 336164, upload-time = "2026-10-14T13:43:11.2Z" },
+]
+
+[[package]]
 name = "pyjwt"
 version = "2.15.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2424,6 +2464,20 @@ wheels = [
 [package.optional-dependencies]
 crypto = [
     { name = "cryptography" },
+]
+
+[[package]]
+name = "pymediainfo"
+version = "8.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/4a/e4d7dacab4a4ccfdfc129f7731aa8fb1e2f32a22e8ef28ed7bc09f4e72d8/pymediainfo-8.0.0.tar.gz", hash = "sha256:ec77eabf7979f49c64e9e9b4014edf1304945bf82760f3b61b2a0b3105d014c7", size = 540717, upload-time = "2026-12-17T23:23:27.171Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6e/d2/c9b33d2d18d0efa6f0f34ea473701ca599ebdfbdae2e3b0b414c8c47aaf7/pymediainfo-8.0.0-py3-none-macosx_10_10_universal2.whl", hash = "sha256:442af455875f31fe37cf3754d963c21e5c3a5c6ad538626dbc7037313a78579b", size = 10964467, upload-time = "2026-12-17T23:23:15.468Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/89/605c67baf2eff0800a9a06dda501e8b4852c708162e8477432529d4e7078/pymediainfo-8.0.0-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:64077411a8c123936ca5a496b01dcdaf9479f46690508181253012c27922f120", size = 9800978, upload-time = "2026-12-17T23:23:17.562Z" },
+    { url = "https://files.pythonhosted.org/packages/61/ea/954c35e413c10771d6f028212f08a1b487fbc5da8ee838c437291848bbaa/pymediainfo-8.0.0-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:d378f552b47a1caa46b573ac2a5a13736e52c0ff71fc9194c252e286df0c97f5", size = 9399803, upload-time = "2026-12-17T23:23:19.942Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/e1/e71ca314cc2acb9734d76722b3f7d9b3f6bab56d4a5b6e284ddb5b266047/pymediainfo-8.0.0-py3-none-win32.whl", hash = "sha256:0346ae28ee64096dcafa0032fd33cd18d4e2b6f5a394eccd98d23b242e1d20ed", size = 4649766, upload-time = "2026-12-17T23:23:21.71Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/4c/ca2816539f9b9b3e072e96355a9f98cf07912247729964ed15e7f25595a5/pymediainfo-8.0.0-py3-none-win_amd64.whl", hash = "sha256:e145465d0a01095dc0a189d8e60a7d9ffe0e2d9feed4d59c80a2355251b2cd96", size = 4897228, upload-time = "2026-12-17T23:23:23.307Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/8d/2b58462c2c03b7eaad4745c50e1578228f654a97c09071625136ab4527bf/pymediainfo-8.0.0-py3-none-win_arm64.whl", hash = "sha256:cdf912d4712917bd0456e69e916bba7595f3ca1f2ed7614a093b13d70143ae8e", size = 9832639, upload-time = "2026-12-17T23:23:25.212Z" },
 ]
 
 [[package]]
@@ -3437,6 +3491,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e927215a224a880e1e84e826b64ba80a499e51c074d8/tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d", size = 201017, upload-time = "2026-10-28T09:57:09.137Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
+]
+
+[[package]]
+name = "uiautomation"
+version = "2.0.29"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "comtypes" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bc/23/8238b5cb73e54c3618ce4d443c1830a2749264a0d61a9b61637096b8dc7a/uiautomation-2.0.29.tar.gz", hash = "sha256:3c169112043ce21065aead1d79c3baebdafc9cf03bd24ded02b2db11d423d88d", size = 203970, upload-time = "2025-08-05T05:14:41.194Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b0/27/b9c4b33b4129805fa2c437fa13da06c71e74213ae46da098d194d89834fe/uiautomation-2.0.29-py3-none-any.whl", hash = "sha256:5dd51c9e77e70470142a13d903be67f256c445e7cf20b47ada0ece2bdaff9f32", size = 198985, upload-time = "2025-08-05T05:14:39.552Z" },
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Download, FileCode2, FileText, Film, Loader2, X } from 'lucide-react';
+import { Download, FileCode2, FileText, Film, Loader2, Scissors, X } from 'lucide-react';
 
 import { jobText } from '@/components/RunPanel';
 import { StudioSelect } from '@/components/StudioControls';
@@ -11,6 +11,7 @@ import type { ProjectRecord } from '@/lib/types';
 
 const FILES = [
   { id: 'package', title: '剪辑工程包', desc: '工程、字幕和全部素材打成一包，解开后用 Premiere 或达芬奇打开', icon: FileCode2 },
+  { id: 'jianying', title: '转到剪映', desc: '画面、声音、字幕、叠化和位置都带过去，打开剪映就在草稿里', icon: Scissors },
   { id: 'srt', title: '字幕文件', desc: '上传视频平台时单独加的字幕', icon: FileText },
 ];
 
@@ -44,7 +45,9 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
     setJobId('');
     try {
       const res = await narralumeApi.exportProject(project.id, isFilm ? { format: 'mp4', preset: chosen, aspect: aspect || undefined, loudness: loudness || undefined } : { format: chosen });
-      if (res.download_url) {
+      if (res.draft) {
+        setMessage(`已经放进剪映草稿，名字叫“${res.draft}”。剪映开着的话，关掉再打开就能看到。`);
+      } else if (res.download_url) {
         save(res.download_url, res.download_filename);
         setMessage('已经开始下载。');
       } else if (res.id) {

@@ -522,6 +522,7 @@ export interface TouchupTool {
   choices?: Array<{ id: string; name: string; items: Array<{ name: string }> }>;
   lengths?: number[];
   ratio?: boolean;
+  words?: 'drop' | 'pick' | 'translate';
   model_name?: string | null;
   ready: boolean;
 }
@@ -541,4 +542,20 @@ export interface Touching {
 export interface StageExport {
   folder: string;
   shots: Array<{ number: number; asset_id: string; seconds: number }>;
+}
+
+/** 听出来的一句话。 */
+export interface WordLine {
+  start: number;
+  end: number;
+  text: string;
+}
+/** AI 从长片里挑出来的一段。 */
+export interface HighlightClip {
+  first: number;
+  last: number;
+  start: number;
+  end: number;
+  title: string;
+  why: string;
 }

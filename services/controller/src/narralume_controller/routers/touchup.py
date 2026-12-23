@@ -4,17 +4,20 @@
 """
 from __future__ import annotations
 
+import json
 import random
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
+import pysubs2
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary, probe_media
 
 from .. import production
@@ -49,6 +52,9 @@ class TouchupReq(BaseModel):
     choices: dict[str, int] = Field(default_factory=dict)
     ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")
     seconds: float | None = Field(default=None, gt=0, le=60)
+    cuts: list[tuple[float, float]] = Field(default_factory=list, max_length=2000)  # 要剪掉的时间段
+    title: str = Field(default="", max_length=200)
+    lines: list[dict[str, Any]] = Field(default_factory=list, max_length=5000)  # 配音用的对照台词：start、end、text、to
     project_id: str = ""
     shot_id: str = ""
 
@@ -87,6 +93,20 @@ def _params(tool: dict[str, Any], req: TouchupReq, asset: AssetModel) -> dict[st
     params: dict[str, Any] = {**tool.get("params", {}), "seed": random.randrange(2**31)}
     for c in tool.get("choices", []):
         params |= c["items"][min(req.choices.get(c["id"], 0), len(c["items"]) - 1)]["params"]
+    for name, rule in tool.get("lookup", {}).items():
+        params[name] = rule["table"][params[rule["by"]]][params[name]]
+    if tool.get("words") == "translate":
+        if not req.lines or not all(str(x.get("to", "")).strip() for x in req.lines):
+            raise HTTPException(status_code=422, detail={"code": "not_translated", "message": "还有台词没有译文"})
+        for key, field in (("srt_from", "text"), ("srt_to", "to")):
+            subs = pysubs2.SSAFile()
+            subs.extend(pysubs2.SSAEvent(start=round(x["start"] * 1000), end=round(x["end"] * 1000), text=str(x[field]).strip()) for x in req.lines)
+            params[key] = subs.to_string("srt")
+    elif tool.get("words"):
+        if not req.cuts:
+            raise HTTPException(status_code=422, detail={"code": "nothing_cut", "message": "还没有选要剪掉哪里"})
+        params["cuts"] = [f"{a}sec,{b}sec" for a, b in req.cuts]
+        params["title"] = req.title.strip()
     ask = tool.get("text")
     if ask:
         said = req.text.strip()
@@ -140,6 +160,66 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
     return {"items": [_serialize_job(j) for j in jobs]}
 
 
+def _lines(db: Session, asset_id: str) -> tuple[JobModel | None, list[dict[str, Any]]]:
+    """这件素材识别出来的台词，一句一段。没识别过就没有。"""
+    done = db.scalars(select(JobModel).where(JobModel.kind == "asr.transcribe", JobModel.params["source_asset"].as_string() == asset_id, JobModel.params["touchup"].as_string() == "transcribe", JobModel.state.not_in(("cancelled", "failed"))).order_by(desc(JobModel.created_at))).first()
+    for asset_id in (done.outputs or []) if done else []:
+        asset = db.get(AssetModel, asset_id)
+        if asset and asset.original_name.endswith(".json"):
+            said = json.loads(_vault().object_path(asset.sha256).read_text(encoding="utf-8"))["segments"]
+            return done, [{"start": round(s["start"], 2), "end": round(s["end"], 2), "text": s["text"].strip()} for s in said]
+    return done, []
+
+
+@router.get("/words")
+def words(asset_id: str, db: Session = Depends(get_db)):
+    """按文字剪、挑精彩段用的台词稿。"""
+    asset = _asset(db, asset_id, ["video", "audio"])
+    job, lines = _lines(db, asset_id)
+    return {"lines": lines, "job": _serialize_job(job) if job and not lines else None, "duration_s": (asset.media_info or {}).get("duration_s"), "ask": load_config("touchup.json")["highlights"]}
+
+
+def _ask_ai(name: str, context: Any, want: str, **fields: str) -> dict[str, Any]:
+    d = production.director("toolbox")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            return d.consult(name, d.question(name, context, want, **fields), Path(tmp))
+        except (DirectorError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+
+
+class TranslateReq(BaseModel):
+    language: str = Field(min_length=1, max_length=20)
+    lines: list[dict[str, Any]] = Field(min_length=1, max_length=5000)
+    want: str = Field(default="", max_length=2000)
+
+
+@router.post("/translate")
+def translate(req: TranslateReq):
+    """AI 把台词逐句译好，给用户看着改。"""
+    script = {i: f"限 {x['end'] - x['start']:.1f} 秒：{x['text']}" for i, x in enumerate(req.lines, 1)}
+    done = {x["n"]: x["text"] for x in _ask_ai("translate_lines", script, req.want, language=req.language)["lines"]}
+    return {"lines": [done.get(i, "") for i in script]}
+
+
+class HighlightsReq(BaseModel):
+    asset_id: str
+    count: int = Field(ge=1, le=20)
+    seconds: int = Field(ge=5, le=600)
+    want: str = Field(default="", max_length=2000)
+
+
+@router.post("/highlights")
+def highlights(req: HighlightsReq, db: Session = Depends(get_db)):
+    """AI 照台词稿挑几段，用户看过再切。"""
+    _, lines = _lines(db, req.asset_id)
+    if not lines:
+        raise HTTPException(status_code=409, detail={"code": "no_words", "message": "先识别出台词，才能挑段"})
+    script = {i: f"{s['start']:.0f}秒 {s['text']}" for i, s in enumerate(lines, 1)}
+    clips = _ask_ai("highlights", script, req.want, count=str(req.count), seconds=str(req.seconds))["clips"]
+    return {"clips": [{**c, "start": lines[c["first"] - 1]["start"], "end": lines[c["last"] - 1]["end"]} for c in clips if c["first"] <= c["last"] <= len(lines)]}
+
+
 @router.get("/results")
 def touchup_results(asset_id: str, db: Session = Depends(get_db)):
     """这件素材处理过什么、做出了什么。能读的文字直接带上。"""
@@ -150,7 +230,7 @@ def touchup_results(asset_id: str, db: Session = Depends(get_db)):
         made = [a for a in (db.get(AssetModel, i) for i in job.outputs or []) if a]
         items.append({
             **_serialize_job(job),
-            "name": names.get(job.params.get("touchup"), "处理"),
+            "name": job.params.get("title") or names.get(job.params.get("touchup"), "处理"),
             "made": [{"id": a.id, "name": a.original_name, "mime": a.mime, "text": _vault().object_path(a.sha256).read_text(encoding="utf-8", errors="replace")[:200_000] if a.original_name.endswith(READABLE) else None} for a in made],
         })
     return {"items": items}

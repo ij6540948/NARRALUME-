@@ -106,6 +106,27 @@
       {
         "name": "auto-editor",
         "when": {
+          "mode": "cut"
+        },
+        "uv": "auto-editor==31.13.0",
+        "python": "3.12",
+        "command": [
+          "auto-editor",
+          "{input}",
+          "--edit",
+          "none",
+          "--cut-out",
+          "{cuts}",
+          "-o",
+          "{out}/cut.mp4"
+        ],
+        "outputs": [
+          "cut.mp4"
+        ]
+      },
+      {
+        "name": "auto-editor",
+        "when": {
           "mode": "tighten"
         },
         "uv": "auto-editor==31.13.0",
@@ -232,6 +253,84 @@
       }
     ],
     "asr.transcribe": [
+      {
+        "name": "pyvideotrans",
+        "dir": "pyvideotrans",
+        "when": {
+          "mode": "dub"
+        },
+        "source": {
+          "url": "https://codeload.github.com/jianchang512/pyvideotrans/tar.gz/{revision}",
+          "revision": "5cae22e5d399e2020b492918769f20d467123858"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{ffmpeg}",
+            "-C",
+            "{dir}/ffmpeg",
+            "--strip-components=2",
+            "*/bin/ff*"
+          ],
+          [
+            "uv",
+            "sync",
+            "--python",
+            "3.10",
+            "--frozen"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/cli.py",
+          "--task",
+          "vtv",
+          "--name",
+          "{input}",
+          "--output-dir",
+          "{out}",
+          "--source_language_code",
+          "{from}",
+          "--target_language_code",
+          "{to}",
+          "--voice_role",
+          "{voice}",
+          "--subtitle_type",
+          "{subtitles}",
+          "--model_name",
+          "large-v3-turbo",
+          "--is_separate",
+          "--voice_autorate",
+          "--no-clear-cache"
+        ],
+        "env": {
+          "PYTHONUTF8": "0",
+          "PYTHONIOENCODING": "utf-8"
+        },
+        "outputs": [
+          "*.mp4"
+        ],
+        "parts": {
+          "ffmpeg": {
+            "url": "https://github.com/GyanD/codexffmpeg/releases/download/{revision}/ffmpeg-{revision}-essentials_build.zip",
+            "revision": "9.1",
+            "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+          }
+        },
+        "writes": {
+          "{from}.srt": "srt_from",
+          "{to}.srt": "srt_to"
+        }
+      },
       {
         "name": "WhisperX",
         "uv": "whisperx==3.8.6",

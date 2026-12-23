@@ -13,6 +13,8 @@ from typing import Any, Callable
 import psutil
 from uv import find_uv_bin
 
+from .local_engine import LocalEngine
+
 
 class ToolError(RuntimeError):
     pass
@@ -24,7 +26,7 @@ def load(path: Path) -> dict[str, Any]:
 
 def ready(catalog: dict[str, Any], path: str) -> list[str]:
     """能跑的任务：uv 管理的随用随装，其余要求程序就在这台电脑上。"""
-    return [task for task, tools in catalog.items() if all("uv" in t or shutil.which(t["command"][0], path=path) for t in tools)]
+    return [task for task, tools in catalog.items() if all("uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools)]
 
 
 def _choose(catalog: dict[str, Any], task: str, facts: dict[str, Any]) -> dict[str, Any]:
@@ -38,15 +40,20 @@ def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "") -> li
     def fill(text: str) -> str:
         return re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), text)
 
+    def spread(text: str) -> list[str]:
+        """整段就是一个参数、给的又是一串的，逐个摊开。"""
+        whole = re.fullmatch(r"\{(\w+)\}", text)
+        return [str(v) for v in values[whole[1]]] if whole and isinstance(values[whole[1]], list) else [fill(text)]
+
     args: list[str] = []
     for part in tool["command"]:
         try:
-            args += [fill(p) for p in part] if isinstance(part, list) else [fill(part)]
+            args += [x for p in part for x in spread(p)] if isinstance(part, list) else spread(part)
         except KeyError as exc:
             if not isinstance(part, list):
                 raise ToolError(f"缺少参数 {exc.args[0]}") from exc
-    if "uv" not in tool:
-        return args
+    if "uv" not in tool:  # 整套装在自己文件夹里的，用它自带的 Python 跑
+        return [str(values["home"] / tool["python"]), *args] if "source" in tool else args
     extra = [x for pkg in tool.get("with", []) for x in ("--with", pkg)]
     return [shutil.which("uv", path=path) or find_uv_bin(), "tool", "run", "--python", tool["python"], "--from", tool["uv"], *extra, *args]
 
@@ -70,6 +77,13 @@ def run(
             shutil.copy(config_dir / source, out / target)
     out.mkdir(exist_ok=True)
     values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix()} | ({"input": inputs[0].as_posix()} if inputs else {})
+    if "source" in tool:
+        home = LocalEngine(tool["dir"], tool)
+        if not home.python():
+            home.install(path, on_event, stop)
+        values["home"] = home.dir
+    for name, key in tool.get("writes", {}).items():  # 有的工具认现成文件，内容从任务参数来
+        (out / name.format_map(values)).write_text(values[key], encoding="utf-8")
     env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **tool.get("env", {})}
     stdout = (out / tool["stdout"]).open("wb") if "stdout" in tool else subprocess.STDOUT
     proc = subprocess.Popen(

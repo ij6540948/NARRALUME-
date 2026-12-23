@@ -593,6 +593,87 @@ def test_previz_goes_to_shots(client, tmp_path):
     assert job["model_ids"] == ["previz@wangp"] and job["input_assets"][0] == batch["shots"][0]["asset_id"]
 
 
+def test_timeline_goes_to_jianying(client, tmp_path, monkeypatch):
+    """转到剪映：写进用户在剪映里设的草稿位置，时间、变速、叠化、音量、字幕都对得上；重名不覆盖。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller import production
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    p = client.post("/api/v1/projects", json={"title": "转剪映: 试"}).json()
+    url = f"/api/v1/projects/{p['id']}"
+    raw = tmp_path / "a.mp4"
+    subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=6:size=640x360:rate=24", "-f", "lavfi", "-i", "sine=duration=6", str(raw)], check=True)
+    asset = _upload(client, raw)["id"]
+    clip = {"label": "x", "asset_id": asset, "timeline_duration_frames": 48, "source_pts": 24, "source_time_base": {"num": 1, "den": 24}, "transform": {"x": 0.25, "y": 0, "scale": 1, "rotation": 0, "fill": True}, "effects": [], "transitions": [], "keyframes": []}
+    line = {"fps": {"num": 24, "den": 1}, "tracks": [
+        {"id": "t", "kind": "subtitle", "name": "字幕轨", "order": 0, "locked": False, "muted": False, "clips": [{"id": "s", "label": "", "text": "上船喽", "timeline_start_frame": 0, "timeline_duration_frames": 24}]},
+        {"id": "v", "kind": "video", "name": "视频轨", "order": 1, "locked": False, "muted": False, "clips": [
+            {**clip, "id": "a", "timeline_start_frame": 0, "speed": {"num": 2, "den": 1}, "volume_db": -6}, {**clip, "id": "b", "timeline_start_frame": 36, "fade_out": 12}]},
+        {"id": "m", "kind": "audio", "name": "音乐轨", "order": 2, "locked": False, "muted": True, "clips": [{**clip, "id": "c", "timeline_start_frame": 0}]},
+    ]}
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import ProjectModel
+
+    with SessionLocal() as db:
+        db.get(ProjectModel, p["id"]).timeline_data = line
+        db.commit()
+    assert client.post(f"{url}/exports", json={"format": "jianying"}).json()["detail"]["code"] == "no_jianying"
+    moved = tmp_path / "我的 草稿"
+    moved.mkdir()
+    settings = Path(os.path.expandvars(production.load_config("platform.json")["jianying"]["settings"]))
+    settings.parent.mkdir(parents=True)
+    settings.write_text("a=1\ncurrentCustomDraftPath=" + str(moved).replace("\\", "\\\\") + "\n", encoding="utf-8")
+    made = [client.post(f"{url}/exports", json={"format": "jianying"}).json() for _ in range(2)]
+    assert [m.get("draft", m) for m in made] == ["转剪映_ 试", "转剪映_ 试 2"]
+    made = json.loads((moved / "转剪映_ 试" / "draft_content.json").read_text(encoding="utf-8"))
+    kinds = {t["type"]: t for t in made["tracks"]}
+    first, second = kinds["video"]["segments"]
+    assert first["target_timerange"] == {"start": 0, "duration": 1_500_000} and first["source_timerange"] == {"start": 1_000_000, "duration": 3_000_000} and first["speed"] == 2
+    assert second["target_timerange"]["start"] == 1_500_000 and first["clip"]["transform"]["x"] == 0.5 and abs(first["volume"] - 0.501) < 0.01
+    assert made["materials"]["transitions"][0]["name"] == "叠化" and "上船喽" in made["materials"]["texts"][0]["content"]
+    assert (made["canvas_config"]["width"], made["canvas_config"]["height"]) == (1920, 1080) and Path(made["materials"]["videos"][0]["path"]).is_file()
+
+
+def test_cut_and_dub_by_words(client, tmp_path, monkeypatch):
+    """照台词剪、AI 挑精彩段、逐句翻译再配音：时间和文字都来自听出来的台词，交给工具的参数对得上。"""
+    from adapters.ai_director import Director
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel
+
+    raw = tmp_path / "long.mp4"
+    subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=6:size=320x180:rate=24", str(raw)], check=True)
+    asset = _upload(client, raw)["id"]
+    url = "/api/v1/touchup"
+    assert client.get(f"{url}/words?asset_id={asset}").json()["lines"] == []
+    assert client.post(f"{url}/highlights", json={"asset_id": asset, "count": 1, "seconds": 15}).json()["detail"]["code"] == "no_words"
+    heard = client.post(url, json={"id": "transcribe", "asset_ids": [asset]}).json()["items"][0]
+    assert client.get(f"{url}/words?asset_id={asset}").json()["job"]["id"] == heard["id"]
+    said = tmp_path / "long.json"
+    said.write_text(json.dumps({"segments": [{"start": 0.0, "end": 2.004, "text": " 上船喽"}, {"start": 2.5, "end": 4.0, "text": "雾要变天"}]}), encoding="utf-8")
+    with SessionLocal() as db:
+        job = db.get(JobModel, heard["id"])
+        job.state, job.outputs = "succeeded", [_upload(client, said)["id"]]
+        db.commit()
+    lines = client.get(f"{url}/words?asset_id={asset}").json()["lines"]
+    assert lines == [{"start": 0.0, "end": 2.0, "text": "上船喽"}, {"start": 2.5, "end": 4.0, "text": "雾要变天"}]
+
+    asked = []
+    answers = [{"clips": [{"first": 2, "last": 2, "title": "变天", "why": "悬念"}, {"first": 2, "last": 9, "title": "编的", "why": "x"}]}, {"lines": [{"n": 1, "text": "All aboard"}, {"n": 2, "text": "The fog is turning"}]}]
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *a, **k: (asked.append(prompt), json.dumps(answers.pop(0), ensure_ascii=False))[1])
+    assert client.post(f"{url}/highlights", json={"asset_id": asset, "count": 1, "seconds": 15}).json()["clips"] == [{"first": 2, "last": 2, "title": "变天", "why": "悬念", "start": 2.5, "end": 4.0}]
+    to = client.post(f"{url}/translate", json={"language": "英语", "lines": lines}).json()["lines"]
+    assert to == ["All aboard", "The fog is turning"] and "译成英语" in asked[1] and "限 1.5 秒：雾要变天" in asked[1]
+
+    assert client.post(url, json={"id": "by_words", "asset_ids": [asset]}).status_code == 422
+    cut = client.post(url, json={"id": "highlights", "asset_ids": [asset], "cuts": [[0, 2.5], [4, 6]], "title": "变天"}).json()["items"][0]
+    assert (cut["kind"], cut["params"]["mode"], cut["params"]["cuts"]) == ("media.proxy", "cut", ["0.0sec,2.5sec", "4.0sec,6.0sec"])
+    assert client.post(url, json={"id": "dub", "asset_ids": [asset], "lines": [{**lines[0], "to": ""}]}).json()["detail"]["code"] == "not_translated"
+    dub = client.post(url, json={"id": "dub", "asset_ids": [asset], "choices": {"who": 1}, "lines": [{**x, "to": t} for x, t in zip(lines, to)]}).json()["items"][0]["params"]
+    assert (dub["from"], dub["to"], dub["voice"], dub["subtitles"]) == ("zh-cn", "en", "en-US-JennyNeural", 1)
+    assert "00:00:02,500 --> 00:00:04,000\nThe fog is turning" in dub["srt_to"] and "上船喽" in dub["srt_from"]
+
+
 def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
     """造型室：说一句话设计角色，挑一张候选，其余角度照着它画，配好声音请进片子；方法库的检查和版本判断都是真跑。"""
     from adapters.ai_director import Director

@@ -944,6 +944,333 @@
           "capability": "asr.transcribe"
         },
         {
+          "id": "by_words",
+          "name": "按文字剪",
+          "what": "看着台词稿，删掉哪句就剪掉哪段",
+          "takes": [
+            "video",
+            "audio"
+          ],
+          "capability": "media.proxy",
+          "params": {
+            "mode": "cut"
+          },
+          "words": "drop"
+        },
+        {
+          "id": "highlights",
+          "name": "长片切成短片",
+          "what": "AI 挑出最抓人的几段，你点头再切",
+          "takes": [
+            "video"
+          ],
+          "capability": "media.proxy",
+          "params": {
+            "mode": "cut"
+          },
+          "words": "pick"
+        },
+        {
+          "id": "dub",
+          "name": "译成别的语言",
+          "what": "AI 逐句翻译给你看，改好再换声音、换字幕，背景声留着",
+          "takes": [
+            "video"
+          ],
+          "capability": "asr.transcribe",
+          "params": {
+            "mode": "dub"
+          },
+          "choices": [
+            {
+              "id": "to",
+              "name": "译成",
+              "items": [
+                {
+                  "name": "英语",
+                  "params": {
+                    "to": "en"
+                  }
+                },
+                {
+                  "name": "日语",
+                  "params": {
+                    "to": "ja"
+                  }
+                },
+                {
+                  "name": "韩语",
+                  "params": {
+                    "to": "ko"
+                  }
+                },
+                {
+                  "name": "西班牙语",
+                  "params": {
+                    "to": "es"
+                  }
+                },
+                {
+                  "name": "葡萄牙语",
+                  "params": {
+                    "to": "pt"
+                  }
+                },
+                {
+                  "name": "法语",
+                  "params": {
+                    "to": "fr"
+                  }
+                },
+                {
+                  "name": "德语",
+                  "params": {
+                    "to": "de"
+                  }
+                },
+                {
+                  "name": "俄语",
+                  "params": {
+                    "to": "ru"
+                  }
+                },
+                {
+                  "name": "阿拉伯语",
+                  "params": {
+                    "to": "ar"
+                  }
+                },
+                {
+                  "name": "印地语",
+                  "params": {
+                    "to": "hi"
+                  }
+                },
+                {
+                  "name": "泰语",
+                  "params": {
+                    "to": "th"
+                  }
+                },
+                {
+                  "name": "越南语",
+                  "params": {
+                    "to": "vi"
+                  }
+                },
+                {
+                  "name": "印尼语",
+                  "params": {
+                    "to": "id"
+                  }
+                },
+                {
+                  "name": "中文",
+                  "params": {
+                    "to": "zh-cn"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "from",
+              "name": "原来是",
+              "items": [
+                {
+                  "name": "中文",
+                  "params": {
+                    "from": "zh-cn"
+                  }
+                },
+                {
+                  "name": "英语",
+                  "params": {
+                    "from": "en"
+                  }
+                },
+                {
+                  "name": "日语",
+                  "params": {
+                    "from": "ja"
+                  }
+                },
+                {
+                  "name": "韩语",
+                  "params": {
+                    "from": "ko"
+                  }
+                },
+                {
+                  "name": "西班牙语",
+                  "params": {
+                    "from": "es"
+                  }
+                },
+                {
+                  "name": "葡萄牙语",
+                  "params": {
+                    "from": "pt"
+                  }
+                },
+                {
+                  "name": "法语",
+                  "params": {
+                    "from": "fr"
+                  }
+                },
+                {
+                  "name": "德语",
+                  "params": {
+                    "from": "de"
+                  }
+                },
+                {
+                  "name": "俄语",
+                  "params": {
+                    "from": "ru"
+                  }
+                },
+                {
+                  "name": "阿拉伯语",
+                  "params": {
+                    "from": "ar"
+                  }
+                },
+                {
+                  "name": "印地语",
+                  "params": {
+                    "from": "hi"
+                  }
+                },
+                {
+                  "name": "泰语",
+                  "params": {
+                    "from": "th"
+                  }
+                },
+                {
+                  "name": "越南语",
+                  "params": {
+                    "from": "vi"
+                  }
+                },
+                {
+                  "name": "印尼语",
+                  "params": {
+                    "from": "id"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "who",
+              "name": "声音",
+              "items": [
+                {
+                  "name": "男声",
+                  "params": {
+                    "voice": "male"
+                  }
+                },
+                {
+                  "name": "女声",
+                  "params": {
+                    "voice": "female"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "subs",
+              "name": "字幕",
+              "items": [
+                {
+                  "name": "新语言",
+                  "params": {
+                    "subtitles": 1
+                  }
+                },
+                {
+                  "name": "两种都要",
+                  "params": {
+                    "subtitles": 3
+                  }
+                },
+                {
+                  "name": "不要字幕",
+                  "params": {
+                    "subtitles": 0
+                  }
+                }
+              ]
+            }
+          ],
+          "lookup": {
+            "voice": {
+              "by": "to",
+              "table": {
+                "en": {
+                  "male": "en-US-GuyNeural",
+                  "female": "en-US-JennyNeural"
+                },
+                "ja": {
+                  "male": "ja-JP-KeitaNeural",
+                  "female": "ja-JP-NanamiNeural"
+                },
+                "ko": {
+                  "male": "ko-KR-InJoonNeural",
+                  "female": "ko-KR-SunHiNeural"
+                },
+                "es": {
+                  "male": "es-ES-AlvaroNeural",
+                  "female": "es-ES-ElviraNeural"
+                },
+                "pt": {
+                  "male": "pt-BR-AntonioNeural",
+                  "female": "pt-BR-FranciscaNeural"
+                },
+                "fr": {
+                  "male": "fr-FR-HenriNeural",
+                  "female": "fr-FR-DeniseNeural"
+                },
+                "de": {
+                  "male": "de-DE-ConradNeural",
+                  "female": "de-DE-KatjaNeural"
+                },
+                "ru": {
+                  "male": "ru-RU-DmitryNeural",
+                  "female": "ru-RU-SvetlanaNeural"
+                },
+                "ar": {
+                  "male": "ar-SA-HamedNeural",
+                  "female": "ar-SA-ZariyahNeural"
+                },
+                "hi": {
+                  "male": "hi-IN-MadhurNeural",
+                  "female": "hi-IN-SwaraNeural"
+                },
+                "th": {
+                  "male": "th-TH-NiwatNeural",
+                  "female": "th-TH-PremwadeeNeural"
+                },
+                "vi": {
+                  "male": "vi-VN-NamMinhNeural",
+                  "female": "vi-VN-HoaiMyNeural"
+                },
+                "id": {
+                  "male": "id-ID-ArdiNeural",
+                  "female": "id-ID-GadisNeural"
+                },
+                "zh-cn": {
+                  "male": "zh-CN-YunxiNeural",
+                  "female": "zh-CN-XiaoxiaoNeural"
+                }
+              }
+            }
+          },
+          "words": "translate"
+        },
+        {
           "id": "read",
           "name": "认出图上的字",
           "what": "招牌、文件、截图都行",
@@ -1066,5 +1393,17 @@
         }
       ]
     }
-  ]
+  ],
+  "highlights": {
+    "count": [
+      3,
+      5,
+      8
+    ],
+    "seconds": [
+      15,
+      30,
+      60
+    ]
+  }
 }

@@ -29,7 +29,7 @@ class LocalEngine:
     def __init__(self, name: str, spec: dict[str, Any]) -> None:
         self.name, self.spec = spec["name"], spec
         self.dir = engines_root() / name
-        self.url = f"http://127.0.0.1:{spec['port']}"
+        self.url = f"http://127.0.0.1:{spec.get('port')}"
         self.proc: subprocess.Popen | None = None
         self.problem = ""  # 起不来的原因，显示在设置页；重装或重启后再试
 
@@ -85,7 +85,21 @@ class LocalEngine:
         if proc.returncode:
             raise EngineError(f"下载没有完成：{(proc.stderr.read() if proc.stderr else '')[-300:]}")
 
+    def _fetch(self, source: dict[str, str], on_event: OnEvent, stop: threading.Event) -> Path:
+        url = source["url"].format(**source)
+        file = self.dir / f"download-{source['revision']}{Path(url).suffix}"
+        self._download(url, file, on_event, stop)
+        if source.get("sha256"):
+            on_event(None, "正在核对下载的文件")
+            with file.open("rb") as f:
+                same = hashlib.file_digest(f, "sha256").hexdigest() == source["sha256"]
+            if not same:
+                file.unlink()
+                raise EngineError("下载的文件和官方公布的校验值对不上，已经删掉，再装一次")
+        return file
+
     def install(self, path: str, on_event: OnEvent, stop: threading.Event) -> None:
+        """从官方地址下锁定的版本、核对、按它自己的步骤装。"""
         source = self.spec["source"]
         self.problem = ""
         if self.spec.get("cuda"):
@@ -97,22 +111,14 @@ class LocalEngine:
                 pynvml.nvmlShutdown()
         self.close()
         self.dir.mkdir(parents=True, exist_ok=True)
-        url = source["url"].format(**source)
-        archive = self.dir / f"download-{source['revision']}{Path(url).suffix}"
-        self._download(url, archive, on_event, stop)
-        if source.get("sha256"):
-            on_event(None, "正在核对下载的文件")
-            with archive.open("rb") as f:
-                same = hashlib.file_digest(f, "sha256").hexdigest() == source["sha256"]
-            if not same:
-                archive.unlink()
-                raise EngineError("下载的文件和官方公布的校验值对不上，已经删掉，再装一次")
+        files = {"archive": self._fetch(source, on_event, stop)} | {k: self._fetch(x, on_event, stop) for k, x in self.spec.get("parts", {}).items()}
         on_event(None, "正在解开")
         for cmd in self.spec["setup"]:
-            self._run([os.path.expandvars(part).format(archive=archive, dir=self.dir) for part in cmd], path, on_event, stop)
+            self._run([os.path.expandvars(part).format(**files, dir=self.dir) for part in cmd], path, on_event, stop)
         if stop.is_set() or not (self.dir / self.spec["python"]).is_file():
             raise EngineError(f"{self.name}没有装完")
-        archive.unlink()
+        for file in files.values():
+            file.unlink()
         (self.dir / "installed.json").write_text(json.dumps({"revision": source["revision"]}), encoding="utf-8")
 
     # —— 开和关 ——

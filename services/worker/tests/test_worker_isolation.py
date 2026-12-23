@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import sys
 import threading
@@ -162,3 +163,22 @@ def test_previz_words_go_into_the_right_place():
     for said in (plain, staged):
         assert said.count("subject_definitions:") == said.count("summary:") == said.count("<Video 1> is an untextured") == 1
     assert plain.endswith("她跑上船") and "<Subject 1> is her." in staged
+
+
+def test_cut_by_ranges_keeps_the_rest(tmp_path):
+    """按文字剪：真的只剪掉给的那几段，剩下的长度对得上。"""
+    import subprocess
+
+    raw = tmp_path / "in.mp4"
+    subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=6:size=320x180:rate=24", "-f", "lavfi", "-i", "sine=duration=6", str(raw)], check=True)
+    catalog = tool_runner.load(config_path("tools.json"))
+    _, files = tool_runner.run(catalog, config_path("tools.json").parent, "media.proxy", {"mode": "cut", "cuts": ["0sec,1sec", "3sec,5sec"]}, [raw], tmp_path, os.environ["PATH"], lambda p, line: None, threading.Event())
+    length = subprocess.run([shutil.which("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(files[0])], capture_output=True, text=True, check=True).stdout
+    assert abs(float(length) - 3) < 0.15
+
+
+def test_dub_command_uses_its_own_python_and_lines(tmp_path):
+    """译制工具装在自己的文件夹里，用它自带的 Python，参数从任务来。"""
+    tool = tool_runner._choose(tool_runner.load(config_path("tools.json")), "asr.transcribe", {"mode": "dub"})
+    args = tool_runner._command(tool, {"home": tmp_path, "input": "a.mp4", "out": "o", "from": "zh-cn", "to": "en", "voice": "en-US-GuyNeural", "subtitles": 1})
+    assert args[0] == str(tmp_path / tool["python"]) and args[args.index("--target_language_code") + 1] == "en" and args[args.index("--subtitle_type") + 1] == "1"

@@ -42,6 +42,7 @@ hiddenimports = [
     "narralume_controller.routers.v3_cluster_cognition",
     "narralume_controller.routers.v3_viral_factory",
     "adapters.asset_vault",
+    "adapters.jianying_draft",
     "adapters.ai_client",
     "adapters.ai_director",
     "adapters.media_engine",
@@ -101,6 +102,8 @@ for pkg in (
     "pysubs2",
     "librosa",
     "sklearn",
+    "pyJianYingDraft",
+    "pymediainfo",
 ):
     d = collect_data_files(pkg, include_py_files=True)
     b = collect_dynamic_libs(pkg)

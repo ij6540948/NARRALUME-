@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Copy, Music, Plus, Sparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 
 import { Frame } from '@/components/Frame';
+import { WordsCut } from '@/components/WordsCut';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import type { TouchupResult, TouchupTool } from '@/lib/types';
@@ -177,6 +178,8 @@ const Form: React.FC<{ tool: TouchupTool; onBack: () => void; onStarted: () => v
 export const Touchup: React.FC = () => {
   const { touching, setTouching } = useStudioStore();
   const cache = useQueryClient();
+  const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
+  const until = useRef(Infinity);
   const [tool, setTool] = useState<TouchupTool | null>(null);
   const groups = useQuery({ queryKey: ['touchup'], queryFn: narralumeApi.touchupOptions, enabled: Boolean(touching) }).data?.groups ?? [];
   const first = touching?.assets[0];
@@ -187,6 +190,22 @@ export const Touchup: React.FC = () => {
     enabled: Boolean(first),
     refetchInterval: (q) => (q.state.data?.items.some((j) => !JOB_ENDED.includes(j.state)) ? 3000 : false),
   }).data?.items;
+  const started = () => {
+    setTool(null);
+    void cache.invalidateQueries({ queryKey: ['touchup-results'] });
+  };
+  /** 从左边的播放器里放这一段。 */
+  const seek = (from: number, to: number) => {
+    if (!player.current) return;
+    until.current = to;
+    player.current.currentTime = from;
+    void player.current.play();
+  };
+  const stopAt = (e: React.SyntheticEvent<HTMLMediaElement>) => {
+    if (e.currentTarget.currentTime < until.current) return;
+    e.currentTarget.pause();
+    until.current = Infinity;
+  };
   const close = () => {
     setTouching(null);
     setTool(null);
@@ -201,7 +220,7 @@ export const Touchup: React.FC = () => {
             <Dialog.Title className="truncate text-[15px] font-medium">{touching && (touching.assets.length > 1 ? `${touching.assets.length} 个素材一起处理` : touching.title)}</Dialog.Title>
             {first &&
               (kinds[0] === 'video' ? (
-                <video key={first.id} controls src={`/api/v1/assets/${first.id}/content`} className="max-h-[320px] w-full rounded-2xl bg-black" />
+                <video key={first.id} ref={player} onTimeUpdate={stopAt} controls src={`/api/v1/assets/${first.id}/content`} className="max-h-[320px] w-full rounded-2xl bg-black" />
               ) : kinds[0] === 'image' ? (
                 <img src={`/api/v1/assets/${first.id}/content`} alt={touching!.title} className="max-h-[320px] w-full rounded-2xl bg-black/30 object-contain" />
               ) : (
@@ -209,7 +228,7 @@ export const Touchup: React.FC = () => {
                   <div className="h-16">
                     <Waveform url={`/api/v1/assets/${first.id}/content`} color="#8295e8" label={touching!.title} />
                   </div>
-                  <audio controls src={`/api/v1/assets/${first.id}/content`} className="mt-3 h-9 w-full" />
+                  <audio ref={player} onTimeUpdate={stopAt} controls src={`/api/v1/assets/${first.id}/content`} className="mt-3 h-9 w-full" />
                 </div>
               ))}
             {Boolean(results?.length) && (
@@ -227,20 +246,14 @@ export const Touchup: React.FC = () => {
             <Dialog.Close aria-label="关闭" className="absolute right-5 top-5 rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
               <X className="h-4 w-4" />
             </Dialog.Close>
-            {tool ? (
-              <Form
-                key={tool.id}
-                tool={tool}
-                onBack={() => setTool(null)}
-                onStarted={() => {
-                  setTool(null);
-                  void cache.invalidateQueries({ queryKey: ['touchup-results'] });
-                }}
-              />
+            {tool?.words ? (
+              <WordsCut key={tool.id} tool={tool} onBack={() => setTool(null)} onStarted={started} onSeek={seek} />
+            ) : tool ? (
+              <Form key={tool.id} tool={tool} onBack={() => setTool(null)} onStarted={started} />
             ) : (
               <div className="space-y-6">
                 {groups.map((g) => {
-                  const fit = g.items.filter((t) => kinds.every((k) => t.takes.includes(k)));
+                  const fit = g.items.filter((t) => kinds.every((k) => t.takes.includes(k)) && !(t.words && touching!.assets.length > 1));
                   return fit.length ? (
                     <section key={g.name}>
                       <h3 className="mb-2.5 text-[14.5px] font-semibold">{g.name}</h3>

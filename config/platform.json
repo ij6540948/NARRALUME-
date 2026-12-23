@@ -53,12 +53,19 @@
   },
   "video_models": {
     "with_references": "minimax-h3-ref",
-    "plain": "default", "with_previz": "previz@wangp"},
+    "plain": "default",
+    "with_previz": "previz@wangp"
+  },
   "new_shot_seconds": 6,
   "sheet_aspect_ratio": "16:9",
   "touchup_megapixels": {
     "image": 1.6,
     "video": 0.92
   },
-  "shot_megapixels": 0.4
+  "shot_megapixels": 0.4,
+  "jianying": {
+    "default": "%LOCALAPPDATA%/JianyingPro/User Data/Projects/com.lveditor.draft",
+    "settings": "%LOCALAPPDATA%/JianyingPro/User Data/Config/globalSetting",
+    "moved_to": "^currentCustomDraftPath=(.+)$"
+  }
 }

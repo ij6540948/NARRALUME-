@@ -171,7 +171,8 @@ def sync_timeline(project: ProjectModel, shots: list[ShotModel]) -> None:
                 if clip["shot_id"] in media:
                     clip.update({k: media[clip["shot_id"]].get(k) for k in ("asset_id", "preview_url")})
     if old.get("edited"):
-        added = {t["id"]: [c for c in t["clips"] if c.get("shot_id") not in media] for t in fresh["tracks"]}
+        there = {(t["id"], c.get("shot_id")) for t in old["tracks"] for c in t["clips"]}
+        added = {t["id"]: [c for c in t["clips"] if c.get("shot_id") not in media and (t["id"], c.get("shot_id")) not in there] for t in fresh["tracks"]}
         tracks = [{**t, "clips": [c for c in t["clips"] if not c.get("shot_id") or c["shot_id"] in ids]} for t in old["tracks"]]
         first = min((c["timeline_start_frame"] for c in added.get("V1", [])), default=0)
         end = max((c["timeline_start_frame"] + c["timeline_duration_frames"] for t in tracks if t["kind"] == "video" for c in t["clips"]), default=0)

@@ -20,6 +20,7 @@ from .worker_auth import lan_guard
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    settings.current_pairing_code()  # 同一台电脑上的执行服务一启动就要读它
     temporal = asyncio.create_task(production.orchestrator.serve(production.ACTIVITIES))
     yield
     temporal.cancel()

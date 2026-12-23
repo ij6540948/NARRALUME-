@@ -1246,5 +1246,83 @@
         }
       }
     }
+  },
+  "highlights": {
+    "title": "挑精彩段",
+    "methods": [],
+    "prompt": "用户想把一条长片切成 {count} 条能单独发布的短片，每条大约 {seconds} 秒。下面是带时间的台词稿，每行前面是编号。挑最抓人、单独看也看得懂的段：开头第一句就要有钩子（冲突、悬念、反常识或强情绪），中间讲完一件完整的事，在情绪高点或刚揭晓时收住。段与段不要重叠，按你觉得最能火的顺序排。first 和 last 是这一段第一句和最后一句的编号；title 是发布用的中文标题；why 用一句平常话说为什么选它。不要编造台词稿里没有的内容。台词稿撑不起这么多条就少给。\n\n台词稿：\n{context}\n\n{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "clips"
+      ],
+      "properties": {
+        "clips": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "first",
+              "last",
+              "title",
+              "why"
+            ],
+            "properties": {
+              "first": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "last": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "translate_lines": {
+    "title": "翻译台词",
+    "methods": [],
+    "prompt": "把下面的台词稿译成{language}，用来给片子配音和上字幕。每行一个编号、限时和原文。译文要像当地人平时说话，照说话人的身份、情绪和前后剧情来，不要逐字直译；人名地名前后一致；念出来要能在限时里说完，宁可短一点。听写可能有错字，照上下文猜对的意思译。每个编号都要有译文，不增不减不合并。\n\n台词稿：\n{context}\n\n{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "lines"
+      ],
+      "properties": {
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "n",
+              "text"
+            ],
+            "properties": {
+              "n": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }
