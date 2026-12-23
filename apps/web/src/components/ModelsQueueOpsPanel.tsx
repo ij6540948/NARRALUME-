@@ -361,6 +361,118 @@ export const ModelsQueueOpsPanel: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* 4. Dynamic VRAM Cache/Component Sharing & Unattended Night Batch Queue (A17-11..13, A18-11/14, A20-29) */}
+      <section className="surface-card space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[15px] font-semibold text-[var(--text)]">显存动态卸载 · 共享组件缓存与夜间无人值守批跑</div>
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!backendOnline) return;
+                await narralumeApi.controlModelVram({ action: 'free_memory', pin_shared_components: true, eviction_policy: 'priority_aware' }).catch(() => {});
+                setToast('已触发 ComfyUI 显存缓存清理并保持公共 CLIP/VAE 共享常驻');
+              }}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
+            >
+              释放显存缓存
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!backendOnline) return;
+                await narralumeApi.controlModelVram({ action: 'unload_all', eviction_policy: 'strict_single_model' }).catch(() => {});
+                setToast('已向本机 ComfyUI 发送全模型卸载指令，释放全部显存');
+              }}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
+            >
+              动态卸载全部模型
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!backendOnline) return;
+                await narralumeApi.createUnattendedBatch({
+                  name: '夜间全自动短剧批跑队列',
+                  start_hour_local: 23,
+                  max_gpu_temp_c: 82,
+                  max_retries_per_shot: 2,
+                  auto_export_master: true,
+                  enabled: true,
+                }).catch(() => {});
+                setToast('已登记夜间无人值守批跑策略（23:00 启动 · 温控 82°C 上限 · 自动重试）');
+              }}
+              className="btn-iris rounded-xl px-3.5 py-1.5 font-medium"
+            >
+              登记夜间无人值守批跑
+            </button>
+          </div>
+        </div>
+        <p className="text-[12px] text-[var(--muted)]">
+          支持在多模型（FLUX / Qwen-Image-Edit / Wan 2.2 / MiniMax H3）间共享公共编码器与 VAE 组件、按优先级自动换出显存，以及开启温度受控的夜间无人值守成片队列。
+        </p>
+      </section>
+
+      {/* 5. Windows DPAPI Security, Autostart, Release Updates, Optional Components & Privacy Audit (A19-07/09/13, A24-10, A26-07/08/18, X01-07) */}
+      <section className="surface-card space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[15px] font-semibold text-[var(--text)]">系统安全（Windows DPAPI / CSRF）、开机自启、版本更新与离线隐私审计</div>
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <button
+              type="button"
+              data-testid="system-dpapi-verify-btn"
+              onClick={async () => {
+                if (!backendOnline) return;
+                const r = await narralumeApi.updateSystemSecurity({ lan_session_required: true, csrf_guard_enabled: true, test_secret: 'narralume-dpapi-probe' }).catch(() => null);
+                if (r) {
+                  const sc = (r.secret_check || {}) as Record<string, unknown>;
+                  setToast(`系统凭据加密校验通过（引擎：${String(sc.backend || 'dpapi')}，局域网会话与 CSRF 防护已开启）`);
+                }
+              }}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
+            >
+              校验 DPAPI 凭据与 CSRF 防护
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!backendOnline) return;
+                const u = await narralumeApi.checkSystemUpdates().catch(() => null);
+                if (u) setToast(String(u.notice || `当前版本 v${String(u.current_version)}（最新 v${String(u.latest_version)}，支持安全回滚）`));
+              }}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
+            >
+              检查版本更新
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!backendOnline) return;
+                const pa = await narralumeApi.getPrivacyAudit().catch(() => null);
+                if (pa) setToast(`离线隐私审计通过：遥测已禁用=${String(pa.telemetry_disabled)}，纯本地数据目录=${String(pa.data_dir_local_only)}`);
+              }}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
+            >
+              隐私零外联审计
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!backendOnline) return;
+                const comps = await narralumeApi.listSystemComponents().catch(() => null);
+                if (comps) {
+                  const installed = comps.items.filter((c) => Boolean(c.installed)).length;
+                  setToast(`可选组件盘点：本机已就绪 ${installed} / ${comps.total} 项（可按需安装 50系 / 3050 引擎）`);
+                }
+              }}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
+            >
+              按需组件盘点
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

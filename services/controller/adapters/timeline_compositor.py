@@ -87,7 +87,10 @@ def _extract_visual_layers(
         v1_track = next((t for t in sorted(vis_tracks, key=lambda x: x.get("order", 99), reverse=True) if t.get("kind") == "video"), None)
     v1_entries: list[tuple[dict[str, Any], Path, bool]] = []
     if v1_track:
-        for clip in sorted(v1_track.get("clips", []), key=lambda c: int(c.get("timeline_start_frame", 0))):
+        from adapters.timeline_filters import flatten_compound_clips
+
+        flat_v1 = flatten_compound_clips(render_plan, list(v1_track.get("clips", [])))
+        for clip in sorted(flat_v1, key=lambda c: int(c.get("timeline_start_frame", 0))):
             p = asset_resolver.get(str(clip.get("asset_id", "")))
             if p and p.is_file():
                 v1_entries.append((clip, p, _is_img(p)))

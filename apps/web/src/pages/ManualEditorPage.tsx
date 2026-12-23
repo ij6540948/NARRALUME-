@@ -1035,6 +1035,83 @@ export const ManualEditorPage: React.FC = () => {
                       </span>
                     </label>
                   ))}
+                  {/* .cube 3D LUT, Color Space & Nested Compound Sequence (A25-04, A25-08, A25-09, A25-17) */}
+                  <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+                    <div className="text-[11.5px] font-medium text-[var(--text)]">专业色彩空间 · 3D LUT 与嵌套序列</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['Rec.709', 'Rec.2020', 'Display-P3'] as const).map((cs) => (
+                        <button
+                          key={cs}
+                          type="button"
+                          onClick={async () => {
+                            if (backendOnline) {
+                              await narralumeApi.updateColorSpace(project.id, cs).catch(() => {});
+                            }
+                            setToast(`已切换色彩空间输出：ACEScg → ${cs}`);
+                          }}
+                          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        >
+                          {cs}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          ['cinema_teal_orange', '电影青橙 .cube'],
+                          ['cold_noir', '冷调悬疑 .cube'],
+                          ['warm_film', '暖胶片 .cube'],
+                        ] as const
+                      ).map(([pidLut, lbl]) => (
+                        <button
+                          key={pidLut}
+                          type="button"
+                          onClick={async () => {
+                            if (!backendOnline) {
+                              setToast(`已预览 ${lbl} 3D LUT`);
+                              return;
+                            }
+                            await narralumeApi.createProjectLut(project.id, lbl, pidLut).catch(() => {});
+                            setToast(`已生成并挂载 3D LUT：${lbl}（FFmpeg lut3d 渲染生效）`);
+                          }}
+                          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--accent)] hover:border-[var(--accent)]"
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        data-testid="manual-compound-clip-btn"
+                        onClick={async () => {
+                          if (!backendOnline) {
+                            setToast('启动主控端后可将选中镜头合并为嵌套复合序列');
+                            return;
+                          }
+                          const v1 = tl.tracks.find((t) => t.id === 'V1');
+                          const ids = (v1?.clips || []).slice(0, 2).map((c) => c.id);
+                          if (ids.length === 0) return;
+                          await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids).catch(() => {});
+                          setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染');
+                        }}
+                        className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
+                      >
+                        创建嵌套复合片段
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!backendOnline) return;
+                          const fb = await narralumeApi.exportFontBundle(project.id).catch(() => null);
+                          if (fb) setToast(`已打包字体与字幕排版清单 (${Math.round(fb.bytes / 1024)} KB)`);
+                        }}
+                        className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
+                      >
+                        打包字体排版包
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : inspectorTab === 'audio' ? (

@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0.0",
+  "product": "NARRALUME · 叙光",
+  "version": "3.2.0",
+  "generated_at": "2026-12-23T15:35:52.984208+00:00",
+  "reproducible_source_digests": {
+    "apps/web/package.json": "9c10ad3e22ae7de854792141eb97fa3917f0495c9e980030226d1156e10cb828",
+    "services/controller/pyproject.toml": "dc936148dac340271d0c43a34664d1c6b48326e34a75d758f1bfed5c51aa9afd",
+    "services/worker/pyproject.toml": "c562ffa52d5eeb734a9283bf8b453953973dd75c677dcee8e6e7d3b4cd63935b",
+    "scripts/setup_vendor_repos.ps1": "819a798c45cd52e79f0c2d347e2d1b4f2b7799987c628809da902fd0d90568bb",
+    "scripts/setup_vendor_repos.sh": "d7971e855ca552812ddf10dfd5499bb6b887983ae44507b911c7164f82bad840"
+  },
+  "upstream_drift_trigger_digest": "1cbe776ac72cbf059b35d910631da506a522b262f9d3992bbcbce8d915bb571a",
+  "frontend_dependencies": [
+    "@atlaskit/pragmatic-drag-and-drop",
+    "@radix-ui/react-dialog",
+    "@radix-ui/react-dropdown-menu",
+    "@radix-ui/react-popover",
+    "@radix-ui/react-scroll-area",
+    "@radix-ui/react-select",
+    "@radix-ui/react-slider",
+    "@radix-ui/react-switch",
+    "@radix-ui/react-tabs",
+    "@radix-ui/react-tooltip",
+    "@react-three/fiber",
+    "@tanstack/react-query",
+    "@xyflow/react",
+    "clsx",
+    "konva",
+    "lucide-react",
+    "maplibre-gl",
+    "mediabunny",
+    "react",
+    "react-dom",
+    "react-konva",
+    "react-router-dom",
+    "tailwind-merge",
+    "three",
+    "wavesurfer.js",
+    "zustand"
+  ],
+  "quant_loader_compatibility_matrix": [
+    {
+      "quant": "NVFP4",
+      "extensions": [
+        ".safetensors"
+      ],
+      "loaders": [
+        "UNETLoader(weight_dtype=default)",
+        "CheckpointLoaderSimple"
+      ],
+      "gpu_requirement": "RTX 50xx Blackwell (SM_120)"
+    },
+    {
+      "quant": "FP8",
+      "extensions": [
+        ".safetensors"
+      ],
+      "loaders": [
+        "UNETLoader(weight_dtype=fp8_e4m3fn)",
+        "CheckpointLoaderSimple"
+      ],
+      "gpu_requirement": "RTX 40xx / 50xx 16GB+"
+    },
+    {
+      "quant": "INT8 / INT4",
+      "extensions": [
+        ".safetensors"
+      ],
+      "loaders": [
+        "UNETLoader(weight_dtype=default)",
+        "WanGP int8"
+      ],
+      "gpu_requirement": "16GB VRAM"
+    },
+    {
+      "quant": "GGUF",
+      "extensions": [
+        ".gguf"
+      ],
+      "loaders": [
+        "UnetLoaderGGUF",
+        "CLIPLoaderGGUF"
+      ],
+      "gpu_requirement": "8GB–16GB VRAM"
+    },
+    {
+      "quant": "BF16 / FP16",
+      "extensions": [
+        ".safetensors"
+      ],
+      "loaders": [
+        "UNETLoader(weight_dtype=default)",
+        "VAELoader"
+      ],
+      "gpu_requirement": "16GB+ VRAM or CPU offload"
+    }
+  ],
+  "custom_node_isolation_audit": {
+    "policy": "offline_local_only_no_cloud_api_nodes",
+    "forbidden_node_patterns": [
+      "OpenAI*",
+      "KlingAPI*",
+      "RunwayAPI*",
+      "PikaAPI*",
+      "LumaAPI*"
+    ],
+    "approved_local_node_families": [
+      "ComfyUI Core 0.48 (FLUX, Qwen-Image-Edit, Wan 2.2, WanVace, WanCamera, WanMove, WanAnimate, MiniMax H3, LTXVSeparateAVLatent, ImagePadForOutpaint, ImageCompositeMasked)",
+      "ComfyUI-KJNodes (PathchSageAttentionKJ)",
+      "Native FrameInterpolate (RIFE v4.26)",
+      "Native SeedVR2 / SAM3 (ready once local weights placed)"
+    ]
+  },
+  "offline_package_readiness": {
+    "controller_spec": "packaging/narralume-controller.spec",
+    "worker_spec": "packaging/narralume-worker.spec",
+    "inno_installers": [
+      "packaging/controller_installer.iss",
+      "packaging/worker_installer.iss"
+    ],
+    "airgapped_default": true
+  }
+}

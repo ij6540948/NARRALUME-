@@ -27,6 +27,7 @@ export const MediaViralPage: React.FC = () => {
   const [trendViews, setTrendViews] = useState('125000');
   const [candidates, setCandidates] = useState<Array<Record<string, unknown>>>([]);
   const [cohortSummary, setCohortSummary] = useState<Record<string, unknown> | null>(null);
+  const [topicSuggestions, setTopicSuggestions] = useState<Array<Record<string, unknown>>>([]);
   const [refId, setRefId] = useState<string | null>(null);
   const [analyzedRefIds, setAnalyzedRefIds] = useState<string[]>([]);
   const [refRevision, setRefRevision] = useState(1);
@@ -323,8 +324,31 @@ export const MediaViralPage: React.FC = () => {
                 </button>
               </div>
               {cohortSummary && (
-                <div className="rounded-xl bg-[var(--bg)] p-3 text-[12px] text-[var(--muted)]">
-                  统计引擎：{String(cohortSummary.engine)} · 样本分母：{String(cohortSummary.denominator)} · 置信标签：{String(cohortSummary.confidence)}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg)] p-3 text-[12px] text-[var(--muted)]">
+                  <span>统计引擎：{String(cohortSummary.engine)} · 样本分母：{String(cohortSummary.denominator)} · 置信标签：{String(cohortSummary.confidence)}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const s = await narralumeApi.getTopicSuggestions(targetMarket).catch(() => null);
+                      if (s) {
+                        setTopicSuggestions(s.suggestions || []);
+                        setToast(s.suggestions.length ? `已基于 ${s.evidence_count} 条实测样本生成可解释选题建议` : s.notice || '暂无样本');
+                      }
+                    }}
+                    className="rounded-full border border-[var(--accent)]/60 px-3 py-0.5 text-[11.5px] text-[var(--accent)]"
+                  >
+                    生成同组归因选题建议
+                  </button>
+                </div>
+              )}
+              {topicSuggestions.length > 0 && (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                  {topicSuggestions.map((ts, idx) => (
+                    <div key={idx} className="rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)]/35 p-3 text-[12px]">
+                      <div className="font-semibold text-[var(--text)]">题材：{String(ts.category)}（样本 {String(ts.sample_count)} 条）</div>
+                      <p className="mt-1 text-[11.5px] text-[var(--muted)]">{String(ts.attribution_reason)}</p>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

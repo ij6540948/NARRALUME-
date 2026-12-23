@@ -48,7 +48,31 @@ def build_color_filter(color_cfg: dict[str, Any] | None) -> str | None:
     if isinstance(lut, str) and lut.strip() and Path(lut).is_file():
         esc = Path(lut).as_posix().replace(":", "\\:")
         parts.append(f"lut3d='{esc}'")
+    out_space = str(color_cfg.get("output_space") or "").lower()
+    if out_space in {"rec.2020", "bt2020"}:
+        parts.append("setparams=color_primaries=bt2020:color_trc=bt2020-10:colorspace=bt2020nc")
+    elif out_space in {"display-p3", "p3"}:
+        parts.append("setparams=color_primaries=smpte432:color_trc=iec61966-2-1:colorspace=bt709")
+    elif out_space in {"rec.709", "bt709"}:
+        parts.append("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
     return ",".join(parts) if parts else None
+
+
+def flatten_compound_clips(timeline: dict[str, Any], clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Expand nested compound sequence clips back into concrete renderable clips (A25-04)."""
+    compounds = timeline.get("compound_clips") or {}
+    if not compounds:
+        return clips
+    out: list[dict[str, Any]] = []
+    for c in clips:
+        cid = c.get("compound_clip_id")
+        if cid and cid in compounds:
+            sub = compounds[cid].get("clips") or []
+            if sub:
+                out.extend(sub)
+                continue
+        out.append(c)
+    return out
 
 
 def build_clip_effects(clip: dict[str, Any]) -> list[str]:

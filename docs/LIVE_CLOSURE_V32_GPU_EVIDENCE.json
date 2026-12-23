@@ -1,0 +1,73 @@
+{
+  "started_at": "2026-12-23T15:36:54Z",
+  "tests": {
+    "live_outpaint": {
+      "ok": true,
+      "model": "flux1-schnell-fp8.safetensors:outpaint",
+      "size": [
+        1280,
+        576
+      ],
+      "elapsed_s": 8.42
+    },
+    "minimax_h3_ref2va": {
+      "ok": true,
+      "model": "minimax_h3_ref2va_pruned_nvfp4.safetensors:ref2va",
+      "probe": {
+        "bytes": 502794,
+        "video": {
+          "width": 640,
+          "height": 384,
+          "frames": 73
+        },
+        "audio": {
+          "sample_rate": 32000,
+          "channels": 2,
+          "rms": 0.007973
+        }
+      },
+      "elapsed_s": 50.47
+    },
+    "wan_camera_structural": {
+      "ok": true,
+      "model": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors:cam:Zoom In",
+      "probe": {
+        "bytes": 211204,
+        "video": {
+          "width": 640,
+          "height": 384,
+          "frames": 25
+        },
+        "audio": null
+      },
+      "elapsed_s": 18.42
+    },
+    "lut3d_chapter_merge_optical_flow": {
+      "ok": true,
+      "merged_probe": {
+        "bytes": 1916532,
+        "video": {
+          "width": 1280,
+          "height": 720,
+          "frames": 146
+        },
+        "audio": {
+          "sample_rate": 48000,
+          "channels": 2,
+          "rms": 0.008271
+        }
+      },
+      "motion_qc": {
+        "frames_analyzed": 40,
+        "mean_motion_px": 1.065,
+        "motion_std_px": 0.797,
+        "acceleration_jitter": 0.365,
+        "luma_flicker": 1.312,
+        "smoothness_score": 0.896,
+        "engine": "opencv_farneback_optical_flow"
+      },
+      "elapsed_s": 1.43
+    }
+  },
+  "all_passed": true
+}

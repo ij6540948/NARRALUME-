@@ -276,6 +276,99 @@ def extract_last_frame(video_path: Path, out_png: Path) -> Path:
     return out_png
 
 
+def build_wan_vace_video_edit_workflow(
+    prompt: str,
+    catalog: dict[str, Any],
+    *,
+    edit_mode: str = "remove_object",
+    ref_image_name: str | None = None,
+    mask_image_name: str | None = None,
+    width: int = 640,
+    height: int = 384,
+    frames: int = 25,
+    fps: float = 16.0,
+    seed: int = 42,
+) -> tuple[dict[str, Any], str]:
+    """Compile ComfyUI 0.48 WanVaceToVideo / Wan2_1-MiniMaxRemover / WanAnimateToVideo workflow (A07-06..15)."""
+    use_remover = edit_mode == "remove_object" and bool(catalog.get("has_minimax_remover"))
+    unet = (
+        _pick(catalog.get("unets", []), ("minimaxremover", "remover"))
+        if use_remover
+        else _pick(catalog.get("unets", []), ("wan2.2_i2v_low_noise", "wan2.2_i2v_high_noise", "wan2.2"))
+    )
+    wan_clip = _pick(catalog.get("clips", []), ("umt5_xxl",))
+    wan_vae = _pick(catalog.get("vaes", []), ("wan_2.1_vae", "wan2_1_vae"))
+    if not (unet and wan_clip and wan_vae):
+        raise RuntimeError("本机 ComfyUI 缺少 Wan VACE / MiniMaxRemover 视频编辑所需权重")
+    w, h = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16)
+    length = max(17, ((int(frames) - 1) // 4) * 4 + 1)
+
+    wf: dict[str, Any] = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default" if use_remover else "fp8_e4m3fn"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": wan_clip, "type": "wan"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": wan_vae}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt or "clean seamless video continuation", "clip": ["2", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, artifacts, distorted, flicker, watermark", "clip": ["2", 0]}},
+    }
+    if edit_mode == "motion_transfer" and catalog.get("has_wan_animate") and ref_image_name:
+        wf["10"] = {"class_type": "LoadImage", "inputs": {"image": ref_image_name}}
+        wf["6"] = {
+            "class_type": "WanAnimateToVideo",
+            "inputs": {
+                "positive": ["4", 0],
+                "negative": ["5", 0],
+                "vae": ["3", 0],
+                "width": w,
+                "height": h,
+                "length": length,
+                "batch_size": 1,
+                "continue_motion_max_frames": 5,
+                "video_frame_offset": 0,
+                "reference_image": ["10", 0],
+            },
+        }
+        tag = "wan_animate_motion_transfer"
+    else:
+        vace_in: dict[str, Any] = {
+            "positive": ["4", 0],
+            "negative": ["5", 0],
+            "vae": ["3", 0],
+            "width": w,
+            "height": h,
+            "length": length,
+            "batch_size": 1,
+            "strength": 1.0,
+        }
+        if ref_image_name:
+            wf["10"] = {"class_type": "LoadImage", "inputs": {"image": ref_image_name}}
+            vace_in["reference_image"] = ["10", 0]
+        if mask_image_name:
+            wf["11"] = {"class_type": "LoadImageMask", "inputs": {"image": mask_image_name, "channel": "red"}}
+            vace_in["control_masks"] = ["11", 0]
+        wf["6"] = {"class_type": "WanVaceToVideo", "inputs": vace_in}
+        tag = f"{'minimax_remover' if use_remover else 'wan_vace'}_{edit_mode}"
+
+    wf["7"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": ["1", 0],
+            "positive": ["6", 0],
+            "negative": ["6", 1],
+            "latent_image": ["6", 2],
+            "seed": int(seed),
+            "steps": 6,
+            "cfg": 1.0,
+            "sampler_name": "euler",
+            "scheduler": "simple",
+            "denoise": 1.0,
+        },
+    }
+    wf["8"] = {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}}
+    wf["9"] = {"class_type": "CreateVideo", "inputs": {"images": ["8", 0], "fps": float(fps)}}
+    wf["12"] = {"class_type": "SaveVideo", "inputs": {"video": ["9", 0], "filename_prefix": f"video/narralume_{tag}", "format": "auto", "codec": "auto"}}
+    return wf, f"{unet}:{tag}"
+
+
 def stitch_extended_video(
     orig_mp4: Path,
     ext_mp4: Path,

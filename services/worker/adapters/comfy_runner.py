@@ -110,6 +110,7 @@ def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
                     "has_qwen_edit": "TextEncodeQwenImageEditPlus" in obj_info,
                     "has_minimax_h3": has_minimax_h3,
                     "has_minimax_h3_ref": has_minimax_h3_ref,
+                    "has_minimax_add_guide": "MiniMaxH3AddGuide" in obj_info,
                     "has_separate_av": has_separate_av,
                     "has_minimax_remover": has_minimax_remover,
                     "has_save_video": "SaveVideo" in obj_info,
@@ -255,6 +256,7 @@ def build_minimax_h3_video_workflow(
     start_image_name: str | None = None,
     end_image_name: str | None = None,
     ref_image_names: list[str] | None = None,
+    guide_keyframes: list[tuple[int, str]] | None = None,
     width: int = 832,
     height: int = 480,
     duration_seconds: float = 5.0,
@@ -287,11 +289,21 @@ def build_minimax_h3_video_workflow(
         model_ref = ["5", 0]
 
     if use_ref:
-        wf["10"] = {"class_type": "LoadImage", "inputs": {"image": ref_image_names[0]}}
-        wf["6"] = {
-            "class_type": "MiniMaxH3ReferenceToVideo",
-            "inputs": {"clip": ["2", 0], "vae": ["3", 0], "audio_vae": ["4", 0], "ref_images": ["10", 0], "prompt": prompt, "width": w, "height": h, "length": length, "ref_image_size": "match"},
+        ref_in: dict[str, Any] = {
+            "clip": ["2", 0],
+            "vae": ["3", 0],
+            "audio_vae": ["4", 0],
+            "prompt": prompt,
+            "width": w,
+            "height": h,
+            "length": length,
+            "ref_image_size": "match",
         }
+        for r_idx, r_name in enumerate((ref_image_names or [])[:9]):
+            rnid = str(40 + r_idx)
+            wf[rnid] = {"class_type": "LoadImage", "inputs": {"image": r_name}}
+            ref_in[f"ref_images.ref_image_{r_idx}"] = [rnid, 0]
+        wf["6"] = {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": ref_in}
     else:
         h3_in: dict[str, Any] = {"clip": ["2", 0], "vae": ["3", 0], "prompt": prompt, "width": w, "height": h, "length": length}
         if start_image_name:
@@ -302,7 +314,19 @@ def build_minimax_h3_video_workflow(
             h3_in["last_frame"] = ["11", 0]
         wf["6"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": h3_in}
 
-    wf["7"] = {"class_type": "BasicGuider", "inputs": {"model": model_ref, "conditioning": ["6", 0]}}
+    cond_ref: list[Any] = ["6", 0]
+    if guide_keyframes and catalog.get("has_minimax_add_guide", True):
+        for g_idx, (frame_idx, img_name) in enumerate(guide_keyframes[:5]):
+            lid = str(30 + g_idx * 2)
+            gid = str(31 + g_idx * 2)
+            wf[lid] = {"class_type": "LoadImage", "inputs": {"image": img_name}}
+            wf[gid] = {
+                "class_type": "MiniMaxH3AddGuide",
+                "inputs": {"positive": cond_ref, "latent": ["6", 1], "vae": ["3", 0], "image": [lid, 0], "frame_idx": int(frame_idx)},
+            }
+            cond_ref = [gid, 0]
+
+    wf["7"] = {"class_type": "BasicGuider", "inputs": {"model": model_ref, "conditioning": cond_ref}}
     wf["8"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": int(seed)}}
     wf["9"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}}
     wf["12"] = {"class_type": "BasicScheduler", "inputs": {"model": model_ref, "scheduler": "simple", "steps": steps, "denoise": 1.0}}

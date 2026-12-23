@@ -1290,14 +1290,59 @@ export const AutoProducePage: React.FC = () => {
                   onChange={(e) => setReviewNote(e.target.value)}
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12.5px] text-[var(--text)]"
                 />
-                <button
-                  type="button"
-                  data-testid="auto-review-submit-btn"
-                  onClick={handleSubmitHumanReview}
-                  className="btn-iris rounded-full px-5 py-1.5 text-[12.5px] font-medium"
-                >
-                  提交质检签核
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    data-testid="auto-review-submit-btn"
+                    onClick={handleSubmitHumanReview}
+                    className="btn-iris rounded-full px-5 py-1.5 text-[12.5px] font-medium"
+                  >
+                    提交质检签核
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="auto-remediate-btn"
+                    onClick={async () => {
+                      if (!backendOnline) {
+                        setToast('启动主控端后可执行一致性质检自动调参重拍');
+                        return;
+                      }
+                      const res = await narralumeApi.autoRemediateProject(project.id).catch(() => null);
+                      if (res) {
+                        const jobs = Array.isArray(res.retuned_jobs) ? res.retuned_jobs.length : 0;
+                        const locked = Array.isArray(res.skipped_human_locked) ? res.skipped_human_locked.length : 0;
+                        setToast(`自动质控闭环完成：自动调参重拍 ${jobs} 镜（跳过人工锁定 ${locked} 镜）`);
+                      }
+                    }}
+                    className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--accent)] hover:border-[var(--accent)]"
+                  >
+                    一致性质控自动调参重拍
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="auto-chapter-plan-btn"
+                    onClick={async () => {
+                      if (!backendOnline) return;
+                      const ch = await narralumeApi.planChapters(project.id, 60).catch(() => null);
+                      if (ch) setToast(`已按 60 秒分段规划 ${ch.total_chapters} 个长片章节（总计 ${ch.total_seconds}s）`);
+                    }}
+                    className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  >
+                    长片章节规划与分段合流
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="auto-select-take-btn"
+                    onClick={async () => {
+                      if (!backendOnline || !shots[0]) return;
+                      const sel = await narralumeApi.autoSelectBestTake(project.id, shots[0].id).catch(() => null);
+                      if (sel) setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`);
+                    }}
+                    className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  >
+                    候选去重与自动选片评分
+                  </button>
+                </div>
               </div>
             </section>
 

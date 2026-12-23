@@ -101,12 +101,29 @@ def execute_localized_video_retake(
     gen_win = work_dir / "retake_gen_win.mp4"
     gen_win.write_bytes(gen_arts[0]["bytes"])
 
-    # 4. Feathered spatial mask / deterministic text replacement (A07-17) / feathered bbox compositing
+    # 4. Feathered spatial mask / mask keyframes occlusion interpolation (A28-06) / deterministic text replacement (A07-17)
     edited_win = work_dir / "retake_edited_win.mp4"
     bbox = params.get("bbox")
+    mask_kfs = params.get("mask_keyframes") or []
     feather = max(2, int(params.get("feather_sigma", 8)))
     rep_text = str(params.get("replacement_text") or "").strip() if params.get("edit_mode") == "replace_text" else ""
-    if mask_img and mask_img.is_file():
+    if isinstance(mask_kfs, list) and len(mask_kfs) >= 2 and all(isinstance(k, dict) and "x" in k for k in mask_kfs):
+        # Linearly interpolate animated bounding mask across user-corrected occlusion keyframes (A28-06)
+        k0, k1 = mask_kfs[0], mask_kfs[-1]
+        bx0, by0, bw0, bh0 = int(k0.get("x", 80)), int(k0.get("y", 40)), max(16, int(k0.get("w", 160))), max(16, int(k0.get("h", 120)))
+        bx1, by1 = int(k1.get("x", bx0)), int(k1.get("y", by0))
+        dx, dy = bx1 - bx0, by1 - by0
+        dur_safe = max(0.2, win_dur)
+        _run_ff([
+            ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win),
+            "-filter_complex",
+            f"color=black:s={w}x{h}:d={win_dur:.3f},format=gray,"
+            f"drawbox=x='{bx0}+({dx})*t/{dur_safe:.3f}':y='{by0}+({dy})*t/{dur_safe:.3f}':w={bw0}:h={bh0}:color=white:t=fill,"
+            f"gblur=sigma={feather}[m];"
+            f"[1:v]{vf_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
+            "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),
+        ])
+    elif mask_img and mask_img.is_file():
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win), "-loop", "1", "-t", f"{win_dur:.3f}", "-i", str(mask_img),
             "-filter_complex", f"[1:v]{vf_norm}[gen];[2:v]scale={w}:{h},format=gray,gblur=sigma={feather}[m];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",

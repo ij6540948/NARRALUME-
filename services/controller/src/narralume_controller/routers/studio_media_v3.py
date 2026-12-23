@@ -253,6 +253,9 @@ class VideoStudioGenReq(BaseModel):
     quality_tier: str = "quality"  # quality | fast
     first_frame_asset_id: str | None = None
     last_frame_asset_id: str | None = None
+    keyframe_asset_ids: list[str] = Field(default_factory=list)  # >2 multi-keyframe anchors (A06-07)
+    control_signal_type: str | None = None  # motion_track | canny_edge | depth_proxy | pose_silhouette (A28-07)
+    control_signal_asset_id: str | None = None
     reference_pack_ids: list[str] = Field(default_factory=list)
     ref_asset_ids: list[str] = Field(default_factory=list)
     camera: dict[str, Any] = Field(default_factory=dict)
@@ -272,8 +275,8 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
         input_assets.append(req.first_frame_asset_id)
     if req.last_frame_asset_id:
         input_assets.append(req.last_frame_asset_id)
-    for aid in [*req.ref_asset_ids, *pack_assets, *mentions["resolved_asset_ids"]]:
-        if aid not in input_assets:
+    for aid in [*req.keyframe_asset_ids, *([req.control_signal_asset_id] if req.control_signal_asset_id else []), *req.ref_asset_ids, *pack_assets, *mentions["resolved_asset_ids"]]:
+        if aid and aid not in input_assets:
             input_assets.append(aid)
 
     w, h = _dims_from_aspect(req.aspect, req.resolution)
@@ -303,6 +306,9 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
             "motion_track_coords": req.motion_track_coords,
             "first_frame_asset_id": req.first_frame_asset_id,
             "last_frame_asset_id": req.last_frame_asset_id,
+            "keyframe_asset_ids": req.keyframe_asset_ids,
+            "control_signal_type": req.control_signal_type,
+            "control_signal_asset_id": req.control_signal_asset_id,
             "shot_id": req.shot_id,
         }
         job = JobModel(
@@ -340,9 +346,11 @@ class VideoStudioEditReq(BaseModel):
     edit_start_s: float = 0.0
     edit_end_s: float = 2.0
     bbox: dict[str, int] | None = None
+    mask_keyframes: list[dict[str, Any]] = Field(default_factory=list)  # per-timestamp occlusion corrections (A28-06)
     feather_sigma: int = 8
     batch_video_asset_ids: list[str] = Field(default_factory=list)
     conversation_turn: int = 1
+    session_id: str | None = None
     shot_id: str | None = None
 
 
@@ -370,8 +378,10 @@ def studio_edit_video(project_id: str, req: VideoStudioEditReq, db: Session = De
             "edit_start_s": req.edit_start_s,
             "edit_end_s": req.edit_end_s,
             "bbox": req.bbox,
+            "mask_keyframes": req.mask_keyframes,
             "feather_sigma": req.feather_sigma,
             "conversation_turn": req.conversation_turn,
+            "session_id": req.session_id,
             "mask_asset_id": req.mask_asset_id,
             "shot_id": req.shot_id,
         }
@@ -426,3 +436,147 @@ def save_creation_preset(project_id: str, req: CreationPresetReq, db: Session = 
     record_revision(db, proj, "project.save_preset", {"name": entry["name"], "kind": req.kind})
     db.commit()
     return entry
+
+
+# 6. Multi-Turn Conversational Image & Video Edit Sessions (A05-22, A07-18)
+class MediaEditTurnReq(BaseModel):
+    media_kind: str = "image"  # image | video
+    session_id: str | None = None
+    source_asset_id: str
+    operation: str = "natural_edit"
+    instruction: str
+    mask_asset_id: str | None = None
+    mask_keyframes: list[dict[str, Any]] = Field(default_factory=list)
+    edit_start_s: float = 0.0
+    edit_end_s: float = 2.0
+
+
+@router.get("/projects/{project_id}/media-sessions")
+def list_media_edit_sessions(project_id: str, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    sessions = list((proj.settings or {}).get("media_edit_sessions") or [])
+    return {"items": sessions, "total": len(sessions)}
+
+
+@router.post("/projects/{project_id}/media-sessions/turn")
+def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db: Session = Depends(get_db)):
+    """Execute one turn of multi-turn conversational image or video editing while preserving full turn history (A05-22, A07-18)."""
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    s = dict(proj.settings or {})
+    sessions: list[dict[str, Any]] = list(s.get("media_edit_sessions") or [])
+    sid = req.session_id or f"msess-{uuid.uuid4().hex[:8]}"
+    sess = next((x for x in sessions if x.get("id") == sid), None)
+    if sess is None:
+        sess = {"id": sid, "media_kind": req.media_kind, "root_asset_id": req.source_asset_id, "turns": []}
+        sessions.insert(0, sess)
+    turn_no = len(sess["turns"]) + 1
+    history_prompt = " -> ".join([str(t.get("instruction", "")) for t in sess["turns"][-3:]] + [req.instruction])
+
+    if req.media_kind == "video":
+        res = studio_edit_video(
+            project_id,
+            VideoStudioEditReq(
+                edit_mode=req.operation,
+                source_video_asset_id=req.source_asset_id,
+                mask_asset_id=req.mask_asset_id,
+                mask_keyframes=req.mask_keyframes,
+                prompt=history_prompt,
+                edit_start_s=req.edit_start_s,
+                edit_end_s=req.edit_end_s,
+                conversation_turn=turn_no,
+                session_id=sid,
+            ),
+            db,
+        )
+    else:
+        res = studio_edit_image(
+            project_id,
+            ImageStudioEditReq(
+                operation=req.operation,
+                source_asset_id=req.source_asset_id,
+                mask_asset_id=req.mask_asset_id,
+                prompt=history_prompt,
+                conversation_turn=turn_no,
+            ),
+            db,
+        )
+    turn_rec = {
+        "turn": turn_no,
+        "instruction": req.instruction,
+        "operation": req.operation,
+        "source_asset_id": req.source_asset_id,
+        "job_id": (res.get("jobs") or [{}])[0].get("job_id") if isinstance(res, dict) else None,
+    }
+    sess["turns"] = [*sess["turns"], turn_rec]
+    s["media_edit_sessions"] = sessions[:30]
+    proj.settings = s
+    db.commit()
+    return {"session": sess, "turn": turn_rec, "dispatch": res}
+
+
+# 7. Control Signal Extraction (Canny / Depth Proxy / Pose Silhouette) & Optical-Flow Motion Smoothness Compare (A28-07, A28-08)
+class ControlSignalReq(BaseModel):
+    source_asset_id: str
+    signal_type: str = "canny_edge"  # canny_edge | depth_proxy | pose_silhouette
+
+
+@router.post("/projects/{project_id}/control-signals/extract")
+def extract_control_signal(project_id: str, req: ControlSignalReq, db: Session = Depends(get_db)):
+    from adapters.motion_qc import extract_control_signal_png
+
+    src = db.get(AssetModel, req.source_asset_id)
+    if not src:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "源素材不存在"})
+    vault = _vault()
+    p = vault.object_path(src.sha256)
+    if not p.is_file():
+        raise HTTPException(status_code=422, detail={"code": "missing_file", "message": "源文件尚未落盘"})
+    png_bytes, meta = extract_control_signal_png(p, req.signal_type)
+    _, sz, sha = vault.store_bytes(png_bytes)
+    vault.generate_thumbnail(sha, "image/png")
+    asset = AssetModel(
+        project_id=project_id,
+        sha256=sha,
+        size=sz,
+        mime="image/png",
+        original_name=f"ctrl_{req.signal_type}_{src.original_name.rsplit('.', 1)[0]}.png",
+        media_info=meta,
+        source={"origin": "control_signal", "parent_asset_id": src.id, "signal_type": req.signal_type, "tags": ["控制信号", req.signal_type], "collection": "控制信号"},
+    )
+    db.add(asset)
+    db.flush()
+    asset.media_info = {**meta, "thumb_url": f"/api/v1/assets/{asset.id}/thumbnail"}
+    db.commit()
+    return {"asset_id": asset.id, "preview_url": f"/api/v1/assets/{asset.id}/content", "meta": meta}
+
+
+class MotionCompareReq(BaseModel):
+    video_asset_ids: list[str]
+
+
+@router.post("/projects/{project_id}/qc/motion-compare")
+def compare_videos_motion_smoothness(project_id: str, req: MotionCompareReq, db: Session = Depends(get_db)):
+    """Compare real Farneback optical-flow smoothness, jitter & flicker across candidate video takes (A28-08)."""
+    from adapters.motion_qc import analyze_video_motion_smoothness
+
+    vault = _vault()
+    ranked: list[dict[str, Any]] = []
+    for aid in req.video_asset_ids[:8]:
+        a = db.get(AssetModel, aid)
+        if not a:
+            continue
+        p = vault.object_path(a.sha256)
+        if not p.is_file():
+            continue
+        metrics = analyze_video_motion_smoothness(p)
+        ranked.append({"asset_id": a.id, "original_name": a.original_name, **metrics})
+    ranked.sort(key=lambda x: float(x.get("smoothness_score", 0.0)), reverse=True)
+    return {
+        "project_id": project_id,
+        "recommended_asset_id": ranked[0]["asset_id"] if ranked else None,
+        "candidates": ranked,
+    }

@@ -46,12 +46,15 @@ const IMAGE_EDIT_OPS: Array<{ id: string; label: string }> = [
 
 const VIDEO_EDIT_OPS: Array<{ id: string; label: string }> = [
   { id: 'retake_range', label: '指定时间段局部重拍' },
-  { id: 'remove_object', label: '视频智能去除物体' },
-  { id: 'replace_object', label: '视频替换物体 / 服装' },
+  { id: 'add_object', label: '视频添加物体' },
+  { id: 'remove_object', label: '视频智能去除物体 (MiniMaxRemover)' },
+  { id: 'replace_object', label: '视频替换物体' },
   { id: 'replace_bg', label: '视频背景替换' },
-  { id: 'motion_transfer', label: '人物动作迁移' },
+  { id: 'replace_person', label: '视频人物替换' },
+  { id: 'replace_wardrobe', label: '视频服装替换' },
+  { id: 'motion_transfer', label: '人物动作迁移 (WanAnimate)' },
   { id: 'replace_text', label: '视频文字精准替换' },
-  { id: 'lighting_weather', label: '光照与天气修改' },
+  { id: 'lighting_weather', label: '视频光照与天气修改' },
   { id: 'style_transfer', label: '视频风格转换' },
 ];
 
@@ -95,6 +98,15 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [cropBox, setCropBox] = useState<{ x: number; y: number; w: number; h: number }>({ x: 80, y: 40, w: 320, h: 180 });
   const [outpaintDir, setOutpaintDir] = useState({ left: 128, right: 128, top: 0, bottom: 0 });
   const [compareAfterUrl, setCompareAfterUrl] = useState<string | null>(null);
+  const [batchImageIds, setBatchImageIds] = useState<string[]>([]);
+  const [batchVideoIds, setBatchVideoIds] = useState<string[]>([]);
+  const [editSessionId, setEditSessionId] = useState<string | null>(null);
+  const [editTurnHistory, setEditTurnHistory] = useState<Array<{ turn: number; instruction: string; operation: string }>>([]);
+  const [multiKeyframes, setMultiKeyframes] = useState<string[]>([]);
+  const [controlSignalType, setControlSignalType] = useState<'' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette'>('');
+  const [controlSignalAssetId, setControlSignalAssetId] = useState<string>('');
+  const [maskKeyframes, setMaskKeyframes] = useState<Array<{ time_s: number; x: number; y: number; w: number; h: number }>>([]);
+  const [motionRanking, setMotionRanking] = useState<Array<Record<string, unknown>>>([]);
 
   // Video Gen & Edit controls
   const [videoEngine, setVideoEngine] = useState('auto');
@@ -189,22 +201,38 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           setToast('请先在素材库上传或选择一张待编辑的源图片');
           return;
         }
-        const res = await narralumeApi.studioEditImage(projectId, {
-          operation: imageOp,
-          source_asset_id: sourceImageAssetId,
-          mask_asset_id: maskAssetId || undefined,
-          prompt,
-          negative_prompt: negativePrompt || undefined,
-          crop_box: imageOp === 'crop' ? cropBox : undefined,
-          outpaint_pad: imageOp === 'outpaint' ? { ...outpaintDir, feathering: 40 } : undefined,
-          protect_unmasked: true,
-          shot_id: activeShot?.id,
-        });
-        if (res.preview_url) {
-          setCompareAfterUrl(String(res.preview_url));
-          setToast('已完成非破坏裁剪，原图完好保留，可在下方滑块前后对比');
+        if (editTurnHistory.length > 0 && imageOp !== 'crop' && batchImageIds.length === 0) {
+          const turnRes = await narralumeApi.submitMediaEditTurn(projectId, {
+            media_kind: 'image',
+            session_id: editSessionId || undefined,
+            source_asset_id: sourceImageAssetId,
+            operation: imageOp,
+            instruction: prompt,
+            mask_asset_id: maskAssetId || undefined,
+          });
+          setEditSessionId(String(turnRes.session.id || ''));
+          setEditTurnHistory((prev) => [...prev, { turn: prev.length + 1, instruction: prompt, operation: imageOp }]);
+          setToast(`已提交连续对话式改图第 ${editTurnHistory.length + 1} 轮`);
         } else {
-          setToast(`已提交图像编辑任务（${IMAGE_EDIT_OPS.find((o) => o.id === imageOp)?.label}）`);
+          const res = await narralumeApi.studioEditImage(projectId, {
+            operation: imageOp,
+            source_asset_id: sourceImageAssetId,
+            batch_asset_ids: batchImageIds,
+            mask_asset_id: maskAssetId || undefined,
+            prompt,
+            negative_prompt: negativePrompt || undefined,
+            crop_box: imageOp === 'crop' ? cropBox : undefined,
+            outpaint_pad: imageOp === 'outpaint' ? { ...outpaintDir, feathering: 40 } : undefined,
+            protect_unmasked: true,
+            shot_id: activeShot?.id,
+          });
+          if (res.preview_url) {
+            setCompareAfterUrl(String(res.preview_url));
+            setToast('已完成非破坏裁剪，原图完好保留，可在下方滑块前后对比');
+          } else {
+            setEditTurnHistory((prev) => [...prev, { turn: prev.length + 1, instruction: prompt, operation: imageOp }]);
+            setToast(`已提交 ${String(res.queued_count ?? 1)} 项图像编辑任务（${IMAGE_EDIT_OPS.find((o) => o.id === imageOp)?.label}）`);
+          }
         }
       }
     } catch (err) {
@@ -234,6 +262,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           quality_tier: qualityTier,
           first_frame_asset_id: firstFrameId || undefined,
           last_frame_asset_id: lastFrameId || undefined,
+          keyframe_asset_ids: multiKeyframes,
+          control_signal_type: controlSignalType || undefined,
+          control_signal_asset_id: controlSignalAssetId || undefined,
           reference_pack_ids: selectedPackIds,
           camera: cameraConfig,
           motion_track_coords: motionTrackPts,
@@ -248,15 +279,20 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         const res = await narralumeApi.studioEditVideo(projectId, {
           edit_mode: videoEditOp,
           source_video_asset_id: sourceVideoAssetId,
+          batch_video_asset_ids: batchVideoIds,
           mask_asset_id: maskAssetId || undefined,
+          mask_keyframes: maskKeyframes,
           prompt,
           replacement_text: videoEditOp === 'replace_text' ? replacementText : undefined,
           edit_start_s: editStartS,
           edit_end_s: editEndS,
           bbox: cropBox,
+          session_id: editSessionId || undefined,
+          conversation_turn: editTurnHistory.length + 1,
           shot_id: activeShot?.id,
         });
-        setToast(`已提交视频局部编辑任务（${String(res.edit_mode)}），未修改区间与原始音轨受保护`);
+        setEditTurnHistory((prev) => [...prev, { turn: prev.length + 1, instruction: prompt || videoEditOp, operation: videoEditOp }]);
+        setToast(`已提交 ${String(res.queued_count ?? 1)} 项视频局部编辑任务（${String(res.edit_mode)}），未修改区间与原音轨受保护`);
       }
     } catch (err) {
       setToast(`视频任务提示：${String(err)}`);
@@ -485,6 +521,31 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     {maskAssetId && (
                       <div className="text-[11px] text-[var(--success)]">已绑定实测遮罩资产（未遮罩区域强制保持原图像素一致）</div>
                     )}
+                    {/* Batch multi-image selection (A05-21) & Multi-turn conversational edit history (A05-22) */}
+                    {imageAssets.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-[var(--muted)]">多图批量编辑（另选）：</span>
+                        {imageAssets.slice(0, 6).map((a) => {
+                          const aid = String(a.id);
+                          const checked = batchImageIds.includes(aid);
+                          return (
+                            <button
+                              key={aid}
+                              type="button"
+                              onClick={() => setBatchImageIds((prev) => (prev.includes(aid) ? prev.filter((x) => x !== aid) : [...prev, aid]))}
+                              className={`rounded-full border px-2 py-0.5 ${checked ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)]'}`}
+                            >
+                              {String(a.original_name).slice(0, 14)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {editTurnHistory.length > 0 && (
+                      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
+                        连续对话编辑轮次：{editTurnHistory.map((t) => `#${t.turn}(${t.operation})`).join(' → ')}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -580,6 +641,50 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         ))}
                       </select>
                     </label>
+                    {/* Multi-keyframe >2 sequence picker (A06-07) & Control Signal extractor (A28-07) */}
+                    {imageAssets.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[11px] md:col-span-3">
+                        <span className="text-[var(--muted)]">多关键帧锚点({multiKeyframes.length})：</span>
+                        {imageAssets.slice(0, 5).map((a) => {
+                          const aid = String(a.id);
+                          const active = multiKeyframes.includes(aid);
+                          return (
+                            <button
+                              key={aid}
+                              type="button"
+                              onClick={() => setMultiKeyframes((prev) => (prev.includes(aid) ? prev.filter((x) => x !== aid) : [...prev, aid]))}
+                              className={`rounded-full border px-2 py-0.5 ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)]'}`}
+                            >
+                              {String(a.original_name).slice(0, 12)}
+                            </button>
+                          );
+                        })}
+                        <select
+                          value={controlSignalType}
+                          onChange={(e) => setControlSignalType(e.target.value as '' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette')}
+                          className="ml-auto rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px]"
+                        >
+                          <option value="">控制信号：无</option>
+                          <option value="canny_edge">边缘线稿 (Canny)</option>
+                          <option value="depth_proxy">空间深度图 (Depth)</option>
+                          <option value="pose_silhouette">姿态轮廓图 (Pose)</option>
+                        </select>
+                        {controlSignalType && sourceImageAssetId && backendOnline && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const cs = await narralumeApi.extractControlSignal(projectId, sourceImageAssetId, controlSignalType);
+                              setControlSignalAssetId(cs.asset_id);
+                              setCompareAfterUrl(cs.preview_url);
+                              setToast(`已提取 ${controlSignalType} 控制信号图并绑定`);
+                            }}
+                            className="rounded border border-[var(--accent)] px-2 py-0.5 text-[11px] text-[var(--accent)]"
+                          >
+                            提取控制图
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
@@ -625,6 +730,59 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         </label>
                       )}
                     </div>
+                    {/* Mask Keyframes Occlusion Correction (A28-06), Batch Video Edit (A07-19), Optical-Flow Motion Compare (A28-08) */}
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pt = { time_s: editStartS + maskKeyframes.length * 0.5, ...cropBox };
+                          setMaskKeyframes((prev) => [...prev, pt]);
+                          setToast(`已记录第 ${maskKeyframes.length + 1} 帧遮罩修正关键帧（自动遮挡插值）`);
+                        }}
+                        className="rounded-lg border border-[var(--border)] px-2.5 py-1 hover:border-[var(--accent)]"
+                      >
+                        + 记录遮罩关键帧({maskKeyframes.length})
+                      </button>
+                      {videoAssets.length > 0 && backendOnline && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ids = Array.from(new Set([sourceVideoAssetId, ...batchVideoIds].filter(Boolean)));
+                            if (ids.length === 0) return;
+                            const res = await narralumeApi.compareVideosMotion(projectId, ids);
+                            setMotionRanking(res.candidates || []);
+                            setToast(`光流流畅度评分完成：推荐 ${String(res.recommended_asset_id || '').slice(0, 8)}`);
+                          }}
+                          className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[var(--accent)] hover:border-[var(--accent)]"
+                        >
+                          光流运动流畅度评分对比
+                        </button>
+                      )}
+                      {videoAssets.slice(0, 4).map((a) => {
+                        const vid = String(a.id);
+                        const active = batchVideoIds.includes(vid);
+                        return (
+                          <button
+                            key={vid}
+                            type="button"
+                            onClick={() => setBatchVideoIds((prev) => (prev.includes(vid) ? prev.filter((x) => x !== vid) : [...prev, vid]))}
+                            className={`rounded-full border px-2 py-0.5 ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)]'}`}
+                          >
+                            批编：{String(a.original_name).slice(0, 12)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {motionRanking.length > 0 && (
+                      <div className="space-y-1 rounded-lg bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
+                        {motionRanking.map((m) => (
+                          <div key={String(m.asset_id)} className="flex justify-between">
+                            <span>{String(m.original_name)}</span>
+                            <span className="timecode text-[var(--accent)]">流畅度 {Math.round(Number(m.smoothness_score || 0) * 100)}% · 抖动 {String(m.acceleration_jitter)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

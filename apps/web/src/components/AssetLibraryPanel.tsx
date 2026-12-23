@@ -72,6 +72,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   const [quotaInfo, setQuotaInfo] = useState<Record<string, unknown> | null>(null);
   const [showQuota, setShowQuota] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(24);
 
   const loadAssets = async () => {
     if (!backendOnline) {
@@ -452,8 +453,9 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
           <div>当前筛选下暂无素材，可将视频、图片或音频文件直接拖入此处入库。</div>
         </div>
       ) : viewMode === 'grid' ? (
+        <div className="space-y-4">
         <div data-testid="asset-grid-view" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {visibleAssets.map((a) => {
+          {visibleAssets.slice(0, visibleLimit).map((a) => {
             const checked = selectedIds.includes(a.id);
             const thumb = a.thumb_url || (a.mime.startsWith('image/') ? a.content_url || `/api/v1/assets/${a.id}/content` : null);
             return (
@@ -522,6 +524,18 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
               </div>
             );
           })}
+        </div>
+        {visibleAssets.length > visibleLimit && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((n) => n + 24)}
+              className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-1.5 text-[12.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+            >
+              加载更多素材（已显示 {visibleLimit} / {visibleAssets.length}）
+            </button>
+          </div>
+        )}
         </div>
       ) : (
         <div data-testid="asset-list-view" className="surface-card overflow-hidden">

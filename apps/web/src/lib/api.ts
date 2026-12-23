@@ -434,6 +434,23 @@ export const narralumeApi = {
       `/api/v1/projects/${projectId}/assets/${assetId}/extract-frame`,
       { method: 'POST', body: JSON.stringify({ timestamp_s: timestampS }) },
     ),
+  listMediaEditSessions: (projectId: string) =>
+    apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(`/api/v1/projects/${projectId}/media-sessions`),
+  submitMediaEditTurn: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ session: Record<string, unknown>; turn: Record<string, unknown>; dispatch: Record<string, unknown> }>(
+      `/api/v1/projects/${projectId}/media-sessions/turn`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  extractControlSignal: (projectId: string, sourceAssetId: string, signalType: 'canny_edge' | 'depth_proxy' | 'pose_silhouette') =>
+    apiFetch<{ asset_id: string; preview_url: string; meta: Record<string, unknown> }>(
+      `/api/v1/projects/${projectId}/control-signals/extract`,
+      { method: 'POST', body: JSON.stringify({ source_asset_id: sourceAssetId, signal_type: signalType }) },
+    ),
+  compareVideosMotion: (projectId: string, videoAssetIds: string[]) =>
+    apiFetch<{ project_id: string; recommended_asset_id: string | null; candidates: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/qc/motion-compare`,
+      { method: 'POST', body: JSON.stringify({ video_asset_ids: videoAssetIds }) },
+    ),
   listBrandKits: (projectId: string) =>
     apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(`/api/v1/projects/${projectId}/brand-kits`),
   createBrandKit: (projectId: string, payload: Record<string, unknown>) =>
@@ -529,6 +546,104 @@ export const narralumeApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  listModelDownloads: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/models/downloads'),
+  startModelDownload: (payload: { model_id: string; url: string; filename: string; expected_sha256?: string; target_subdir?: string }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/models/downloads/start', { method: 'POST', body: JSON.stringify(payload) }),
+  pauseModelDownload: (downloadId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/models/downloads/${downloadId}/pause`, { method: 'POST', body: '{}' }),
+  getModelCacheStatus: () => apiFetch<Record<string, unknown>>('/api/v1/models/cache-status'),
+  controlModelVram: (payload: { action: string; comfy_url?: string; pin_shared_components?: boolean; eviction_policy?: string; max_cached_models?: number }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/models/vram-control', { method: 'POST', body: JSON.stringify(payload) }),
+  listUnattendedBatches: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/queues/unattended-batch'),
+  createUnattendedBatch: (payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v1/queues/unattended-batch', { method: 'POST', body: JSON.stringify(payload) }),
+  directorUnderstandMedia: (projectId: string, assetId: string, question?: string) =>
+    apiFetch<{ asset_id: string; summary: string; classification: Record<string, unknown> }>(
+      `/api/v1/projects/${projectId}/agent/understand-media`,
+      { method: 'POST', body: JSON.stringify({ asset_id: assetId, question }) },
+    ),
+  directorBatchCreate: (projectId: string, prompts: string[], kind = 'image.generate') =>
+    apiFetch<{ project_id: string; queued_count: number; jobs: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/agent/batch-create`,
+      { method: 'POST', body: JSON.stringify({ prompts, kind }) },
+    ),
+  createCompoundClip: (projectId: string, name: string, clipIds: string[]) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/timeline/compound-clip`, {
+      method: 'POST',
+      body: JSON.stringify({ name, clip_ids: clipIds }),
+    }),
+  createProjectLut: (projectId: string, name: string, preset: string, cubeContent?: string) =>
+    apiFetch<{ lut: Record<string, unknown>; applied: boolean }>(`/api/v1/projects/${projectId}/luts`, {
+      method: 'POST',
+      body: JSON.stringify({ name, preset, cube_content: cubeContent, apply_to_timeline: true }),
+    }),
+  updateColorSpace: (projectId: string, outputSpace: string, workingSpace = 'ACEScg', transferFunction = 'bt709') =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/timeline/color-space`, {
+      method: 'PATCH',
+      body: JSON.stringify({ working_space: workingSpace, output_space: outputSpace, transfer_function: transferFunction }),
+    }),
+  exportFontBundle: (projectId: string) =>
+    apiFetch<{ asset_id: string; download_url: string; bytes: number; bundled_fonts: string[] }>(
+      `/api/v1/projects/${projectId}/exports/font-bundle`,
+      { method: 'POST', body: '{}' },
+    ),
+  patchShotMetadata: (projectId: string, shotId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  getSystemAutostart: () => apiFetch<Record<string, unknown>>('/api/v1/system/autostart'),
+  setSystemAutostart: (enabled: boolean, preserveConfig = true) =>
+    apiFetch<Record<string, unknown>>('/api/v1/system/autostart', {
+      method: 'POST',
+      body: JSON.stringify({ enabled, preserve_config_on_uninstall: preserveConfig, apply_registry: false }),
+    }),
+  getSystemSecurity: () => apiFetch<Record<string, unknown>>('/api/v1/system/security'),
+  updateSystemSecurity: (payload: { lan_session_required?: boolean; csrf_guard_enabled?: boolean; test_secret?: string }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/system/security', { method: 'PATCH', body: JSON.stringify(payload) }),
+  checkSystemUpdates: () => apiFetch<Record<string, unknown>>('/api/v1/system/updates'),
+  listSystemComponents: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/system/components'),
+  getSharedStorageConfig: () => apiFetch<Record<string, unknown>>('/api/v1/storage/shared-config'),
+  updateSharedStorageConfig: (payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v1/storage/shared-config', { method: 'POST', body: JSON.stringify(payload) }),
+  setShotHumanLock: (projectId: string, shotId: string, nonAutoRedo: boolean) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/human-lock`, {
+      method: 'PATCH',
+      body: JSON.stringify({ non_auto_redo: nonAutoRedo }),
+    }),
+  planChapters: (projectId: string, maxChapterSeconds = 60) =>
+    apiFetch<{ project_id: string; total_chapters: number; total_seconds: number; chapters: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/chapters/plan`,
+      { method: 'POST', body: JSON.stringify({ max_chapter_seconds: maxChapterSeconds }) },
+    ),
+  renderMergeChapters: (projectId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/chapters/render-merge`, { method: 'POST', body: '{}' }),
+  autoSelectBestTake: (projectId: string, shotId: string) =>
+    apiFetch<{ shot_id: string; duplicates_removed: number; selected_take_id: string | null; rationale: string; rankings: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/shots/${shotId}/auto-select-take`,
+      { method: 'POST', body: '{}' },
+    ),
+  autoRemediateProject: (projectId: string, threshold = 0.55) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/auto-remediate?threshold=${threshold}`, { method: 'POST', body: '{}' }),
+  getAutomationPolicies: () => apiFetch<Record<string, unknown>>('/api/v1/automation/policies'),
+  updateAutomationPolicies: (payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v1/automation/policies', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getStyleBible: (projectId: string) => apiFetch<{ project_id: string; style_bible: Record<string, unknown> }>(`/api/v1/projects/${projectId}/style-bible`),
+  updateStyleBible: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/style-bible`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  listGpuQualifications: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/cluster/qualifications'),
+  approveGpuQualification: (payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v1/cluster/qualifications', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyCognition: (projectId: string, subject: string, content: Record<string, unknown>) =>
+    apiFetch<{ role: string; subject: string; verdict: string; findings: Array<Record<string, string>> }>('/api/v1/cognition/verify', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, subject, content }),
+    }),
+  getTopicSuggestions: (market = 'US') =>
+    apiFetch<{ market: string; evidence_count: number; suggestions: Array<Record<string, unknown>>; notice?: string }>(
+      `/api/v1/trends/topic-suggestions?market=${encodeURIComponent(market)}`,
+    ),
+  getPrivacyAudit: () => apiFetch<Record<string, unknown>>('/api/v1/system/privacy-audit'),
   createAssetProxy: (assetId: string, preset = '720p_h264') =>
     apiFetch<Record<string, unknown>>(`/api/v1/assets/${assetId}/proxy`, {
       method: 'POST',

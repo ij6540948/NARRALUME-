@@ -230,6 +230,32 @@ def test_wave2_minimax_h3_av_split_qwen_multiref_mask_outpaint_and_motion_track(
     assert wf_tr["7"]["class_type"] == "WanMoveTracksFromCoords" and wf_tr["8"]["class_type"] == "WanMoveTrackToVideo" and "wan_move_track" in tag_tr
 
 
+def test_wave9_multikeyframe_minimax_guide_and_vace_remover_animate_workflows():
+    from adapters.comfy_advanced import build_wan_vace_video_edit_workflow
+    from adapters.comfy_runner import build_minimax_h3_video_workflow
+
+    cat = {
+        "unets": ["minimax_h3_fl2va.safetensors", "Wan2_1-MiniMaxRemover_1_3B_fp16.safetensors", "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"],
+        "clips": ["qwen3vl_32b_minimax_h3.safetensors", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"],
+        "vaes": ["minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae.safetensors", "wan_2.1_vae.safetensors"],
+        "loras": ["minimax_h3_fl2v_turbo_8step.safetensors"],
+        "has_separate_av": True,
+        "has_minimax_add_guide": True,
+        "has_minimax_remover": True,
+        "has_wan_animate": True,
+    }
+    wf_mk, _ = build_minimax_h3_video_workflow("multi keyframe harbor", cat, guide_keyframes=[(0, "kf1.png"), (36, "kf2.png"), (72, "kf3.png")])
+    guide_nodes = [n for n in wf_mk.values() if n["class_type"] == "MiniMaxH3AddGuide"]
+    assert len(guide_nodes) == 3
+
+    wf_rm, tag_rm = build_wan_vace_video_edit_workflow("clean background", cat, edit_mode="remove_object", mask_image_name="m.png")
+    assert wf_rm["6"]["class_type"] == "WanVaceToVideo" and "minimax_remover" in tag_rm
+
+    wf_an, tag_an = build_wan_vace_video_edit_workflow("dance motion", cat, edit_mode="motion_transfer", ref_image_name="hero.png")
+    assert wf_an["6"]["class_type"] == "WanAnimateToVideo" and "wan_animate_motion_transfer" in tag_an
+
+
+
 
 
 

@@ -125,7 +125,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       .catch(() => {});
   }, [historyOpen, backendOnline, currentProjectId]);
 
-  // Poll real live task queue when Task Center drawer is open (A01-08, A21-15)
+  // Poll real live task queue + SSE EventSource auto-reconnect with Last-Event-ID replay (A01-08, A21-15, A29-05)
   useEffect(() => {
     if (!tasksOpen || !backendOnline) return;
     let active = true;
@@ -139,9 +139,19 @@ export const AppShell: React.FC<AppShellProps> = ({
     };
     loadJobs();
     const timer = window.setInterval(loadJobs, 4000);
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/v1/events');
+      es.onmessage = () => {
+        if (active) loadJobs();
+      };
+    } catch {
+      // fallback polling active
+    }
     return () => {
       active = false;
       window.clearInterval(timer);
+      es?.close();
     };
   }, [tasksOpen, backendOnline]);
 
@@ -706,10 +716,19 @@ export const AppShell: React.FC<AppShellProps> = ({
           {toastMessage && (
             <div
               role="status"
-              className="pointer-events-none fixed right-6 top-[66px] z-50 flex items-center gap-2 rounded-xl border border-[var(--accent)] bg-[var(--surface-raised)] px-4 py-2.5 text-[13px] text-[var(--text)] shadow-xl"
+              className="fixed right-6 top-[66px] z-50 flex items-center gap-2.5 rounded-xl border border-[var(--accent)] bg-[var(--surface-raised)] px-4 py-2.5 text-[13px] text-[var(--text)] shadow-xl"
             >
-              <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
               <span>{toastMessage}</span>
+              {(toastMessage.includes('失败') || toastMessage.includes('错误')) && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings')}
+                  className="ml-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                >
+                  诊断修复
+                </button>
+              )}
             </div>
           )}
         </main>

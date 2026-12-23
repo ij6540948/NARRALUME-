@@ -144,14 +144,18 @@ def _costume_lab_hist(bgr: np.ndarray) -> np.ndarray:
 
 
 def _extract_face_descriptors(frames: list[np.ndarray]) -> dict[str, Any]:
-    """Extract neural 128-D SFace embeddings (or aligned face visual descriptors) + costume Lab embeddings across sampled frames."""
+    """Extract neural 128-D SFace embeddings (or aligned face visual descriptors) + costume Lab + body proportion embeddings."""
+    from adapters.motion_qc import extract_body_proportion_vector
+
     det, rec, engine = _load_face_engines()
     face_vecs: list[np.ndarray] = []
     costume_vecs: list[np.ndarray] = []
+    body_vecs: list[np.ndarray] = []
     face_boxes = 0
 
     for bgr in frames:
         costume_vecs.append(_costume_lab_hist(bgr))
+        body_vecs.append(extract_body_proportion_vector(bgr))
         h, w = bgr.shape[:2]
         if det is None:
             continue
@@ -183,12 +187,17 @@ def _extract_face_descriptors(frames: list[np.ndarray]) -> dict[str, Any]:
     if mean_costume is not None:
         nc = float(np.linalg.norm(mean_costume))
         mean_costume = mean_costume / nc if nc > 1e-6 else mean_costume
+    mean_body = np.mean(body_vecs, axis=0) if body_vecs else None
+    if mean_body is not None:
+        nb = float(np.linalg.norm(mean_body))
+        mean_body = mean_body / nb if nb > 1e-6 else mean_body
     return {
         "engine": engine,
         "frames_sampled": len(frames),
         "faces_detected": face_boxes,
         "face_vecs": face_vecs,
         "costume_vec": mean_costume,
+        "body_vec": mean_body,
     }
 
 
@@ -198,6 +207,7 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
 
 def _score_pair(ref_desc: dict[str, Any], shot_desc: dict[str, Any]) -> dict[str, Any]:
     costume_sim = round(max(0.0, _cosine(ref_desc["costume_vec"], shot_desc["costume_vec"])), 4) if (ref_desc["costume_vec"] is not None and shot_desc["costume_vec"] is not None) else 0.0
+    body_sim = round(max(0.0, _cosine(ref_desc["body_vec"], shot_desc["body_vec"])), 4) if (ref_desc.get("body_vec") is not None and shot_desc.get("body_vec") is not None) else 0.0
     face_sim: float | None = None
     if ref_desc["face_vecs"] and shot_desc["face_vecs"] and ref_desc["face_vecs"][0].shape == shot_desc["face_vecs"][0].shape:
         best_cos = max(_cosine(rv, sv) for rv in ref_desc["face_vecs"] for sv in shot_desc["face_vecs"])
@@ -208,12 +218,12 @@ def _score_pair(ref_desc: dict[str, Any], shot_desc: dict[str, Any]) -> dict[str
             face_sim = round(max(0.0, best_cos), 4)
 
     if face_sim is not None:
-        combined = round(0.75 * face_sim + 0.25 * costume_sim, 4)
-        basis = f"face({ref_desc['engine']})+costume_lab"
+        combined = round(0.68 * face_sim + 0.20 * costume_sim + 0.12 * body_sim, 4)
+        basis = f"face({ref_desc['engine']})+costume_lab+body_silhouette"
     else:
-        combined = costume_sim
-        basis = "costume_lab_only(no_face_detected_in_both)"
-    return {"score": combined, "face_identity_score": face_sim, "costume_score": costume_sim, "basis": basis}
+        combined = round(0.70 * costume_sim + 0.30 * body_sim, 4)
+        basis = "costume_lab+body_silhouette(no_face_detected_in_both)"
+    return {"score": combined, "face_identity_score": face_sim, "costume_score": costume_sim, "body_proportion_score": body_sim, "basis": basis}
 
 
 def run_cross_shot_consistency_check(
