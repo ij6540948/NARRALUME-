@@ -24,7 +24,7 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     const healthRes = await request.get(`${LIVE_URL}/api/v1/health`);
     expect(healthRes.status()).toBe(200);
     const health = await healthRes.json();
-    expect(health.ok).toBe(true);
+    expect(health.status).toBe('ok');
     expect(health.version).toBe('3.0.0');
 
     // 2. Create real project via Home UI and verify backend SQLite persistence
