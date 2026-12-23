@@ -59,10 +59,11 @@ export const AssetMentionInput: React.FC<AssetMentionInputProps> = ({
     setOpen(true);
     setHighlightIdx(0);
     if (!backendOnline) {
-      setItems([
+      const offlineDefaults: MentionCandidate[] = [
         { kind: 'reference_pack', id: 'pack-linxi', label: '林汐 · 主角参考包', token: '@[林汐](pack-linxi)', pack_type: 'character', ref_count: 3 },
         { kind: 'asset', id: 'coast-lighthouse', label: '暮色灯塔远景.jpg', token: '@[暮色灯塔远景.jpg](coast-lighthouse)', mime: 'image/jpeg' },
-      ].filter((it) => !q || it.label.toLowerCase().includes(q.toLowerCase())));
+      ];
+      setItems(offlineDefaults.filter((it) => !q || it.label.toLowerCase().includes(q.toLowerCase())));
       return;
     }
     let cancelled = false;
