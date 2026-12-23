@@ -29,7 +29,7 @@ export function useProjectActions(series: SeriesRecord[] = [], onRename?: (id: s
   const trash = (ids: string[]) =>
     attempt(async () => {
       await narralumeApi.trashProjects(ids);
-      toast(`${ids.length} 个项目进了回收站`, { action: { label: '撤回', onClick: () => void attempt(() => narralumeApi.trashProjects(ids, false)) } });
+      toast(`${ids.length} 个项目进了回收站`, { id: 'undo', duration: 8000, action: { label: '撤回', onClick: () => void attempt(() => narralumeApi.trashProjects(ids, false)) } });
     });
   const move = (ids: string[], seriesId: string) => attempt(() => narralumeApi.arrangeProjects(ids, { series_id: seriesId }));
   const moves = (ids: string[], inSeries: boolean) => [...series.map((s) => ({ label: s.title, run: () => void move(ids, s.id) })), ...(inSeries ? [{ label: '从系列里拿出来', run: () => void move(ids, '') }] : [])];

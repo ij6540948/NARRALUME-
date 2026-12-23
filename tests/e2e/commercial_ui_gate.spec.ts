@@ -212,11 +212,12 @@ test('第一次打开有人带着走一遍', async ({ page }) => {
 test('哪一页都能搜：搜到镜头，点了就停在那个镜头上', async ({ page }) => {
   const shot = (await (await page.request.get(`/api/v1/projects/${projectId}`)).json()).shots[2];
   await page.goto('/settings');
+  await expect(page.getByTestId('global-search')).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder(/搜项目、镜头/).fill(shot.title);
   await page.getByRole('option', { name: shot.title }).click();
   await page.waitForURL(new RegExp(`shot=${shot.id}`));
-  await expect(page.locator('main')).toContainText(shot.title);
+  await expect(page.getByRole('button', { name: `第 3 个镜头，${shot.title}` }).first()).toHaveAttribute('aria-current', 'true');
 });
 
 test('项目墙：右键复制，多选删除能撤回，网格列表切换不丢选中', async ({ page }) => {
@@ -232,6 +233,49 @@ test('项目墙：右键复制，多选删除能撤回，网格列表切换不�
   await expect(cards.filter({ hasText: '渡口（副本）' })).toHaveCount(0);
   await page.getByRole('button', { name: '撤回' }).click();
   await expect(cards.filter({ hasText: '渡口（副本）' })).toHaveCount(1);
+});
+
+test('分镜板：按场分组，拖素材换画面，一批删除能撤回，点卡片停在时间线那一刻', async ({ page, request }) => {
+  const id = (await (await request.post(`/api/v1/projects/${projectId}/duplicate`, { data: {} })).json()).id;
+  const shotsNow = async () => (await (await request.get(`/api/v1/projects/${id}`)).json()).shots as Array<{ id: string; title: string; scene_id: string; preview_url: string | null }>;
+  const before = await shotsNow();
+  await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'update_meta', payload: { guided_step: 3 } } });
+  await page.goto(`/projects/${id}/guided`);
+  const cards = page.getByTestId('shot-card');
+  await expect(cards).toHaveCount(before.length);
+  await expect(page.getByTestId('scene')).toHaveCount(new Set(before.map((s) => s.scene_id)).size);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '16-分镜按场.png') });
+
+  await page.getByTestId('open-tray').click();
+  await page.getByRole('radio', { name: '全部素材' }).click();
+  await page.getByTestId('tray-item').first().dragTo(cards.nth(2));
+  await expect.poll(async () => (await shotsNow())[2].preview_url).toBeTruthy();
+
+  for (const n of [3, 4]) await cards.nth(n).getByRole('checkbox').click({ force: true });
+  await page.getByTestId('delete-shots').click();
+  await expect(cards).toHaveCount(before.length - 2);
+  await page.getByRole('button', { name: '撤回' }).click();
+  await expect(cards).toHaveCount(before.length);
+  expect((await shotsNow()).map((s) => s.id)).toEqual(before.map((s) => s.id));
+
+  await cards.nth(1).getByRole('button', { name: /^在时间线里看/ }).click();
+  await page.waitForURL(new RegExp(`manual\\?shot=${before[1].id}`));
+  await expect(page.frameLocator('[data-testid=editor-frame]').locator('body')).toContainText(/00:00:0[1-9]/, { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '17-停在那个镜头.png') });
+});
+
+test('前后对比：两版放在滑杆两边，看好了再换', async ({ page, request }) => {
+  const { shots } = await (await request.get(`/api/v1/projects/${projectId}`)).json();
+  const asset = await upload(request, clip('第二版.mp4', '240'), 'video/mp4', projectId);
+  await request.post(`/api/v1/projects/${projectId}/shots/${shots[1].id}/media`, { data: { asset_id: asset } });
+  await page.goto(`/projects/${projectId}/assisted?shot=${shots[1].id}`);
+  await page.getByTestId('ai-takes-compare-btn').click();
+  await expect(page.getByTestId('compare').locator('video')).toHaveCount(2);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '18-前后对比.png') });
+  await page.getByTestId('use-take').click();
+  await expect.poll(async () => (await (await request.get(`/api/v1/projects/${projectId}`)).json()).shots[1].preview_url).not.toContain(asset);
 });
 
 test('工作台：不建项目直接出图，几份一起排队，进度就在下面', async ({ page }) => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { AudioLines, Loader2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 
 import { AppShell } from '@/components/AppShell';
 import { useProject } from '@/components/ProjectRoute';
@@ -62,6 +63,7 @@ const SoundMaker: React.FC<{ projectId: string; working: boolean }> = ({ project
 export const ManualEditorPage: React.FC = () => {
   const project = useProject();
   const { theme, jobs, watchRun, selectProject, setToast } = useStudioStore();
+  const [params] = useSearchParams();
   const editor = useRef<HTMLIFrameElement>(null);
   const send = (message: object) => editor.current?.contentWindow?.postMessage(message, location.origin);
   const mine = jobs[project.id] ?? [];
@@ -82,7 +84,7 @@ export const ManualEditorPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace onExport={() => send({ type: 'export' })} actions={<SoundMaker projectId={project.id} working={mine.some((j) => j.kind.startsWith('audio.') && !JOB_ENDED.includes(j.state))} />}>
-      <iframe ref={editor} data-testid="editor-frame" title="剪辑" src={`/editor/?project=${project.id}`} allow="fullscreen; microphone; camera; display-capture; clipboard-write" className="block h-full w-full border-0 bg-[var(--bg)]" />
+      <iframe ref={editor} data-testid="editor-frame" title="剪辑" src={`/editor/?project=${project.id}&shot=${params.get('shot') ?? ''}`} allow="fullscreen; microphone; camera; display-capture; clipboard-write" className="block h-full w-full border-0 bg-[var(--bg)]" />
     </AppShell>
   );
 };

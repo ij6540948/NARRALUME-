@@ -742,3 +742,23 @@ def test_make_things_without_a_project(client: TestClient):
     assert client.post("/api/v1/make", json={"kind": "video", "text": "跑", "count": 8}).status_code == 422
     assert client.post("/api/v1/make", json={"kind": "image", "text": "改", "asset_ids": ["没有"]}).status_code == 404
     assert len(client.get("/api/v1/make").json()["items"]) == 4
+
+
+def test_many_shots_at_once_and_undo(client: TestClient):
+    """分镜板：插在中间、一批换场、一批删除，再退回上一版，镜头和顺序都回来。"""
+    pid = client.post("/api/v1/projects", json={"title": "批量"}).json()["id"]
+
+    def do(command: str, **payload):
+        r = client.post(f"/api/v1/projects/{pid}/commands", json={"command": command, "payload": payload})
+        assert r.status_code == 200, r.text
+        return r.json()["project"]
+
+    a, b = (do("add_shot", title=t)["shots"][-1]["id"] for t in "甲乙")
+    shots = do("add_shot", title="丙", after=a, scene_id="scene-02")["shots"]
+    assert [s["title"] for s in shots] == ["甲", "丙", "乙"] and [s["order"] for s in shots] == [1, 2, 3]
+    assert {s["scene_id"] for s in do("update_shot", shot_ids=[a, b], scene_id="scene-09")["shots"] if s["id"] in (a, b)} == {"scene-09"}
+    before = client.get(f"/api/v1/projects/{pid}").json()["current_revision"]
+    assert [s["title"] for s in do("delete_shot", shot_ids=[a, b])["shots"]] == ["丙"]
+    assert client.post(f"/api/v1/projects/{pid}/restore", json={"target_revision": before}).status_code == 200
+    assert [s["title"] for s in client.get(f"/api/v1/projects/{pid}").json()["shots"]] == ["甲", "丙", "乙"]
+    assert client.post(f"/api/v1/projects/{pid}/commands", json={"command": "delete_shot", "payload": {"shot_ids": ["没有"]}}).status_code == 404

@@ -181,6 +181,7 @@ export interface ShotTake {
   id: string;
   job_id: string;
   preview_url: string | null;
+  mime: string | null;
   own_media: boolean;
   selected: boolean;
   created_at: string;

@@ -18,6 +18,7 @@ import { useEngineStore } from '@/stores/engine-store';
 import { useProjectStore } from '@/stores/project-store';
 import { useSceneDetectionDialogStore } from '@/stores/scene-detection-dialog-store';
 import { useThemeStore } from '@/stores/theme-store';
+import { useTimelineStore } from '@/stores/timeline-store';
 import { useUIStore } from '@/stores/ui-store';
 
 import { narralumeApi as api } from '../../web/src/lib/api';
@@ -101,6 +102,7 @@ async function start(): Promise<void> {
   useProjectStore.getState().loadProject({ ...first, mediaLibrary: { ...first.mediaLibrary, items: first.mediaLibrary.items.map((m) => ({ ...m, blob: ready.get(m.id) ?? null })) } });
   await useEngineStore.getState().initialize();
   await addCaptions(options.subtitle);
+  jump(new URLSearchParams(location.search).get('shot'));
   last = useProjectStore.getState().project;
   useProjectStore.subscribe((s) => {
     if (s.project === last) return;
@@ -108,6 +110,17 @@ async function start(): Promise<void> {
     queue();
   });
   await fill();
+}
+
+/** 从分镜板点过来的：播放头停在那个镜头开头，并选中它。 */
+function jump(shotId: string | null): void {
+  const clip = shotId && source.timeline.tracks.flatMap((t) => (t.kind === 'video' ? t.clips : [])).find((c) => c.shot_id === shotId);
+  if (!clip) return;
+  const fps = source.timeline.fps.num / source.timeline.fps.den;
+  useTimelineStore.getState().seekTo(clip.timeline_start_frame / fps);
+  useTimelineStore.getState().scrollToPlayhead();
+  const track = useProjectStore.getState().project.timeline.tracks.find((t) => t.clips.some((c) => c.id === clip.id));
+  if (track) useUIStore.getState().select({ type: 'clip', id: clip.id, trackId: track.id });
 }
 
 /** 时间线上没用到的、后来新做好的素材，在后台放进剪辑器。 */

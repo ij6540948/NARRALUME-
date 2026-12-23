@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ImgComparisonSlider } from '@img-comparison-slider/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Check, History, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { FlowingNMark } from '@/components/BrandLogo';
@@ -9,13 +10,14 @@ import { NeedsYou, ShotLive } from '@/components/LiveStage';
 import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
 import { RevisionList } from '@/components/RevisionList';
+import { AssetTray, useDropOn } from '@/components/ShotBoard';
 import { ShotPlayer } from '@/components/ShotPlayer';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration, fpsOf } from '@/lib/time';
 import { useActivity } from '@/lib/useActivity';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import type { DirectorProposal, DirectorTip, LiveWriting, ProjectRecord, ShotItem } from '@/lib/types';
+import type { DirectorProposal, DirectorTip, LiveWriting, ProjectRecord, ShotItem, ShotTake } from '@/lib/types';
 
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40';
@@ -74,22 +76,70 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
   );
 };
 
-/** 这个镜头出过的每一版，并排看，点一下就换。 */
+/** 滑杆两边各放一版：图片直接比，视频两边同时放、对着同一刻。 */
+const Compare: React.FC<{ now: ShotTake; other: ShotTake; children: React.ReactNode }> = ({ now, other, children }) => {
+  const left = useRef<HTMLVideoElement>(null);
+  const right = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const sync = () => {
+    if (left.current && right.current && Math.abs(left.current.currentTime - right.current.currentTime) > 0.08) right.current.currentTime = left.current.currentTime;
+  };
+  const toggle = () => {
+    for (const v of [left.current, right.current]) if (v) void (playing ? v.pause() : v.play());
+    setPlaying(!playing);
+  };
+  const side = (t: ShotTake, slot: string, ref: React.RefObject<HTMLVideoElement | null>) =>
+    t.mime?.startsWith('video/') ? <video ref={ref} slot={slot} src={t.preview_url!} muted loop playsInline onTimeUpdate={sync} className="block aspect-video w-full bg-black object-contain" /> : <img slot={slot} src={t.preview_url!} alt="" className="block aspect-video w-full bg-black object-contain" />;
+  const moving = [now, other].some((t) => t.mime?.startsWith('video/'));
+  return (
+    <div data-testid="compare" className="space-y-2">
+      <ImgComparisonSlider className="mx-auto block w-full max-w-[calc((100vh-470px)*16/9)] overflow-hidden rounded-xl outline-none">
+        {side(now, 'first', left)}
+        {side(other, 'second', right)}
+      </ImgComparisonSlider>
+      <div className="flex items-center justify-between text-[12px] text-[var(--muted)]">
+        <span>左边：在用的</span>
+        <span className="flex gap-2">
+          {moving && (
+            <button type="button" onClick={toggle} className={PILL}>
+              {playing ? '停' : '两边一起放'}
+            </button>
+          )}
+          {children}
+        </span>
+        <span>右边：选中的</span>
+      </div>
+    </div>
+  );
+};
+
+/** 这个镜头出过的每一版：点一版就和在用的并着看，满意了再换。 */
 const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ project, shot }) => {
   const { jobs, selectTake } = useStudioStore();
+  const [look, setLook] = useState('');
   const states = (jobs[project.id] ?? []).filter((j) => j.params.shot_id === shot.id).map((j) => j.state);
   const { data } = useQuery({ queryKey: ['takes', shot.id, shot.selected_take_id, ...states], queryFn: () => narralumeApi.listTakes(project.id, shot.id) });
   const ready = data?.items.filter((t) => t.preview_url) ?? [];
+  const now = ready.find((t) => t.selected);
+  const other = ready.find((t) => t.id === look && !t.selected) ?? ready.find((t) => !t.selected);
   return (
-    <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3.5">
+    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
       {ready.length === 0 && <p className="text-[12.5px] text-[var(--muted)]">这个镜头还没有出过画面。</p>}
-      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
+      {ready.length === 1 && <p className="text-[12.5px] text-[var(--muted)]">只有这一版。再出一版就能并着比。</p>}
+      {now && other && (
+        <Compare key={`${now.id}${other.id}`} now={now} other={other}>
+          <button type="button" data-testid="use-take" disabled={shot.locked} onClick={() => void selectTake(project.id, shot.id, other.id)} className="btn-iris rounded-full px-4 py-1.5 text-[12.5px] font-medium disabled:opacity-50">
+            换成右边这版
+          </button>
+        </Compare>
+      )}
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
         {ready.map((t, i) => (
-          <button key={t.id} type="button" disabled={shot.locked} aria-pressed={t.selected} onClick={() => void selectTake(project.id, shot.id, t.id)} className={`overflow-hidden rounded-xl border text-left ${t.selected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
+          <button key={t.id} type="button" aria-pressed={t === other} onClick={() => setLook(t.id)} className={`overflow-hidden rounded-xl border text-left ${t.selected || t === other ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
             <Frame src={t.preview_url} alt={`第 ${ready.length - i} 版`} className="aspect-video w-full object-cover" />
             <span className="flex items-center justify-between px-2.5 py-1.5 text-[12px] text-[var(--text)]">
               {t.own_media ? '我的素材' : `第 ${ready.length - i} 版`}
-              {t.selected && <Check className="h-3.5 w-3.5 text-[var(--accent)]" />}
+              {t.selected && <span className="text-[var(--accent)]">在用</span>}
             </span>
           </button>
         ))}
@@ -247,13 +297,16 @@ const Characters: React.FC<{ project: ProjectRecord }> = ({ project }) => {
 const TABS = [
   { id: 'chat', label: 'AI 导演', icon: Sparkles },
   { id: 'people', label: '角色', icon: BookOpen },
+  { id: 'assets', label: '素材', icon: Images },
   { id: 'history', label: '版本', icon: History },
 ] as const;
 
 export const AssistedPage: React.FC = () => {
   const project = useProject();
-  const { addShot, updateShot, submitShotGenerate, jobs } = useStudioStore();
-  const [shotId, setShotId] = useState('');
+  const { addShot, updateShot, submitShotGenerate, putAssetOnShot, useOwnMedia, jobs } = useStudioStore();
+  const [params] = useSearchParams();
+  const [shotId, setShotId] = useState(params.get('shot') ?? '');
+  const stage = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('chat');
   const [drawer, setDrawer] = useState<'edit' | 'takes' | null>(null);
   const [rolling, setRolling] = useState(false);
@@ -264,6 +317,7 @@ export const AssistedPage: React.FC = () => {
   const shot = shots[at];
   const job = jobs[project.id]?.find((j) => j.params.shot_id === shot?.id && !JOB_ENDED.includes(j.state));
   const total = shots.reduce((n, s) => n + s.duration_frames, 0);
+  const over = useDropOn(stage, shot && !shot.locked ? { onAsset: (id) => void putAssetOnShot(project.id, shot.id, id), onFiles: (f) => f[0] && void useOwnMedia(project.id, shot.id, f[0]) } : {});
   const go = (i: number) => {
     const next = shots[Math.min(shots.length - 1, Math.max(0, i))];
     if (next) setShotId(next.id);
@@ -299,7 +353,8 @@ export const AssistedPage: React.FC = () => {
           </aside>
 
           <section className="surface-card flex min-h-0 flex-col overflow-y-auto p-3">
-            <div className="relative flex min-h-0 flex-1">
+            {shot && drawer === 'takes' && <CompareTakes project={project} shot={shot} />}
+            <div ref={stage} data-testid="ai-stage" className={`relative flex min-h-0 flex-1 rounded-xl ${over ? 'ring-2 ring-[var(--accent)]' : ''} ${drawer === 'takes' ? 'hidden' : ''}`}>
             <ShotPlayer
               shot={shot}
               autoPlay={rolling}
@@ -339,7 +394,6 @@ export const AssistedPage: React.FC = () => {
               </div>
             )}
             {shot && drawer === 'edit' && <EditShot key={shot.id} project={project} shot={shot} onClose={() => setDrawer(null)} />}
-            {shot && drawer === 'takes' && <CompareTakes project={project} shot={shot} />}
           </section>
 
           <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-4">
@@ -353,6 +407,12 @@ export const AssistedPage: React.FC = () => {
             </div>
             {tab === 'chat' && <Director project={project} shot={shot} fps={fps} writing={activity?.writing ?? null} />}
             {tab === 'people' && <Characters project={project} />}
+            {tab === 'assets' && (
+              <>
+                <p className="mb-3 text-[12.5px] text-[var(--muted)]">拖到中间的画面上，这个镜头就用它。</p>
+                <AssetTray projectId={project.id} className="flex-1" />
+              </>
+            )}
             {tab === 'history' && (
               <div className="min-h-0 flex-1 overflow-y-auto pr-1">
                 <RevisionList project={project} />

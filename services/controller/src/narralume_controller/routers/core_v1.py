@@ -377,6 +377,14 @@ class ProjectCommandReq(BaseModel):
     idempotency_key: str | None = None
 
 
+def _shots_of(db: Session, project_id: str, p: dict[str, Any]) -> list[ShotModel]:
+    """一条命令可以同时动几个镜头：shot_id 是一个，shot_ids 是一批。"""
+    shots = [db.get(ShotModel, i) for i in p.get("shot_ids") or [p.get("shot_id", "")]]
+    if any(s is None or s.project_id != project_id for s in shots):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
+    return shots
+
+
 @router.post("/projects/{project_id}/commands")
 async def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depends(get_db)):
     cached = check_idempotency(db, f"project_cmd:{project_id}", req.idempotency_key, req.model_dump())
@@ -403,11 +411,14 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
     elif cmd == "update_script":
         proj.script_data = {**proj.script_data, **p}
     elif cmd == "add_shot":
-        shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all()
+        shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
+        after = next((i for i, s in enumerate(shots) if s.id == p.get("after")), len(shots) - 1)
+        for s in shots[after + 1:]:
+            s.order_index += 1
         shot = ShotModel(
             project_id=project_id,
             scene_id=p.get("scene_id", "scene-01"),
-            order_index=len(shots) + 1,
+            order_index=after + 2,
             title=p.get("title", f"镜头 {len(shots) + 1}"),
             duration_frames=int(p.get("duration_frames") or production.new_shot_frames(proj)),
             prompt=p.get("prompt", ""),
@@ -417,16 +428,14 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
         db.add(shot)
         db.flush()
     elif cmd == "update_shot":
-        shot = db.get(ShotModel, p.get("shot_id", ""))
-        if not shot or shot.project_id != project_id:
-            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
-        for field in ("title", "prompt", "negative_prompt", "duration_frames", "camera", "locked", "status"):
-            if field in p:
-                setattr(shot, field, p[field])
+        for shot in _shots_of(db, project_id, p):
+            for field in ("title", "prompt", "negative_prompt", "duration_frames", "camera", "locked", "status", "scene_id"):
+                if field in p:
+                    setattr(shot, field, p[field])
     elif cmd == "delete_shot":
-        shot = db.get(ShotModel, p.get("shot_id", ""))
-        if shot and shot.project_id == project_id:
-            drop_shot(db, shot)
+        dropped = [s.id for s in _shots_of(db, project_id, p)]
+        for shot_id in dropped:
+            drop_shot(db, db.get(ShotModel, shot_id))
     elif cmd == "reorder_shots":
         order_ids: list[str] = p.get("shot_ids", [])
         for idx, sid in enumerate(order_ids, start=1):
@@ -451,7 +460,8 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
     save_idempotency(db, f"project_cmd:{project_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()
     if cmd == "delete_shot":
-        await production.settle(db, project_id, p.get("shot_id", ""))
+        for shot_id in dropped:
+            await production.settle(db, project_id, shot_id)
     return resp
 
 
@@ -1243,6 +1253,7 @@ def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)
                 "id": t.id,
                 "job_id": t.job_id,
                 "preview_url": f"/api/v1/assets/{t.output_asset_ids[0]}/content" if t.output_asset_ids else None,
+                "mime": db.get(AssetModel, t.output_asset_ids[0]).mime if t.output_asset_ids else None,
                 "own_media": (t.params or {}).get("source") == "own_media",
                 "selected": t.id == shot.selected_take_id,
                 "created_at": t.created_at.isoformat(),

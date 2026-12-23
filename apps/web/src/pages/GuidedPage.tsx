@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Box, Check, Download, Film, GripHorizontal, Loader2, Lock, Pencil, Plus, RotateCcw, Sparkles, Trash2, Unlock, Upload, Waypoints } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Check, Download, Film, Images, Loader2, Lock, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 
 import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
+import { AssetTray, ShotBoard, shotState } from '@/components/ShotBoard';
 import { StageKit } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -19,141 +19,6 @@ import type { DirectorTip, JobRecord, ProjectRecord, ShotItem } from '@/lib/type
 
 const STEPS = ['创意', '剧本', '分镜', '生成', '成片'];
 const SHEET_NAMES = { character: '角色', scene: '场景', prop: '道具' };
-
-const DraggableShotCard: React.FC<{
-  shot: ShotItem;
-  index: number;
-  editing: boolean;
-  onToggleEdit: () => void;
-  onUpdate: (patch: Partial<ShotItem>) => void;
-  onDropReorder: (fromId: string, toId: string) => void;
-  onDelete: () => void;
-  fps: number;
-}> = ({ shot, index, fps, editing, onToggleEdit, onUpdate, onDropReorder, onDelete }) => {
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const [over, setOver] = useState(false);
-
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const cleanDrag = draggable({
-      element: el,
-      getInitialData: () => ({ shotId: shot.id }),
-    });
-    const cleanDrop = dropTargetForElements({
-      element: el,
-      onDragEnter: () => setOver(true),
-      onDragLeave: () => setOver(false),
-      onDrop: ({ source }) => {
-        setOver(false);
-        const fromId = String(source.data.shotId || '');
-        if (fromId && fromId !== shot.id) {
-          onDropReorder(fromId, shot.id);
-        }
-      },
-    });
-    return () => {
-      cleanDrag();
-      cleanDrop();
-    };
-  }, [shot.id, onDropReorder]);
-
-  return (
-    <div
-      ref={cardRef}
-      className={`overflow-hidden rounded-2xl border bg-[var(--surface)] transition-all ${
-        over
-          ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
-          : shot.locked
-            ? 'border-[var(--accent)]/70'
-            : 'border-[var(--border-subtle)]'
-      }`}
-    >
-      <div className="relative aspect-[16/9] w-full bg-[#151515]">
-        <Frame
-          src={shot.preview_url}
-          empty="出片后显示画面"
-          alt={shot.title}
-          className="h-full w-full object-cover"
-        />
-        {shot.locked && (
-          <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#A7B8F8] backdrop-blur-sm">
-            <Lock className="h-3 w-3" />
-            <span>已锁定</span>
-          </span>
-        )}
-      </div>
-
-      {editing ? (
-        <form
-          className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            onUpdate({ title: String(f.get('title')), prompt: String(f.get('prompt')), duration_frames: Math.max(1, Math.round(Number(f.get('seconds')) * fps)) });
-            onToggleEdit();
-          }}
-        >
-          <div className="flex gap-2">
-            <input name="title" defaultValue={shot.title} aria-label="镜头名称" className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[13px] text-[var(--text)]" />
-            <label className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
-              <input name="seconds" type="number" min="0.5" step="0.1" defaultValue={Number((shot.duration_frames / fps).toFixed(1))} aria-label="镜头时长" className="w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[13px] text-[var(--text)]" />
-              秒
-            </label>
-          </div>
-          <textarea name="prompt" rows={4} defaultValue={shot.prompt} aria-label="画面描述" placeholder="这个镜头拍什么" className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] leading-relaxed text-[var(--text)]" />
-          <div className="flex justify-between">
-            <button type="button" onClick={onDelete} className="flex items-center gap-1 rounded-full px-3 py-1 text-[12px] text-[var(--muted)] hover:text-[var(--warning)]">
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>删除镜头</span>
-            </button>
-            <button type="submit" className="btn-iris rounded-full px-3.5 py-1 text-[12px] font-medium">
-              完成
-            </button>
-          </div>
-        </form>
-      ) : (
-        <div className="flex items-center justify-between gap-2 px-4 py-3 text-[13px]">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[12px] font-semibold text-[var(--text)]">
-              {index + 1}
-            </span>
-            <span className="truncate font-medium text-[var(--text)]">{shot.title}</span>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-[var(--muted)]">
-            <span className="timecode">{formatShortDuration(shot.duration_frames, fps)}</span>
-            <span className="h-3.5 w-px bg-[var(--border-subtle)]" />
-            <button
-              type="button"
-              onClick={() => onUpdate({ locked: !shot.locked })}
-              title={shot.locked ? '解锁镜头' : '锁定满意镜头，防误改'}
-              className={`flex items-center gap-1 ${shot.locked ? 'text-[var(--accent)]' : 'hover:text-[var(--text)]'}`}
-            >
-              {shot.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-              <span>{shot.locked ? '已锁' : '锁定'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleEdit}
-              className="flex items-center gap-1 hover:text-[var(--text)]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              <span>编辑</span>
-            </button>
-            <span
-              title="拖拽镜头卡片调整排序"
-              className="flex cursor-grab items-center gap-1 hover:text-[var(--text)]"
-            >
-              <GripHorizontal className="h-3.5 w-3.5" />
-              <span>排序</span>
-            </span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
 
 /** 选一张本机文件。 */
 const PickFile: React.FC<{ accept: string; label: string; onPick: (file: File) => void }> = ({ accept, label, onPick }) => (
@@ -329,8 +194,8 @@ const ScriptStep: React.FC<{ project: ProjectRecord; edits: Record<string, strin
 };
 
 const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ project, fps }) => {
-  const { workflowRuns, addShot, updateShot, deleteShot, reorderShots, setToast } = useStudioStore();
-  const [editing, setEditing] = useState<string | null>(null);
+  const { workflowRuns, addShot, updateShot, setToast } = useStudioStore();
+  const [tray, setTray] = useState(false);
   const [tip, setTip] = useState<DirectorTip | null>(null);
   const [asking, setAsking] = useState(false);
   const shots = project.shots ?? [];
@@ -339,13 +204,6 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
 
   if (drawing || (shots.length === 0 && run?.state === 'FAILED')) return <RunPanel project={project} title="AI 正在排分镜" hint="按剧本拆成一个个镜头，排好会停下来等你看。" />;
 
-  const drop = (fromId: string, toId: string) => {
-    const ids = shots.map((s) => s.id);
-    const to = ids.indexOf(toId);
-    ids.splice(ids.indexOf(fromId), 1);
-    ids.splice(to, 0, fromId);
-    void reorderShots(project.id, ids);
-  };
   const ask = async () => {
     setAsking(true);
     try {
@@ -370,27 +228,19 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
         <Plus className="h-4 w-4" />
         <span>添加镜头</span>
       </button>
+      <button type="button" data-testid="open-tray" aria-expanded={tray} onClick={() => setTray(!tray)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
+        <Images className="h-4 w-4" />
+        <span>{tray ? '收起素材' : '拖素材到镜头上'}</span>
+      </button>
+      {tray && <AssetTray projectId={project.id} className="max-h-[320px]" />}
     </div>
   );
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_270px]">
-      <div className="grid grid-cols-1 content-start gap-4 md:grid-cols-2">
-        {shots.map((shot, idx) => (
-          <DraggableShotCard
-            key={shot.id}
-            shot={shot}
-            index={idx}
-            fps={fps}
-            editing={editing === shot.id}
-            onToggleEdit={() => setEditing(editing === shot.id ? null : shot.id)}
-            onUpdate={(patch) => void updateShot(project.id, shot.id, patch)}
-            onDelete={() => void deleteShot(project.id, shot.id)}
-            onDropReorder={drop}
-          />
-        ))}
-        {shots.length === 0 && <p className="surface-card col-span-full p-10 text-center text-[13.5px] text-[var(--muted)]">还没有镜头。回到“创意”让 AI 来排，或者自己一个个加。</p>}
+      <div>
+        {shots.length > 0 ? <ShotBoard project={project} fps={fps} /> : <p className="surface-card p-10 text-center text-[13.5px] text-[var(--muted)]">还没有镜头。回到“创意”让 AI 来排，或者自己一个个加。</p>}
       </div>
-      <aside className="surface-card flex h-fit flex-col gap-4 p-5">
+      <aside className="surface-card sticky top-4 flex h-fit max-h-[calc(100vh-7rem)] flex-col gap-4 overflow-y-auto p-5">
         <h2 className="text-[16px] font-semibold text-[var(--text)]">导演提示</h2>
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-4">
           <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">{tip ? tip.advice : '排好镜头后，可以请导演通看一遍，指出最值得改的一处。'}</p>
@@ -450,7 +300,7 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
           const job = latest((j) => j.params.shot_id === shot.id);
           const busy = Boolean(job && !JOB_ENDED.includes(job.state));
           const own = shot.status === 'needs_media' || shot.status === 'needs_design';
-          const text = shot.locked ? '已锁定' : (busy || job?.state === 'failed') ? jobText(job) : shot.preview_url ? '已有画面' : own ? '需要你的素材' : '还没出片';
+          const text = shot.locked ? '已锁定' : shotState(shot, job);
           return (
             <div key={shot.id} className="surface-card flex items-start gap-4 p-3.5">
               <Frame src={shot.preview_url} alt={shot.title} className="h-20 w-36 shrink-0 rounded-xl object-cover" />

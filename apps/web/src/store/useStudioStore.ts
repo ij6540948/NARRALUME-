@@ -63,8 +63,9 @@ interface StudioState {
   updateGuidedStep: (projectId: string, step: number) => Promise<void>;
   addShot: (projectId: string, title?: string, prompt?: string) => Promise<void>;
   updateShot: (projectId: string, shotId: string, patch: Partial<ShotItem>) => Promise<void>;
-  deleteShot: (projectId: string, shotId: string) => Promise<void>;
-  reorderShots: (projectId: string, orderedIds: string[]) => Promise<void>;
+  /** 对镜头发一条命令；成了返回 true。 */
+  changeShots: (projectId: string, what: string, name: string, payload: Record<string, unknown>) => Promise<boolean>;
+  putAssetOnShot: (projectId: string, shotId: string, assetId: string) => Promise<boolean>;
   loadDirector: (projectId: string) => Promise<void>;
   sendDirectorPrompt: (projectId: string, text: string, afterShotId?: string) => Promise<void>;
   applyDirectorProposal: (projectId: string, planId: string | undefined, optionId: string) => Promise<void>;
@@ -223,14 +224,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       patch(projectId, { shots: find(projectId)?.shots?.map((s) => (s.id === shotId ? { ...s, ...change } : s)) });
       await command(projectId, '修改镜头', 'update_shot', { shot_id: shotId, ...change });
     },
-    deleteShot: async (projectId, shotId) => {
-      if (await command(projectId, '删除镜头', 'delete_shot', { shot_id: shotId })) toast('镜头已删除，可在版本历史里恢复');
-    },
-    reorderShots: async (projectId, orderedIds) => {
-      const byId = new Map(find(projectId)?.shots?.map((s) => [s.id, s]));
-      patch(projectId, { shots: orderedIds.flatMap((id, i) => (byId.has(id) ? [{ ...byId.get(id)!, order: i + 1 }] : [])) });
-      await command(projectId, '调整顺序', 'reorder_shots', { shot_ids: orderedIds });
-    },
+    changeShots: async (projectId, what, name, payload) => Boolean(await command(projectId, what, name, payload)),
 
     loadDirector: async (projectId) => {
       const session = await attempt('读取导演对话', () => narralumeApi.createAgentSession(projectId, 'assisted'));
@@ -282,6 +276,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
       await refresh(projectId);
       void get().watchRun(projectId);
       toast(res.job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线后自动开始' : '已开始出片');
+    },
+    putAssetOnShot: async (projectId, shotId, assetId) => {
+      const done = await attempt('换画面', () => narralumeApi.useOwnMedia(projectId, shotId, assetId), projectId);
+      if (done) await refresh(projectId);
+      return Boolean(done);
     },
     useOwnMedia: async (projectId, shotId, file) => {
       const done = await attempt('使用自己的素材', async () => {
