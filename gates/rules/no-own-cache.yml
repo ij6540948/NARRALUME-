@@ -1,0 +1,12 @@
+id: no-own-cache
+language: python
+severity: error
+message: 自己写缓存算自研，用上游自带的缓存
+rule:
+  any:
+    - pattern: functools.lru_cache
+    - pattern: functools.cache
+    - pattern: from functools import $$$A, lru_cache, $$$B
+    - pattern: from functools import $$$A, cache, $$$B
+    - pattern: from functools import lru_cache
+    - pattern: from functools import cache

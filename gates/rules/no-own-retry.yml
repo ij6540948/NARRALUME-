@@ -1,0 +1,15 @@
+id: no-own-retry
+language: python
+severity: error
+message: 自己写重试算自研，重试交给 Temporal 或上游自带的
+rule:
+  any:
+    - kind: for_statement
+    - kind: while_statement
+  all:
+    - has:
+        kind: except_clause
+        stopBy: end
+    - has:
+        pattern: time.sleep($$$)
+        stopBy: end

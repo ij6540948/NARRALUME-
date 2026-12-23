@@ -1,0 +1,86 @@
+# 旧系统被推翻的原因，一条一条拦在提交前。出处：《旧系统审查推翻的因素》。只许加严。
+id: prompt-in-code
+language: python
+severity: error
+message: 提示词写死在代码里（旧系统约 180 处）。搬到 config，代码只取用
+rule:
+  kind: string
+  regex: (你是.{0,20}(导演|编剧|审|助手|专家|师)|You are (a|an|the|checking)|[Aa]nswer only|只输出 ?JSON|Return only)
+  not:
+    inside:
+      kind: expression_statement
+---
+id: model-in-code
+language: python
+severity: error
+message: 模型名写死在代码里（旧系统换模型就得改代码）。放进 config 的模型名单
+rule:
+  kind: string
+  regex: (?i)^.{0,3}(minimax-?h3|qwen[0-9-]|wan-?2|flux[.-]|gpt-image|voxcpm|ace-step|z-image|seedvr|ltx-)
+  not:
+    inside:
+      kind: expression_statement
+---
+id: aspect-in-code
+language: python
+severity: error
+message: 画幅写死或悄悄兜底（旧系统 44 处）。从项目设置和 config 读，读不到就报错
+rule:
+  kind: string
+  regex: ^.(16:9|9:16|1:1|4:3|3:4|21:9).$
+---
+id: place-in-code
+language: python
+severity: error
+message: 路径、内网地址或机器名写死（旧系统换台电脑就坏）。放进 config 或环境变量
+rule:
+  kind: string
+  regex: (["'][A-Za-z]:[\\/]|192\.168\.|(GPU|AUX|STORAGE|CONTROL)-[0-9]{2})
+  not:
+    inside:
+      kind: expression_statement
+---
+id: one-film-in-code
+language: python
+severity: error
+message: 针对某一部片、某一个任务的特判（方案明令禁止）
+rule:
+  kind: string
+  regex: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+---
+id: own-infrastructure
+language: python
+severity: error
+message: 自己写底层（旧系统 15 个手写服务、自写调度）。服务用 FastAPI，任务用 Temporal，备份用 restic
+rule:
+  any:
+    - pattern: import http.server
+    - pattern: from http.server import $$$A
+    - pattern: import socketserver
+    - pattern: import xmlrpc.server
+    - pattern: import sched
+---
+id: path-hack
+language: python
+severity: error
+message: 改 sys.path 互相导入（旧系统 797 处）。按包正常导入
+rule:
+  any:
+    - pattern: sys.path.insert($$$A)
+    - pattern: sys.path.append($$$A)
+---
+id: model-in-page
+language: tsx
+severity: error
+message: 模型名写死在界面里（旧系统新增模型后界面看不到）。由主控下发
+rule:
+  kind: string
+  regex: (?i)^.(minimax-?h3|qwen[0-9-]|wan-?2|flux[.-]|gpt-image|voxcpm|ace-step|z-image|ltx-)
+---
+id: place-in-page
+language: tsx
+severity: error
+message: 地址或机器名写死在界面里
+rule:
+  kind: string
+  regex: (192\.168\.|(GPU|AUX|STORAGE|CONTROL)-[0-9]{2})

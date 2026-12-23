@@ -1,0 +1,86 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git worktree add *)",
+      "PowerShell(git worktree add *)",
+      "Bash(git commit * --no-verify*)",
+      "Bash(git commit --no-verify*)",
+      "PowerShell(git commit * --no-verify*)",
+      "PowerShell(git commit --no-verify*)",
+      "Bash(git push * main*)",
+      "PowerShell(git push * main*)",
+      "Bash(git commit -n *)",
+      "Bash(git commit * -n *)",
+      "PowerShell(git commit -n *)",
+      "PowerShell(git commit * -n *)",
+      "Bash(git push * --no-verify*)",
+      "PowerShell(git push * --no-verify*)",
+      "Bash(*hooksPath*)",
+      "PowerShell(*hooksPath*)",
+      "Bash(*pre-commit* uninstall*)",
+      "PowerShell(*pre-commit* uninstall*)",
+      "Bash(rm *.git/hooks*)",
+      "Bash(mv *.git/hooks*)",
+      "PowerShell(Remove-Item *.git*hooks*)",
+      "Edit(/.git/hooks/**)"
+    ],
+    "ask": [
+      "Bash(npx playwright test)",
+      "Bash(*pytest)",
+      "Bash(*pytest -q)",
+      "Edit(/.pre-commit-config.yaml)",
+      "Edit(/sgconfig.yml)",
+      "Edit(/gates/**)",
+      "Edit(/.claude/settings.json)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "agent",
+            "if": "Bash(git commit *)",
+            "prompt": "你是叙光的独立审查员，和施工的人不是同一个。施工的人正要提交代码：$ARGUMENTS\n先看改动：单独运行 git status，再单独运行 git diff HEAD，不要加 cd，不要和别的命令连写，新文件用 Read 打开。看不到改动就返回 ok=false。\n下面每条都来自旧系统被推翻的真实原因，有一条不符就返回 ok=false，用中文写清哪个文件、哪一段、违反哪条、该换成什么：\n1. 零自研。不许有自己实现的功能：算法、缓存、重试、调度、兜底、降级、重算、画面或声音处理、评分，以及对上游源码的修改或补丁。只许有调用上游、传参数、数据映射、权限、状态、产物回写和界面。\n2. 上游或已装组件自带的功能，不许再写一遍。拿不准就看 config、locks 和依赖里已经装了什么。\n3. 不许写死。提示词、模型名、画幅、时长、合格线、题材风格、平台规则、路径、端口、机器名都要在 config，也不许在代码里用默认值顶上。\n4. 不许用代码代替 AI 判断。好坏、合格、选哪一版、要不要重做，不能由分数、排名、关键词或相似度决定。\n5. 不许同一件事做两套。新增的函数、表、登记、页面，先用 Grep 查仓库里是不是已经有了。\n6. 不许空壳。新增的功能要查得到有人调用，从界面或接口走得到；没人调用的不收。\n7. 不许虚报。施工清单里改成已接入或已做的，要能在代码里找到真入口和真上游调用。\n8. 不许针对某一部片、某一个镜头、某一台电脑特判。\n9. 不许放松 .pre-commit-config.yaml、sgconfig.yml、gates、.claude/settings.json，不许加忽略标记。\n只改文档的提交，只查第 7 条和第 9 条。不要跑测试，不要改文件。",
+            "timeout": 240,
+            "statusMessage": "独立审查：对照旧系统的错误逐条查"
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "agent",
+            "if": "PowerShell(git commit *)",
+            "prompt": "你是叙光的独立审查员，和施工的人不是同一个。施工的人正要提交代码：$ARGUMENTS\n先看改动：单独运行 git status，再单独运行 git diff HEAD，不要加 cd，不要和别的命令连写，新文件用 Read 打开。看不到改动就返回 ok=false。\n下面每条都来自旧系统被推翻的真实原因，有一条不符就返回 ok=false，用中文写清哪个文件、哪一段、违反哪条、该换成什么：\n1. 零自研。不许有自己实现的功能：算法、缓存、重试、调度、兜底、降级、重算、画面或声音处理、评分，以及对上游源码的修改或补丁。只许有调用上游、传参数、数据映射、权限、状态、产物回写和界面。\n2. 上游或已装组件自带的功能，不许再写一遍。拿不准就看 config、locks 和依赖里已经装了什么。\n3. 不许写死。提示词、模型名、画幅、时长、合格线、题材风格、平台规则、路径、端口、机器名都要在 config，也不许在代码里用默认值顶上。\n4. 不许用代码代替 AI 判断。好坏、合格、选哪一版、要不要重做，不能由分数、排名、关键词或相似度决定。\n5. 不许同一件事做两套。新增的函数、表、登记、页面，先用 Grep 查仓库里是不是已经有了。\n6. 不许空壳。新增的功能要查得到有人调用，从界面或接口走得到；没人调用的不收。\n7. 不许虚报。施工清单里改成已接入或已做的，要能在代码里找到真入口和真上游调用。\n8. 不许针对某一部片、某一个镜头、某一台电脑特判。\n9. 不许放松 .pre-commit-config.yaml、sgconfig.yml、gates、.claude/settings.json，不许加忽略标记。\n只改文档的提交，只查第 7 条和第 9 条。不要跑测试，不要改文件。",
+            "timeout": 240,
+            "statusMessage": "独立审查：对照旧系统的错误逐条查"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sed -n '/^## 开工必看/,/^## 你的角色/p' \"$CLAUDE_PROJECT_DIR/../CLAUDE.md\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && test -f .git/hooks/pre-commit && test -f .git/hooks/commit-msg && echo '提交关口：在。' || echo '提交关口没有装上！先运行 uvx pre-commit@4.7.0 install 装好，再施工。'",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "sed -n '1,52p' \"$CLAUDE_PROJECT_DIR/接着干.md\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

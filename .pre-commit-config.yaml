@@ -1,0 +1,56 @@
+# 提交关口。规则来自 G:/FilmForge/CLAUDE.md「开工必看」和 spec/施工总则.md，只许加严。
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]  # 同一批检查只跑一遍；查提交说明的三条自己写了 commit-msg
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: no-commit-to-branch
+        name: 不许提交到 main
+        args: [--branch, main]
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files  # 旧系统把安装包、数据库都塞进了仓库
+        args: [--maxkb=2048]
+  - repo: local
+    hooks:
+      - id: no-swallowed-errors
+        name: 不许吞掉报错、不许关证书校验（ruff）
+        language: python
+        additional_dependencies: [ruff==0.17.8]
+        entry: ruff check --select S110,S112,S323,S501,E722
+        files: ^services/.*\.py$
+      - id: no-self-built
+        name: 不许自研（ast-grep，规则在 gates/rules）
+        language: python
+        additional_dependencies: [ast-grep-cli==0.51.4]
+        entry: ast-grep scan --error
+        files: ^(services|apps/web/src)/.*\.(py|ts|tsx)$
+      - id: no-suppress
+        name: 不许加忽略标记
+        language: pygrep
+        entry: ast-grep-ignore
+        files: ^(services|apps)/
+      - id: spec-gate
+        name: 原方案基线、锁定版本、禁用项目
+        language: system
+        entry: env PYTHONUTF8=1 python gates/anti_reinvent_gate.py --mode full  # 方案原文是 UTF-8 中文
+        pass_filenames: false
+      - id: says-step
+        name: 提交说明要写“施工步骤：”
+        language: pygrep
+        entry: ^施工步骤：\S
+        args: [--negate]
+        stages: [commit-msg]
+      - id: says-upstream
+        name: 提交说明要写“上游：”
+        language: pygrep
+        entry: ^上游：\S
+        args: [--negate]
+        stages: [commit-msg]
+      - id: says-retired
+        name: 提交说明要写“自研退出：”
+        language: pygrep
+        entry: ^自研退出：\S
+        args: [--negate]
+        stages: [commit-msg]

@@ -1,0 +1,20 @@
+id: no-own-algorithm
+language: python
+severity: error
+message: 自己算画面、声音、相似度或排队算自研，换成选定的开源
+rule:
+  any:
+    - pattern: import cv2
+    - pattern: from cv2 import $$$A
+    - pattern: import scipy
+    - pattern: from scipy import $$$A
+    - pattern: import heapq
+    - pattern: from heapq import $$$A
+    - pattern: import sched
+    - pattern: from sched import $$$A
+    - pattern: import difflib
+    - pattern: from difflib import $$$A
+    - pattern: import skimage
+    - pattern: from skimage import $$$A
+    - pattern: import librosa
+    - pattern: from librosa import $$$A
