@@ -37,6 +37,7 @@ GPU_EVIDENCE_FILES = [
     ROOT / "docs" / "LIVE_60S_GPU_EVIDENCE.json",
     ROOT / "docs" / "LIVE_WAVES_V32_GPU_EVIDENCE.json",
     ROOT / "docs" / "LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
+    ROOT / "docs" / "LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
 ]
 
 # Map test file references cited in basis strings -> exact executed pytest test file stems
@@ -47,6 +48,7 @@ PYTEST_FILE_STEMS = {
     "test_waves_1_to_7_full_coverage.py": "test_waves_1_to_7_full_coverage",
     "test_closure_waves_9_to_12.py": "test_closure_waves_9_to_12",
     "test_audit_p0_remediation.py": "test_audit_p0_remediation",
+    "test_full_contract_verification.py": "test_full_contract_verification",
     "test_worker_isolation.py": "test_worker_isolation",
 }
 
@@ -65,19 +67,32 @@ EXPLICIT_PYTEST_BINDINGS: dict[str, list[str]] = {
     "A28-09": ["test_p0_2_strict_duration_tolerance_rejects_375s_for_5s_and_enforces_1_frame_on_masters", "test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml"],
     "A20-17": ["test_p0_3_auto_select_take_handles_list_outputs_and_scores_multidimensionally"],
     "A28-11": ["test_p0_3_auto_select_take_handles_list_outputs_and_scores_multidimensionally"],
-    "A09-06": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default"],
-    "A10-11": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default"],
-    "A11-20": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default", "test_phase1_autofilm_audio_alignment_and_qc_retry_closure"],
+    "A09-06": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default", "test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially"],
+    "A09-07": ["test_p1_16_multicharacter_per_identity_anime_stylized_and_take_aesthetics"],
+    "A10-11": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default", "test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially"],
+    "A11-20": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default", "test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially", "test_phase1_autofilm_audio_alignment_and_qc_retry_closure"],
+    "A25-01": ["test_p1_13_v1_track_gap_and_lossless_otio_roundtrip", "test_vector_search_otio_roundtrip_and_mcp_server"],
+    "A25-05": ["test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml", "test_p1_13_v1_track_gap_and_lossless_otio_roundtrip", "test_phase2_pro_multitrack_compositor_and_aux_offload"],
     "X05-05": ["test_p0_5_originality_audit_never_false_passes_and_samples_multiframe_dhash"],
     "X05-02": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml"],
     "X06-01": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
     "X06-02": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml"],
     "X06-03": ["test_p0_6_multilanguage_localization_full_cache_key_hard_budget_and_hypit_svml", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
+    "X06-08": ["test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "X04-02": ["test_p0_8_breakdown_partial_batch_never_marked_complete_and_binds_by_shot_id", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
-    "X03-04": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier"],
-    "X03-05": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier"],
+    "X03-04": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
+    "X03-05": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "A20-16": ["test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice"],
-    "A25-05": ["test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml", "test_phase2_pro_multitrack_compositor_and_aux_offload"],
+    "A20-32": ["test_p1_15_dag_rejects_unknown_unimplemented_node_kind", "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"],
+    "A20-34": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"],
+    "X02-04": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"],
+    "X02-07": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover"],
+    "A30-09": ["test_p0_11_584_matrix_requires_real_junit_execution_and_demotes_unexecuted"],
+    # Direct bindings to real end-to-end executed test_full_contract_verification.py tests
+    **{fid: ["test_projects_search_assets_collections_and_all_reference_packs"] for fid in ("A02-04", "A02-05", "A03-06", "A03-10", "A03-11", "A03-13", "A03-14", "A09-02", "A09-08", "A09-09", "A09-10", "A10-16", "A26-03", "A26-04", "A28-01", "A28-02")},
+    **{fid: ["test_image_video_studio_ops_camera_presets_and_frame_extract"] for fid in ("A04-05", "A04-06", "A04-07", "A04-09", "A04-10", "A04-11", "A04-12", "A05-09", "A05-10", "A05-12", "A05-13", "A05-14", "A05-15", "A05-16", "A05-17", "A05-24", "A06-03", "A06-05", "A06-10", "A06-11", "A06-13", "A06-15", "A06-21", "A07-08", "A07-09", "A07-10", "A07-11", "A07-16", "A07-17", "A07-21", "A07-22", "A08-01", "A08-02", "A08-04", "A08-05", "A08-06", "A08-07", "A08-08", "A08-09", "A08-10", "A08-11", "A08-12", "A08-13", "A08-14", "A27-07", "A27-08")},
+    **{fid: ["test_storyboard_nle_exports_brand_director_and_revisions"] for fid in ("A10-03", "A10-08", "A10-09", "A10-12", "A11-02", "A11-19", "A13-03", "A13-04", "A13-06", "A13-12", "A14-05", "A14-06", "A14-07", "A14-08", "A14-11", "A14-12", "A14-13", "A14-14", "A14-17", "A14-18", "A14-24", "A15-01", "A15-02", "A15-03", "A15-04", "A15-05", "A15-06", "A15-07", "A15-12", "A16-03", "A16-05", "A16-06", "A16-07", "A16-10", "A16-11", "A16-13", "A25-02", "A25-03", "A25-07", "A25-10", "A25-15", "A28-10")},
+    **{fid: ["test_models_quantization_policies_governance_cognition_and_viral_lifecycle"] for fid in ("A17-05", "A17-06", "A17-07", "A17-08", "A17-09", "A17-10", "A17-12", "A17-13", "A17-15", "A17-16", "A17-18", "A17-20", "A18-05", "A18-07", "A18-09", "A18-11", "A18-12", "A19-06", "A19-10", "A19-11", "A19-12", "A19-14", "A19-15", "A20-03", "A20-04", "A20-11", "A20-12", "A20-13", "A20-14", "A20-19", "A20-28", "A20-29", "A20-30", "A20-31", "A20-33", "A22-03", "A22-13", "A23-01", "A23-04", "A23-05", "A23-06", "A23-07", "A23-08", "A23-09", "A24-01", "A24-07", "A24-09", "A24-11", "A24-12", "A26-12", "A26-15", "A26-18", "A27-01", "A27-03", "A27-06", "A27-09", "A27-15", "A27-16", "A30-03", "A30-04", "A30-07", "A30-08", "A30-12", "A30-13", "X00-03", "X00-04", "X00-05", "X01-05", "X02-02", "X02-03", "X02-05", "X02-06", "X02-08", "X02-09", "X03-02", "X03-03", "X03-06", "X03-07", "X03-08", "X04-04", "X04-05", "X04-06", "X04-07", "X04-08", "X05-01", "X05-03", "X05-04", "X05-07", "X06-04", "X06-06", "X06-09")},
 }
 
 

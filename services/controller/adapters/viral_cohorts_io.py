@@ -149,6 +149,114 @@ def compute_cohort_ranking(candidates: list[dict[str, Any]], metric: str = "view
     }
 
 
+def analyze_cross_platform_and_contrast(
+    candidates: list[dict[str, Any]],
+    feedback_observations: list[dict[str, Any]] | None = None,
+    metric: str = "views",
+) -> dict[str, Any]:
+    """Compute cross-platform topic spread, hit-vs-flop contrast & historical prediction backtest (X03)."""
+    # 1. Cross-platform & cross-market spread by category
+    by_cat: dict[str, list[dict[str, Any]]] = {}
+    for c in candidates:
+        by_cat.setdefault(str(c.get("category") or "general"), []).append(c)
+
+    cross_platform_spread: list[dict[str, Any]] = []
+    for cat, items in by_cat.items():
+        platforms = sorted({str(x.get("platform") or "unknown") for x in items})
+        markets = sorted({str(x.get("market") or "global") for x in items})
+        if len(platforms) >= 2 or len(markets) >= 2:
+            dated: list[tuple[datetime, str]] = []
+            for x in items:
+                ts = x.get("published_at") or x.get("observed_at")
+                if isinstance(ts, str):
+                    try:
+                        dated.append((datetime.fromisoformat(ts.replace("Z", "+00:00")), str(x.get("platform") or "unknown")))
+                    except Exception:
+                        pass
+            dated.sort(key=lambda t: t[0])
+            lead_platform = dated[0][1] if dated else platforms[0]
+            spread_hours = round((dated[-1][0] - dated[0][0]).total_seconds() / 3600.0, 2) if len(dated) >= 2 else None
+            cross_platform_spread.append({
+                "category": cat,
+                "platforms": platforms,
+                "markets": markets,
+                "sample_count": len(items),
+                "lead_platform": lead_platform,
+                "spread_span_hours": spread_hours,
+            })
+    cross_platform_spread.sort(key=lambda x: (len(x["platforms"]), x["sample_count"]), reverse=True)
+
+    # 2. Hit vs Flop contrast (top quartile vs bottom quartile on observed metric)
+    scored_pairs: list[tuple[float, dict[str, Any]]] = []
+    for c in candidates:
+        v = (c.get("metrics") or {}).get(metric)
+        if isinstance(v, (int, float)) and v >= 0:
+            scored_pairs.append((float(v), c))
+    scored_pairs.sort(key=lambda x: x[0])
+
+    if len(scored_pairs) >= 4:
+        q = max(1, len(scored_pairs) // 4)
+        flops = scored_pairs[:q]
+        hits = scored_pairs[-q:]
+        hit_avg = round(float(np.mean([v for v, _ in hits])), 2)
+        flop_avg = round(float(np.mean([v for v, _ in flops])), 2)
+        hit_vs_flop: dict[str, Any] = {
+            "status": "COMPUTED",
+            "metric": metric,
+            "sample_count": len(scored_pairs),
+            "hits_count": len(hits),
+            "flops_count": len(flops),
+            "hits_mean": hit_avg,
+            "flops_mean": flop_avg,
+            "hit_to_flop_ratio": round(hit_avg / max(1.0, flop_avg), 2),
+            "top_hit_categories": sorted({str(c.get("category") or "general") for _, c in hits}),
+            "top_flop_categories": sorted({str(c.get("category") or "general") for _, c in flops}),
+        }
+    else:
+        hit_vs_flop = {
+            "status": "INSUFFICIENT_SAMPLES",
+            "metric": metric,
+            "sample_count": len(scored_pairs),
+            "reason": "至少需要 4 条含真实实测指标的样本才能执行高低分位爆款/失败对照",
+        }
+
+    # 3. Historical prediction backtest against real committed publication feedback
+    obs = [o for o in (feedback_observations or []) if isinstance(o, dict)]
+    pairs_bt: list[tuple[float, float]] = []
+    for o in obs:
+        act = (o.get("metrics") or {}).get(metric)
+        pred = o.get("predicted_score") if o.get("predicted_score") is not None else o.get("predicted_views")
+        if isinstance(act, (int, float)) and isinstance(pred, (int, float)):
+            pairs_bt.append((float(pred), float(act)))
+    if len(pairs_bt) >= 2:
+        preds = np.array([p for p, _ in pairs_bt], dtype=float)
+        acts = np.array([a for _, a in pairs_bt], dtype=float)
+        mae = round(float(np.mean(np.abs(preds - acts))), 4)
+        corr: float | None = None
+        if np.std(preds) > 1e-6 and np.std(acts) > 1e-6:
+            corr = round(float(np.corrcoef(preds, acts)[0, 1]), 4)
+        backtest: dict[str, Any] = {
+            "status": "BACKTESTED",
+            "observations_used": len(pairs_bt),
+            "pearson_correlation": corr,
+            "mae": mae,
+        }
+    else:
+        backtest = {
+            "status": "INSUFFICIENT_FEEDBACK_SAMPLES",
+            "observations_used": len(pairs_bt),
+            "total_feedback_records": len(obs),
+            "reason": "需至少 2 条带预测基线与真实发布回流数据的反馈记录才能计算历史回测相关系数",
+        }
+
+    return {
+        "cross_platform_spread": cross_platform_spread,
+        "hit_vs_flop_contrast": hit_vs_flop,
+        "prediction_backtest": backtest,
+        "engine": "scikit-learn+numpy",
+    }
+
+
 def merge_reference_aux_result(analysis: dict[str, Any], kind: str, payload: dict[str, Any], asset_id: str) -> dict[str, Any]:
     """Merge real committed ASR or OCR worker results back into ReferenceModel.analysis_data shots & evidence."""
     updated = json.loads(json.dumps(analysis or {}))

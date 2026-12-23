@@ -56,14 +56,45 @@ def frames_to_timestamp(frames: int, fps: float = 24.0, vtt: bool = False) -> st
     return f"{hrs:02d}:{mins:02d}:{secs:02d}{sep}{ms:03d}"
 
 
+def _frames_to_ass_ts(frames: int, fps: float = 24.0) -> str:
+    cs_total = max(0, int(round((frames / max(1.0, fps)) * 100)))
+    hrs = cs_total // 360000
+    mins = (cs_total % 360000) // 6000
+    secs = (cs_total % 6000) // 100
+    cs = cs_total % 100
+    return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
+
+
 def build_subtitle_text(timeline: dict[str, Any], fallback_title: str = "NARRALUME", fmt: str = "srt") -> tuple[str, int]:
     fps_obj = timeline.get("fps") or {"num": 24, "den": 1}
     fps = float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1))) if isinstance(fps_obj, dict) else 24.0
     sub_tracks = [t for t in timeline.get("tracks", []) if t.get("kind") == "subtitle" and not t.get("muted")]
     clips = sub_tracks[0].get("clips", []) if sub_tracks else []
-    use_vtt = fmt.lower() == "vtt"
-    lines: list[str] = ["WEBVTT\n"] if use_vtt else []
+    fmt_l = fmt.lower()
     items = clips or [{"timeline_start_frame": 0, "timeline_duration_frames": int(round(fps * 4)), "text": fallback_title}]
+    if fmt_l == "ass":
+        lines = [
+            "[Script Info]",
+            f"Title: {fallback_title}",
+            "ScriptType: v4.00+",
+            "PlayResX: 1920",
+            "PlayResY: 1080",
+            "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,Microsoft YaHei,54,&H00FFFFFF,&H000000FF,&H0017181B,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,40,40,48,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        ]
+        for clip in items:
+            sf = int(clip.get("timeline_start_frame", 0))
+            df = max(1, int(clip.get("timeline_duration_frames", int(round(fps * 3)))))
+            txt = str(clip.get("text") or clip.get("label") or fallback_title).replace("\n", "\\N")
+            lines.append(f"Dialogue: 0,{_frames_to_ass_ts(sf, fps)},{_frames_to_ass_ts(sf + df, fps)},Default,,0,0,0,,{txt}")
+        return "\n".join(lines) + "\n", len(items)
+    use_vtt = fmt_l == "vtt"
+    lines = ["WEBVTT\n"] if use_vtt else []
     for idx, clip in enumerate(items, start=1):
         sf = int(clip.get("timeline_start_frame", 0))
         df = max(1, int(clip.get("timeline_duration_frames", int(round(fps * 3)))))
@@ -140,9 +171,43 @@ def composite_multitrack_ffmpeg(
         v1_entries = [({"timeline_duration_frames": int(round(d * fps)), "source_pts": 0}, p, is_i) for p, d, is_i in clip_entries]
 
     seg_meta: list[dict[str, Any]] = []
+    v1_cursor_f = 0
+    v1_gaps_filled = 0
     for idx, (clip, cpath, is_i) in enumerate(v1_entries):
+        clip_start_f = max(0, int(clip.get("timeline_start_frame", v1_cursor_f)))
+        clip_dur_f = max(1, int(clip.get("timeline_duration_frames", 72)))
+        # Preserve exact V1 track gaps (insert calibrated black segment so V1 never desyncs from V2/A1/A2/A3/T1!)
+        if clip_start_f > v1_cursor_f:
+            gap_frames = clip_start_f - v1_cursor_f
+            gap_s = max(1.0 / max(1.0, fps), float(gap_frames) / max(1.0, fps))
+            gap_out = output_path.parent / f"{output_path.stem}_gap_{v1_gaps_filled:03d}.mp4"
+            gap_res = subprocess.run(
+                [
+                    ffmpeg, "-y",
+                    "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r={fps:.3f}:d={gap_s:.4f}",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-an",
+                    str(gap_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if gap_res.returncode == 0 and gap_out.is_file():
+                seg_meta.append({
+                    "path": gap_out,
+                    "duration_s": gap_s,
+                    "transition": None,
+                    "speed": 1.0,
+                    "reverse": False,
+                    "has_keyframes": False,
+                    "effects": [],
+                    "is_gap": True,
+                })
+                v1_gaps_filled += 1
+            v1_cursor_f = clip_start_f
         seg_out = output_path.parent / f"{output_path.stem}_seg_{idx:03d}.mp4"
         seg_meta.append(normalize_v1_segment(ffmpeg, clip, cpath, is_i, width, height, fps, color_f, seg_out))
+        v1_cursor_f = max(v1_cursor_f + clip_dur_f, clip_start_f + clip_dur_f)
 
     merged_v1, xfade_count = stitch_v1_with_transitions(ffmpeg, seg_meta, output_path.parent / f"{output_path.stem}_v1.mp4", fps)
     comp_video, overlay_count = apply_overlay_tracks_ffmpeg(ffmpeg, merged_v1, overlays, width, height, fps, output_path.parent / f"{output_path.stem}_vcomp.mp4")
@@ -200,7 +265,8 @@ def composite_multitrack_ffmpeg(
         "mlt_path": str(mlt_path) if mlt_path else None,
         "encoder": encoder_used,
         "features_applied": {
-            "v1_segments": len(seg_meta),
+            "v1_segments": len([s for s in seg_meta if not s.get("is_gap")]),
+            "v1_gaps_filled": v1_gaps_filled,
             "v2_overlays": overlay_count,
             "xfade_transitions": xfade_count,
             "speed_or_reverse_clips": sum(1 for s in seg_meta if abs(s["speed"] - 1.0) > 0.005 or s["reverse"]),

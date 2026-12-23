@@ -75,10 +75,12 @@ def control_run_child_jobs(db: Session, job_ids: list[str], action: str) -> int:
     return touched
 
 
-def _queue_shot_regeneration(db: Session, run: WorkflowRunModel, failed_job: JobModel, reason: str, attempt_no: int) -> JobModel:
-    """Create a targeted regeneration job with a fresh seed for a QC-failed or errored shot."""
+def _queue_shot_regeneration(db: Session, run: WorkflowRunModel, failed_job: JobModel, reason: str, attempt_no: int, retune_prompt_hint: str | None = None) -> JobModel:
+    """Create a targeted regeneration job with a fresh seed (and optional External AI QC prompt retune) for a QC-failed shot."""
     params = dict(failed_job.params or {})
     new_seed = (int(params.get("seed") or 42) + attempt_no * 9973 + uuid.uuid4().int) % 2_000_000_000
+    if retune_prompt_hint and params.get("prompt"):
+        params["prompt"] = f"{params['prompt']}, {retune_prompt_hint}"
     params.update({"seed": new_seed, "qc_retry_attempt": attempt_no, "qc_retry_reason": reason})
     video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     is_audio = failed_job.kind.startswith("audio.")
@@ -117,8 +119,77 @@ def _active_run_jobs(db: Session, run: WorkflowRunModel) -> list[JobModel]:
     return [j for jid in jids if (j := db.get(JobModel, jid)) is not None]
 
 
+def external_ai_multimodal_qc(
+    db: Session,
+    media_path: Any,
+    shot_prompt: str,
+    ref_paths: list[Any] | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Delegate heavy semantic/visual/character QC to External Third-Party AI Brain when connected & online.
+
+    Avoids requiring heavy local 70B VLMs or custom trained classifiers on local GPUs.
+    Returns (qc_findings, optional_retune_prompt_hint).
+    """
+    from pathlib import Path
+    import tempfile
+
+    from adapters.character_consistency import _sample_bgr_frames
+    from adapters.cognition_router import invoke_cognition_json
+    from narralume_controller import config as ctrl_config
+    from narralume_controller.helpers import resolve_active_cognition_provider
+
+    if ctrl_config.settings.offline_mode:
+        return [], None
+    ai_prov = resolve_active_cognition_provider(db, role="qc_inspector")
+    if not ai_prov:
+        return [], None
+
+    p = Path(media_path)
+    frames = _sample_bgr_frames(p, max_frames=2)
+    if not frames:
+        return [], None
+
+    import cv2
+
+    tmp_imgs: list[Path] = []
+    try:
+        for fr in frames[:2]:
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+                tp = Path(tf.name)
+            cv2.imwrite(str(tp), fr)
+            tmp_imgs.append(tp)
+        attach = [*tmp_imgs, *[Path(rp) for rp in (ref_paths or [])[:1] if Path(rp).is_file()]]
+        res = invoke_cognition_json(
+            "你是叙光 NARRALUME 外接AI专业质检官。请审阅视频抽帧与参考图，检查画面崩坏/肢体畸形/文字乱码/角色脸型服装偏移/与剧本不符。"
+            '输出严格JSON：{"verdict":"PASS|WARN|FAIL","score":0.0-1.0,"issues":["问题"],"retune_prompt_hint":"如FAIL给出的重拍提示词修正"}',
+            f"镜头剧本与提示词：{shot_prompt}",
+            active_provider=ai_prov,
+            image_paths=attach,
+            timeout_s=20.0,
+        )
+        if not res.get("ok") or not isinstance(res.get("data"), dict):
+            return [], None
+        d = res["data"]
+        verdict = str(d.get("verdict") or "PASS").upper()
+        if verdict not in {"PASS", "WARN", "FAIL"}:
+            verdict = "WARN"
+        issues = [str(x) for x in (d.get("issues") or []) if x]
+        hint = str(d.get("retune_prompt_hint") or "").strip() or None
+        finding = {
+            "check": "ai.external_multimodal_qc",
+            "status": verdict,
+            "score": d.get("score"),
+            "detail": "；".join(issues) if issues else f"外接AI质检通过（{res.get('route_source')}）",
+            "engine_lock": str(res.get("route_source") or "external-ai-qc"),
+        }
+        return [finding], (hint if verdict == "FAIL" else None)
+    finally:
+        for tp in tmp_imgs:
+            tp.unlink(missing_ok=True)
+
+
 def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, vault: AssetVault) -> bool:
-    """Evaluate a just-finished job; if failed or hard-QC FAIL and retries remain, enqueue regeneration."""
+    """Evaluate a just-finished job; if failed or hard-QC FAIL (technical OR External AI Brain QC) and retries remain, enqueue regeneration."""
     outs = dict(run.outputs or {})
     max_retries = int((run.budget or {}).get("retries", 2))
     shot_retries = dict(outs.get("shot_retries") or {})
@@ -126,6 +197,7 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
     used = int(shot_retries.get(retry_key, 0))
 
     fail_reasons: list[str] = []
+    retune_hint: str | None = None
     if job.state == "failed":
         fail_reasons.append(job.wait_reason or "算力机推理执行失败")
     elif job.state == "succeeded" and job.outputs:
@@ -138,11 +210,18 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
                 for f in technical_qc(p, expected_duration_s=exp_arg):
                     if f.get("status") == "FAIL":
                         fail_reasons.append(f"{f['check']}: {f['detail']}")
+                if not fail_reasons and asset.mime.startswith("video/"):
+                    ai_findings, hint = external_ai_multimodal_qc(db, p, str((job.params or {}).get("prompt") or ""))
+                    if hint:
+                        retune_hint = hint
+                    for f in ai_findings:
+                        if f.get("status") == "FAIL":
+                            fail_reasons.append(f"{f['check']}: {f['detail']}")
 
     if not fail_reasons or used >= max_retries:
         return False
 
-    new_job = _queue_shot_regeneration(db, run, job, "; ".join(fail_reasons), used + 1)
+    new_job = _queue_shot_regeneration(db, run, job, "; ".join(fail_reasons), used + 1, retune_prompt_hint=retune_hint)
     shot_retries[retry_key] = used + 1
     superseded = list(outs.get("superseded_job_ids") or [])
     if job.id not in superseded:

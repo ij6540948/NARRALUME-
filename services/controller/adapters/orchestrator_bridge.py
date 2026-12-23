@@ -30,11 +30,19 @@ def resolve_task_queue(capability: str) -> str:
 
 @prefect_task(name="narralume-dispatch-task", retries=1)
 def _prefect_enqueue_task(workflow_id: str, capability: str, queue: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Unified Prefect 3 execution task anchored to Controller WorkflowRun single source of truth."""
+    from prefect.runtime import flow_run as prefect_flow_run
+
+    pf_run_id = getattr(prefect_flow_run, "id", None)
+    run_id = payload.get("workflow_run_id") or workflow_id
     return {
         "workflow_id": workflow_id,
+        "workflow_run_id": str(run_id),
+        "prefect_flow_run_id": str(pf_run_id) if pf_run_id else None,
         "capability": capability,
         "task_queue": queue,
         "payload_keys": sorted(payload.keys()),
+        "unified_state_source": "controller_sqlite_workflow_runs",
         "prefect_executed": True,
     }
 

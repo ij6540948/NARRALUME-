@@ -419,3 +419,229 @@ def test_p0_11_584_matrix_requires_real_junit_execution_and_demotes_unexecuted()
     st_ok, _, refs = g584._classify("A24-04", passing_junit, [])
     assert st_ok == "VERIFIED_EXECUTED_PYTEST" and len(refs) == 2
 
+
+def test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially(audit_client: TestClient, tmp_path: Path):
+    """P1-12: Committing two audio.tts cues on the same shot MUST preserve BOTH speakers on track A1 sequentially."""
+    audit_client.post("/api/v1/workers/register", json={"worker_id": "w3050-mc", "hardware": {"pool": "aux_cuda", "gpu_uuid": "GPU-3050-MC", "gpu_name": "RTX 3050 8GB", "vram_bytes": 8 * 1024**3}})
+    audit_client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-3050-MC", "pool": "aux_cuda", "task_type": "audio.tts", "model_lock": "qwen3-tts-0.6b", "evidence_hash": "9" * 64}).raise_for_status()
+    audit_client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-3050-MC", "pool": "aux_cuda", "task_type": "audio.tts", "model_lock": "default", "evidence_hash": "9" * 64}).raise_for_status()
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "双角色对白不覆盖测试", "prompt": "同镜双角色"}).json()
+    pid = proj["id"]
+    sh0 = proj["shots"][0]["id"]
+    w1_aid = _upload_bytes(audit_client, pid, _make_wav(tmp_path / "spk1.wav", dur_s=1.2, freq=440), "audio/wav", "spk1.wav")
+    w2_aid = _upload_bytes(audit_client, pid, _make_wav(tmp_path / "spk2.wav", dur_s=1.5, freq=660), "audio/wav", "spk2.wav")
+
+    j1 = audit_client.post("/api/v1/jobs", json={"project_id": pid, "capability": "audio.tts", "params": {"shot_id": sh0, "cue_index": 0, "speaker": "林川", "voice_hint": "male_calm", "timeline_start_frame": 0, "track_id": "A1"}}).json()
+    j2 = audit_client.post("/api/v1/jobs", json={"project_id": pid, "capability": "audio.tts", "params": {"shot_id": sh0, "cue_index": 1, "speaker": "沈砚", "voice_hint": "female_sharp", "timeline_start_frame": 36, "track_id": "A1"}}).json()
+
+    aid_by_job = {j1["id"]: w1_aid, j2["id"]: w2_aid}
+    committed_ids: set[str] = set()
+    for _ in range(10):
+        lease = audit_client.post("/api/v1/workers/w3050-mc/lease", json={}).json()
+        if not lease:
+            break
+        aid = aid_by_job.get(lease["job_id"], w1_aid)
+        audit_client.post(f"/api/v1/workers/w3050-mc/jobs/{lease['job_id']}/commit", json={"attempt_id": lease["attempt_id"], "fence": lease["fence"], "output_asset_ids": [aid]}).raise_for_status()
+        committed_ids.add(lease["job_id"])
+    assert j1["id"] in committed_ids and j2["id"] in committed_ids
+
+    tl = audit_client.get(f"/api/v1/projects/{pid}/timeline").json()
+    a1 = next(t for t in tl["tracks"] if t["id"] == "A1")
+    shot_clips = [c for c in a1["clips"] if c.get("shot_id") == sh0]
+    assert len(shot_clips) == 2, f"Expected 2 sequential speaker clips on A1, got {len(shot_clips)}: {shot_clips}"
+    assert [c["speaker"] for c in shot_clips] == ["林川", "沈砚"]
+    assert shot_clips[0]["timeline_start_frame"] == 0 and shot_clips[1]["timeline_start_frame"] == 36
+
+
+def test_p1_13_v1_track_gap_and_lossless_otio_roundtrip(tmp_path: Path):
+    """P1-13: V1 track gap MUST preserve exact timeline duration (±1f) & OTIO export/import MUST round-trip gaps/speed/effects/audio."""
+    from adapters.media_qc import technical_qc
+    from adapters.timeline_compositor import composite_multitrack_ffmpeg
+    from adapters.timeline_exchange import export_otio_file, import_otio_file
+
+    c1 = tmp_path / "gap_c1.mp4"
+    c2 = tmp_path / "gap_c2.mp4"
+    _make_mp4(c1, dur_s=2.0, width=480, height=270)
+    _make_mp4(c2, dur_s=2.0, width=480, height=270)
+
+    # Clip1=[0..48] (2.0s), GAP=[48..72] (1.0s), Clip2=[72..120] (2.0s) -> Total MUST be 5.000s (±1 frame)!
+    tl = {
+        "id": "tl-gap-otio",
+        "fps": {"num": 24, "den": 1},
+        "color_config": {"ocio_profile": "ACEScg-Rec709", "exposure": 0.1},
+        "tracks": [
+            {
+                "id": "V1",
+                "name": "视频轨",
+                "kind": "video",
+                "order": 1,
+                "locked": False,
+                "muted": False,
+                "clips": [
+                    {"id": "v1-1", "asset_id": "a1", "label": "镜1", "timeline_start_frame": 0, "timeline_duration_frames": 48, "source_pts": 0, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["vignette"], "transitions": [], "keyframes": []},
+                    {"id": "v1-2", "asset_id": "a2", "label": "镜2", "timeline_start_frame": 72, "timeline_duration_frames": 48, "source_pts": 0, "effects": ["cinematic_cool"], "transitions": [], "keyframes": []},
+                ],
+            },
+            {
+                "id": "A2",
+                "name": "音乐轨",
+                "kind": "audio",
+                "order": 4,
+                "locked": False,
+                "muted": False,
+                "clips": [
+                    {"id": "bgm-1", "asset_id": "bgm", "label": "配乐", "timeline_start_frame": 0, "timeline_duration_frames": 120, "source_pts": 0, "gain": 0.55, "fade_in_s": 0.25, "fade_out_s": 0.3, "effects": [], "transitions": [], "keyframes": []},
+                ],
+            },
+            {
+                "id": "T1",
+                "name": "字幕轨",
+                "kind": "subtitle",
+                "order": 2,
+                "locked": False,
+                "muted": False,
+                "clips": [{"id": "sub-1", "asset_id": "sub-1", "label": "字幕", "text": "留白一秒后切入", "timeline_start_frame": 72, "timeline_duration_frames": 48, "source_pts": 0, "effects": [], "transitions": [], "keyframes": []}],
+            },
+        ],
+    }
+
+    out_mp4 = tmp_path / "gap_master_5s.mp4"
+    res = composite_multitrack_ffmpeg(_ffmpeg(), tl, [], {"a1": c1, "a2": c2}, out_mp4, preset="720p_h264", prefer_nvenc=False)
+    assert res["features_applied"]["v1_gaps_filled"] == 1
+    qc = {f["check"]: f for f in technical_qc(out_mp4, expected_duration_s=5.0, strict_frame_tolerance=True)}
+    assert qc["video.duration_match"]["status"] == "PASS", f"Expected exact 5.0s with 1s V1 gap, got {qc['video.duration_match']}"
+
+    otio_file = tmp_path / "roundtrip.otio"
+    export_otio_file("GapRoundtrip", tl, otio_file)
+    reimported = import_otio_file(otio_file)
+    v1_rt = next(t for t in reimported["tracks"] if t["id"] == "V1")
+    a2_rt = next(t for t in reimported["tracks"] if t["id"] == "A2")
+    t1_rt = next(t for t in reimported["tracks"] if t["id"] == "T1")
+    assert v1_rt["clips"][1]["timeline_start_frame"] == 72
+    assert v1_rt["clips"][0]["effects"] == ["vignette"]
+    assert a2_rt["clips"][0]["gain"] == 0.55 and a2_rt["clips"][0]["fade_in_s"] == 0.25
+    assert t1_rt["kind"] == "subtitle" and t1_rt["clips"][0]["text"] == "留白一秒后切入"
+    assert reimported["color_config"]["exposure"] == 0.1
+
+
+def test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest(audit_client: TestClient):
+    """P1-14: Cross-platform spread, hit-vs-flop contrast, feedback->recipe weight learning & prediction backtest."""
+    imp = audit_client.post(
+        "/api/v3/trends/imports",
+        json={
+            "source_id": "cross_plat_csv",
+            "market": "US",
+            "rows": [
+                {"platform": "TikTok", "market": "US", "category": "revenge_drama", "title": "Hit 1", "metrics": {"views": 850000}, "source_receipt": "r1"},
+                {"platform": "YouTube/Shorts", "market": "GB", "category": "revenge_drama", "title": "Hit 2", "metrics": {"views": 420000}, "source_receipt": "r2"},
+                {"platform": "TikTok", "market": "US", "category": "slow_vlog", "title": "Flop 1", "metrics": {"views": 1800}, "source_receipt": "r3"},
+                {"platform": "Instagram/Reels", "market": "US", "category": "slow_vlog", "title": "Flop 2", "metrics": {"views": 2400}, "source_receipt": "r4"},
+            ],
+        },
+    ).json()
+    audit_client.post(f"/api/v3/trends/imports/{imp['import_id']}/commit", json={"expected_revision": 1}).raise_for_status()
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "商业反馈闭环测试", "prompt": "海外复仇短剧"}).json()
+    ref = audit_client.post("/api/v3/references", json={"project_id": proj["id"], "permission": "public_reference_abstract_only", "source_asset_id_or_metadata": {"url": "https://example.com/r"}}).json()
+    rec = audit_client.post("/api/v3/recipes", json={"project_id": proj["id"], "reference_analysis_ids": [ref["reference_id"]]}).json()
+    adp = audit_client.post(f"/api/v3/recipes/{rec['recipe_id']}/adapt", json={"target_market": "US", "language": "en-US", "seconds": 12.0}).json()
+    appv = audit_client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/approve", json={"revision": 1}).json()
+    prev = audit_client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"], "project_id": proj["id"], "variant_factors": {"hook": ["mystery_open", "twist_open"]}, "quantity": 2}).json()
+    prun = audit_client.post("/api/v3/production/runs", json={"plan_id": prev["plan_id"], "approval_id": "appr-fb"}).json()
+    v1_id, v2_id = prev["variants"][0]["variant_id"], prev["variants"][1]["variant_id"]
+
+    fb1 = audit_client.post(f"/api/v3/production/runs/{prun['run_id']}/feedback", json={"publication_id": "pub-1", "artifact_id": "art-1", "variant_id": v1_id, "predicted_views": 50000, "actual_metric_snapshot": {"views": 62000}, "source": "yt_studio"}).json()
+    fb2 = audit_client.post(f"/api/v3/production/runs/{prun['run_id']}/feedback", json={"publication_id": "pub-2", "artifact_id": "art-2", "variant_id": v2_id, "predicted_views": 12000, "actual_metric_snapshot": {"views": 15000}, "source": "tiktok_studio"}).json()
+    assert fb1["recipe_updated"] is True and fb2["recipe_updated"] is True
+
+    rec_after = audit_client.get(f"/api/v3/recipes/{rec['recipe_id']}").json()
+    fl = rec_after["provenance"]["feedback_learning"]
+    assert fl["observations"] == 2 and fl["top_performing_factors"][0]["factor"] == "hook=mystery_open"
+
+    anl = audit_client.get("/api/v3/trends/analytics?metric=views").json()
+    assert any(s["category"] == "revenge_drama" and len(s["platforms"]) >= 2 for s in anl["cross_platform_spread"])
+    assert anl["hit_vs_flop_contrast"]["status"] == "COMPUTED" and anl["hit_vs_flop_contrast"]["hit_to_flop_ratio"] > 50
+    assert anl["prediction_backtest"]["status"] == "BACKTESTED" and anl["prediction_backtest"]["pearson_correlation"] == 1.0
+
+
+def test_p1_15_dag_rejects_unknown_unimplemented_node_kind(audit_client: TestClient):
+    """P1-15: Unknown unimplemented DAG node kinds MUST FAIL with UNSUPPORTED_NODE_KIND (NEVER fake SUCCEEDED!)."""
+    proj = audit_client.post("/api/v1/projects", json={"title": "DAG严禁空壳节点测试", "prompt": "测试"}).json()
+    wf = audit_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "bad1", "kind": "unimplemented_magic_engine_v99"}]}}).json()
+    run = audit_client.post(f"/api/v1/workflows/{wf['id']}/runs", json={"project_id": proj["id"]}).json()
+    assert run["state"] == "FAILED"
+    assert "UNSUPPORTED_NODE_KIND" in run["outputs"]["node_outputs"]["bad1"]["error"]
+
+
+def test_p1_16_multicharacter_per_identity_anime_stylized_and_take_aesthetics(audit_client: TestClient, tmp_path: Path):
+    """P1-16: Multi-character per-identity scoring + anime/stylized head ROI descriptor + take aesthetic sharpness score."""
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import ShotModel
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "多人物二次元一致性测试", "prompt": "漫画角色对比"}).json()
+    pid = proj["id"]
+    blue_aid = _upload_bytes(audit_client, pid, _make_mp4(tmp_path / "anime_blue.mp4", dur_s=1.0, width=320, height=256, color="blue"), "video/mp4", "anime_blue.mp4")
+    green_aid = _upload_bytes(audit_client, pid, _make_mp4(tmp_path / "anime_green.mp4", dur_s=1.0, width=320, height=256, color="green"), "video/mp4", "anime_green.mp4")
+
+    audit_client.post("/api/v1/characters", json={"project_id": pid, "name": "林川", "ref_asset_ids": [blue_aid]}).raise_for_status()
+    audit_client.post("/api/v1/characters", json={"project_id": pid, "name": "沈砚", "ref_asset_ids": [green_aid]}).raise_for_status()
+    sh0_id = proj["shots"][0]["id"]
+    with SessionLocal() as dbs:
+        sh0 = dbs.get(ShotModel, sh0_id)
+        assert sh0 is not None
+        sh0.prompt = "林川特写镜头"
+        sh0.ref_asset_ids = [green_aid]  # Wrong character color! Should drift against 林川 specifically!
+        dbs.commit()
+
+    cc = audit_client.post(f"/api/v1/projects/{pid}/consistency/check", json={"threshold": 0.75, "auto_fix": False}).json()
+    sh_res = next(s for s in cc["shots"] if s["shot_id"] == sh0_id)
+    assert sh_res["matched_character"] == "林川"
+    assert len(sh_res["per_character_scores"]) == 2
+    assert sh_res["stylized_anime_score"] is not None
+    assert sh_res["drifted"] is True and sh_res["status"] == "DRIFT_DETECTED"
+
+
+def test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover(audit_client: TestClient, tmp_path: Path):
+    """P1-17: External AI acts as full system brain — per-role vendor routing, cross-vendor multi-account failover, multimodal CLI & DAG cognition node."""
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.helpers import resolve_active_cognition_provider
+
+    # 1. Register multiple subscription accounts across all 3 AI vendors (Claude, Gemini, Codex)
+    audit_client.post("/api/v2/accounts", json={"vendor": "anthropic_claude", "label": "Claude-Sub-1", "auth_mode": "official_cli", "activate_now": True}).raise_for_status()
+    audit_client.post("/api/v2/accounts", json={"vendor": "anthropic_claude", "label": "Claude-Sub-2", "auth_mode": "official_cli", "activate_now": False}).raise_for_status()
+    audit_client.post("/api/v2/accounts", json={"vendor": "google_gemini", "label": "Gemini-Ultra-1", "auth_mode": "official_cli", "activate_now": True}).raise_for_status()
+    audit_client.post("/api/v2/accounts", json={"vendor": "openai_codex", "label": "Codex-Pro-1", "auth_mode": "official_cli", "activate_now": True}).raise_for_status()
+
+    # 2. Assign different external AI brains per cognitive role dynamically (NOT hardcoded!)
+    rt = audit_client.patch(
+        "/api/v3/cognition/role-routing",
+        json={"routing": {"scriptwriter": "anthropic_claude", "take_critic": "google_gemini", "qc_inspector": "google_gemini", "workflow_architect": "openai_codex"}},
+    ).json()
+    assert rt["routing"]["scriptwriter"] == "anthropic_claude"
+    assert rt["routing"]["take_critic"] == "google_gemini"
+    assert rt["routing"]["qc_inspector"] == "google_gemini"
+    assert rt["routing"]["workflow_architect"] == "openai_codex"
+    assert "consistency_auditor" in rt["routing"]
+
+    with SessionLocal() as dbs:
+        sw = resolve_active_cognition_provider(dbs, role="scriptwriter")
+        tc = resolve_active_cognition_provider(dbs, role="take_critic")
+        assert sw and sw["account_credentials"]["vendor"] == "anthropic_claude"
+        # Same-vendor backup FIRST, then healthy cross-vendor subscriptions!
+        fb_vendors = [fb["vendor"] for fb in sw["fallback_accounts"]]
+        assert fb_vendors[0] == "anthropic_claude"
+        assert "google_gemini" in fb_vendors and "openai_codex" in fb_vendors
+        assert tc and tc["account_credentials"]["vendor"] == "google_gemini"
+
+    # 3. Verify DAG native `cognition` / `ai_review` executable node + NL workflow architect route metadata
+    proj = audit_client.post("/api/v1/projects", json={"title": "外接AI大脑DAG测试", "prompt": "测试"}).json()
+    wf = audit_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "ai1", "kind": "ai_review", "config": {"role": "take_critic"}}]}}).json()
+    run = audit_client.post(f"/api/v1/workflows/{wf['id']}/runs", json={"project_id": proj["id"]}).json()
+    assert run["state"] == "SUCCEEDED"
+    assert run["outputs"]["node_outputs"]["ai1"]["role"] == "take_critic"
+
+    mod = audit_client.post(f"/api/v1/workflows/{wf['id']}/modify-nl", json={"instruction": "在最后增加人工审核节点"}).json()
+    assert "ai_route_source" in mod and len(mod["changes"]) >= 1
+
+

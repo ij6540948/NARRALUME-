@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -22,6 +23,7 @@ from adapters.viral_breakdown import (
     expand_svml_variants,
     render_video_md_blueprint,
 )
+from adapters.viral_cohorts_io import analyze_cross_platform_and_contrast
 from adapters.viral_factory_exec import dispatch_batch_factory_jobs, estimate_plan_gpu_cost
 
 from ..config import settings
@@ -309,6 +311,48 @@ def get_trend_cohorts(filters: str | None = None, binning: str = "age_24h", metr
     ]
     ranking = compute_cohort_ranking(payload, metric=metric)
     return {**ranking, "binning": binning, "data_as_of": datetime.now(timezone.utc).isoformat()}
+
+
+# 67b. GET /api/v3/trends/analytics (Cross-platform spread, Hit-vs-Flop contrast & Historical Feedback Backtest)
+@router.get("/trends/analytics")
+def get_trend_deep_analytics(metric: str = "views", db: Session = Depends(get_db)):
+    rows = db.scalars(select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded")).all()
+    cands = [
+        {
+            "id": c.id,
+            "platform": c.platform,
+            "market": c.market,
+            "language": c.language,
+            "category": c.category,
+            "title": c.title,
+            "metrics": c.metrics,
+            "published_at": (c.provenance or {}).get("published_at") or (c.metrics or {}).get("published_at"),
+            "observed_at": c.observed_at.isoformat() if c.observed_at else None,
+        }
+        for c in rows
+    ]
+    all_runs = db.scalars(select(ProductionRunModel)).all()
+    fb_obs = [rec for r in all_runs for rec in (r.feedback_records or []) if isinstance(rec, dict)]
+    base = analyze_cross_platform_and_contrast(cands, fb_obs, metric=metric)
+    ai_brief = None
+    ai_route = "local_statistical_only"
+    from adapters.cognition_router import invoke_cognition_json
+    from .. import config as ctrl_config
+    from ..helpers import resolve_active_cognition_provider
+
+    ai_prov = resolve_active_cognition_provider(db, role="trend_analyst")
+    if ai_prov and not ctrl_config.settings.offline_mode and cands:
+        ai_res = invoke_cognition_json(
+            "你是叙光 NARRALUME 外接AI商业热点分析师。基于真实同组趋势数据与高低分位对照，输出严格JSON："
+            '{"winning_patterns":["规律"],"avoid_patterns":["避坑"],"next_drama_pitches":[{"title":"选题","hook":"前3秒钩子","target_market":"市场"}]}',
+            json.dumps(base, ensure_ascii=False)[:2500],
+            active_provider=ai_prov,
+            timeout_s=20.0,
+        )
+        if ai_res.get("ok") and isinstance(ai_res.get("data"), dict):
+            ai_brief = ai_res["data"]
+            ai_route = str(ai_res.get("route_source") or "external_ai")
+    return {**base, "ai_strategic_brief": ai_brief, "ai_route_source": ai_route, "data_as_of": datetime.now(timezone.utc).isoformat()}
 
 
 # 68. POST /api/v3/references
@@ -919,6 +963,7 @@ class ProdFeedbackReq(BaseModel):
     exposure_hours: float = 24.0
     paid_promotion: bool | None = None
     data_class: str = "actual"
+    predicted_views: float | None = None
 
 
 @router.post("/production/runs/{run_id}/feedback")
@@ -942,9 +987,53 @@ def post_production_feedback(run_id: str, req: ProdFeedbackReq, db: Session = De
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
     fb_id = str(uuid.uuid4())
-    run.feedback_records = [*(run.feedback_records or []), {"feedback_id": fb_id, **record}]
+    stored_rec = {"feedback_id": fb_id, **record, **({"predicted_views": req.predicted_views} if req.predicted_views is not None else {})}
+    run.feedback_records = [*(run.feedback_records or []), stored_rec]
+
+    # Real commercial feedback loop: update parent RecipeModel's factor performance weights from observed publication metrics!
+    recipe_updated = False
+    updated_recipe_id: str | None = None
+    plan = db.get(ProductionPlanModel, run.plan_id)
+    if plan:
+        adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+        rec_model = db.get(RecipeModel, adapt.recipe_id) if adapt else None
+        if rec_model:
+            matched_var = next((v for v in (plan.variants or []) if v.get("variant_id") == req.variant_id), None)
+            assigns = (matched_var or {}).get("assignments") or {}
+            prov = dict(rec_model.provenance or {})
+            fl = dict(prov.get("feedback_learning") or {"observations": 0, "factor_scores": {}})
+            fl["observations"] = int(fl.get("observations") or 0) + 1
+            fscores = dict(fl.get("factor_scores") or {})
+            obs_views = req.actual_metric_snapshot.get("views")
+            if isinstance(obs_views, (int, float)):
+                for fk, fv in assigns.items():
+                    fkey = f"{fk}={fv}"
+                    cur = dict(fscores.get(fkey) or {"count": 0, "total_views": 0.0, "avg_views": 0.0})
+                    cur["count"] = int(cur["count"]) + 1
+                    cur["total_views"] = round(float(cur["total_views"]) + float(obs_views), 2)
+                    cur["avg_views"] = round(cur["total_views"] / cur["count"], 2)
+                    fscores[fkey] = cur
+            fl["factor_scores"] = fscores
+            fl["last_feedback_at"] = datetime.now(timezone.utc).isoformat()
+            fl["top_performing_factors"] = sorted(
+                [{"factor": k, "avg_views": v["avg_views"], "count": v["count"]} for k, v in fscores.items()],
+                key=lambda x: x["avg_views"],
+                reverse=True,
+            )[:5]
+            prov["feedback_learning"] = fl
+            rec_model.provenance = prov
+            rec_model.revision = int(rec_model.revision or 1) + 1
+            recipe_updated = True
+            updated_recipe_id = rec_model.id
+
     db.commit()
-    return {"feedback_id": fb_id, "flags": ["verified_feedback_schema"], "matched_variant": req.variant_id}
+    return {
+        "feedback_id": fb_id,
+        "flags": ["verified_feedback_schema", *(["recipe_weights_updated"] if recipe_updated else [])],
+        "matched_variant": req.variant_id,
+        "recipe_updated": recipe_updated,
+        "updated_recipe_id": updated_recipe_id,
+    }
 
 
 # 86. GET /api/v3/production/runs/{run_id}/feedback

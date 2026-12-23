@@ -40,15 +40,17 @@ class AssetVault:
             return False
 
     def object_path(self, sha256_hex: str) -> Path:
-        clean = "".join(ch for ch in sha256_hex.lower() if ch in "0123456789abcdef")
-        if len(clean) < 4:
+        raw = (sha256_hex or "").strip().lower()
+        if len(raw) < 4 or any(ch not in "0123456789abcdef" for ch in raw):
             raise ValueError(f"invalid sha256 digest: {sha256_hex!r}")
-        prefix = clean[:2]
-        return self.objects_dir / prefix / clean
+        prefix = raw[:2]
+        return self.objects_dir / prefix / raw
 
     def thumb_path(self, sha256_hex: str) -> Path:
-        clean = "".join(ch for ch in sha256_hex.lower() if ch in "0123456789abcdef")
-        return self.thumbs_dir / f"{clean}.jpg"
+        raw = (sha256_hex or "").strip().lower()
+        if len(raw) < 4 or any(ch not in "0123456789abcdef" for ch in raw):
+            raise ValueError(f"invalid sha256 digest: {sha256_hex!r}")
+        return self.thumbs_dir / f"{raw}.jpg"
 
     def chunk_path(self, upload_id: str, index: int) -> Path:
         safe_id = Path(upload_id).name

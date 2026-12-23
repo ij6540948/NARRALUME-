@@ -40,6 +40,8 @@ def container_codec_args(ffmpeg: str, output_path: Path, preset: str = "1080p", 
         return ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-pix_fmt", pix, "-c:a", "libopus", "-ar", "48000"], "libvpx-vp9"
     if ext == ".mov" and ("alpha" in low or "prores4444" in low):
         return ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-c:a", "pcm_s16le", "-ar", "48000"], "prores_ks_4444_alpha"
+    if ext == ".mov" and "prores" in low:
+        return ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", "-ar", "48000"], "prores_ks_422hq"
 
     nvenc = probe_nvenc_encoders(ffmpeg) if prefer_nvenc else {"h264_nvenc": False, "hevc_nvenc": False}
     if ("hevc" in low or "h265" in low or "4k" in low) and nvenc.get("hevc_nvenc"):

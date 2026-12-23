@@ -37,7 +37,71 @@ const MOVEMENT_PRESETS: Array<{ id: string; label: string; structural: boolean }
   { id: 'pedestal_up', label: '垂直升降', structural: false },
 ];
 
-const CameraRig: React.FC<{ position: [number, number, number]; fov: number }> = ({ position, fov }) => {
+const LIGHTING_PRESETS: Record<string, { label: string; ambient: number; keyPos: [number, number, number]; keyColor: string; keyIntensity: number; rimColor: string }> = {
+  studio_3point: { label: '影棚三点布光', ambient: 0.55, keyPos: [4.5, 7, 4.5], keyColor: '#DDE7FF', keyIntensity: 1.25, rimColor: '#8295E8' },
+  noir_contrast: { label: '悬疑硬光高反差', ambient: 0.2, keyPos: [6, 5.5, 1.5], keyColor: '#9FB6FF', keyIntensity: 1.65, rimColor: '#5B6BFF' },
+  sunset_warm: { label: '黄昏电影暖光', ambient: 0.45, keyPos: [-5.5, 3.2, 4], keyColor: '#FDBA74', keyIntensity: 1.4, rimColor: '#F472B6' },
+  overcast_soft: { label: '阴天柔光写实', ambient: 0.8, keyPos: [1, 8, 2], keyColor: '#E5E9F5', keyIntensity: 0.85, rimColor: '#A1A6B3' },
+};
+
+const ActorMannequin: React.FC<{
+  position: [number, number, number];
+  rotationY: number;
+  color: string;
+  pose: 'standing' | 'walking' | 'confrontation' | 'seated';
+}> = ({ position, rotationY, color, pose }) => {
+  const isSeated = pose === 'seated';
+  const leftArmRot = pose === 'walking' ? 0.45 : pose === 'confrontation' ? -0.9 : 0.08;
+  const rightArmRot = pose === 'walking' ? -0.45 : pose === 'confrontation' ? -0.4 : -0.08;
+  const torsoY = isSeated ? 0.78 : 1.08;
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Base blocking ring */}
+      <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.32, 0.4, 24]} />
+        <meshBasicMaterial color={color} transparent opacity={0.65} />
+      </mesh>
+      {/* Head + Gaze directional visor */}
+      <mesh position={[0, torsoY + 0.52, 0]}>
+        <sphereGeometry args={[0.16, 18, 18]} />
+        <meshStandardMaterial color="#E5E9F5" roughness={0.35} />
+      </mesh>
+      <mesh position={[0, torsoY + 0.52, 0.14]}>
+        <boxGeometry args={[0.18, 0.06, 0.08]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.45} />
+      </mesh>
+      {/* Neck & Torso */}
+      <mesh position={[0, torsoY + 0.32, 0]}>
+        <cylinderGeometry args={[0.06, 0.07, 0.12, 12]} />
+        <meshStandardMaterial color="#CBD5E1" />
+      </mesh>
+      <mesh position={[0, torsoY, 0]}>
+        <boxGeometry args={[0.38, 0.52, 0.22]} />
+        <meshStandardMaterial color={color} roughness={0.45} />
+      </mesh>
+      {/* Articulated Arms */}
+      <mesh position={[-0.26, torsoY + 0.04, 0]} rotation={[leftArmRot, 0, 0.12]}>
+        <capsuleGeometry args={[0.06, 0.42, 6, 12]} />
+        <meshStandardMaterial color={color} roughness={0.5} />
+      </mesh>
+      <mesh position={[0.26, torsoY + 0.04, 0]} rotation={[rightArmRot, 0, -0.12]}>
+        <capsuleGeometry args={[0.06, 0.42, 6, 12]} />
+        <meshStandardMaterial color={color} roughness={0.5} />
+      </mesh>
+      {/* Articulated Legs */}
+      <mesh position={[-0.11, isSeated ? 0.35 : 0.42, isSeated ? 0.18 : 0]} rotation={[isSeated ? -1.1 : pose === 'walking' ? -0.32 : 0, 0, 0]}>
+        <capsuleGeometry args={[0.075, 0.58, 6, 12]} />
+        <meshStandardMaterial color="#334155" roughness={0.6} />
+      </mesh>
+      <mesh position={[0.11, isSeated ? 0.35 : 0.42, isSeated ? 0.18 : 0]} rotation={[isSeated ? -1.1 : pose === 'walking' ? 0.32 : 0, 0, 0]}>
+        <capsuleGeometry args={[0.075, 0.58, 6, 12]} />
+        <meshStandardMaterial color="#334155" roughness={0.6} />
+      </mesh>
+    </group>
+  );
+};
+
+const CameraRig: React.FC<{ position: [number, number, number]; fov: number; targetX?: number }> = ({ position, fov, targetX = 0 }) => {
   const { camera } = useThree();
   useEffect(() => {
     camera.position.set(position[0], position[1], position[2]);
@@ -45,8 +109,8 @@ const CameraRig: React.FC<{ position: [number, number, number]; fov: number }> =
       (camera as { fov: number; updateProjectionMatrix: () => void }).fov = fov;
       (camera as { fov: number; updateProjectionMatrix: () => void }).updateProjectionMatrix();
     }
-    camera.lookAt(0, 0.9, 0);
-  }, [camera, position, fov]);
+    camera.lookAt(targetX, 1.05, 0);
+  }, [camera, position, fov, targetX]);
   return null;
 };
 
@@ -84,6 +148,9 @@ export const StudioPrevisTools: React.FC<{
   const [lensMm, setLensMm] = useState<number>(35);
   const [dof, setDof] = useState<'shallow' | 'medium' | 'deep'>('medium');
   const [camSpeed, setCamSpeed] = useState<number>(1.0);
+  const [actorPose, setActorPose] = useState<'standing' | 'walking' | 'confrontation' | 'seated'>('confrontation');
+  const [lightPreset, setLightPreset] = useState<string>('studio_3point');
+  const [actorYaw, setActorYaw] = useState<number>(0.25);
   const [mapCoord, setMapCoord] = useState({ lng: 121.47, lat: 31.23 });
   const isDrawingRef = useRef(false);
   const rectStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -354,12 +421,13 @@ export const StudioPrevisTools: React.FC<{
   if (activeTool === '3d') {
     const active = CAMERA_PRESETS[camPreset] ?? CAMERA_PRESETS.medium;
     const mvObj = MOVEMENT_PRESETS.find((m) => m.id === movement);
+    const lighting = LIGHTING_PRESETS[lightPreset] ?? LIGHTING_PRESETS.studio_3point;
     const fov = lensMm <= 24 ? 65 : lensMm <= 35 ? 48 : lensMm <= 50 ? 36 : 24;
     return (
       <div data-testid="three-camera-previs" className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
           <div className="flex items-center gap-2">
-            <span>3D 导演机位预演 · {active.label} · {lensMm}mm</span>
+            <span>3D 影视导演走位预演 · {active.label} · {lensMm}mm</span>
             <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
               {mvObj?.structural ? '结构运镜条件精确驱动' : '语义运镜近似驱动'}
             </span>
@@ -430,6 +498,33 @@ export const StudioPrevisTools: React.FC<{
             <option value="medium">电影标准景深</option>
             <option value="deep">深景深全景清晰</option>
           </select>
+          <select
+            value={actorPose}
+            aria-label="人物姿态调度"
+            onChange={(e) => setActorPose(e.target.value as 'standing' | 'walking' | 'confrontation' | 'seated')}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+          >
+            <option value="confrontation">双人对峙姿态</option>
+            <option value="walking">行进走位姿态</option>
+            <option value="standing">静态站立对话</option>
+            <option value="seated">室内坐姿谈话</option>
+          </select>
+          <select
+            value={lightPreset}
+            aria-label="场景布光方案"
+            onChange={(e) => setLightPreset(e.target.value)}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+          >
+            {Object.entries(LIGHTING_PRESETS).map(([k, lp]) => (
+              <option key={k} value={k}>
+                布光：{lp.label}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1.5 text-[var(--muted)]">
+            <span>朝向</span>
+            <input type="range" min={-3.14} max={3.14} step={0.1} value={actorYaw} onChange={(e) => setActorYaw(Number(e.target.value))} className="w-16 accent-[var(--accent)]" />
+          </label>
           <label className="flex items-center gap-1.5 text-[var(--muted)]">
             <span>速度 {camSpeed.toFixed(1)}×</span>
             <input
@@ -443,24 +538,50 @@ export const StudioPrevisTools: React.FC<{
                 setCamSpeed(v);
                 emitCamera(camPreset, movement, lensMm, dof, v);
               }}
-              className="w-20 accent-[var(--accent)]"
+              className="w-16 accent-[var(--accent)]"
             />
           </label>
         </div>
 
-        <div className="h-[230px] w-full overflow-hidden rounded-lg">
+        <div className="relative h-[250px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]">
+          {/* Rule-of-thirds viewfinder safe-frame HUD */}
+          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3 grid-rows-3 opacity-25">
+            <div className="border-r border-b border-white/40" />
+            <div className="border-r border-b border-white/40" />
+            <div className="border-b border-white/40" />
+            <div className="border-r border-b border-white/40" />
+            <div className="border-r border-b border-white/40" />
+            <div className="border-b border-white/40" />
+            <div className="border-r border-white/40" />
+            <div className="border-r border-white/40" />
+            <div />
+          </div>
           <Canvas camera={{ position: active.pos, fov }}>
             <CameraRig position={active.pos} fov={fov} />
-            <ambientLight intensity={0.65} />
-            <directionalLight position={[5, 8, 5]} intensity={1.1} color="#C7D2FE" />
-            <gridHelper args={[10, 10, '#8295E8', '#3B414B']} />
-            <mesh position={[0, 0.75, 0]}>
-              <capsuleGeometry args={[0.28, 0.9, 8, 16]} />
-              <meshStandardMaterial color="#8295E8" roughness={0.4} />
+            <ambientLight intensity={lighting.ambient} />
+            <directionalLight position={lighting.keyPos} intensity={lighting.keyIntensity} color={lighting.keyColor} />
+            <pointLight position={[-3.5, 3.2, -3]} intensity={0.85} color={lighting.rimColor} />
+            <gridHelper args={[12, 12, '#8295E8', '#2B303B']} />
+            {/* Studio floor & architectural set props */}
+            <mesh position={[0, -0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[12, 12]} />
+              <meshStandardMaterial color="#161922" roughness={0.9} />
             </mesh>
-            <mesh position={[2.2, 1.1, -1.8]}>
-              <cylinderGeometry args={[0.25, 0.38, 2.2, 16]} />
-              <meshStandardMaterial color="#E5E9F5" roughness={0.5} />
+            <mesh position={[0, 1.3, -3.4]}>
+              <boxGeometry args={[6.4, 2.6, 0.16]} />
+              <meshStandardMaterial color="#232836" roughness={0.8} />
+            </mesh>
+            <mesh position={[-1.9, 0.4, -1.6]}>
+              <boxGeometry args={[1.1, 0.8, 0.65]} />
+              <meshStandardMaterial color="#2F3647" roughness={0.65} />
+            </mesh>
+            {/* Lead & Foil articulated humanoid actor rigs */}
+            <ActorMannequin position={[-0.65, 0, 0.15]} rotationY={actorYaw} color="#8295E8" pose={actorPose} />
+            <ActorMannequin position={[0.95, 0, -0.45]} rotationY={actorYaw - Math.PI * 0.82} color="#34D399" pose={actorPose === 'confrontation' ? 'confrontation' : 'standing'} />
+            {/* Camera blocking keyframe marker */}
+            <mesh position={[active.pos[0] * 0.45, 0.12, active.pos[2] * 0.45]}>
+              <coneGeometry args={[0.14, 0.3, 4]} />
+              <meshStandardMaterial color="#F59E0B" wireframe />
             </mesh>
           </Canvas>
         </div>

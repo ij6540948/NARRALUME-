@@ -409,3 +409,27 @@ def cognition_handoff(task_id: str, req: HandoffReq, db: Session = Depends(get_d
         db.commit()
         return {"validated_result": data, "state": task.state, "errors": []}
     raise HTTPException(status_code=422, detail={"code": "invalid_action", "message": "action 必须为 export 或 import"})
+
+
+# 60b. Dynamic Per-Role External AI Subscription Routing (never hardcoded — freely assign Claude/Gemini/Codex per role!)
+class RoleRoutingPatchReq(BaseModel):
+    routing: dict[str, str] = Field(default_factory=dict)
+
+
+@router.get("/cognition/role-routing")
+def get_cognition_role_routing():
+    from ..helpers import load_cognition_role_routing
+
+    return {
+        "routing": load_cognition_role_routing(),
+        "allowed_values": ["auto", "google_gemini", "anthropic_claude", "openai_codex"],
+    }
+
+
+@router.patch("/cognition/role-routing")
+def patch_cognition_role_routing(req: RoleRoutingPatchReq):
+    from ..helpers import save_cognition_role_routing
+
+    allowed = {"auto", "google_gemini", "anthropic_claude", "openai_codex"}
+    clean = {k: v for k, v in req.routing.items() if v in allowed}
+    return {"routing": save_cognition_role_routing(clean), "updated_keys": list(clean.keys())}

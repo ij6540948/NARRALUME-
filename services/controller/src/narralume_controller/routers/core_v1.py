@@ -45,6 +45,7 @@ from adapters.timeline_exchange import export_otio_file, import_otio_file
 from adapters.vector_index import SemanticVectorIndex, vector_backend_status
 from adapters.viral_breakdown import merge_reference_aux_result, render_video_md_blueprint, vendor_engine_status
 
+from .. import config as ctrl_config
 from ..config import settings
 from ..db import get_db
 from ..helpers import (
@@ -202,10 +203,10 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "3.1.0",
-        "schema_version": settings.schema_version,
-        "offline_mode": settings.offline_mode,
-        "mode": settings.mode,
+        "version": "3.3.1",
+        "schema_version": ctrl_config.settings.schema_version,
+        "offline_mode": ctrl_config.settings.offline_mode,
+        "mode": ctrl_config.settings.mode,
         "orchestrator": orch,
         "cognition": probe_provider_capabilities(active_conn.provider_id if active_conn else None),
         "vendor_engines": vendor_engine_status(),
@@ -1346,12 +1347,25 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                                 shot_start_frame = int(vclip.get("timeline_start_frame", 0))
                                 shot_dur_frames = shot_dur_frames or int(vclip.get("timeline_duration_frames", 144))
                                 break
+                cue_idx = (job.params or {}).get("cue_index")
+                speaker_name = (job.params or {}).get("speaker")
+                voice_hint = (job.params or {}).get("voice_hint")
                 actual_frames = max(1, int(round(float(probed_dur_s) * tl_fps))) if (probed_dur_s and float(probed_dur_s) > 0) else int(shot_dur_frames or 144)
                 for trk in tl.get("tracks", []):
                     if trk.get("id") == target_tid:
                         clips = list(trk.get("clips") or [])
                         if shot_id:
-                            clips = [c for c in clips if not (c.get("shot_id") == shot_id and c.get("kind", job.kind) == job.kind)]
+                            if cue_idx is not None:
+                                # Only replace the SAME cue_index inside this shot so multi-character lines never overwrite each other!
+                                clips = [
+                                    c for c in clips
+                                    if not (c.get("shot_id") == shot_id and c.get("kind", job.kind) == job.kind and c.get("cue_index") == cue_idx)
+                                ]
+                            else:
+                                clips = [
+                                    c for c in clips
+                                    if not (c.get("shot_id") == shot_id and c.get("kind", job.kind) == job.kind and c.get("cue_index") is None)
+                                ]
                         elif job.kind == "audio.music":
                             clips = [c for c in clips if c.get("kind") != "audio.music"]
                         tail = max((c.get("timeline_start_frame", 0) + c.get("timeline_duration_frames", 0) for c in clips), default=0)
@@ -1360,9 +1374,12 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                             {
                                 "id": f"clip-{target_tid}-{job.id[:6]}",
                                 "shot_id": shot_id,
+                                "cue_index": cue_idx,
+                                "speaker": speaker_name,
+                                "voice_hint": voice_hint,
                                 "kind": job.kind,
                                 "asset_id": first_asset_id,
-                                "label": (first_asset.original_name if first_asset else job.kind),
+                                "label": (f"{speaker_name}: {first_asset.original_name}" if (speaker_name and first_asset) else (first_asset.original_name if first_asset else job.kind)),
                                 "timeline_start_frame": start_f,
                                 "timeline_duration_frames": actual_frames,
                                 "actual_duration_s": probed_dur_s,
@@ -1827,7 +1844,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         payload["download_mime"] = "application/json"
         payload["download_content"] = out_otio.read_text(encoding="utf-8") if out_otio.exists() else ""
         return payload
-    if fmt in {"srt", "vtt"}:
+    if fmt in {"srt", "vtt", "ass"}:
         sub_text, count = build_subtitle_text(proj.timeline_data or {}, fallback_title=proj.title, fmt=fmt)
         out_sub = vault.exports_dir / f"{project_id}.{fmt}"
         out_sub.write_text(sub_text, encoding="utf-8")

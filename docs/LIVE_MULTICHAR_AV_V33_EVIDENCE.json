@@ -1,0 +1,220 @@
+{
+  "started_at": "2026-12-23T16:40:18.509857+00:00",
+  "version": "3.3.0",
+  "checks": {
+    "studio_draft_dispatch": {
+      "resolution_mode": "fast_draft_then_upscale",
+      "dimensions": [
+        640,
+        384
+      ],
+      "speaker_assignments": [
+        {
+          "shot_id": "2927fd33-84e4-43b6-a8b3-b7d3d002bd42",
+          "cue_index": 0,
+          "speaker": "Marcus",
+          "character_id": "7d155fc2-246a-44c9-be24-ceb7ec6fb66d",
+          "voice_hint": "David",
+          "timeline_start_frame": 0,
+          "target_duration_frames": 38,
+          "lipsync_required": true,
+          "job_id": "e2e9a3e6-32b8-42ca-906b-8f798a273b65"
+        },
+        {
+          "shot_id": "2927fd33-84e4-43b6-a8b3-b7d3d002bd42",
+          "cue_index": 1,
+          "speaker": "Maya",
+          "character_id": "81cfe842-c82a-457c-a393-527910c469de",
+          "voice_hint": "Zira",
+          "timeline_start_frame": 38,
+          "target_duration_frames": 29,
+          "lipsync_required": true,
+          "job_id": "d320ec23-e0de-4fab-a0a4-2e7c93c8a0ec"
+        },
+        {
+          "shot_id": "46e56ba9-a333-458b-a8c9-8ca8a9b39266",
+          "cue_index": 0,
+          "speaker": "Maya",
+          "character_id": "81cfe842-c82a-457c-a393-527910c469de",
+          "voice_hint": "Zira",
+          "timeline_start_frame": 72,
+          "target_duration_frames": 43,
+          "lipsync_required": true,
+          "job_id": "1cfee293-5e80-493e-ae41-ec7c204ddfdc"
+        }
+      ]
+    },
+    "multicharacter_real_speech": {
+      "english_dialogues": [
+        {
+          "speaker": "Marcus",
+          "voice_hint": "David",
+          "start_frame": 0,
+          "voice_selected": "David",
+          "duration_s": 2.8041,
+          "bytes": 538462
+        },
+        {
+          "speaker": "Maya",
+          "voice_hint": "Zira",
+          "start_frame": 38,
+          "voice_selected": "Zira",
+          "duration_s": 2.3141,
+          "bytes": 444390
+        },
+        {
+          "speaker": "Maya",
+          "voice_hint": "Zira",
+          "start_frame": 72,
+          "voice_selected": "Zira",
+          "duration_s": 2.3541,
+          "bytes": 452070
+        }
+      ],
+      "chinese_localized_voice": {
+        "voice_selected": "Huihui",
+        "duration_s": 5.7474,
+        "bytes": 1103570
+      }
+    },
+    "a1_sequential_preservation": {
+      "shot1_a1_speakers": [
+        "Marcus",
+        "Maya"
+      ],
+      "shot1_a1_starts": [
+        0,
+        38
+      ]
+    },
+    "post_production_gpu_upscale": {
+      "source_dims": [
+        640,
+        384
+      ],
+      "upscaled_dims": [
+        1280,
+        768
+      ],
+      "elapsed_s": 21.37,
+      "model": "RealESRGAN_x2plus.pth",
+      "upscaled_file": "test-results/live-multichar-av-v33/shot1_upscaled_realesrgan_2x.mp4"
+    },
+    "exact_1frame_xfade_nvenc_master": {
+      "encoder": "h264_nvenc",
+      "probe": {
+        "engine": "pyav-19.1.0",
+        "bytes": 8260958,
+        "streams": [
+          {
+            "index": 0,
+            "type": "video",
+            "codec": "h264",
+            "time_base": "1/12288",
+            "width": 1920,
+            "height": 1080,
+            "fps": "24/1",
+            "frames": 144
+          },
+          {
+            "index": 1,
+            "type": "audio",
+            "codec": "aac",
+            "time_base": "1/48000",
+            "sample_rate": 48000,
+            "channels": 2
+          }
+        ],
+        "duration_s": 6.0,
+        "video": {
+          "index": 0,
+          "type": "video",
+          "codec": "h264",
+          "time_base": "1/12288",
+          "width": 1920,
+          "height": 1080,
+          "fps": "24/1",
+          "frames": 144
+        },
+        "audio": {
+          "index": 1,
+          "type": "audio",
+          "codec": "aac",
+          "time_base": "1/48000",
+          "sample_rate": 48000,
+          "channels": 2
+        },
+        "format": "mov,mp4,m4a,3gp,3g2,mj2"
+      },
+      "features_applied": {
+        "v1_segments": 2,
+        "v1_gaps_filled": 0,
+        "v2_overlays": 0,
+        "xfade_transitions": 1,
+        "speed_or_reverse_clips": 0,
+        "keyframed_clips": 0,
+        "burn_subtitles": false,
+        "dialogue_clips": 3,
+        "music_clips": 0,
+        "sfx_clips": 0,
+        "sidechain_ducking": false,
+        "dialogue_eq": true,
+        "loudness_lufs": -14.0
+      },
+      "extensionless_vault_qc": [
+        {
+          "check": "container.decodable",
+          "status": "PASS",
+          "detail": "{\"index\": 0, \"type\": \"video\", \"codec\": \"h264\", \"time_base\": \"1/12288\", \"width\": 1920, \"height\": 1080, \"fps\": \"24/1\", \"frames\": 144}",
+          "engine_lock": "pyav-19.1.0"
+        },
+        {
+          "check": "video.duration_match",
+          "status": "PASS",
+          "detail": "实测 6.000s / 目标 6.000s（严格 ±1 帧容差 (0.048s)）",
+          "engine_lock": "pyav-19.1.0"
+        },
+        {
+          "check": "video.resolution_valid",
+          "status": "PASS",
+          "detail": "1920x1080 @ 24/1",
+          "engine_lock": "pyav-19.1.0"
+        },
+        {
+          "check": "video.black_frame_scan",
+          "status": "PASS",
+          "detail": "无异常黑场",
+          "engine_lock": "ffmpeg-blackdetect"
+        },
+        {
+          "check": "video.freeze_frame_scan",
+          "status": "PASS",
+          "detail": "无异常画面卡顿",
+          "engine_lock": "ffmpeg-freezedetect"
+        },
+        {
+          "check": "audio.sample_rate_48k",
+          "status": "PASS",
+          "detail": "sample_rate=48000",
+          "engine_lock": "pyav-19.1.0"
+        },
+        {
+          "check": "audio.rms_valid",
+          "status": "PASS",
+          "detail": "rms=0.13239, duration=6.0s",
+          "engine_lock": "librosa-1.0.1"
+        }
+      ],
+      "master_file": "test-results/live-multichar-av-v33/v33_live_multichar_av_1080p_master.mp4"
+    }
+  },
+  "all_passed": true,
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_bytes": 17094934528,
+    "comfy_url": "http://127.0.0.1:8189",
+    "comfy_reachable": true
+  },
+  "total_elapsed_s": 141.17,
+  "finished_at": "2026-12-23T16:42:39.679928+00:00"
+}

@@ -223,8 +223,46 @@ def validate_domain_def(def_name: str, instance: dict[str, Any]) -> list[str]:
     return [f"{'.'.join(str(p) for p in err.path) or '<root>'}: {err.message}" for err in validator.iter_errors(instance)]
 
 
-def resolve_active_cognition_provider(db: Session) -> dict[str, Any] | None:
-    """Resolve active single-subscription provider + active Multi-Account Vault credentials."""
+DEFAULT_COGNITION_ROLE_ROUTING: dict[str, str] = {
+    "director": "auto",
+    "scriptwriter": "auto",
+    "storyboard": "auto",
+    "viral_breakdown": "auto",
+    "adaptation": "auto",
+    "take_critic": "auto",
+    "qc_inspector": "auto",
+    "consistency_auditor": "auto",
+    "workflow_architect": "auto",
+    "trend_analyst": "auto",
+}
+
+
+def load_cognition_role_routing() -> dict[str, str]:
+    from . import config as ctrl_config
+
+    p = ctrl_config.settings.resolved_data_dir() / "cognition_role_routing.json"
+    if p.is_file():
+        try:
+            saved = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                return {**DEFAULT_COGNITION_ROLE_ROUTING, **{str(k): str(v) for k, v in saved.items()}}
+        except Exception:
+            pass
+    return dict(DEFAULT_COGNITION_ROLE_ROUTING)
+
+
+def save_cognition_role_routing(updates: dict[str, str]) -> dict[str, str]:
+    from . import config as ctrl_config
+
+    merged = {**load_cognition_role_routing(), **{str(k): str(v) for k, v in updates.items()}}
+    p = ctrl_config.settings.resolved_data_dir() / "cognition_role_routing.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    return merged
+
+
+def resolve_active_cognition_provider(db: Session, role: str | None = None) -> dict[str, Any] | None:
+    """Resolve active single-subscription provider + role-preferred Multi-Account Vault + cross-vendor failover."""
     from sqlalchemy import select
 
     from adapters.account_vault import effective_quota_status, to_runtime_credentials
@@ -232,15 +270,23 @@ def resolve_active_cognition_provider(db: Session) -> dict[str, Any] | None:
     from .models import AccountProfileModel, ProviderConnectionModel
 
     conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
-    active_accts = db.scalars(
+    all_accts = db.scalars(
         select(AccountProfileModel).where(
-            AccountProfileModel.is_active.is_(True),
             AccountProfileModel.vendor.in_(["google_gemini", "anthropic_claude", "openai_codex"]),
         )
     ).all()
+    healthy_accts = [a for a in all_accts if effective_quota_status(a.quota_status, a.cooldown_until) not in {"exhausted", "cooldown"}]
+    active_accts = [a for a in healthy_accts if a.is_active]
+
+    role_pref = load_cognition_role_routing().get(role or "", "auto") if role else "auto"
+    preferred_vendor = role_pref if role_pref in {"google_gemini", "anthropic_claude", "openai_codex"} else None
+
     chosen_acct = None
-    for a in active_accts:
-        if effective_quota_status(a.quota_status, a.cooldown_until) not in {"exhausted", "cooldown"}:
+    if preferred_vendor:
+        chosen_acct = next((a for a in active_accts if a.vendor == preferred_vendor), None) or next((a for a in healthy_accts if a.vendor == preferred_vendor), None)
+
+    if chosen_acct is None:
+        for a in active_accts:
             if conn and conn.provider_id:
                 pid_low = conn.provider_id.lower()
                 if ("google" in pid_low or "gemini" in pid_low) and a.vendor == "google_gemini":
@@ -258,20 +304,14 @@ def resolve_active_cognition_provider(db: Session) -> dict[str, Any] | None:
     if not conn and not chosen_acct:
         return None
     out: dict[str, Any] = {
-        "provider_id": conn.provider_id if conn else (chosen_acct.vendor if chosen_acct else ""),
-        "official_flow_id": conn.official_flow_id if conn else (chosen_acct.auth_mode if chosen_acct else "api_key"),
+        "provider_id": chosen_acct.vendor if (preferred_vendor and chosen_acct) else (conn.provider_id if conn else (chosen_acct.vendor if chosen_acct else "")),
+        "official_flow_id": chosen_acct.auth_mode if (preferred_vendor and chosen_acct) else (conn.official_flow_id if conn else (chosen_acct.auth_mode if chosen_acct else "api_key")),
+        "role": role or "default",
     }
     if chosen_acct:
         out["account_credentials"] = to_runtime_credentials(chosen_acct)
-        siblings = db.scalars(
-            select(AccountProfileModel).where(
-                AccountProfileModel.vendor == chosen_acct.vendor,
-                AccountProfileModel.id != chosen_acct.id,
-            )
-        ).all()
-        out["fallback_accounts"] = [
-            to_runtime_credentials(s)
-            for s in siblings
-            if effective_quota_status(s.quota_status, s.cooldown_until) not in {"exhausted", "cooldown"}
-        ]
+        # Failover order: same-vendor healthy backups FIRST, then cross-vendor healthy subscriptions!
+        same_vendor = [a for a in healthy_accts if a.id != chosen_acct.id and a.vendor == chosen_acct.vendor]
+        cross_vendor = [a for a in healthy_accts if a.id != chosen_acct.id and a.vendor != chosen_acct.vendor]
+        out["fallback_accounts"] = [to_runtime_credentials(s) for s in (*same_vendor, *cross_vendor)]
     return out

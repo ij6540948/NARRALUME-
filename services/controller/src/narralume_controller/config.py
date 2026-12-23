@@ -30,11 +30,15 @@ class ControllerSettings(BaseSettings):
     default_pairing_code: str = "NARRALUME-LOCAL-PAIR"
 
     def resolved_data_dir(self) -> Path:
-        p = Path(self.data_dir)
+        env = os.getenv("NARRALUME_DATA_DIR")
+        p = Path(env) if env else Path(self.data_dir)
         p.mkdir(parents=True, exist_ok=True)
         return p
 
     def resolved_db_url(self) -> str:
+        env_db = os.getenv("NARRALUME_DB_URL")
+        if env_db:
+            return env_db
         if self.db_url:
             return self.db_url
         db_file = self.resolved_data_dir() / "narralume.db"

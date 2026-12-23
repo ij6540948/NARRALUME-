@@ -228,11 +228,13 @@ def dispatch_batch_factory_jobs(
             tts_job_id: str | None = None
             dlg = str(b.get("dialogue") or "").strip()
             lang = str(b.get("language") or target_lang)
-            if dlg and aux_workers:
+            require_aux_audio = bool((plan.budget or {}).get("require_aux_audio", False))
+            if dlg and (aux_workers or require_aux_audio):
                 tts_key = f"tts:{slot_key}:{lang}:{canonical_sha256(dlg)[:8]}"
                 if tts_key in slot_job_map:
                     tts_job_id = slot_job_map[tts_key]
                 else:
+                    tj_state = "queued" if aux_workers else "WAITING_DEVICE"
                     tj = JobModel(
                         project_id=plan.project_id,
                         kind="audio.tts",
@@ -240,7 +242,8 @@ def dispatch_batch_factory_jobs(
                         model_ids=["qwen3-tts-0.6b"],
                         params={"production_run_id": run.id, "variant_id": vid, "slot_key": slot_key, "text": dlg, "language": lang, "timeline_start_frame": cursor_frame, "target_duration_frames": dur_frames, "track_id": "A1"},
                         budget={"retries": 2},
-                        state="queued",
+                        state=tj_state,
+                        wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行多语种本土化配音",
                         idempotency_key=f"prod-tts-{run.id[:8]}-{canonical_sha256(tts_key)[:10]}",
                     )
                     db.add(tj)

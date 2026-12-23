@@ -143,19 +143,40 @@ def _costume_lab_hist(bgr: np.ndarray) -> np.ndarray:
     return vec / n if n > 1e-6 else vec
 
 
+def _stylized_head_edge_descriptor(bgr: np.ndarray) -> np.ndarray:
+    """Stylized/anime/manga character descriptor: upper-center head ROI HSV palette + Sobel line-art orientation histogram."""
+    h, w = bgr.shape[:2]
+    y0, y1 = int(h * 0.05), max(16, int(h * 0.55))
+    x0, x1 = int(w * 0.2), max(16, int(w * 0.8))
+    roi = cv2.resize(bgr[y0:y1, x0:x1], (96, 96), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    h_hist = cv2.calcHist([hsv], [0], None, [18], [0, 180]).ravel()
+    s_hist = cv2.calcHist([hsv], [1], None, [12], [0, 256]).ravel()
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    mag, ang = cv2.cartToPolar(gx, gy, angleInDegrees=True)
+    ori_hist, _ = np.histogram(ang, bins=12, range=(0, 360), weights=mag)
+    vec = np.concatenate([h_hist, s_hist, ori_hist]).astype(np.float32)
+    n = float(np.linalg.norm(vec))
+    return vec / n if n > 1e-6 else vec
+
+
 def _extract_face_descriptors(frames: list[np.ndarray]) -> dict[str, Any]:
-    """Extract neural 128-D SFace embeddings (or aligned face visual descriptors) + costume Lab + body proportion embeddings."""
+    """Extract neural 128-D SFace embeddings + stylized/anime head edge+HSV descriptor + costume Lab + body proportion."""
     from adapters.motion_qc import extract_body_proportion_vector
 
     det, rec, engine = _load_face_engines()
     face_vecs: list[np.ndarray] = []
     costume_vecs: list[np.ndarray] = []
     body_vecs: list[np.ndarray] = []
+    stylized_vecs: list[np.ndarray] = []
     face_boxes = 0
 
     for bgr in frames:
         costume_vecs.append(_costume_lab_hist(bgr))
         body_vecs.append(extract_body_proportion_vector(bgr))
+        stylized_vecs.append(_stylized_head_edge_descriptor(bgr))
         h, w = bgr.shape[:2]
         if det is None:
             continue
@@ -183,21 +204,21 @@ def _extract_face_descriptors(frames: list[np.ndarray]) -> dict[str, Any]:
                     crop = cv2.resize(bgr[max(0, y):min(h, y + fh), max(0, x):min(w, x + fw)], (112, 112))
                     face_vecs.append(_costume_lab_hist(crop))
 
-    mean_costume = np.mean(costume_vecs, axis=0) if costume_vecs else None
-    if mean_costume is not None:
-        nc = float(np.linalg.norm(mean_costume))
-        mean_costume = mean_costume / nc if nc > 1e-6 else mean_costume
-    mean_body = np.mean(body_vecs, axis=0) if body_vecs else None
-    if mean_body is not None:
-        nb = float(np.linalg.norm(mean_body))
-        mean_body = mean_body / nb if nb > 1e-6 else mean_body
+    def _mean_norm(vs: list[np.ndarray]) -> np.ndarray | None:
+        if not vs:
+            return None
+        m = np.mean(vs, axis=0)
+        n = float(np.linalg.norm(m))
+        return m / n if n > 1e-6 else m
+
     return {
         "engine": engine,
         "frames_sampled": len(frames),
         "faces_detected": face_boxes,
         "face_vecs": face_vecs,
-        "costume_vec": mean_costume,
-        "body_vec": mean_body,
+        "costume_vec": _mean_norm(costume_vecs),
+        "body_vec": _mean_norm(body_vecs),
+        "stylized_vec": _mean_norm(stylized_vecs),
     }
 
 
@@ -208,22 +229,29 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
 def _score_pair(ref_desc: dict[str, Any], shot_desc: dict[str, Any]) -> dict[str, Any]:
     costume_sim = round(max(0.0, _cosine(ref_desc["costume_vec"], shot_desc["costume_vec"])), 4) if (ref_desc["costume_vec"] is not None and shot_desc["costume_vec"] is not None) else 0.0
     body_sim = round(max(0.0, _cosine(ref_desc["body_vec"], shot_desc["body_vec"])), 4) if (ref_desc.get("body_vec") is not None and shot_desc.get("body_vec") is not None) else 0.0
+    stylized_sim = round(max(0.0, _cosine(ref_desc["stylized_vec"], shot_desc["stylized_vec"])), 4) if (ref_desc.get("stylized_vec") is not None and shot_desc.get("stylized_vec") is not None) else 0.0
     face_sim: float | None = None
     if ref_desc["face_vecs"] and shot_desc["face_vecs"] and ref_desc["face_vecs"][0].shape == shot_desc["face_vecs"][0].shape:
         best_cos = max(_cosine(rv, sv) for rv in ref_desc["face_vecs"] for sv in shot_desc["face_vecs"])
-        # OpenCV SFace cosine threshold for same-identity is ~0.363; map [-0.1..0.8] smoothly onto [0..1]
         if ref_desc["engine"] == "opencv_yunet+sface_128d":
             face_sim = round(float(np.clip((best_cos + 0.1) / 0.85, 0.0, 1.0)), 4)
         else:
             face_sim = round(max(0.0, best_cos), 4)
 
     if face_sim is not None:
-        combined = round(0.68 * face_sim + 0.20 * costume_sim + 0.12 * body_sim, 4)
-        basis = f"face({ref_desc['engine']})+costume_lab+body_silhouette"
+        combined = round(0.62 * face_sim + 0.18 * costume_sim + 0.10 * body_sim + 0.10 * stylized_sim, 4)
+        basis = f"face({ref_desc['engine']})+costume_lab+body_silhouette+stylized_roi"
     else:
-        combined = round(0.70 * costume_sim + 0.30 * body_sim, 4)
-        basis = "costume_lab+body_silhouette(no_face_detected_in_both)"
-    return {"score": combined, "face_identity_score": face_sim, "costume_score": costume_sim, "body_proportion_score": body_sim, "basis": basis}
+        combined = round(0.45 * stylized_sim + 0.35 * costume_sim + 0.20 * body_sim, 4)
+        basis = "anime_stylized_roi+costume_lab+body_silhouette(no_photoreal_face)"
+    return {
+        "score": combined,
+        "face_identity_score": face_sim,
+        "stylized_anime_score": stylized_sim,
+        "costume_score": costume_sim,
+        "body_proportion_score": body_sim,
+        "basis": basis,
+    }
 
 
 def run_cross_shot_consistency_check(
@@ -238,14 +266,14 @@ def run_cross_shot_consistency_check(
     chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)).all()
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
 
-    ref_descs: list[tuple[str, dict[str, Any]]] = []
+    ref_descs: list[tuple[str, dict[str, Any], Any]] = []
     for ch in chars:
         for aid in ch.ref_asset_ids or []:
             a = db.get(AssetModel, aid)
             if a and (p := vault.object_path(a.sha256)).is_file():
                 frames = _sample_bgr_frames(p, max_frames=3)
                 if frames:
-                    ref_descs.append((ch.name, _extract_face_descriptors(frames)))
+                    ref_descs.append((ch.name, _extract_face_descriptors(frames), frames[0]))
 
     if not ref_descs:
         for sh in shots:
@@ -254,7 +282,7 @@ def run_cross_shot_consistency_check(
                 if a and (p := vault.object_path(a.sha256)).is_file():
                     frames = _sample_bgr_frames(p, max_frames=3)
                     if frames:
-                        ref_descs.append((f"anchor:{sh.title}", _extract_face_descriptors(frames)))
+                        ref_descs.append((f"anchor:{sh.title}", _extract_face_descriptors(frames), frames[0]))
                         break
             if ref_descs:
                 break
@@ -271,6 +299,7 @@ def run_cross_shot_consistency_check(
     for sh in shots:
         shot_desc = None
         shot_aid = None
+        shot_mid_frame = None
         for aid in sh.ref_asset_ids or []:
             a = db.get(AssetModel, aid)
             if a and (p := vault.object_path(a.sha256)).is_file():
@@ -278,21 +307,71 @@ def run_cross_shot_consistency_check(
                 if frames:
                     shot_desc = _extract_face_descriptors(frames)
                     shot_aid = aid
+                    shot_mid_frame = frames[len(frames) // 2]
                     break
         if not shot_desc:
             results.append({"shot_id": sh.id, "title": sh.title, "score": None, "face_identity_score": None, "costume_score": None, "faces_detected": 0, "status": "UNOBSERVED"})
             continue
 
-        best_match = max((_score_pair(rd, shot_desc) for _, rd in ref_descs), key=lambda x: x["score"])
-        passed = best_match["score"] >= threshold
+        # Evaluate against EVERY character individually so multi-character scenes report exact per-character identity match!
+        per_char = [
+            {"character_name": cname, **_score_pair(rd, shot_desc)}
+            for cname, rd, _ in ref_descs
+        ]
+        # Prefer characters explicitly named in the shot's prompt/sound_cues if present
+        cue_speakers = {str(c.get("speaker") or "").strip() for c in (sh.sound_cues or []) if isinstance(c, dict)}
+        targeted = [pc for pc in per_char if pc["character_name"] in (sh.prompt or "") or pc["character_name"] in cue_speakers]
+        eval_pool = targeted or per_char
+        best_match = max(eval_pool, key=lambda x: x["score"])
+
+        # Optional External Multimodal AI Consistency Auditor (eliminates local classifier training!)
+        external_ai_audit: dict[str, Any] | None = None
+        combined_score = float(best_match["score"])
+        from adapters.cognition_router import invoke_cognition_json
+        from narralume_controller import config as ctrl_config
+        from narralume_controller.helpers import resolve_active_cognition_provider
+
+        ai_prov = resolve_active_cognition_provider(db, role="consistency_auditor") if not ctrl_config.settings.offline_mode else None
+        matched_ref_frame = next((rf for cname, _, rf in ref_descs if cname == best_match["character_name"]), None)
+        if ai_prov and shot_mid_frame is not None and matched_ref_frame is not None:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf1, tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf2:
+                p_ref, p_shot = Path(tf1.name), Path(tf2.name)
+            try:
+                cv2.imwrite(str(p_ref), matched_ref_frame)
+                cv2.imwrite(str(p_shot), shot_mid_frame)
+                ares = invoke_cognition_json(
+                    "你是叙光 NARRALUME 外接AI角色连续性审核官。图1是角色参考图，图2是新生成镜头抽帧。请评估人物脸型、发型、服装与风格一致性（含二次元/漫画风格）。"
+                    '输出严格JSON：{"consistency_score":0.0-1.0,"face_match":true,"costume_match":true,"drift_reason":"偏移原因或无"}',
+                    f"目标角色：{best_match['character_name']}；镜头提示词：{sh.prompt or sh.title}",
+                    active_provider=ai_prov,
+                    image_paths=[p_ref, p_shot],
+                    timeout_s=20.0,
+                )
+                if ares.get("ok") and isinstance(ares.get("data"), dict):
+                    ad = ares["data"]
+                    ai_sc = max(0.0, min(1.0, float(ad.get("consistency_score", combined_score))))
+                    external_ai_audit = {**ad, "score": round(ai_sc, 4), "route_source": ares.get("route_source")}
+                    combined_score = round(0.45 * combined_score + 0.55 * ai_sc, 4)
+            finally:
+                p_ref.unlink(missing_ok=True)
+                p_shot.unlink(missing_ok=True)
+
+        passed = combined_score >= threshold
         entry: dict[str, Any] = {
             "shot_id": sh.id,
             "title": sh.title,
             "asset_id": shot_aid,
-            "score": best_match["score"],
+            "matched_character": best_match["character_name"],
+            "score": combined_score,
             "face_identity_score": best_match["face_identity_score"],
+            "stylized_anime_score": best_match["stylized_anime_score"],
             "costume_score": best_match["costume_score"],
-            "basis": best_match["basis"],
+            "body_proportion_score": best_match["body_proportion_score"],
+            "external_ai_audit": external_ai_audit,
+            "per_character_scores": per_char,
+            "basis": f"{best_match['basis']}+external_ai({external_ai_audit['route_source']})" if external_ai_audit else best_match["basis"],
             "frames_sampled": shot_desc["frames_sampled"],
             "faces_detected": shot_desc["faces_detected"],
             "threshold": threshold,

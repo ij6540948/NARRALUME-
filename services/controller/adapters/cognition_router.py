@@ -97,9 +97,7 @@ def probe_provider_capabilities(active_provider_id: str | None = None) -> dict[s
     local_srv = _discover_local_openai_server()
     caps = ["handoff_envelope.v1", "screenwriting_playbooks"]
     if cli_found or (env_model and has_key) or local_srv:
-        caps.extend(["director.plan", "script.generate", "storyboard.plan", "script.adapt", "quality.semantic", "structured_json"])
-    if local_srv or (env_model and has_key):
-        caps.append("vision.deep")
+        caps.extend(["director.plan", "script.generate", "storyboard.plan", "script.adapt", "quality.semantic", "structured_json", "vision.deep", "take.critic", "workflow.architect"])
 
     return {
         "active_provider_id": active_provider_id,
@@ -157,9 +155,29 @@ def _run_official_cli(
     user_prompt: str,
     timeout_s: float,
     env: dict[str, str] | None = None,
+    image_paths: list[Path] | None = None,
 ) -> str:
-    combined = f"{system_prompt}\n\n---\n\n{user_prompt}\n\n严格仅输出合法 JSON 对象，不要附加多余解释。"
-    cmd = [exe, *flags, combined]
+    valid_imgs = [p.resolve() for p in (image_paths or [])[:4] if p.is_file()]
+    exe_low = Path(exe).stem.lower()
+    extra_flags: list[str] = []
+    img_note = ""
+    if valid_imgs:
+        if "codex" in exe_low:
+            for ip in valid_imgs:
+                extra_flags.extend(["-i", str(ip)])
+            img_note = "\n\n已附带关键帧图像输入，请结合画面内容完成分析。"
+        elif "gemini" in exe_low:
+            refs = " ".join(f"@{ip.as_posix()}" for ip in valid_imgs)
+            img_note = f"\n\n请重点观察以下关键帧画面文件并结合视觉内容分析：{refs}"
+        else:
+            # Claude Code CLI supports reading local files via --add-dir
+            dirs = sorted({str(ip.parent) for ip in valid_imgs})
+            for d in dirs:
+                extra_flags.extend(["--add-dir", d])
+            refs = "\n".join(f"- {ip}" for ip in valid_imgs)
+            img_note = f"\n\n请读取并视觉分析以下本地关键帧图片：\n{refs}"
+    combined = f"{system_prompt}\n\n---\n\n{user_prompt}{img_note}\n\n严格仅输出合法 JSON 对象，不要附加多余解释。"
+    cmd = [exe, *flags, *extra_flags, combined]
     res = subprocess.run(
         cmd,
         capture_output=True,
@@ -204,19 +222,19 @@ def invoke_cognition_json(
     quota_exhausted = False
     acct = account_credentials or (active_provider or {}).get("account_credentials") or {}
 
-    # 1. PRIMARY: Authorized subscription official CLI (isolated per-account config dir; API key is backup only!)
+    # 1. PRIMARY: Authorized subscription official CLI (supports BOTH text & multimodal vision; API key is backup only!)
     cli_provider_hint = str(acct.get("cli_binary") or (active_provider or {}).get("provider_id") or "")
     use_cli = (
         (acct.get("auth_mode", "official_cli") != "api_key" and bool(cli_provider_hint))
         or (active_provider and active_provider.get("official_flow_id") == "official_cli")
     )
-    if use_cli and not image_paths:
+    if use_cli:
         cli_spec = _resolve_cli_for_provider(cli_provider_hint)
         if cli_spec:
             exe, flags = cli_spec
             cli_env = build_isolated_cli_env(str(acct.get("vendor") or ""), acct.get("cli_config_dir"), acct.get("api_key")) if acct else None
             try:
-                raw = _run_official_cli(exe, flags, system_prompt, user_prompt, timeout_s, env=cli_env)
+                raw = _run_official_cli(exe, flags, system_prompt, user_prompt, timeout_s, env=cli_env, image_paths=image_paths)
                 parsed = extract_json_object(raw)
                 if parsed is not None:
                     return {
@@ -226,6 +244,7 @@ def invoke_cognition_json(
                         "route_source": f"official_cli:{Path(exe).stem}:{acct.get('label', 'default')}",
                         "model": str(acct.get("label") or (active_provider or {}).get("provider_id") or Path(exe).stem),
                         "account_id": acct.get("account_id"),
+                        "multimodal_cli": bool(image_paths),
                         "quota_exhausted": False,
                         "errors": errors,
                     }

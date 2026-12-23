@@ -693,6 +693,13 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ action, payload, handoff_id: handoffId, expected_schema: expectedSchema }),
     }),
+  getCognitionRoleRouting: () =>
+    apiFetch<{ routing: Record<string, string>; allowed_values: string[] }>('/api/v3/cognition/role-routing'),
+  patchCognitionRoleRouting: (routing: Record<string, string>) =>
+    apiFetch<{ routing: Record<string, string>; updated_keys: string[] }>('/api/v3/cognition/role-routing', {
+      method: 'PATCH',
+      body: JSON.stringify({ routing }),
+    }),
   listTrendCandidates: () => apiFetch<Record<string, unknown>>('/api/v3/trends/candidates'),
   getTrendCohorts: () => apiFetch<Record<string, unknown>>('/api/v3/trends/cohorts'),
   collectLiveTrends: (market = 'US', limit = 10) =>

@@ -87,17 +87,54 @@ export const CloudAccountsPanel: React.FC = () => {
   // Cloud GPU bridge token bundle
   const [gpuBundle, setGpuBundle] = useState<Record<string, unknown> | null>(null);
   const [publicCtrlUrl, setPublicCtrlUrl] = useState('');
+  const [roleRouting, setRoleRouting] = useState<Record<string, string>>({});
+  const [showRoleRouting, setShowRoleRouting] = useState(false);
+
+  const BRAIN_ROLES: Array<{ key: string; label: string }> = [
+    { key: 'director', label: '总导演与创意策划' },
+    { key: 'scriptwriter', label: '专业编剧与台词创作' },
+    { key: 'storyboard', label: '分镜设计与运镜规划' },
+    { key: 'viral_breakdown', label: '爆款视频多模态拆解' },
+    { key: 'adaptation', label: '跨文化原创改编与翻译' },
+    { key: 'qc_inspector', label: '成片自动视觉质检官' },
+    { key: 'take_critic', label: '多候选审片与演技选优' },
+    { key: 'consistency_auditor', label: '角色脸型与服装连续性复审' },
+    { key: 'workflow_architect', label: '工作流自然语言编排师' },
+    { key: 'trend_analyst', label: '全球热点商业归因分析师' },
+  ];
+  const BRAIN_VENDOR_OPTS = [
+    { value: 'auto', label: '自动跟随当前主力订阅（满额跨家轮切）' },
+    { value: 'google_gemini', label: '指定 Google Gemini 订阅' },
+    { value: 'anthropic_claude', label: '指定 Anthropic Claude 订阅' },
+    { value: 'openai_codex', label: '指定 OpenAI Codex 订阅' },
+  ];
 
   const refresh = async () => {
     if (!backendOnline) return;
     try {
-      const res = await narralumeApi.listAccounts();
+      const [res, rr] = await Promise.all([
+        narralumeApi.listAccounts(),
+        narralumeApi.getCognitionRoleRouting().catch(() => ({ routing: {} as Record<string, string>, allowed_values: [] as string[] })),
+      ]);
       setItems((res.items as unknown as AccountItem[]) || []);
+      setRoleRouting(rr.routing || {});
       if (res.execution_policy === 'local_first' || res.execution_policy === 'cloud_first' || res.execution_policy === 'hybrid') {
         setPolicy(res.execution_policy);
       }
     } catch {
       // ignore
+    }
+  };
+
+  const handleRoleRouteChange = async (roleKey: string, vendorVal: string) => {
+    setRoleRouting((prev) => ({ ...prev, [roleKey]: vendorVal }));
+    if (!backendOnline) return;
+    try {
+      const updated = await narralumeApi.patchCognitionRoleRouting({ [roleKey]: vendorVal });
+      setRoleRouting(updated.routing || {});
+      setToast('已更新外接 AI 大脑岗位分工');
+    } catch {
+      setToast('更新外接 AI 岗位分工失败');
     }
   };
 
@@ -459,6 +496,43 @@ export const CloudAccountsPanel: React.FC = () => {
           暂未登记多账号。点击右上角「添加订阅账号」可为 Google/Gemini（支持 2 个以上 Pro/Ultra 号轮换）、Claude、OpenAI 建档；支持 HTTP 429 额度耗尽自动故障转移至下一可用账号。
         </div>
       )}
+
+      {/* External AI Brain Role Assignment (10 heavy cognitive/QC roles -> Claude / Gemini / Codex) */}
+      <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[13px] font-semibold text-[var(--text)]">
+              外接 AI 大脑岗位分工（编剧 / 导演 / 视觉质检 / 选片 / 一致性复审 / 爆款拆解）
+            </div>
+            <div className="text-[11.5px] text-[var(--muted)]">
+              所有重推理、看图审片、自动质检与跨文化改编均优先交给外接订阅 AI 大脑承担，省去本地大模型显存与训练负担；满额自动跨账号跨厂商无缝切换。
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-brain-role-routing"
+            onClick={() => setShowRoleRouting((v) => !v)}
+            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1 text-[12px] text-[var(--text)] hover:border-[var(--accent)]"
+          >
+            {showRoleRouting ? '收起岗位分工' : '展开 10 项岗位分工'}
+          </button>
+        </div>
+        {showRoleRouting && (
+          <div className="grid grid-cols-1 gap-2.5 pt-1 md:grid-cols-2">
+            {BRAIN_ROLES.map((r) => (
+              <div key={r.key} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[12px]">
+                <span className="text-[var(--text)]">{r.label}</span>
+                <StudioSelect
+                  value={roleRouting[r.key] || 'auto'}
+                  onValueChange={(v) => handleRoleRouteChange(r.key, v)}
+                  className="min-w-[190px]"
+                  options={BRAIN_VENDOR_OPTS}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Google Cloud GPU Benefit Bridge (Colab A100/L4/T4 + Cloud Shell) */}
       <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">

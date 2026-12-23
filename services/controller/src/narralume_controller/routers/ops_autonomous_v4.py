@@ -141,7 +141,7 @@ def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)
 @router.get("/system/updates")
 def check_software_updates():
     """Check latest GitHub Release when online (strictly skipped when offline_mode=True) + local rollback metadata (A19-13, A24-12)."""
-    current = "3.2.0"
+    current = "3.3.1"
     if ctrl_config.settings.offline_mode:
         return {"current_version": current, "offline_mode": True, "update_available": False, "latest_version": current, "rollback_supported": True, "notice": "纯本地离线模式已跳过外网版本检查"}
     try:
@@ -434,18 +434,69 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
                 except Exception:
                     reasons.append("视频文件可读完整")
 
-            # 4. Real character face/costume/body consistency (0.25 when character references exist)
-            if ref_descs:
-                c_frames = _sample_bgr_frames(p, max_frames=3)
-                if c_frames:
-                    c_desc = _extract_face_descriptors(c_frames)
-                    best_cc = max((_score_pair(rd, c_desc) for rd in ref_descs), key=lambda x: x["score"])
-                    cc_s = float(best_cc["score"])
-                    dims["character_consistency_score"] = round(cc_s, 4)
-                    dims["character_consistency_basis"] = best_cc["basis"]
-                    weighted_sum += 0.25 * cc_s
-                    weight_total += 0.25
-                    reasons.append(f"角色一致度 {round(cc_s * 100)}%（{best_cc['basis']}）")
+            # 4. Real character face/costume/body consistency (0.20 when character references exist)
+            c_frames = _sample_bgr_frames(p, max_frames=3)
+            if ref_descs and c_frames:
+                c_desc = _extract_face_descriptors(c_frames)
+                best_cc = max((_score_pair(rd, c_desc) for rd in ref_descs), key=lambda x: x["score"])
+                cc_s = float(best_cc["score"])
+                dims["character_consistency_score"] = round(cc_s, 4)
+                dims["character_consistency_basis"] = best_cc["basis"]
+                weighted_sum += 0.20 * cc_s
+                weight_total += 0.20
+                reasons.append(f"角色一致度 {round(cc_s * 100)}%（{best_cc['basis']}）")
+
+            # 5. Real visual aesthetics & sharpness/exposure balance via OpenCV Laplacian & luminance histogram (0.15)
+            if c_frames:
+                import cv2
+                import numpy as np
+
+                sharp_vals = [float(cv2.Laplacian(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()) for fr in c_frames]
+                luma_vals = [float(np.mean(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY))) for fr in c_frames]
+                sharp_norm = min(1.0, (sum(sharp_vals) / max(1, len(sharp_vals))) / 180.0)
+                mean_luma = sum(luma_vals) / max(1, len(luma_vals))
+                exp_balance = max(0.0, 1.0 - abs(mean_luma - 122.0) / 122.0)
+                aes_s = round(0.55 * sharp_norm + 0.45 * exp_balance, 4)
+                dims["visual_aesthetic_score"] = aes_s
+                weighted_sum += 0.15 * aes_s
+                weight_total += 0.15
+                reasons.append(f"画面清晰与影调平衡 {round(aes_s * 100)}%")
+
+                # 6. External Multimodal AI Film Critic when external subscription AI is connected (acting/prompt/composition/aesthetics)
+                from adapters.cognition_router import invoke_cognition_json
+                from ..helpers import resolve_active_cognition_provider
+
+                ai_prov = resolve_active_cognition_provider(db, role="take_critic")
+                if ai_prov and not ctrl_config.settings.offline_mode:
+                    import tempfile
+
+                    mid_fr = c_frames[len(c_frames) // 2]
+                    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+                        kf_path = Path(tf.name)
+                    try:
+                        cv2.imwrite(str(kf_path), mid_fr)
+                        critic_res = invoke_cognition_json(
+                            "你是叙光 NARRALUME 外接AI审片总监。请结合镜头提示词与关键帧画面，输出严格JSON："
+                            '{"acting_expression":0.0-1.0,"prompt_adherence":0.0-1.0,"composition_camera":0.0-1.0,"aesthetic_quality":0.0-1.0,"critique":"中文简评"}',
+                            f"镜头提示词：{shot.prompt or shot.title}\n镜头运镜：{json.dumps(shot.camera or {}, ensure_ascii=False)}",
+                            active_provider=ai_prov,
+                            image_paths=[kf_path],
+                            timeout_s=20.0,
+                        )
+                        if critic_res.get("ok") and isinstance(critic_res.get("data"), dict):
+                            cd = critic_res["data"]
+                            vals = [max(0.0, min(1.0, float(cd.get(k, 0.7)))) for k in ("acting_expression", "prompt_adherence", "composition_camera", "aesthetic_quality")]
+                            ai_s = round(sum(vals) / 4.0, 4)
+                            dims["external_ai_critic"] = {**cd, "composite_score": ai_s, "route_source": critic_res.get("route_source")}
+                            weighted_sum += 0.30 * ai_s
+                            weight_total += 0.30
+                            reasons.append(f"外接AI审片 {round(ai_s * 100)}%（{str(cd.get('critique') or '')[:32]}）")
+                        else:
+                            dims["external_ai_critic"] = None
+                    finally:
+                        kf_path.unlink(missing_ok=True)
+                else:
+                    dims["external_ai_critic"] = None
         else:
             reasons.append("候选尚在队列或等待算力产物")
 

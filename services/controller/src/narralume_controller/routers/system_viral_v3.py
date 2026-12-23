@@ -3,6 +3,7 @@ and Viral Adaptation Incremental Edit APIs (A19-05/11/12/14/16, A20-34, A26-12/1
 """
 from __future__ import annotations
 
+import json
 import os
 import platform
 import socket
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session
 from adapters.dag_engine import validate_and_toposort_dag
 from adapters.media_engine import find_ffmpeg_binary
 
-from ..config import settings
+from .. import config as ctrl_config
 from ..db import get_db
 from ..helpers import canonical_sha256, emit_event
 from ..models import (
@@ -62,7 +63,7 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
             "pool": w.pool,
             "gpu_name": w.gpu_name,
             "worker_version": w.version,
-            "controller_version": "3.1.0",
+            "controller_version": "3.3.1",
             "compatible": bool(w.version and int(str(w.version).split(".")[0]) >= 1),
             "health": w.health,
         }
@@ -71,9 +72,9 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
     return {
         "os": platform.platform(),
         "python": sys.version.split()[0],
-        "data_dir": str(settings.resolved_data_dir()),
+        "data_dir": str(ctrl_config.settings.resolved_data_dir()),
         "models_dir": os.getenv("NARRALUME_MODELS_DIR", "C:\\AI-Engines\\Shared-Models"),
-        "offline_mode": settings.offline_mode,
+        "offline_mode": ctrl_config.settings.offline_mode,
         "binaries": {"ffmpeg": ffmpeg_bin, "ffprobe": ffprobe_bin, "melt": melt_bin},
         "local_comfyui_ports": comfy_ports,
         "worker_compatibility_matrix": compat_matrix,
@@ -108,7 +109,7 @@ def create_portable_library_backup(db: Session = Depends(get_db)):
         "workflows": [{"id": w.id, "version": w.version, "digest": w.digest, "schema": w.schema_data} for w in wfs],
     }
     checksum = canonical_sha256(payload)
-    out_file = settings.resolved_data_dir() / "backups" / f"portable_backup_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.json"
+    out_file = ctrl_config.settings.resolved_data_dir() / "backups" / f"portable_backup_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.json"
     out_file.parent.mkdir(parents=True, exist_ok=True)
     import json
 
@@ -138,6 +139,35 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
     ins = req.instruction.strip()
     low = ins.lower()
     changes: list[str] = []
+    ai_route_source = "local_deterministic_dag_edit"
+
+    # Try External AI Workflow Architect FIRST when connected & online; fall back cleanly if offline/invalid
+    from adapters.cognition_router import invoke_cognition_json
+    from ..helpers import resolve_active_cognition_provider
+
+    ai_prov = resolve_active_cognition_provider(db, role="workflow_architect")
+    if ai_prov and not ctrl_config.settings.offline_mode:
+        ai_res = invoke_cognition_json(
+            "你是叙光 NARRALUME 外接AI工作流架构师。根据用户的自然语言增量修改指令更新现有 DAG 的 nodes 和 edges。"
+            "允许的节点 kind 仅限：idea, script, storyboard, video_gen, audio_tts, audio_music, enhance, cognition, ai_review, ai_adapt, qc, approval, condition, loop, transform, plugin, export。"
+            '输出严格JSON：{"nodes":[...],"edges":[...],"changes":["变更说明"]}',
+            f"当前DAG：{json.dumps({'nodes': nodes, 'edges': edges}, ensure_ascii=False)}\n修改指令：{ins}",
+            active_provider=ai_prov,
+            timeout_s=25.0,
+        )
+        if ai_res.get("ok") and isinstance(ai_res.get("data"), dict):
+            cand_nodes = ai_res["data"].get("nodes")
+            cand_edges = ai_res["data"].get("edges")
+            allowed_kinds = {"idea", "script", "storyboard", "video_gen", "audio_tts", "audio_music", "enhance", "cognition", "ai_review", "ai_adapt", "qc", "approval", "condition", "loop", "transform", "plugin", "export"}
+            if isinstance(cand_nodes, list) and isinstance(cand_edges, list) and cand_nodes and all(str(n.get("kind") or n.get("type")) in allowed_kinds for n in cand_nodes if isinstance(n, dict)):
+                try:
+                    validate_and_toposort_dag({"nodes": cand_nodes, "edges": cand_edges})
+                    nodes = cand_nodes
+                    edges = cand_edges
+                    changes = [str(c) for c in (ai_res["data"].get("changes") or [f"外接AI已增量重构工作流：{ins[:30]}"])]
+                    ai_route_source = str(ai_res.get("route_source") or "external_ai")
+                except Exception:
+                    pass
 
     def _insert_before_last(new_id: str, new_kind: str, title: str, cfg: dict[str, Any] | None = None) -> None:
         if any(n.get("id") == new_id for n in nodes):
@@ -156,7 +186,7 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
             nodes.append(new_node)
         changes.append(f"新增节点 {title} ({new_kind})")
 
-    if any(k in low for k in ("删除", "去掉", "移除", "remove", "delete")):
+    if not changes and any(k in low for k in ("删除", "去掉", "移除", "remove", "delete")):
         removed = False
         for kw, ntype in (("超分", "enhance"), ("审核", "approval"), ("审批", "approval"), ("音频", "audio_tts"), ("质检", "qc")):
             if kw in low:
@@ -170,7 +200,7 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
             dropped = nodes.pop(-2)
             edges[:] = [e for e in edges if str(e.get("from", e.get("source"))) != dropped["id"] and str(e.get("to", e.get("target"))) != dropped["id"]]
             changes.append(f"移除节点 {dropped.get('title', dropped['id'])}")
-    else:
+    elif not changes:
         if any(k in low for k in ("审核", "审批", "人工", "approval")):
             _insert_before_last(f"approval_{uuid.uuid4().hex[:4]}", "approval", "人工审核门禁", {"require_approval": True})
         if any(k in low for k in ("超分", "增强", "补帧", "enhance", "upscale")):
@@ -180,13 +210,13 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
         if not changes:
             _insert_before_last(f"custom_{uuid.uuid4().hex[:4]}", "qc", f"自定义阶段：{ins[:14]}", {"note": ins})
 
-    new_schema = {**schema, "nodes": nodes, "edges": edges, "last_nl_modification": ins}
+    new_schema = {**schema, "nodes": nodes, "edges": edges, "last_nl_modification": ins, "ai_route_source": ai_route_source}
     validate_and_toposort_dag(new_schema)
     wf.schema_data = new_schema
     wf.digest = canonical_sha256(new_schema)
     wf.version = f"{wf.version.split('-')[0]}-r{uuid.uuid4().hex[:4]}"
     db.commit()
-    return {"id": wf.id, "version": wf.version, "digest": wf.digest, "changes": changes, "schema": wf.schema_data}
+    return {"id": wf.id, "version": wf.version, "digest": wf.digest, "changes": changes, "ai_route_source": ai_route_source, "schema": wf.schema_data}
 
 
 # 4. Portable Workflow Package Export (A27-14)
