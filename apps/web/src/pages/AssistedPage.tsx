@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ImgComparisonSlider } from '@img-comparison-slider/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
+import { ArrowRight, AudioLines, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Director } from '@/components/Director';
@@ -284,6 +284,10 @@ export const AssistedPage: React.FC = () => {
                       <span>处理画面</span>
                     </button>
                   )}
+                  <Link to={`/projects/${project.id}/sound`} data-testid="ai-sound" title="对白配音、音效、配乐" className={PILL}>
+                    <AudioLines className="h-3.5 w-3.5" />
+                    <span>配声音</span>
+                  </Link>
                   {shot.preview_url && !shot.locked && (
                     <Link to={`/projects/${project.id}/canvas?shot=${shot.id}`} data-testid="ai-retouch" title="抠掉、替换、重画一块，换背景、调光、变速、去字幕" className={PILL}>
                       <WandSparkles className="h-3.5 w-3.5" />

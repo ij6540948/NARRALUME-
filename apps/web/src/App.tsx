@@ -16,6 +16,7 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsComputePage } from './pages/SettingsComputePage';
 import { PublishModal } from './components/PublishModal';
 import { Touchup } from './components/Touchup';
+import { SoundPage } from './pages/SoundPage';
 import { StudioPage } from './pages/StudioPage';
 import { applyThemeToDom, useStudioStore } from './store/useStudioStore';
 
@@ -75,6 +76,7 @@ export const App: React.FC = () => (
           <Route path="/projects/:projectId/manual" element={<ProjectRoute><ManualEditorPage /></ProjectRoute>} />
           <Route path="/projects/:projectId/canvas" element={<ProjectRoute><BoardPage key="canvas" view="canvas" /></ProjectRoute>} />
           <Route path="/projects/:projectId/stage" element={<ProjectRoute><BoardPage key="stage" view="stage" /></ProjectRoute>} />
+          <Route path="/projects/:projectId/sound" element={<ProjectRoute><SoundPage /></ProjectRoute>} />
           <Route path="/projects/:projectId/auto" element={<ProjectRoute><AutoProducePage /></ProjectRoute>} />
           <Route path="/media" element={<MediaPage />} />
           <Route path="/studio" element={<StudioPage />} />

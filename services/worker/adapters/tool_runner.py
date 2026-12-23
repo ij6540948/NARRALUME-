@@ -21,12 +21,19 @@ class ToolError(RuntimeError):
 
 
 def load(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))["capabilities"]
+    engines = json.loads((path.parent / "generation_workflows.json").read_text(encoding="utf-8"))["engines"]
+    tools = json.loads(path.read_text(encoding="utf-8"))["capabilities"]
+    return {task: [{**engines[t["engine"]], "dir": t["engine"], **t} if "engine" in t else t for t in entries] for task, entries in tools.items()}
 
 
 def ready(catalog: dict[str, Any], path: str) -> list[str]:
     """能跑的任务：uv 管理的随用随装，其余要求程序就在这台电脑上。"""
-    return [task for task, tools in catalog.items() if all("uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools)]
+    return [task for task, tools in catalog.items() if all(bool(LocalEngine(t["dir"], t).python()) if "engine" in t else "uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools)]
+
+
+def uses_gpu(catalog: dict[str, Any], task: str) -> bool:
+    """带自己模型的工具会占显存；FFmpeg 这类现成程序不会。"""
+    return any("uv" in t or "source" in t for t in catalog.get(task, []))
 
 
 def _choose(catalog: dict[str, Any], task: str, facts: dict[str, Any]) -> dict[str, Any]:
@@ -83,11 +90,11 @@ def run(
             home.install(path, on_event, stop)
         values["home"] = home.dir
     for name, key in tool.get("writes", {}).items():  # 有的工具认现成文件，内容从任务参数来
-        (out / name.format_map(values)).write_text(values[key], encoding="utf-8")
+        (out / name.format_map(values)).write_text(values[key] if key in values else key.format_map(values), encoding="utf-8")
     env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **{k: v.replace("{home}", str(values.get("home", ""))) for k, v in tool.get("env", {}).items()}}
     stdout = (out / tool["stdout"]).open("wb") if "stdout" in tool else subprocess.STDOUT
     proc = subprocess.Popen(
-        _command(tool, values, path), cwd=out, env=env, stdin=subprocess.DEVNULL,
+        _command(tool, values, path), cwd=values["home"] if tool.get("at_home") else out, env=env, stdin=subprocess.DEVNULL,
         stdout=stdout if "stdout" in tool else subprocess.PIPE, stderr=subprocess.PIPE if "stdout" in tool else subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace",
     )

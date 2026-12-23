@@ -54,15 +54,19 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
     kind = next((k for k in _kinds() if k["id"] == req.kind), None)
     if kind is None or req.count > kind["max_count"] or len(req.asset_ids) > kind.get("max_files", 0):
         raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这种做法，或者一次要的太多"})
+    if kind.get("needs") and not req.asset_ids:
+        raise HTTPException(status_code=422, detail={"code": "need_file", "message": kind["needs"]})
     if any(db.get(AssetModel, a) is None for a in req.asset_ids):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考素材不存在"})
-    params: dict[str, Any] = {"text": req.text} if req.kind == "voice" else {"prompt": req.text}
+    params: dict[str, Any] = {"text": req.text} if kind["capability"] == "audio.tts" else {"prompt": req.text}
     extra = {"negative_prompt": req.negative if kind.get("negative") else "", "control": req.say, "lyrics": req.lyrics, "duration_s": req.seconds if "seconds" in kind else None}
     params |= {k: v for k, v in extra.items() if v}
     if "sizes" in kind:
         params |= production.frame(req.ratio, kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
-    capability = kind["with_files"] if req.asset_ids else kind["capability"]
-    jobs = [production.add_job(db, DESK, capability, {**params, "seed": random.randrange(2**31), "made": req.kind}, asset_ids=req.asset_ids) for _ in range(req.count)]
+    capability, files = kind.get("with_files", kind["capability"]) if req.asset_ids else kind["capability"], req.asset_ids
+    if "then" in kind:  # 先配音，配好了接着拿这张照片出片
+        params, files = params | {"photo": req.asset_ids[0]}, []
+    jobs = [production.add_job(db, DESK, capability, {**params, "seed": random.randrange(2**31), "made": req.kind}, asset_ids=files, model_ids=[kind.get("model", "default")]) for _ in range(req.count)]
     db.commit()
     for job in jobs:
         await production.launch_job(db, job)

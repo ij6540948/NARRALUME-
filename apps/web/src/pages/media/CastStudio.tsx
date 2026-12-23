@@ -158,7 +158,7 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
             <Dialog.Title className="sr-only">{item.name || '新的造型'}</Dialog.Title>
             <input key={item.name} defaultValue={item.name} aria-label="名字" placeholder="起个名字" onBlur={(e) => e.target.value.trim() && e.target.value !== item.name && void narralumeApi.editCast(id, { name: e.target.value.trim() }).then((next) => cache.setQueryData(key, next), (err: Error) => setToast(err.message))} className="w-[220px] rounded-lg bg-transparent px-2 py-1 text-[17px] font-semibold hover:bg-[var(--surface-hover)]" />
             <div className="ml-auto flex items-center gap-2.5">
-              <button type="button" aria-label="从造型室拿掉" title="从造型室拿掉" onClick={() => window.confirm(`把“${item.name}”从造型室拿掉？已经用到片子里的不受影响。`) && void narralumeApi.deleteCast(id).then(onClose, (err: Error) => setToast(err.message))} className="p-2 text-[var(--muted)] hover:text-[var(--danger)]">
+              <button type="button" aria-label="从造型室拿掉" title="从造型室拿掉" onClick={() => window.confirm(`把“${item.name}”从造型室拿掉？已经用到片子里的不受影响。`) && void narralumeApi.deleteCast(id).then(onClose, (err: Error) => setToast(err.message))} className="p-2 text-[var(--muted)] hover:text-[var(--error)]">
                 <Trash2 className="h-4 w-4" />
               </button>
               <Join item={item} />

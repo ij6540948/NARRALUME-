@@ -80,6 +80,7 @@ test('每一页：只有一个品牌标志、没有技术词、不横向溢出�
     ['/studio', '11-工作台'],
     ['/media?at=cast', '12-造型室'],
     ['/settings?at=stages', '13-各环节'],
+    [`/projects/${projectId}/sound`, '14-声音'],
   ];
   for (const [route, name] of pages) {
     await page.goto(route);
@@ -257,6 +258,42 @@ test('发布到平台：没账号先扫码，没选好发不出去，发之前�
   await page.screenshot({ path: path.join(SHOTS_DIR, '25-发布到平台.png') });
 });
 
+test('声音：改对白、给人物定声音要说清来源、配音排上队、音乐换成自己的', async ({ page, request }) => {
+  const wav = path.join(SHOTS_DIR, '一段录音.wav');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'aevalsrc=0.4*sin(500*t)*sin(3*t):d=8', wav]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/projects/${projectId}/assisted`);
+  await page.getByTestId('ai-sound').click();
+  const desk = page.getByTestId('sound-desk');
+  await expect(desk.getByTestId('sound-shot')).toHaveCount(10);
+  const line = desk.getByTestId('sound-line').first();
+  await expect(line.getByLabel('谁说的')).not.toHaveValue('');
+  await line.getByLabel('说什么').fill('船来了，都别挤');
+  await line.getByLabel('什么语气').fill('扯着嗓子喊');
+  await line.getByLabel('什么语气').press('Enter');
+  const cue = async () => (await (await request.get(`/api/v1/projects/${projectId}/sound`)).json()).shots.flatMap((s: { lines: object[] }) => s.lines)[0];
+  await expect.poll(async () => (await cue()).how).toBe('扯着嗓子喊');
+
+  const voice = desk.getByTestId('sound-voice').first();
+  await voice.getByRole('button', { name: /^声音/ }).click();
+  await expect(page.locator('label', { hasText: '先选上面一项' })).toBeVisible();
+  await page.getByRole('button', { name: '本人已经同意我用' }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '27-声音-定声音.png') });
+  await page.locator('label', { hasText: '选录音' }).locator('input').setInputFiles(wav);
+  await expect(voice).toContainText('本人已经同意我用');
+
+  await desk.getByTestId('sound-music').locator('input[type=file]').setInputFiles(wav);
+  await expect(desk.getByTestId('sound-music')).toContainText('一段录音.wav');
+  await desk.getByTestId('speak-all').click();
+  await expect(desk.getByTestId('speak-all')).toContainText(/正在配 \d+ 句/);
+  const jobs = (await (await request.get(`/api/v1/projects/${projectId}/sound`)).json()).shots.flatMap((s: { lines: Array<{ job: { kind: string; input_assets?: string[] } }> }) => s.lines.map((l) => l.job));
+  expect(jobs.length && jobs.every((j: { kind: string }) => j.kind === 'audio.tts')).toBeTruthy();
+  expect((await tracksOf(page)).find((x) => x.id === 'A2')!.clips).toHaveLength(1);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '26-声音.png') });
+});
+
 test('两个本地视频引擎：设置里看各管什么、能装；环节里能指定用哪个', async ({ page, request }) => {
   const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
   const id = 'gpu-two-engines';
@@ -424,6 +461,24 @@ test('工作台：不建项目直接出图，几份一起排队，进度就在�
   await page.getByTestId('make-go').click();
   await expect(page.getByTestId('made')).toHaveCount(before + 3);
   await page.screenshot({ path: path.join(SHOTS_DIR, '14-工作台排队.png') });
+});
+
+test('口播和哼成歌：没给照片或录音开不了工，给了就排上', async ({ page }) => {
+  const face = path.join(SHOTS_DIR, '人像.png');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=360x640', '-frames:v', '1', face]);
+  await page.goto('/studio');
+  await page.getByTestId('make-talk').click();
+  await page.getByTestId('make-text').fill('大家好，今天说说这条渡口的来历。');
+  await expect(page.getByTestId('make-go')).toBeDisabled();
+  await expect(page.getByRole('button', { name: '先放一张人像照片' })).toBeVisible();
+  await page.locator('form[data-tour="make"] input[type=file]').setInputFiles(face);
+  await expect(page.getByAltText('参考图')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '28-口播.png') });
+  await page.getByTestId('make-go').click();
+  await expect.poll(async () => (await (await page.request.get('/api/v1/make')).json()).items[0].params.photo).toBeTruthy();
+  await page.getByTestId('make-cover').click();
+  await expect(page.getByRole('button', { name: '先放一段哼唱或原曲' })).toBeVisible();
 });
 
 test('每个环节各存各的提示词：新建、改、恢复旧版、选用，只影响这一部片子', async ({ page }) => {

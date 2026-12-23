@@ -134,7 +134,8 @@
           "workflow.check",
           "engine.install",
           "publish.video",
-          "quality.score"
+          "quality.score",
+          "quality.lips"
         ],
         "deny_tasks": [
           "video.generate",
@@ -229,6 +230,9 @@
       "aux_cuda"
     ],
     "quality.score": [
+      "aux_cuda"
+    ],
+    "quality.lips": [
       "aux_cuda"
     ]
   },

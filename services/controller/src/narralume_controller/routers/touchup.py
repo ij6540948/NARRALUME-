@@ -18,7 +18,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.ai_director import DirectorError
-from adapters.media_engine import find_ffmpeg_binary, probe_media
+from adapters.media_engine import find_ffmpeg_binary
 
 from .. import production
 from ..db import get_db
@@ -66,15 +66,6 @@ def _asset(db: Session, asset_id: str, kinds: list[str]) -> AssetModel:
     if asset.mime.split("/")[0] not in kinds:
         raise HTTPException(status_code=422, detail={"code": "wrong_kind", "message": f"“{asset.original_name}”不是这一项能处理的素材"})
     return asset
-
-
-def _shape(asset: AssetModel) -> str:
-    """最接近原来画幅的那个比例。"""
-    v = (asset.media_info or {}).get("video") or probe_media(_vault().object_path(asset.sha256)).get("video") or {}
-    options = list(load_config("platform.json")["aspects"])
-    if not v.get("width"):
-        return options[0]
-    return min(options, key=lambda a: abs(int(a.split(":")[0]) / int(a.split(":")[1]) - v["width"] / v["height"]))
 
 
 def take_frame(db: Session, asset: AssetModel, at: float | None = None) -> AssetModel:
@@ -128,7 +119,7 @@ def _params(tool: dict[str, Any], req: TouchupReq, asset: AssetModel) -> dict[st
     if tool.get("length_frames") and long:
         params["length"] = round(long * 24)
     if tool.get("aspect") or tool.get("ratio"):
-        params |= production.frame(req.ratio if tool.get("ratio") and req.ratio else _shape(asset), load_config("platform.json")["touchup_megapixels"][tool["capability"].split(".")[0]])
+        params |= production.frame(req.ratio if tool.get("ratio") and req.ratio else production.shape(asset), load_config("platform.json")["touchup_megapixels"][tool["capability"].split(".")[0]])
     return {k: v for k, v in params.items() if v not in (None, "")}
 
 

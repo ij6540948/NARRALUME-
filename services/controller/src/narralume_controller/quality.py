@@ -12,14 +12,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from adapters.asset_vault import AssetVault
-
 from . import production
-from .config import settings
 from .helpers import load_config
-from .models import AssetModel, JobModel, ProjectModel, QualificationModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from .models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkflowRunModel
 
-LOOK, SCORE = "quality.technical", "quality.score"
+LOOK, SCORE, LIPS = "quality.technical", "quality.score", "quality.lips"
 
 
 def _spans(text: str, key: str, length: float) -> list[tuple[float, float]]:
@@ -51,7 +48,7 @@ def look(files: dict[str, str], length: float, wanted: float | None, lines: bool
 
 
 def passed(take: TakeModel) -> bool | None:
-    return all(s["ok"] for s in take.scores) if take.scores else None
+    return all(s["ok"] or s.get("soft") for s in take.scores) if take.scores else None
 
 
 def _rank(take: TakeModel) -> tuple[int, float]:
@@ -64,18 +61,21 @@ def _film(db: Session, take: TakeModel) -> AssetModel | None:
     return asset if asset and asset.mime.startswith("video/") else None
 
 
-def _can_score(db: Session) -> bool:
-    able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == SCORE, QualificationModel.enabled.is_(True))
-    return any(production.is_online(w) for w in db.scalars(select(WorkerModel).where(WorkerModel.gpu_uuid.in_(able))))
-
-
 def _check(db: Session, take: TakeModel, project_id: str, kind: str, key: str | None = None) -> JobModel:
     return production.add_job(db, project_id, kind, {"take_id": take.id, **({"scores": [s["id"] for s in load_config("quality.json")["scores"]]} if kind == SCORE else {})}, asset_ids=[take.output_asset_ids[0]], idempotency_key=key, as_is=True)
 
 
+def _more(db: Session, take: TakeModel, shot: ShotModel) -> list[str]:
+    """硬毛病都没有，再看打分和口型，查过的不重复查。"""
+    if not passed(take):
+        return []
+    done = {s["id"] for s in take.scores} | ({SCORE} if any("value" in s for s in take.scores) else set())
+    return [k for k, need in ((SCORE, SCORE not in done), (LIPS, "lips" not in done and bool(shot.sound_cues))) if need and production.can_do(db, k)]
+
+
 def after(db: Session, job: JobModel) -> list[JobModel]:
     """做完一件活后接着要做的检查。自动成片里出的镜头由流程自己安排检查。"""
-    if job.kind in {LOOK, SCORE}:
+    if job.kind in {LOOK, SCORE, LIPS}:
         return _record(db, job)
     if job.kind == "render.final" and job.outputs:
         return [production.add_job(db, job.project_id, LOOK, {"film": job.outputs[0]}, asset_ids=[job.outputs[0]], as_is=True)]
@@ -85,7 +85,7 @@ def after(db: Session, job: JobModel) -> list[JobModel]:
 
 
 def _record(db: Session, job: JobModel) -> list[JobModel]:
-    vault = AssetVault(settings.resolved_data_dir() / "vault")
+    vault = production.vault()
     reports = [db.get(AssetModel, i) for i in job.outputs or []]
     files = {a.original_name: vault.object_path(a.sha256).read_text(encoding="utf-8") for a in reports}
     job.outputs = []
@@ -105,11 +105,15 @@ def _record(db: Session, job: JobModel) -> list[JobModel]:
         given = json.loads(next(iter(files.values())))
         scored = [{"id": s["id"], "name": s["name"], "value": round(float(given[s["id"]][0]), 3), "ok": float(given[s["id"]][0]) >= s["min"], "detail": ""} for s in load_config("quality.json")["scores"] if s["id"] in given]
         take.scores = [*(s for s in take.scores if "value" not in s), *scored]
+    elif job.kind == LIPS:
+        found = json.loads(next(iter(files.values())))
+        off = found["verdict"] == "may_not_follow"
+        take.scores = [*(s for s in take.scores if s["id"] != "lips"), {"id": "lips", "name": load_config("quality.json")["lips"]["name"], "ok": not off, "soft": True, "detail": f"差 {abs(found['best_lag_s']):.2f} 秒" if off else ""}]
     else:
         take.scores = look(files, length, (db.get(JobModel, take.job_id).params or {}).get("duration_s"), bool(shot.sound_cues))
     _keep_best(db, shot)
     in_run = (job.idempotency_key or "").count(":") > 0
-    return [_check(db, take, job.project_id, SCORE)] if job.kind == LOOK and not in_run and passed(take) and _can_score(db) else []
+    return [_check(db, take, job.project_id, k) for k in _more(db, take, shot)] if job.kind == LOOK and not in_run else []
 
 
 def _keep_best(db: Session, shot: ShotModel) -> None:
@@ -126,7 +130,7 @@ def _keep_best(db: Session, shot: ShotModel) -> None:
 def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel], remake: Any) -> list[JobModel]:
     """自动成片这一轮出完之后：没查的去查，不合格的按次数重拍；都妥了就返回空的。"""
     chances = int(project.settings.get("auto_redo", load_config("quality.json")["redo"]["default"]))
-    scoring, todo = _can_score(db), []
+    todo = []
     mine: dict[str, list[TakeModel]] = defaultdict(list)
     for t in db.scalars(select(TakeModel).join(ShotModel, TakeModel.shot_id == ShotModel.id).where(ShotModel.project_id == project.id).order_by(TakeModel.created_at)):
         job = db.get(JobModel, t.job_id) if t.job_id else None
@@ -136,7 +140,7 @@ def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[s
         shot = db.get(ShotModel, shot_id)
         waiting = []
         for t in (t for t in takes if _film(db, t)):
-            steps = [LOOK] if not t.scores else [SCORE] if scoring and passed(t) and not any("value" in s for s in t.scores) else []
+            steps = [LOOK] if not t.scores else _more(db, t, shot)
             waiting += [_check(db, t, project.id, k, f"{run_id}:{k}:{t.id}") for k in steps if f"{run_id}:{k}:{t.id}" not in existing]
         now = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
         if not waiting and not shot.locked and now in takes and not now.approved and passed(now) is False and len(takes) <= chances:

@@ -1,4 +1,4 @@
-import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -249,6 +249,11 @@ export const narralumeApi = {
     apiFetch<Batch>(`/api/v3/production/runs/${runId}/commands`, { method: 'POST', body: JSON.stringify({ command }) }),
   postFeedback: (runId: string, payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, { method: 'POST', body: JSON.stringify(payload) }),
+  sound: (projectId: string) => apiFetch<SoundDeskData>(`/api/v1/projects/${projectId}/sound`),
+  soundDo: (projectId: string, what: 'voices' | 'speak' | 'foley' | 'lips' | 'hear' | 'music' | 'original', body: Record<string, unknown>) => apiFetch<unknown>(`/api/v1/projects/${projectId}/sound/${what}`, { method: 'POST', body: JSON.stringify(body) }),
+  soundLine: (projectId: string, body: { shot_id: string; index: number; text: string; who?: string; how?: string; at?: number }) => apiFetch<{ lines: number }>(`/api/v1/projects/${projectId}/sound/lines`, { method: 'PUT', body: JSON.stringify(body) }),
+  soundNoMusic: (projectId: string) => apiFetch<unknown>(`/api/v1/projects/${projectId}/sound/music`, { method: 'DELETE' }),
+  soundIdea: (projectId: string, want: string) => apiFetch<{ text: string }>(`/api/v1/projects/${projectId}/sound/music/idea`, { method: 'POST', body: JSON.stringify({ want }) }),
   castOptions: () => apiFetch<CastOptions>('/api/v1/cast/options'),
   listCast: (kind = '') => apiFetch<{ items: CastCard[] }>(`/api/v1/cast?kind=${kind}`),
   getCast: (id: string) => apiFetch<CastItem>(`/api/v1/cast/${id}`),

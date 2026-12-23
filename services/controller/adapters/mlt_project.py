@@ -77,8 +77,12 @@ class MltProject:
             rect = [w * ((1 - scale) / 2 + move.get("x", 0)), h * ((1 - scale) / 2 + move.get("y", 0)), w * scale, h * scale]
             _filter(node, {"mlt_service": "qtblend", "rect": " ".join(f"{v:.2f}" for v in rect) + " 1", "rotation": move.get("rotation", 0), "rotate_center": 1, "compositing": 0})
         gain, fade_in, fade_out = float(clip.get("volume_db") or 0), int(clip.get("fade_in") or 0), int(clip.get("fade_out") or 0)
-        if gain or fade_in or fade_out:
+        if gain or fade_in or fade_out or clip.get("duck"):
             keys = [(first, -70), (first + fade_in, gain)] if fade_in else [(first, gain)]
+            for a, b in self._talking() if clip.get("duck") else []:  # 有人说话时音乐让一让
+                soft, low = round(self.cfg["duck_fade_s"] * self.fps), gain + self.cfg["duck_db"]
+                a, b = first + a - begin, first + b - begin
+                keys += [(f, db) for f, db in ((a - soft, gain), (a, low), (b, low), (b + soft, gain)) if first + fade_in < f < last - fade_out]
             keys += [(last - fade_out, gain), (last, -70)] if fade_out else []
             _filter(node, {"mlt_service": "volume", "level": ";".join(f"{f}={db}" for f, db in keys)})
         return {"producer": pid, "in": start, "begin": begin, "end": begin + length}
@@ -117,6 +121,16 @@ class MltProject:
             tr = ET.SubElement(node, "transition", {"in": "0", "out": str(length - 1)})
             _props(tr, {"mlt_service": service, "a_track": 0, "b_track": 1, **extra})
         return tid
+
+    def _talking(self) -> list[tuple[int, int]]:
+        """有人说话的时间段，按字幕算；隔得很近的连成一段，音乐不来回跳。"""
+        spans: list[tuple[int, int]] = []
+        for a, b in sorted((int(c["timeline_start_frame"]), int(c["timeline_start_frame"]) + int(c["timeline_duration_frames"])) for t in self.tl["tracks"] if t["kind"] == "subtitle" for c in t["clips"] if c.get("text")):
+            if spans and a - spans[-1][1] <= 3 * self.cfg["duck_fade_s"] * self.fps:
+                spans[-1] = (spans[-1][0], max(b, spans[-1][1]))
+            else:
+                spans.append((a, b))
+        return spans
 
     def _srt(self, clips: list[dict[str, Any]]) -> str:
         def stamp(frames: int) -> str:

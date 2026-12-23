@@ -149,7 +149,7 @@ const Engines: React.FC<{ worker: ClusterWorker; jobs: JobRecord[] }> = ({ worke
               <li key={x}>{x}</li>
             ))}
           </ul>
-          {e.problem && <p className="mt-3 break-words text-[12.5px] leading-relaxed text-[var(--danger)]">{e.problem}</p>}
+          {e.problem && <p className="mt-3 break-words text-[12.5px] leading-relaxed text-[var(--error)]">{e.problem}</p>}
           {jobOf(e.id) && (
             <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
               <JobLine name="装引擎" job={jobOf(e.id)!} />

@@ -190,3 +190,19 @@ def test_every_extra_route_has_a_machine_that_takes_it():
     pools = json.loads(config_path("device_pools.json").read_text(encoding="utf-8"))
     missing = [(rule["profile"]["pool"], task) for task, where in pools["extra_routes"].items() if isinstance(where, list) for rule in pools["rules"] if rule["profile"]["pool"] in where and task not in rule["profile"]["allow_tasks"]]
     assert not missing
+
+
+def test_models_stay_until_someone_else_needs_the_card(monkeypatch):
+    """连着做的活不重装模型；第二引擎或带模型的工具要用显卡时才还回去；FFmpeg 不算。"""
+    from narralume_worker import worker_entry
+
+    freed = []
+    monkeypatch.setattr(worker_entry.comfy, "release_memory", freed.append)
+    agent = worker_entry.NarralumeWorkerAgent("http://127.0.0.1:1", "w", "0")
+    agent._unload()
+    agent._keep()
+    assert not freed
+    agent._unload()
+    agent._unload()
+    assert len(freed) == 1 and agent.resting is None
+    assert tool_runner.uses_gpu(agent.tools, "audio.tts") and not tool_runner.uses_gpu(agent.tools, "quality.technical")

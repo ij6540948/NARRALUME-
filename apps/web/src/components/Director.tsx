@@ -52,7 +52,7 @@ const Changed: React.FC<{ item: PlanItem }> = ({ item }) => (
         <div key={f}>
           <dt className="text-[var(--muted)]">{FIELD_NAMES[f]}</dt>
           <dd className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[var(--text)]">
-            {(f === 'description' || f === 'prompt' ? diffChars(words(item.was?.[f]), words(item[f])) : [{ value: words(item.was?.[f]), removed: true, added: false }, { value: ` ${words(item[f])}`, removed: false, added: true }]).map((p, n) => (p.added ? <ins key={n} className="rounded bg-[#65A983]/25 no-underline">{p.value}</ins> : p.removed ? <del key={n} className="text-[var(--danger)] opacity-75">{p.value}</del> : <span key={n}>{p.value}</span>))}
+            {(f === 'description' || f === 'prompt' ? diffChars(words(item.was?.[f]), words(item[f])) : [{ value: words(item.was?.[f]), removed: true, added: false }, { value: ` ${words(item[f])}`, removed: false, added: true }]).map((p, n) => (p.added ? <ins key={n} className="rounded bg-[#65A983]/25 no-underline">{p.value}</ins> : p.removed ? <del key={n} className="text-[var(--error)] opacity-75">{p.value}</del> : <span key={n}>{p.value}</span>))}
           </dd>
         </div>
       ))}
@@ -264,7 +264,7 @@ export const Director: React.FC<{ project: ProjectRecord; shot?: ShotItem; fps: 
                   <Option on={t.id === talk?.id} onClick={() => (setOpen(t.id), close())}>
                     <span className="truncate">{t.title}</span>
                   </Option>
-                  <button type="button" aria-label={`删掉对话“${t.title}”`} title="只删对话，采用过的改动都留着" onClick={() => void remove(t.id)} className="shrink-0 rounded-full p-1.5 text-[var(--muted)] hover:text-[var(--danger)]">
+                  <button type="button" aria-label={`删掉对话“${t.title}”`} title="只删对话，采用过的改动都留着" onClick={() => void remove(t.id)} className="shrink-0 rounded-full p-1.5 text-[var(--muted)] hover:text-[var(--error)]">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>

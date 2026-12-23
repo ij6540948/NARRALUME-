@@ -278,9 +278,9 @@ class Director:
                 flow = scenes[episode["ep"]][seg["sceneIndex"] - 1]["flow"]
                 lines, at = [], 0.0
                 for cut in seg["cuts"]:
-                    spoken = [b["line"] for b in flow[cut["beats"][0] - 1 : cut["beats"][1]] if b.get("line")]
+                    spoken = [b for b in flow[cut["beats"][0] - 1 : cut["beats"][1]] if b.get("line")]
                     share = cut["seconds"] / max(1, len(spoken))
-                    lines += [{"at": at + i * share, "seconds": share, "text": text} for i, text in enumerate(spoken)]
+                    lines += [{"at": at + i * share, "seconds": share, "text": b["line"], "who": names.get(b.get("speaker"), ""), "how": b.get("delivery", "")} for i, b in enumerate(spoken)]
                     at += cut["seconds"]
                 shots.append({"id": seg["id"], "scene": f"E{episode['ep']:02d}-S{seg['sceneIndex']:02d}", "seconds": at, "prompt": seg["h3Prompt"], "title": _shot_title(seg["cuts"][0]["frame"], not shots), "place": names.get(scenes[episode["ep"]][seg["sceneIndex"] - 1]["sceneId"], ""), "people": list(dict.fromkeys(names[c] for cut in seg["cuts"] for c in cut["characters"] if c in names)), "summary": seg["cuts"][0]["frame"], "cuts": seg["cuts"], "references": refs[seg["id"]], "lines": lines, "source": "generate", "aspect_ratio": board.get("aspectRatio")})
         return shots

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { AudioLines, Loader2 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { ArrowRight, AudioLines, Loader2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { AppShell } from '@/components/AppShell';
 import { useProject } from '@/components/ProjectRoute';
@@ -23,6 +23,10 @@ const SoundMaker: React.FC<{ projectId: string; working: boolean }> = ({ project
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={10} className="z-50 w-[340px] space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-4 text-[var(--text)] shadow-2xl">
+          <Link to={`/projects/${projectId}/sound`} data-testid="open-sound" className="flex items-center justify-between rounded-xl border border-[var(--border)] px-3 py-2.5 text-[13.5px] hover:border-[var(--accent)]">
+            逐句配音、音效和配乐
+            <ArrowRight className="h-4 w-4 text-[var(--muted)]" />
+          </Link>
           <form
             className="space-y-2.5"
             onSubmit={(e) => {

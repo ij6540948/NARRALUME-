@@ -14,6 +14,7 @@
         "出图、修图、放大、抠像"
       ],
       "port": 8188,
+      "keep_minutes": 10,
       "source": {
         "url": "https://github.com/Comfy-Org/ComfyUI/releases/download/{revision}/ComfyUI_windows_portable_nvidia.7z",
         "revision": "v0.49.0",
@@ -150,7 +151,8 @@
     "reframe": "扩画换横竖",
     "new-camera": "换机位重拍",
     "say-edit": "一句话改视频",
-    "say-edit-ref": "照参考图改视频"
+    "say-edit-ref": "照参考图改视频",
+    "yue2-cover": "YuE2 翻唱"
   },
   "capabilities": {
     "video.generate": [
@@ -180,6 +182,40 @@
           "seed": "140.noise_seed",
           "aspect_ratio": "115.aspect_ratio",
           "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "model": "minimax-h3-ref",
+        "template": "video_minimax_h3_r2v",
+        "inputs": {
+          "image": [
+            "137.image",
+            "139.image"
+          ],
+          "audio": []
+        },
+        "slots": {
+          "prompt": "138.value",
+          "duration_s": "132.value",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        },
+        "more_inputs": {
+          "image": {
+            "class_type": "LoadImage",
+            "widget": "image",
+            "output": "IMAGE",
+            "target": "136.ref_images.ref_image_{i}",
+            "max": 9
+          },
+          "audio": {
+            "class_type": "LoadAudio",
+            "widget": "audio",
+            "output": "AUDIO",
+            "target": "136.ref_audios.ref_audio_{i}",
+            "max": 3
+          }
         }
       },
       {
@@ -303,6 +339,30 @@
         "model": "minimax-h3",
         "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
         "inputs": {},
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "minimax-h3-ref",
+        "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "image": [
+            "image_refs[]"
+          ],
+          "audio": [
+            "audio_guide",
+            "audio_guide2",
+            "audio_guide3"
+          ]
+        },
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
@@ -967,6 +1027,20 @@
           "prompt": "14.tags",
           "lyrics": "14.lyrics",
           "seed": "52.seed"
+        }
+      },
+      {
+        "model": "yue2-cover",
+        "template": "audio_yue2_music_cover",
+        "inputs": {
+          "audio": [
+            "45.audio"
+          ]
+        },
+        "slots": {
+          "prompt": "33.value",
+          "lyrics": "33.value_1",
+          "seed": "33.seed"
         }
       }
     ],

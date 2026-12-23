@@ -71,7 +71,10 @@ class LocalEngine:
 
     def _download(self, url: str, dest: Path, on_event: OnEvent, stop: threading.Event) -> None:
         """用系统自带的 curl 下载，断了接着下。"""
-        size = int(httpx.head(url, follow_redirects=True, timeout=60).headers.get("content-length") or 0)
+        about = httpx.head(url, follow_redirects=True, timeout=60).headers
+        size = int(about.get("content-length") or 0)
+        if about.get("accept-ranges") != "bytes":  # 这种地址不能接着下，上次剩的半截不能用
+            dest.unlink(missing_ok=True)
         if size and dest.is_file() and dest.stat().st_size == size:
             return
         curl = Path(os.environ.get("SystemRoot", "")) / "System32" / "curl.exe"

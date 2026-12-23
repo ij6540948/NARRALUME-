@@ -1356,5 +1356,22 @@
         }
       }
     }
+  },
+  "music_brief": {
+    "title": "配乐方向",
+    "methods": [],
+    "prompt": "给这部片子想一段贯穿全片的配乐。照故事的情绪走向来，不抢对白；tags 用英文逗号隔开的标签写，依次写清曲风、情绪、主要乐器、速度（带 bpm）和起伏，最后写 instrumental，不要歌手名和歌名。\n\n片子的情况：\n{context}\n\n用户的要求：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "tags"
+      ],
+      "properties": {
+        "tags": {
+          "type": "string",
+          "minLength": 5
+        }
+      }
+    }
   }
 }

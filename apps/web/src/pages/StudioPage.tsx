@@ -58,7 +58,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
   });
   const start = () =>
     attempt(async () => {
-      const extra = kind.id === 'voice' ? { say: more } : kind.id === 'music' ? { lyrics: more } : { negative: more };
+      const extra = kind.say ? { say: more } : kind.lyrics ? { lyrics: more } : { negative: more };
       await narralumeApi.make({ kind: kind.id, text, ratio, size: level, seconds: kind.seconds ? long : null, count: many, asset_ids: files, ...extra });
       onMade();
     });
@@ -99,7 +99,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
         {kind.max_files && (
           <button type="button" onClick={drop.open} className={PILL}>
             {kind.accept === 'audio/*' ? <Paperclip className="h-3.5 w-3.5" /> : <ImagePlus className="h-3.5 w-3.5" />}
-            {kind.accept === 'audio/*' ? '照着这个声音' : '参考图'}
+            {(files.length ? '换一个' : kind.needs) ?? (kind.accept === 'audio/*' ? '照着这个声音' : '参考图')}
           </button>
         )}
         {sizes.length > 0 && (
@@ -121,7 +121,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
           {(close) => Array.from({ length: kind.max_count }, (_, i) => i + 1).map((n) => <Option key={n} on={n === many} onClick={() => (setCount(n), close())}>{n} 份</Option>)}
         </Choice>
         <StageKit key={kind.capability} stage={files.length && kind.with_files ? kind.with_files : kind.capability} className={PILL} />
-        <button type="submit" data-testid="make-go" disabled={busy || !text.trim()} className={`${PRIMARY} ml-auto`}>
+        <button type="submit" data-testid="make-go" disabled={busy || !text.trim() || Boolean(kind.needs && !files.length)} className={`${PRIMARY} ml-auto`}>
           {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
           开始做
         </button>
@@ -136,7 +136,7 @@ const Made: React.FC<{ job: JobRecord; onChange: () => void }> = ({ job, onChang
   const { setToast, setTouching, projects, createProjectFromPrompt } = useStudioStore();
   const out = job.outputs?.[0];
   const said = String(job.params.original_prompt ?? job.params.prompt ?? job.params.text ?? '');
-  const sound = ['voice', 'music'].includes(String(job.params.made));
+  const sound = job.kind.startsWith('audio.');
   const shape = job.params.width ? { aspectRatio: `${job.params.width} / ${job.params.height}` } : { aspectRatio: '16 / 9' };
   const act = (work: () => Promise<unknown>) => void work().then(onChange, (err: Error) => setToast(err.message));
   const retouch = async () => {

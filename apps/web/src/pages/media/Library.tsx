@@ -341,7 +341,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
                 <RotateCcw className="h-4 w-4" />
                 拿回来
               </button>
-              <button type="button" disabled={busy} onClick={() => void purge(chosen)} className={`${PILL} text-[var(--danger)]`}>
+              <button type="button" disabled={busy} onClick={() => void purge(chosen)} className={`${PILL} text-[var(--error)]`}>
                 彻底删掉
               </button>
             </>

@@ -8,6 +8,7 @@ import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
 import { AssetTray, ShotBoard, shotState } from '@/components/ShotBoard';
+import { SoundDesk } from '@/components/SoundDesk';
 import { StageKit } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -340,9 +341,13 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
 const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ project, onExport }) => {
   const navigate = useNavigate();
   const jobs = useStudioStore((s) => s.jobs[project.id]);
+  const run = useStudioStore((s) => s.workflowRuns[project.id]);
+  const restartFromStep = useStudioStore((s) => s.restartFromStep);
   const film = jobs?.find((j) => j.kind === 'render.final');
+  const mixing = Boolean((run && !RUN_ENDED.includes(run.state)) || (film && !JOB_ENDED.includes(film.state)));
   const output = jobs?.find((j) => j.kind === 'render.final' && j.state === 'succeeded')?.outputs?.[0];
   return (
+    <div className="space-y-5">
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <div className="surface-card overflow-hidden p-4">
         {output ? (
@@ -353,7 +358,13 @@ const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ 
       </div>
       <div className="surface-card flex h-fit flex-col gap-3 p-6">
         <h2 className="text-[18px] font-semibold text-[var(--text)]">{output ? '成片做好了' : '成片'}</h2>
-        <p className="text-[13px] leading-relaxed text-[var(--muted)]">想调整剪辑、字幕和声音，可以进专业剪辑；改完再导出一次。</p>
+        <p className="text-[13px] leading-relaxed text-[var(--muted)]">下面能改对白、音效和配乐，改完重新合成一次。想细剪就进专业剪辑。</p>
+        {run && (
+          <button type="button" data-testid="remix" disabled={mixing} onClick={() => void restartFromStep(project.id, 'export')} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
+            {mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RotateCcw className="h-4 w-4" />}
+            <span>{mixing ? '正在合成' : '重新合成'}</span>
+          </button>
+        )}
         <button type="button" onClick={onExport} className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium">
           <Download className="h-4 w-4" />
           <span>导出</span>
@@ -364,6 +375,8 @@ const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ 
         </button>
         <RunControls projectId={project.id} />
       </div>
+    </div>
+    <SoundDesk project={project} />
     </div>
   );
 };
@@ -377,7 +390,7 @@ const kitsOf = (step: number, type: string) => {
     [...(drama ? ['characters', 'art', 'script'] : []), ...other],
     [...(drama ? ['storyboard'] : []), ...other, 'tip'],
     ['image.generate', 'image.edit', 'video.generate', 'video.retake', 'audio.tts'],
-    ['audio.music', 'enhance.video'],
+    ['audio.tts', 'audio.sfx', 'audio.music', 'enhance.video'],
   ][step - 1];
 };
 

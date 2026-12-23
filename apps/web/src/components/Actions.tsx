@@ -36,7 +36,7 @@ const Lines: React.FC<{ kit: typeof Context | typeof Dropdown; actions: Action[]
         </K.Portal>
       </K.Sub>
     ) : (
-      <K.Item key={label} disabled={off} onSelect={run} className={`${LINE} ${danger ? 'text-[var(--danger)]' : ''}`}>
+      <K.Item key={label} disabled={off} onSelect={run} className={`${LINE} ${danger ? 'text-[var(--error)]' : ''}`}>
         <Icon className={`h-4 w-4 ${danger ? '' : 'text-[var(--muted)]'}`} />
         {label}
       </K.Item>

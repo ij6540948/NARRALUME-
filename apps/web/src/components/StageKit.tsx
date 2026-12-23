@@ -128,7 +128,7 @@ const Flow: React.FC<{ item: KitItem; attempt: Attempt; reload: () => void }> = 
               {list.map((address, i) => (
                 <span key={address} className="flex w-[300px] items-center justify-between rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12.5px]">
                   第 {i + 1} 个：{address}
-                  <button type="button" aria-label={`不用第 ${i + 1} 个`} onClick={() => setInputs({ ...inputs, [kind]: list.filter((a) => a !== address) })} className="text-[var(--muted)] hover:text-[var(--danger)]">
+                  <button type="button" aria-label={`不用第 ${i + 1} 个`} onClick={() => setInputs({ ...inputs, [kind]: list.filter((a) => a !== address) })} className="text-[var(--muted)] hover:text-[var(--error)]">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </span>
@@ -322,7 +322,7 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
                             <a href={`/api/v1/toolbox/items/${item.id}/export`} download aria-label="导出" title="导出" className="rounded-full p-2 text-[var(--muted)] hover:text-[var(--text)]">
                               <Download className="h-4 w-4" />
                             </a>
-                            <button type="button" aria-label="删掉" title="删掉" onClick={() => window.confirm(`删掉“${item.name}”？连同改过的每一版都会删掉，找不回来。`) && void attempt(() => narralumeApi.deleteKitItem(item.id)).then((ok) => ok && (setOpen(''), reload()))} className="rounded-full p-2 text-[var(--muted)] hover:text-[var(--danger)]">
+                            <button type="button" aria-label="删掉" title="删掉" onClick={() => window.confirm(`删掉“${item.name}”？连同改过的每一版都会删掉，找不回来。`) && void attempt(() => narralumeApi.deleteKitItem(item.id)).then((ok) => ok && (setOpen(''), reload()))} className="rounded-full p-2 text-[var(--muted)] hover:text-[var(--error)]">
                               <Trash2 className="h-4 w-4" />
                             </button>
                             <button type="button" data-testid="kit-use" aria-pressed={used(item.id)} disabled={item.kind === 'workflow' && !item.recognized} onClick={() => use(item.id)} className={used(item.id) ? BUTTON : MAIN}>

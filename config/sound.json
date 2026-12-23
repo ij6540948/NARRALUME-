@@ -1,0 +1,28 @@
+{
+  "说明": "声音怎么摆。original 是镜头原来的声音留多大（分贝）；fastest 是配音比画面长时最多加快到几倍；duck_db 是说话时音乐降多少，duck_fade_s 是降下去和回来各用多久。",
+  "original": {
+    "keep": 0,
+    "low": -15,
+    "off": -60
+  },
+  "foley_db": -6,
+  "music_db": -12,
+  "duck_db": -10,
+  "duck_fade_s": 0.3,
+  "fastest": 1.25,
+  "voice_line": "大家好，这是我说话的声音。不急不慢，一个字一个字，说给你听。",
+  "consent": [
+    {
+      "id": "mine",
+      "name": "是我自己的声音"
+    },
+    {
+      "id": "allowed",
+      "name": "本人已经同意我用"
+    },
+    {
+      "id": "licensed",
+      "name": "买了授权或者可以自由使用"
+    }
+  ]
+}

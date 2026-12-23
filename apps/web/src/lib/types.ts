@@ -35,6 +35,8 @@ export interface TimelineClip {
   /** 位置按画面宽高的比例，缩放 1 为原大，旋转为度。 */
   transform?: { x: number; y: number; scale: number; rotation: number; /** 裁满整个画面 */ fill?: boolean; /** 四边各裁掉多少（0 到 1） */ crop?: Record<'left' | 'right' | 'top' | 'bottom', number> };
   volume_db?: number;
+  /** 有人说话时自动让路，音乐用。 */
+  duck?: boolean;
   /** 声音淡入、淡出的帧数。 */
   fade_in?: number;
   fade_out?: number;
@@ -438,6 +440,57 @@ export interface CastItem extends CastCard {
   voice: { say?: string; current?: string | null; all?: string[] };
   jobs: JobRecord[];
 }
+/** 声音页：谁在说话、每句对白、每个镜头的音效、整片的配乐。 */
+export interface SoundLine {
+  index: number;
+  text: string;
+  who?: string;
+  how?: string;
+  at: number;
+  seconds: number;
+  say?: { asset_id: string; seconds: number };
+  /** 念完比留给它的时间多出几秒。 */
+  over: number;
+  job: JobRecord | null;
+}
+export type OwnSound = 'keep' | 'low' | 'off';
+export interface SoundShot {
+  id: string;
+  number: number;
+  title: string;
+  seconds: number;
+  preview_url: string | null;
+  film: boolean;
+  own_sound: OwnSound;
+  foley: { asset_id: string; seconds: number } | null;
+  foley_job: JobRecord | null;
+  lips: boolean;
+  lips_job: JobRecord | null;
+  /** 检查出嘴型没跟上声音，差多少。 */
+  lips_off: string;
+  hear_job: JobRecord | null;
+  /** 至少有一句配过音。 */
+  voiced: boolean;
+  lines: SoundLine[];
+}
+export interface SoundPerson {
+  name: string;
+  say?: string;
+  asset_id?: string | null;
+  consent?: { kind: string; at: string } | null;
+  job: JobRecord | null;
+}
+export interface SoundDeskData {
+  people: SoundPerson[];
+  shots: SoundShot[];
+  music: { asset_id: string; seconds: number; tags: string } | null;
+  music_job: JobRecord | null;
+  tunes: Array<{ asset_id: string; tags: string }>;
+  consent: Array<{ id: string; name: string }>;
+  languages: Array<{ id: string; name: string }>;
+  ready: Record<'speech' | 'foley' | 'music' | 'lips' | 'hear', boolean>;
+}
+
 export interface CastOptions {
   kinds: Array<{ id: CastKind; name: string; hint: string }>;
   looks: Array<{ id: string; name: string }>;
@@ -503,8 +556,10 @@ export interface SearchHits {
 }
 /** 工作台里直接能做的一种东西。 */
 export interface MakeKind {
-  id: 'image' | 'video' | 'voice' | 'music';
+  id: string;
   name: string;
+  /** 没给素材就做不了时说的话。 */
+  needs?: string;
   capability: string;
   with_files?: string;
   accept?: string;

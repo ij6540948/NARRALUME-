@@ -16,7 +16,8 @@
     "locale": "zh-CN",
     "confirm_storyboard_before_generate": true,
     "render_preset": "h264_standard",
-    "auto_redo": 1
+    "auto_redo": 1,
+    "auto_music": true
   },
   "aspects": {
     "16:9": [
@@ -68,5 +69,9 @@
     "default": "%LOCALAPPDATA%/JianyingPro/User Data/Projects/com.lveditor.draft",
     "settings": "%LOCALAPPDATA%/JianyingPro/User Data/Config/globalSetting",
     "moved_to": "^currentCustomDraftPath=(.+)$"
+  },
+  "voice_reference": {
+    "max": 3,
+    "note": "<Audio {n}> is the voice reference of (S{speaker}): keep exactly this voice for every line (S{speaker}) speaks."
   }
 }

@@ -5,77 +5,241 @@
       "id": "write",
       "name": "剧本与分镜",
       "stages": [
-        {"id": "story", "name": "故事", "path": "stages.story"},
-        {"id": "outline", "name": "大纲", "path": "stages.outline"},
-        {"id": "characters", "name": "角色设定", "path": "stages.characters"},
-        {"id": "art", "name": "场景与道具", "path": "stages.art"},
-        {"id": "script", "name": "剧本", "path": "stages.script"},
-        {"id": "storyboard", "name": "分镜", "path": "stages.storyboard"},
-        {"id": "montage", "name": "广告、纪实等片型的策划", "path": "montage"}
+        {
+          "id": "story",
+          "name": "故事",
+          "path": "stages.story"
+        },
+        {
+          "id": "outline",
+          "name": "大纲",
+          "path": "stages.outline"
+        },
+        {
+          "id": "characters",
+          "name": "角色设定",
+          "path": "stages.characters"
+        },
+        {
+          "id": "art",
+          "name": "场景与道具",
+          "path": "stages.art"
+        },
+        {
+          "id": "script",
+          "name": "剧本",
+          "path": "stages.script"
+        },
+        {
+          "id": "storyboard",
+          "name": "分镜",
+          "path": "stages.storyboard"
+        },
+        {
+          "id": "montage",
+          "name": "广告、纪实等片型的策划",
+          "path": "montage"
+        }
       ]
     },
     {
       "id": "direct",
       "name": "导演",
       "stages": [
-        {"id": "assist", "name": "跟导演对话", "path": "assist"},
-        {"id": "tip", "name": "修改建议", "path": "tip"},
-        {"id": "adapt", "name": "照爆款写新版本", "path": "adapt"}
+        {
+          "id": "assist",
+          "name": "跟导演对话",
+          "path": "assist"
+        },
+        {
+          "id": "tip",
+          "name": "修改建议",
+          "path": "tip"
+        },
+        {
+          "id": "adapt",
+          "name": "照爆款写新版本",
+          "path": "adapt"
+        }
       ]
     },
     {
       "id": "cast",
       "name": "造型设计",
       "stages": [
-        {"id": "cast_character", "name": "设计角色", "path": "cast_character"},
-        {"id": "cast_scene", "name": "设计场景", "path": "cast_scene"},
-        {"id": "cast_prop", "name": "设计道具", "path": "cast_prop"}
+        {
+          "id": "cast_character",
+          "name": "设计角色",
+          "path": "cast_character"
+        },
+        {
+          "id": "cast_scene",
+          "name": "设计场景",
+          "path": "cast_scene"
+        },
+        {
+          "id": "cast_prop",
+          "name": "设计道具",
+          "path": "cast_prop"
+        }
       ]
     },
     {
       "id": "picture",
       "name": "图片",
       "stages": [
-        {"id": "image.generate", "name": "出图"},
-        {"id": "image.edit", "name": "改图"},
-        {"id": "image.angles", "name": "场景多角度"}
+        {
+          "id": "image.generate",
+          "name": "出图"
+        },
+        {
+          "id": "image.edit",
+          "name": "改图"
+        },
+        {
+          "id": "image.angles",
+          "name": "场景多角度"
+        }
       ]
     },
     {
       "id": "video",
       "name": "视频",
       "stages": [
-        {"id": "video.generate", "name": "出片"},
-        {"id": "video.extend", "name": "接着往下拍"},
-        {"id": "video.retake", "name": "重拍一段"},
-        {"id": "enhance.video", "name": "放大变清晰"}
+        {
+          "id": "video.generate",
+          "name": "出片"
+        },
+        {
+          "id": "video.extend",
+          "name": "接着往下拍"
+        },
+        {
+          "id": "video.retake",
+          "name": "重拍一段"
+        },
+        {
+          "id": "enhance.video",
+          "name": "放大变清晰"
+        }
       ]
     },
     {
       "id": "sound",
       "name": "声音",
       "stages": [
-        {"id": "audio.tts", "name": "配音"},
-        {"id": "audio.music", "name": "配乐"}
+        {
+          "id": "audio.tts",
+          "name": "配音"
+        },
+        {
+          "id": "audio.music",
+          "name": "配乐"
+        },
+        {
+          "id": "audio.sfx",
+          "name": "音效"
+        }
       ]
     }
   ],
   "fields": {
-    "prompt": {"name": "画面描述填在", "slots": ["prompt", "text", "value"], "type": "STRING"},
-    "negative_prompt": {"name": "不想出现的内容填在", "slots": ["negative_prompt", "text"], "type": "STRING"},
-    "lyrics": {"name": "歌词填在", "slots": ["lyrics"], "type": "STRING"},
-    "duration_s": {"name": "时长（秒）填在", "slots": ["duration", "seconds"]},
-    "length": {"name": "总帧数填在", "slots": ["length", "num_frames"]},
-    "width": {"name": "宽度填在", "slots": ["width"], "type": "INT"},
-    "height": {"name": "高度填在", "slots": ["height"], "type": "INT"},
-    "aspect_ratio": {"name": "画幅填在", "slots": ["aspect_ratio"], "type": "COMBO"},
-    "megapixels": {"name": "清晰度填在", "slots": ["megapixels"]},
-    "seed": {"name": "随机数填在", "slots": ["noise_seed", "seed"], "type": "INT"}
+    "prompt": {
+      "name": "画面描述填在",
+      "slots": [
+        "prompt",
+        "text",
+        "value"
+      ],
+      "type": "STRING"
+    },
+    "negative_prompt": {
+      "name": "不想出现的内容填在",
+      "slots": [
+        "negative_prompt",
+        "text"
+      ],
+      "type": "STRING"
+    },
+    "lyrics": {
+      "name": "歌词填在",
+      "slots": [
+        "lyrics"
+      ],
+      "type": "STRING"
+    },
+    "duration_s": {
+      "name": "时长（秒）填在",
+      "slots": [
+        "duration",
+        "seconds"
+      ]
+    },
+    "length": {
+      "name": "总帧数填在",
+      "slots": [
+        "length",
+        "num_frames"
+      ]
+    },
+    "width": {
+      "name": "宽度填在",
+      "slots": [
+        "width"
+      ],
+      "type": "INT"
+    },
+    "height": {
+      "name": "高度填在",
+      "slots": [
+        "height"
+      ],
+      "type": "INT"
+    },
+    "aspect_ratio": {
+      "name": "画幅填在",
+      "slots": [
+        "aspect_ratio"
+      ],
+      "type": "COMBO"
+    },
+    "megapixels": {
+      "name": "清晰度填在",
+      "slots": [
+        "megapixels"
+      ]
+    },
+    "seed": {
+      "name": "随机数填在",
+      "slots": [
+        "noise_seed",
+        "seed"
+      ],
+      "type": "INT"
+    }
   },
   "media": {
-    "image": {"name": "图片从这里进", "nodes": ["LoadImage"], "slot": "image"},
-    "video": {"name": "视频从这里进", "nodes": ["LoadVideo"], "slot": "file"},
-    "audio": {"name": "声音从这里进", "nodes": ["LoadAudio"], "slot": "audio"}
+    "image": {
+      "name": "图片从这里进",
+      "nodes": [
+        "LoadImage"
+      ],
+      "slot": "image"
+    },
+    "video": {
+      "name": "视频从这里进",
+      "nodes": [
+        "LoadVideo"
+      ],
+      "slot": "file"
+    },
+    "audio": {
+      "name": "声音从这里进",
+      "nodes": [
+        "LoadAudio"
+      ],
+      "slot": "audio"
+    }
   },
   "max_upload_mb": 5,
   "choices": {}

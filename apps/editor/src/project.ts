@@ -17,6 +17,8 @@ export interface Source {
 
 const fpsOf = (t: TimelineState) => t.fps.num / t.fps.den;
 const gain = (db = 0) => 10 ** (db / 20);
+/** 说话时音乐让路，用剪辑器自带的那一套；数值同 config/sound.json。 */
+const DUCK = { enabled: true, amountDb: 10, attackMs: 300, releaseMs: 300, holdMs: 900 };
 const decibel = (g: number) => (g > 0 ? 20 * Math.log10(g) : -60);
 
 /** 还没有画面的镜头：在剪辑器里是一段“素材待补”，长度和位置照样能调，画面做好后自动换上。 */
@@ -62,6 +64,7 @@ function toClip(c: TimelineClip, trackId: string, s: Source): Clip {
       crop: t?.crop && { x: t.crop.left, y: t.crop.top, width: 1 - t.crop.left - t.crop.right, height: 1 - t.crop.top - t.crop.bottom },
     },
     volume: gain(c.volume_db),
+    ...(c.duck ? { metadata: { liveDucking: DUCK } } : {}),
     fade: c.fade_in || c.fade_out ? { fadeIn: (c.fade_in ?? 0) / fps, fadeOut: (c.fade_out ?? 0) / fps } : undefined,
     keyframes: [],
   };
@@ -189,6 +192,7 @@ export function toTracks(project: Project, timeline: TimelineState): TimelineTra
           volume_db: decibel(c.volume),
           fade_in: frames(c.fade?.fadeIn ?? 0),
           fade_out: frames(c.fade?.fadeOut ?? 0),
+          duck: Boolean(c.metadata?.liveDucking?.enabled),
         };
       });
     const audio = t.type === 'audio' || (clips.length > 0 && clips.every((c) => media.get(c.asset_id!)?.type === 'audio'));

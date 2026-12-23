@@ -273,7 +273,7 @@ def test_director_cognition_and_viral_factory_e2e(client: TestClient):
 def _upload(client: TestClient, path: Path) -> dict:
     data = path.read_bytes()
     sha = hashlib.sha256(data).hexdigest()
-    mime = {".json": "application/json", ".mp4": "video/mp4", ".png": "image/png"}.get(path.suffix, "text/markdown")
+    mime = {".json": "application/json", ".mp4": "video/mp4", ".png": "image/png", ".wav": "audio/wav"}.get(path.suffix, "text/markdown")
     base = f"/api/v1/assets/uploads/{client.post('/api/v1/assets/uploads', json={'sha256': sha, 'size': len(data), 'media_type': mime, 'filename': path.name}).json()['upload_id']}"
     client.put(f"{base}/chunks/0", content=data, headers={"x-chunk-sha256": sha})
     return client.post(f"{base}/commit", json={"sha256": sha}).json()
@@ -782,6 +782,99 @@ def test_shots_are_checked_and_better_take_wins(client, tmp_path):
     assert next(t for t in client.get(f"/api/v1/projects/{project}/shots/{shot_id}/takes").json()["items"] if t["id"] == first)["selected"]
 
 
+def test_sound_desk(client, tmp_path):
+    """声音：角色定声音要说明来源；对白照角色声音念、太长稍微加快、标出超出；音乐在说话时让路；剪过的时间线只换声音。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller import production, sound
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, ProjectModel, ShotModel
+
+    def tone(seconds: float) -> str:
+        f = tmp_path / f"{seconds}.wav"
+        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=duration={seconds}", str(f)], check=True)
+        return _upload(client, f)["id"]
+
+    def finish(job_id: str, asset: str) -> None:
+        with SessionLocal() as db:
+            job = db.get(JobModel, job_id)
+            job.outputs, job.state = [asset], "succeeded"
+            sound.on_job_done(db, job)
+            db.commit()
+
+    pid = client.post("/api/v1/projects", json={"title": "声音", "prompt": "x"}).json()["id"]
+    url = f"/api/v1/projects/{pid}/sound"
+    for title in ("一", "二"):
+        client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": title, "prompt": "雾", "duration_frames": 96}})
+    one, two = [s["id"] for s in client.get(f"/api/v1/projects/{pid}/shots").json()["items"]]
+    assert client.put(f"{url}/lines", json={"shot_id": one, "index": 0, "text": "上船喽", "who": "老周", "how": "扯着嗓子", "at": 1, "seconds": 2}).json()["lines"] == 1
+    client.put(f"{url}/lines", json={"shot_id": two, "index": 0, "text": "等等我", "who": "胡二爷", "at": 0, "seconds": 3})
+
+    voice = tone(5)
+    assert client.post(f"{url}/voices", json={"who": "老周", "asset_id": voice}).json()["detail"]["code"] == "need_consent"
+    client.post(f"{url}/voices", json={"who": "老周", "asset_id": voice, "consent": "mine"})
+    client.post(f"{url}/voices", json={"who": "胡二爷", "say": "中年男声，热络"})
+    jobs = client.post(f"{url}/speak", json={}).json()["items"]
+    assert [(j["input_assets"], j["params"]["control"]) for j in jobs] == [([voice], "扯着嗓子"), ([], "中年男声，热络")]
+    assert client.get(url).json()["people"][0]["consent"]["kind"] == "mine" and client.get(url).json()["shots"][0]["lines"][0]["job"]
+
+    finish(jobs[0]["id"], tone(2.4))
+    finish(jobs[1]["id"], tone(6))
+    song = client.post(f"{url}/music", json={"text": "slow piano, 70 bpm, instrumental"}).json()["items"][0]
+    assert song["params"]["duration_s"] == 10
+    finish(song["id"], tone(12))
+    desk = client.get(url).json()
+    assert [x["lines"][0]["over"] for x in desk["shots"]] == [0, 0.8] and desk["shots"][0]["own_sound"] == "off"
+    tracks = {t["id"]: t for t in client.get(f"/api/v1/projects/{pid}/timeline").json()["tracks"]}
+    first, second = tracks["A1"]["clips"]
+    assert (first["timeline_start_frame"], first["speed"]["num"], first["timeline_duration_frames"]) == (24, 1200, 48) and second["speed"]["num"] == 1250
+    assert tracks["A2"]["clips"][0]["duck"] and tracks["A2"]["clips"][0]["timeline_duration_frames"] == 192 and tracks["V1"]["clips"][0]["volume_db"] == -60
+
+    with SessionLocal() as db:  # 剪过：第一个镜头挪到第 100 帧，配音跟着它走
+        project = db.get(ProjectModel, pid)
+        data = json.loads(json.dumps(project.timeline_data)) | {"edited": True}
+        next(t for t in data["tracks"] if t["id"] == "V1")["clips"][0]["timeline_start_frame"] = 100
+        project.timeline_data = data
+        db.commit()
+    client.put(f"{url}/lines", json={"shot_id": one, "index": 0, "text": "上船", "who": "老周"})
+    finish(client.post(f"{url}/speak", json={}).json()["items"][0]["id"], tone(1))
+    tracks = {t["id"]: t for t in client.get(f"/api/v1/projects/{pid}/timeline").json()["tracks"]}
+    assert next(c for c in tracks["A1"]["clips"] if c["shot_id"] == one)["timeline_start_frame"] == 124
+    client.delete(f"{url}/music")
+    assert not next(t for t in client.get(f"/api/v1/projects/{pid}/timeline").json()["tracks"] if t["id"] == "A2")["clips"]
+
+    # 对口型：没视频先出片；几句混成和画面一样长的一条；做好就换上，换了配音要重新对
+    assert client.post(f"{url}/lips", json={"shot_ids": [one]}).json()["detail"]["code"] == "no_film"
+    film = tmp_path / "film.mp4"
+    subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=4:s=64x64:r=24", str(film)], check=True)
+    client.post(f"/api/v1/projects/{pid}/shots/{one}/media", json={"asset_id": _upload(client, film)["id"]})
+    job = client.post(f"{url}/lips", json={"shot_ids": [one]}).json()["items"][0]
+    said = next(a for a in client.get(f"/api/v1/assets?project_id={pid}").json()["items"] if a["id"] == job["input_assets"][1])
+    assert abs(said["media_info"]["duration_s"] - 4) < 0.05
+    film2 = tmp_path / "film2.mp4"
+    subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=d=4:s=64x64:r=24", str(film2)], check=True)
+    made = _upload(client, film2)["id"]
+    finish(job["id"], made)
+    now = client.get(url).json()["shots"][0]
+    assert now["lips"] and made in now["preview_url"] and now["own_sound"] == "off"
+    finish(client.post(f"{url}/speak", json={"items": [[one, 0]]}).json()["items"][0]["id"], tone(1.5))
+    assert not client.get(url).json()["shots"][0]["lips"]
+
+    # 自己的素材里有人说话：听出来就成了这个镜头的对白和字幕
+    client.put(f"{url}/lines", json={"shot_id": one, "index": 0, "text": ""})
+    heard = tmp_path / "said.json"
+    heard.write_text(json.dumps({"segments": [{"start": 0.5, "end": 1.8, "text": " 船到了 "}, {"start": 9, "end": 10, "text": "超出镜头"}]}), encoding="utf-8")
+    finish(client.post(f"{url}/hear", json={"shot_id": one}).json()["items"][0]["id"], _upload(client, heard)["id"])
+    assert [(x["text"], x["at"]) for x in client.get(url).json()["shots"][0]["lines"]] == [("船到了", 0.5)]
+
+    with SessionLocal() as db:  # 有设定图的镜头出片，带上角色的声音样本，提示词写明是谁
+        shot, project = db.get(ShotModel, one), db.get(ProjectModel, pid)
+        project.script_data = {"sheets": {"老周": {"kind": "character", "prompt": "x", "asset_id": "图"}}}
+        shot.camera = {**(shot.camera or {}), "references": ["老周"]}
+        shot.sound_cues = [{"at": 0, "seconds": 1, "text": "上船", "who": "老周"}]
+        spec = production.shot_job(project, shot)
+        assert spec["asset_ids"] == ["图", voice] and "<Audio 1> is the voice reference of (S1)" in spec["params"]["prompt"]
+
+
 def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
     """造型室：说一句话设计角色，挑一张候选，其余角度照着它画，配好声音请进片子；方法库的检查和版本判断都是真跑。"""
     from adapters.ai_director import Director
@@ -855,7 +948,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
-    assert len(stages) == 22 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow"]
+    assert len(stages) == 23 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow"]
 
     # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
     tip = client.get(f"{box}/stages/tip").json()
@@ -950,13 +1043,50 @@ def test_project_wall_and_search(client: TestClient):
 
 def test_make_things_without_a_project(client: TestClient):
     """工作台直接做：给了参考图就走改图，一次几份随机数各不相同，画幅换算成宽高。"""
-    assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "voice", "music"]
+    assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "talk", "voice", "music", "sfx", "cover"]
     jobs = client.post("/api/v1/make", json={"kind": "image", "text": "雨夜老街", "ratio": "9:16", "size": "高清", "count": 3, "negative": "文字"}).json()["items"]
     assert len({j["params"]["seed"] for j in jobs}) == 3 and jobs[0]["kind"] == "image.generate" and jobs[0]["params"]["height"] > jobs[0]["params"]["width"]
     assert client.post("/api/v1/make", json={"kind": "voice", "text": "你好", "say": "低沉"}).json()["items"][0]["params"]["control"] == "低沉"
     assert client.post("/api/v1/make", json={"kind": "video", "text": "跑", "count": 8}).status_code == 422
     assert client.post("/api/v1/make", json={"kind": "image", "text": "改", "asset_ids": ["没有"]}).status_code == 404
     assert len(client.get("/api/v1/make").json()["items"]) == 4
+
+
+def test_photo_talks_and_hum_becomes_a_song(client: TestClient, tmp_path):
+    """口播：先配音，配好接着拿照片出片，长的换长口播模型；哼成歌要先给素材。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller import sound
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel
+
+    def media(name: str, *args: str) -> str:
+        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-f", "lavfi", *args, str(tmp_path / name)], check=True)
+        return _upload(client, tmp_path / name)["id"]
+
+    for kind in ("talk", "cover"):
+        assert client.post("/api/v1/make", json={"kind": kind, "text": "你好"}).json()["detail"]["code"] == "need_file"
+    photo = media("脸.png", "-i", "testsrc=s=90x160", "-frames:v", "1")
+    voice = client.post("/api/v1/make", json={"kind": "talk", "text": "大家好", "say": "亲切", "asset_ids": [photo]}).json()["items"][0]
+    assert voice["kind"] == "audio.tts" and not voice["input_assets"]
+    for seconds, model in ((3, "ltx-talk"), (20, "longcat-avatar")):
+        said = media(f"{seconds}.wav", "-i", f"sine=duration={seconds}")
+        with SessionLocal() as db:
+            job = db.get(JobModel, voice["id"])
+            job.outputs = [said]
+            film = sound.talk(db, job)[0]
+            assert film.input_assets == [photo, said] and film.model_ids[0].startswith(model) and film.params["height"] > film.params["width"] and round(film.params["duration_s"]) == seconds
+    song = client.post("/api/v1/make", json={"kind": "cover", "text": "民谣", "lyrics": "风吹过", "asset_ids": [said]}).json()["items"][0]
+    assert song["kind"] == "audio.music" and song["model_ids"] == ["yue2-cover"]
+
+
+def test_lips_are_only_pointed_out():
+    """嘴型没跟上只提醒，不算不合格，不会为它自动重拍。"""
+    from narralume_controller import quality
+    from narralume_controller.models import TakeModel
+
+    ok = {"id": "black", "name": "画面黑掉", "ok": True, "detail": ""}
+    assert quality.passed(TakeModel(scores=[ok, {"id": "lips", "name": "嘴型", "ok": False, "soft": True, "detail": ""}])) is True
+    assert quality.passed(TakeModel(scores=[{**ok, "ok": False}])) is False
 
 
 def test_many_shots_at_once_and_undo(client: TestClient):

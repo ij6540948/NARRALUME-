@@ -19,13 +19,15 @@ from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 from adapters.ai_director import Director
+from adapters.asset_vault import AssetVault
+from adapters.media_engine import probe_media
 from adapters.mlt_project import MltProject, TimelineNotReady
 from adapters.orchestrator_bridge import POOL_QUEUES, Orchestrator, OrchestratorUnavailable
 from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import live, quality, toolbox
+from . import live, quality, sound, toolbox
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -35,6 +37,25 @@ orchestrator = Orchestrator(settings.temporal_address, settings.temporal_namespa
 ACTIVE_JOB_STATES = {"queued", "WAITING_DEVICE", "leased", "running", "retry_wait", "paused"}
 RUN_ENDED = {"SUCCEEDED", "FAILED", "CANCELED"}
 OFFLINE_AFTER = timedelta(seconds=45)
+
+
+def vault() -> AssetVault:
+    return AssetVault(settings.resolved_data_dir() / "vault")
+
+
+def shape(asset: AssetModel) -> str:
+    """最接近原来画幅的那个比例。"""
+    v = (asset.media_info or {}).get("video") or probe_media(vault().object_path(asset.sha256)).get("video") or {}
+    options = list(load_config("platform.json")["aspects"])
+    if not v.get("width"):
+        return options[0]
+    return min(options, key=lambda a: abs(int(a.split(":")[0]) / int(a.split(":")[1]) - v["width"] / v["height"]))
+
+
+def can_do(db: Session, kind: str) -> bool:
+    """这会儿有没有在线的电脑做得了这件事。"""
+    able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == kind, QualificationModel.enabled.is_(True))
+    return any(is_online(w) for w in db.scalars(select(WorkerModel).where(WorkerModel.gpu_uuid.in_(able))))
 
 
 def is_online(worker: WorkerModel) -> bool:
@@ -130,6 +151,7 @@ def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: s
         scale = config["presets"][preset]["scale"]
         width, height = (n * scale for n in aspects[aspect])
         config["presets"][preset] = {"width": width, "height": height, **config["presets"][preset]}
+        config |= {k: v for k, v in load_config("sound.json").items() if k.startswith("duck_")}
         plan = MltProject(project.timeline_data or {"tracks": []}, config, preset, known).build()
     except TimelineNotReady as exc:
         raise HTTPException(status_code=409, detail={"code": "timeline_not_ready", "message": str(exc)}) from exc
@@ -449,12 +471,15 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     missing = [n for n, asset in known.items() if not asset]
     if missing:
         raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
-    refs = list(known.values()) or shot.ref_asset_ids
+    refs, prompt = list(known.values()) or shot.ref_asset_ids, shot.prompt
     models = [shot_models(project, shot)]
     if previz := shot.camera.get("previz"):  # 有预演小样：机位、走位和节奏照它，人和场景照设定图。只有第二引擎会做
         refs = [previz, *(r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/"))]
         models = [load_config("platform.json")["video_models"]["with_previz"]]
-    params = {"shot_id": shot.id, "seed": random.randrange(2**31), "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], load_config("platform.json")["shot_megapixels"])}
+    elif models == [load_config("platform.json")["video_models"]["with_references"]]:  # 只有这个模型吃声音样本，样本不能比参考图多
+        voices, note = sound.voices_for(db, project, shot, len(refs))
+        refs, prompt = [*refs, *voices], f"{prompt}\n\n{note}".strip()
+    params = {"shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], load_config("platform.json")["shot_megapixels"])}
     return {"params": params, "asset_ids": refs, "model_ids": models}
 
 
@@ -617,7 +642,7 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
                     continue
                 jobs.append(film(shot, shot.id))
             if not any(jobs):  # 都出完了：检查、不合格的重拍。这一段没做成不拦着往下走
-                extra = quality.next_round(db, project, run_id, existing, film)
+                extra = quality.next_round(db, project, run_id, existing, film) or sound.auto_music(db, project, run_id, existing)
                 specs = [{**job_spec(db, j), "optional": True} for j in extra]
                 db.commit()
                 return specs

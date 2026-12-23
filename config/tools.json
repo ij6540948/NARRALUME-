@@ -1,5 +1,5 @@
 {
-  "说明": "非出片任务直接运行上游自己的命令，由 uv 按锁定版本隔离安装。换工具、升版本、改参数只改这里。{参数} 取自任务参数，方括号里的一组参数缺了就整组不传；when 决定同一种任务走哪个工具；outputs 是要收回的文件。",
+  "说明": "非出片任务直接运行上游自己的命令，由 uv 按锁定版本隔离安装。换工具、升版本、改参数只改这里。{参数} 取自任务参数，方括号里的一组参数缺了就整组不传；when 决定同一种任务走哪个工具；outputs 是要收回的文件。 engine 是借用已装好的本地引擎自带的功能，没装那个引擎的电脑不接这种活；at_home 是在工具自己的文件夹里跑，它的模型才不会每次重下。",
   "defaults": {
     "language": null
   },
@@ -771,15 +771,12 @@
         "name": "VBench",
         "dir": "vbench",
         "source": {
-          "url": "https://codeload.github.com/Vchitect/VBench/tar.gz/{revision}",
-          "revision": "fd18b3d055cb0fc6f066ca90fe2c3c8cbb698490"
+          "url": "https://github.com/chaofengc/IQA-PyTorch/releases/download/v0.1-weights/{file}.pth",
+          "file": "musiq_spaq_ckpt-358bb6af",
+          "revision": "fd18b3d055cb0fc6f066ca90fe2c3c8cbb698490",
+          "sha256": "358bb6af275e28ea56821d44fb55c6cb83645db11f394d3ad65b2d149965ab50"
         },
         "parts": {
-          "musiq": {
-            "url": "https://github.com/chaofengc/IQA-PyTorch/releases/download/v0.1-weights/{revision}.pth",
-            "revision": "musiq_spaq_ckpt-358bb6af",
-            "sha256": "358bb6af275e28ea56821d44fb55c6cb83645db11f394d3ad65b2d149965ab50"
-          },
           "amt": {
             "url": "https://huggingface.co/lalala125/AMT/resolve/main/{revision}.pth",
             "revision": "amt-s",
@@ -787,16 +784,6 @@
           }
         },
         "setup": [
-          [
-            "%SystemRoot%/System32/tar.exe",
-            "--exclude",
-            "*/VBench-2.0",
-            "-xf",
-            "{archive}",
-            "-C",
-            "{dir}",
-            "--strip-components=1"
-          ],
           [
             "uv",
             "venv",
@@ -830,21 +817,19 @@
             "cu121",
             "--no-build-isolation",
             "setuptools<81",
-            "{dir}"
+            "vbench @ https://github.com/Vchitect/VBench/archive/fd18b3d055cb0fc6f066ca90fe2c3c8cbb698490.tar.gz"
           ],
           [
             "%SystemRoot%/System32/cmd.exe",
             "/c",
-            "mkdir",
-            "weights\\pyiqa_model",
-            "weights\\amt_model"
+            "if not exist weights\\amt_model mkdir weights\\pyiqa_model weights\\amt_model"
           ],
           [
             "%SystemRoot%/System32/cmd.exe",
             "/c",
             "copy",
             "/y",
-            "{musiq}",
+            "{archive}",
             "weights\\pyiqa_model\\musiq_spaq_ckpt-358bb6af.pth"
           ],
           [
@@ -863,12 +848,270 @@
         },
         "command": [
           "-c",
-          "import json, os, sys, torch, vbench\njudge = vbench.VBench(torch.device('cuda'), os.path.join(os.path.dirname(vbench.__file__), 'VBench_full_info.json'), 'out')\nscores = {}\nfor name in sys.argv[2:]:\n    try:\n        judge.evaluate(videos_path=sys.argv[1], name=name, dimension_list=[name], mode='custom_input')\n        scores |= json.load(open(f'out/{name}_eval_results.json'))\n    except torch.OutOfMemoryError:\n        print(name, 'out of memory')\n    torch.cuda.empty_cache()\njson.dump(scores, open('scores.json', 'w'))",
+          "import json, os, sys, torch, vbench\njudge = vbench.VBench(torch.device('cuda'), os.path.join(os.path.dirname(vbench.__file__), 'VBench_full_info.json'), 'out')\nscores = {}\nfor name in sys.argv[2:]:\n    try:\n        judge.evaluate(videos_path=sys.argv[1], name=name, dimension_list=[name], mode='custom_input')\n        scores |= json.load(open('out/' + name + '_eval_results.json'))\n    except torch.OutOfMemoryError:\n        print(name, 'out of memory')\n    torch.cuda.empty_cache()\njson.dump(scores, open('scores.json', 'w'))",
           "{input}",
           "{scores}"
         ],
         "outputs": [
           "scores.json"
+        ]
+      }
+    ],
+    "audio.sfx": [
+      {
+        "name": "MMAudio",
+        "dir": "mmaudio",
+        "source": {
+          "url": "https://codeload.github.com/hkchengrex/MMAudio/tar.gz/{revision}",
+          "revision": "974010a026c731054592d8f777218bd9d85a6c24"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "venv",
+            "--clear",
+            "--python",
+            "3.11",
+            ".venv"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "--torch-backend",
+            "cu126",
+            "torch==2.8.0",
+            "torchaudio==2.8.0",
+            "torchvision==0.23.0"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "-e",
+            ".",
+            "torchcodec==0.7.0",
+            "soundfile",
+            "torch==2.8.0+cu126",
+            "torchaudio==2.8.0+cu126",
+            "torchvision==0.23.0+cu126"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/demo.py",
+          [
+            "--video",
+            "{input}"
+          ],
+          "--duration",
+          "{duration_s}",
+          [
+            "--prompt",
+            "{prompt}"
+          ],
+          "--negative_prompt",
+          "music, speech",
+          "--seed",
+          "{seed}",
+          "--output",
+          "{out}",
+          "--skip_video_composite"
+        ],
+        "outputs": [
+          "*.flac"
+        ],
+        "at_home": true,
+        "env": {
+          "HF_HOME": "{home}/hf"
+        }
+      }
+    ],
+    "audio.lip": [
+      {
+        "name": "MuseTalk",
+        "dir": "musetalk",
+        "source": {
+          "url": "https://codeload.github.com/TMElyralab/MuseTalk/tar.gz/{revision}",
+          "revision": "69963839c0cdb66f63a6530c98a329dc3015138b"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "venv",
+            "--clear",
+            "--python",
+            "3.10",
+            ".venv"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "--torch-backend",
+            "cu118",
+            "torch==2.0.1",
+            "torchvision==0.15.2",
+            "torchaudio==2.0.2",
+            "setuptools<81",
+            "wheel",
+            "numpy==1.23.5",
+            "pip"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "-r",
+            "requirements.txt",
+            "setuptools<81"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "mmengine",
+            "mmcv==2.0.1",
+            "--find-links",
+            "https://download.openmmlab.com/mmcv/dist/cu118/torch2.0.0/index.html",
+            "--only-binary",
+            "mmcv"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "--no-build-isolation",
+            "mmdet==3.1.0",
+            "mmpose==1.1.0"
+          ],
+          [
+            "uvx",
+            "--from",
+            "huggingface_hub[hf_xet]==1.2.3",
+            "hf",
+            "download",
+            "TMElyralab/MuseTalk",
+            "--local-dir",
+            "models"
+          ],
+          [
+            "uvx",
+            "--from",
+            "huggingface_hub[hf_xet]==1.2.3",
+            "hf",
+            "download",
+            "stabilityai/sd-vae-ft-mse",
+            "config.json",
+            "diffusion_pytorch_model.bin",
+            "--local-dir",
+            "models/sd-vae"
+          ],
+          [
+            "uvx",
+            "--from",
+            "huggingface_hub[hf_xet]==1.2.3",
+            "hf",
+            "download",
+            "openai/whisper-tiny",
+            "config.json",
+            "pytorch_model.bin",
+            "preprocessor_config.json",
+            "--local-dir",
+            "models/whisper"
+          ],
+          [
+            "uvx",
+            "--from",
+            "huggingface_hub[hf_xet]==1.2.3",
+            "hf",
+            "download",
+            "yzd-v/DWPose",
+            "dw-ll_ucoco_384.pth",
+            "--local-dir",
+            "models/dwpose"
+          ],
+          [
+            "uvx",
+            "--from",
+            "huggingface_hub[hf_xet]==1.2.3",
+            "hf",
+            "download",
+            "ManyOtherFunctions/face-parse-bisent",
+            "79999_iter.pth",
+            "resnet18-5c106cde.pth",
+            "--local-dir",
+            "models/face-parse-bisent"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "at_home": true,
+        "writes": {
+          "task.yaml": "film:\n  video_path: \"{input}\"\n  audio_path: \"{input2}\"\n  result_name: said.mp4\n"
+        },
+        "command": [
+          "-m",
+          "scripts.inference",
+          "--inference_config",
+          "{out}/task.yaml",
+          "--result_dir",
+          "{out}/made",
+          "--unet_model_path",
+          "models/musetalkV15/unet.pth",
+          "--unet_config",
+          "models/musetalkV15/musetalk.json",
+          "--version",
+          "v15",
+          "--use_float16",
+          "--batch_size",
+          "2"
+        ],
+        "outputs": [
+          "made/v15/said.mp4"
+        ]
+      }
+    ],
+    "quality.lips": [
+      {
+        "name": "WanGP 口型检查",
+        "engine": "wangp",
+        "at_home": true,
+        "command": [
+          "-c",
+          "import json,sys;from shared.deepy import lip_sync;json.dump(lip_sync.check(sys.argv[1]),open(sys.argv[2],'w'))",
+          "{input}",
+          "{out}/lips.json"
+        ],
+        "outputs": [
+          "lips.json"
         ]
       }
     ]

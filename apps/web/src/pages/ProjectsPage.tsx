@@ -124,7 +124,7 @@ export const ProjectsPage: React.FC = () => {
                   <span className="text-[var(--muted)]">{projects.filter((p) => p.series_id === s.id).length}</span>
                 </button>
                 {group === s.id && (
-                  <button type="button" aria-label={`拆掉系列“${s.title}”`} title="拆掉这个系列，里面的片子都留着" onClick={() => (setGroup(''), act(() => narralumeApi.deleteSeries(s.id)))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--danger)]">
+                  <button type="button" aria-label={`拆掉系列“${s.title}”`} title="拆掉这个系列，里面的片子都留着" onClick={() => (setGroup(''), act(() => narralumeApi.deleteSeries(s.id)))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--error)]">
                     <X className="h-3 w-3" />
                   </button>
                 )}
@@ -205,7 +205,7 @@ export const ProjectsPage: React.FC = () => {
                 <RotateCcw className="h-3.5 w-3.5" />
                 拿回来
               </button>
-              <button type="button" onClick={() => window.confirm(`彻底删掉这 ${chosen.length} 个项目？剧本、分镜、剪辑都找不回来；素材文件还留在“我的素材”。`) && act(() => narralumeApi.purgeProjects(chosen))} className={`${PILL} text-[var(--danger)]`}>
+              <button type="button" onClick={() => window.confirm(`彻底删掉这 ${chosen.length} 个项目？剧本、分镜、剪辑都找不回来；素材文件还留在“我的素材”。`) && act(() => narralumeApi.purgeProjects(chosen))} className={`${PILL} text-[var(--error)]`}>
                 彻底删掉
               </button>
             </>

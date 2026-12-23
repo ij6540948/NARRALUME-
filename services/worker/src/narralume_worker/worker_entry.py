@@ -55,6 +55,7 @@ class NarralumeWorkerAgent:
         kinds = {"comfyui": LocalEngine, "wangp": WanGP}
         self.engines = {k: kinds[k](k, spec) for k, spec in self.catalog["engines"].items() if k in self.hardware["engines"]}
         self.second = self.engines.get("wangp")
+        self.resting: threading.Timer | None = None  # 主引擎的模型还留在显存里，到点就卸
         os.environ["UV_TORCH_BACKEND"] = self.hardware["acceleration"]["torch_backend"]  # 老显卡跑不了新版 CUDA，按配置用 CPU
         bundled = getattr(sys, "_MEIPASS", None)  # 安装包里自带 uv
         self.path = os.pathsep.join(filter(None, [bundled and str(Path(bundled) / "bin"), os.getenv("NARRALUME_SHOTCUT_DIR"), os.environ["PATH"]]))
@@ -65,6 +66,19 @@ class NarralumeWorkerAgent:
         if r.is_error:
             raise RuntimeError(f"{path} -> {r.status_code} {r.text[:400]}")
         return r.json()
+
+    def _unload(self) -> None:
+        """主引擎把显存还回来：别的引擎或工具要用显卡，或者闲够了。"""
+        if self.resting:
+            self.resting.cancel()
+            self.resting = None
+            comfy.release_memory(comfy.comfy_url())
+
+    def _keep(self) -> None:
+        """刚用过的模型先留着，连着做同一种活不用重新装。"""
+        self.resting = threading.Timer(self.catalog["engines"]["comfyui"]["keep_minutes"] * 60, self._unload)
+        self.resting.daemon = True
+        self.resting.start()
 
     def _allowed(self, task: str) -> bool:
         return is_task_permitted_on_hardware(self.hardware, task)
@@ -265,15 +279,22 @@ class NarralumeWorkerAgent:
                     entry = lease.get("workflow") or comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media, self._ready_now())
                     engine = f"{entry.get('engine', 'comfyui')}:{entry['template']}"
                     if "engine" in entry:
+                        self._unload()
                         outputs = self.second.run(entry, params, media, work_dir, lease["attempt_id"], lambda p, line: emit("running", p, line), stop)
                     else:
                         if self.second:  # 两个引擎轮流用一块显卡，先让第二引擎把显存还回来
                             self.second.close()
+                        if self.resting:
+                            self.resting.cancel()
                         try:
                             outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
-                        finally:
+                            self._keep()
+                        except Exception:  # 没做成多半是显存不够，全部还回去再来
                             comfy.release_memory(url)
+                            raise
                 else:
+                    if tool_runner.uses_gpu(self.tools, kind):
+                        self._unload()
                     engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, params, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
                 saved = [self._upload(job["project_id"], p) for p in outputs]
                 done = self._post(

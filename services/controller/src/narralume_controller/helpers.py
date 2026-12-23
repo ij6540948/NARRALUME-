@@ -86,6 +86,11 @@ def project_fps(project: ProjectModel) -> Fraction:
     return Fraction(fps["num"], fps["den"])
 
 
+def pace_of(line: dict[str, Any]) -> float:
+    """这句配音放快到几倍才塞得进留给它的时间，有上限。"""
+    return min(load_config("sound.json")["fastest"], max(1.0, line["say"]["seconds"] / line["seconds"]))
+
+
 def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None) -> dict[str, Any]:
     """Build single-source timeline synchronized with project shots."""
     cfg = {**load_config("platform.json")["project_defaults"], **(project.settings or {})}
@@ -93,7 +98,12 @@ def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None
     time_base = {"num": fps.denominator, "den": fps.numerator}
     v1_clips = []
     t1_clips = []
+    said, noises, music = [], [], []
     cursor = 0
+    sound = load_config("sound.json")
+
+    def laid(clip_id: str, shot_id: str | None, asset_id: str, label: str, start: int, frames: int, **extra: Any) -> dict[str, Any]:
+        return {"id": clip_id, "shot_id": shot_id, "asset_id": asset_id, "label": label, "timeline_start_frame": start, "timeline_duration_frames": max(1, frames), "source_pts": 0, "source_time_base": time_base, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": [], "transitions": [], "keyframes": [], **extra}
     for idx, s in enumerate(shots or [], start=1):
         dur = max(1, s.duration_frames)
         v1_clips.append(
@@ -111,9 +121,16 @@ def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None
                 "transitions": [],
                 "keyframes": [],
                 "preview_url": s.preview_url,
+                **({"volume_db": sound["original"][s.camera["own_sound"]]} if (s.camera or {}).get("own_sound") in sound["original"] else {}),
             }
         )
+        if foley := (s.camera or {}).get("foley"):
+            noises.append(laid(f"foley-{s.id}", s.id, foley["asset_id"], f"{s.title or idx} 音效", cursor, min(dur, round(foley["seconds"] * fps)), volume_db=sound["foley_db"]))
         for n, line in enumerate(s.sound_cues or [], start=1):
+            say = line.get("say")
+            if say:  # 念得比画面长一点就稍微快些，快过头听着怪，就不再快
+                pace = pace_of(line)
+                said.append(laid(f"say-{s.id}-{n}", s.id, say["asset_id"], line["text"][:28], cursor + round(line["at"] * fps), round(say["seconds"] / pace * fps), speed={"num": round(pace * 1000), "den": 1000, "reverse": False}))
             t1_clips.append(
                 {
                     "id": f"clip-t1-{idx}-{n}",
@@ -132,6 +149,8 @@ def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None
                 }
             )
         cursor += dur
+    if tune := (project.settings or {}).get("music"):
+        music.append(laid("music", None, tune["asset_id"], "配乐", 0, min(cursor, round(tune["seconds"] * fps)), volume_db=sound["music_db"], fade_in=round(fps), fade_out=round(2 * fps), duck=True))
 
     data = {
         "id": f"tl-{project.id[:8]}",
@@ -151,8 +170,9 @@ def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None
             {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": []},
             {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "locked": False, "muted": False, "clips": v1_clips},
             {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "locked": False, "muted": False, "clips": t1_clips},
-            {"id": "A1", "name": "对话轨", "kind": "audio", "role": "dialogue", "order": 3, "locked": False, "muted": False, "clips": []},
-            {"id": "A2", "name": "音乐轨", "kind": "audio", "role": "music", "order": 4, "locked": False, "muted": False, "clips": []},
+            {"id": "A1", "name": "对话轨", "kind": "audio", "role": "dialogue", "order": 3, "locked": False, "muted": False, "clips": said},
+            {"id": "A2", "name": "音乐轨", "kind": "audio", "role": "music", "order": 4, "locked": False, "muted": False, "clips": music},
+            *([{"id": "A3", "name": "音效轨", "kind": "audio", "order": 5, "locked": False, "muted": False, "clips": noises}] if noises else []),
         ],
     }
     data["render_hash"] = canonical_sha256(data)
@@ -182,6 +202,39 @@ def sync_timeline(project: ProjectModel, shots: list[ShotModel]) -> None:
         fresh = {**old, "tracks": tracks}
     fresh["render_hash"] = canonical_sha256(fresh)
     project.timeline_data = fresh
+
+
+def lay_sounds(project: ProjectModel, shots: list[ShotModel]) -> None:
+    """配音、音效、配乐有了新的就摆上时间线；用户亲手剪过的，只换声音，位置跟着镜头现在在哪。"""
+    old = project.timeline_data or {}
+    if not old.get("edited"):
+        sync_timeline(project, shots)
+        return
+    fresh, tracks = default_timeline(project, shots), json.loads(json.dumps(old["tracks"]))
+    where = lambda t: {c["shot_id"]: c for x in reversed(t) if x["kind"] == "video" for c in reversed(x["clips"]) if c.get("shot_id")}  # noqa: E731
+    now, then = where(tracks), where(fresh["tracks"])
+    for shot_id, clip in now.items():
+        if shot_id in then and "volume_db" in then[shot_id]:
+            clip["volume_db"] = then[shot_id]["volume_db"]
+    ours = lambda c: c["id"] == "music" or c["id"].startswith(("say-", "foley-"))  # noqa: E731
+    for new in (t for t in fresh["tracks"] if t["kind"] == "audio"):
+        track = next((t for t in tracks if t["id"] == new["id"]), None)
+        if track is None:
+            track = {**new, "clips": [], "order": 1 + max(t["order"] for t in tracks)}
+            tracks.append(track)
+        had = {c["id"]: c for c in track["clips"]}
+        placed = []
+        for c in new["clips"]:
+            if c["shot_id"] and c["shot_id"] not in now:
+                continue
+            move = now[c["shot_id"]]["timeline_start_frame"] - then[c["shot_id"]]["timeline_start_frame"] if c["shot_id"] else 0
+            fresh_clip = {**c, "timeline_start_frame": c["timeline_start_frame"] + move}
+            was = had.get(c["id"])
+            placed.append({**was, **{k: c[k] for k in ("asset_id", "timeline_duration_frames", "speed", "source_pts")}} if was and was["asset_id"] != c["asset_id"] else was or fresh_clip)
+        track["clips"] = [*(c for c in track["clips"] if not ours(c)), *placed]
+    data = {**old, "tracks": tracks}
+    data["render_hash"] = canonical_sha256(data)
+    project.timeline_data = data
 
 
 def _rows(db: Session, stmt: Any) -> list[dict[str, Any]]:

@@ -1,5 +1,5 @@
 {
-  "说明": "工作台里直接做一张图、一段视频、一句配音、一首音乐。with_files 是给了参考素材时改用的能力；sizes 是清晰度（百万像素）。",
+  "说明": "工作台里直接做一张图、一段视频、一句配音、一首音乐。with_files 是给了参考素材时改用的能力；sizes 是清晰度（百万像素）。needs 是没给素材就做不了时说的话；model 是固定用哪个模型；then 是做完配音接着拿照片出片，over_seconds 秒以上换 long 那个模型。",
   "kinds": [
     {
       "id": "image",
@@ -44,6 +44,24 @@
       "max_count": 4
     },
     {
+      "id": "talk",
+      "name": "口播",
+      "capability": "audio.tts",
+      "accept": "image/*",
+      "max_files": 1,
+      "needs": "先放一张人像照片",
+      "hint": "要他说的话。写多长就说多长",
+      "say": "声音是什么样的？比如：三十岁女声，亲切，稍快",
+      "max_count": 2,
+      "then": {
+        "model": "ltx-talk",
+        "long": "longcat-avatar",
+        "over_seconds": 15,
+        "megapixels": 0.92,
+        "prompt": "The person in the picture faces the camera and talks naturally, lips in sync with the voice, light head movement and small hand gestures, steady camera, unchanged background."
+      }
+    },
+    {
       "id": "voice",
       "name": "配音",
       "capability": "audio.tts",
@@ -68,6 +86,31 @@
         120,
         180
       ],
+      "max_count": 4
+    },
+    {
+      "id": "sfx",
+      "name": "音效",
+      "capability": "audio.sfx",
+      "hint": "什么声音？比如：老木门慢慢推开，外面在下雨",
+      "seconds": [
+        4,
+        8,
+        12
+      ],
+      "max_count": 4
+    },
+    {
+      "id": "cover",
+      "name": "哼成歌",
+      "capability": "audio.music",
+      "with_files": "audio.music",
+      "model": "yue2-cover",
+      "accept": "audio/*",
+      "max_files": 1,
+      "needs": "先放一段哼唱或原曲",
+      "hint": "想唱成什么样？比如：女声，民谣，木吉他，慢",
+      "lyrics": "歌词，一行一句",
       "max_count": 4
     }
   ]
