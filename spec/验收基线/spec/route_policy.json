@@ -1,6 +1,6 @@
 {
-  "version": "3.3-locked-6x50xx-aux3050",
-  "principle": "主力六张16GB 50系显卡承担全部视频生成及重度视觉关键帧/超分任务（如5060 Ti机动），严格拒绝ASR/OCR/Agent/音频/代理/采集等杂活；RTX 3050 8GB与辅助机专职轻量辅助任务，绝不承担任何视频生成。",
+  "version": "3.2",
+  "principle": "主力六机专职本地视频生成；辅助机承担非视频杂活；不允许自动溢出",
   "device_pools": [
     {
       "id": "video",
@@ -15,10 +15,7 @@
         "video.retake",
         "video.condition",
         "video.required_keyframe",
-        "video.required_enhance",
-        "image.generate",
-        "image.keyframe",
-        "enhance.video"
+        "video.required_enhance"
       ],
       "deny": [
         "agent.*",
@@ -32,7 +29,7 @@
         "embedding.*",
         "upload.*"
       ],
-      "exception": "video.required_keyframe / video.required_enhance / video.condition 可按审批策略调度；image.generate / image.keyframe / enhance.video 优先路由至主力池机动卡（如 5060 Ti 16GB）避免 3050 8GB OOM，非视觉杂活仍绝对禁止。"
+      "exception": "仅直接依赖视频生成的GPU工序，辅助不满足质量/速度且实测整体吞吐不降；需显式策略审批，不接受杂活例外"
     },
     {
       "id": "aux_cuda",
@@ -64,7 +61,7 @@
         "quality.semantic",
         "llm.light"
       ],
-      "condition": "RTX 3050 8GB 纯做轻量辅助（ASR/OCR/TTS/ACE-Step/切镜/代理/降噪分离/轻视觉），严禁承担任何视频生成任务。"
+      "condition": "按任务实测通过才注册"
     },
     {
       "id": "aux_amd",
@@ -158,7 +155,7 @@
       "trend.collect",
       "cpu",
       "manual",
-      "官方/授权/可选低预算合规数据API（如TikHub/Apify），不靠LLM编造"
+      "官方/授权来源、指标不靠LLM编造"
     ],
     [
       "trend.normalize",
@@ -176,49 +173,49 @@
       "scene.detect",
       "cpu,aux_cuda",
       "manual",
-      "PySceneDetect v0.7.4为主；难例人工复核"
+      "PySceneDetect/基准；精度不足人工"
     ],
     [
       "asr/ocr/diarization",
       "aux_cuda,aux_amd,cpu",
       "external,manual,wait",
-      "3050/辅助机优先（faster-whisper/WhisperX/PaddleOCR/pyannote）"
+      "实际质量和时延满足才选"
     ],
     [
       "vision.deep/market.interpret/script.adapt/director.plan",
       "external",
       "qualified_aux,manual,wait",
-      "外部单订阅经LiteLLM网关默认；本地仅真实专项通过"
+      "外部默认；本地仅真实专项通过"
     ],
     [
       "image/keyframe",
-      "video",
-      "qualified_aux,wait",
-      "主力16GB 50系池（优先5060 Ti 16GB跑NVFP4 Qwen-Image/FLUX ~8s/张），不压爆3050 8GB"
+      "qualified_aux",
+      "video.required_keyframe,wait",
+      "视频必需关键帧例外需批准及整体收益；普通图片不占主力"
     ],
     [
       "video.generate/extend/retake",
       "video",
       "wait",
-      "6×16GB 50系主力池（优先NVFP4/W6A8/FP8+蒸馏+SageAttention），3050绝不碰视频生成"
+      "真实质量模型及量化准入"
     ],
     [
       "audio/tts/lip/sfx/music",
-      "aux_cuda,aux_amd,cpu",
-      "video.condition,manual,wait",
-      "ACE-Step(<4GB)/Qwen3-TTS/Demucs/RoFormer在3050流畅跑；高显存口型/音效超限时可按审批走机动卡"
+      "qualified_aux,cpu",
+      "manual,wait",
+      "口型等直接视频重生成明确依赖，另审批video.condition"
     ],
     [
       "enhance/color/export",
-      "video,qualified_aux,cpu",
-      "wait",
-      "SeedVR2 3B视频超分走16GB 50系主力池；普通调色与MLT/FFmpeg最终导出走辅助机/CPU"
+      "qualified_aux,cpu",
+      "video.required_enhance,wait",
+      "仅直接生成依赖批准GPU例外；普通后期不溢出"
     ],
     [
       "quality.technical",
       "cpu,qualified_aux",
       "wait",
-      "确定性ffprobe检测，不占主力卡"
+      "确定性，不依赖外部"
     ],
     [
       "quality.semantic",
@@ -320,12 +317,10 @@
       "cpu"
     ],
     "image.generate": [
-      "video",
       "aux_cuda",
       "aux_amd"
     ],
     "image.keyframe": [
-      "video",
       "aux_cuda",
       "aux_amd"
     ],
@@ -373,7 +368,6 @@
       "cpu"
     ],
     "enhance.video": [
-      "video",
       "aux_cuda",
       "aux_amd",
       "cpu"

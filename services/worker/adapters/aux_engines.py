@@ -7,7 +7,6 @@ Qwen3-TTS/MOSS-TTS, and ACE-Step 1.5.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -89,14 +88,7 @@ def discover_aux_engines() -> dict[str, Any]:
 
 
 def _pack_artifact(path: Path, mime: str) -> dict[str, Any]:
-    raw = path.read_bytes()
-    return {
-        "filename": path.name,
-        "mime": mime,
-        "bytes": raw,
-        "sha256": hashlib.sha256(raw).hexdigest(),
-        "size": len(raw),
-    }
+    return {"path": str(path), "mime": mime}
 
 
 def _run_checked(cmd: list[str], timeout_s: int = 600) -> subprocess.CompletedProcess[str]:

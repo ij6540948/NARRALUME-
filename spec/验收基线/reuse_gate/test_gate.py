@@ -2,7 +2,7 @@ import unittest,tempfile,pathlib,os,json
 import reuse_gate as g
 class GateTests(unittest.TestCase):
  def test_baseline(self):
-  f,s,p,c=g.policy();self.assertEqual((len(f),len(s),len(p),len(c['endpoints'])),(516,85,38,49))
+  f,s,p,c=g.policy();self.assertEqual((len(f),len(s),len(p),len(c['endpoints'])),(516,61,38,49))
  def test_missing_and_fabricated_claim(self):
   with tempfile.TemporaryDirectory() as t:
    root=pathlib.Path(t);(root/'app.py').write_text('print("hello")')

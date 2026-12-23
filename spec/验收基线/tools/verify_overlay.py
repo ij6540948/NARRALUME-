@@ -48,7 +48,7 @@ def static():
  route=load(s/'route_policy.json')
  pools={x['id']:x for x in route['device_pools']}
  ensure('agent.*' in pools['video']['deny'] and 'asr.*' in pools['video']['deny'] and 'render.final' in pools['video']['deny'],'resource isolation missing')
- ensure(all(x[1]!='video' or x[0] in ('video.generate/extend/retake','image/keyframe') for x in route['task_routes']),'non-visual default main route')
+ ensure(all(x[1]!='video' or x[0]=='video.generate/extend/retake' for x in route['task_routes']),'non-video default main route')
  ensure(all(set(x['packets'])<=pids for x in load(s/'source_register.json')),'unmapped source')
  return {'static':'PASS','original_features':len(old),'original_packets':len(op),'original_contracts':len(oc),'overlay_features':len(ids),'overlay_packets':len(pids),'overlay_contracts':len(cs),'note':'Planning consistency only; no implementation/hardware attested.'}
 def valid_number(x,low=0,high=math.inf):

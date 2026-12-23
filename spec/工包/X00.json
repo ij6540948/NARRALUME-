@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "X00",
     "name": "基线锁定、源码复用、兼容迁移",
@@ -55,7 +55,7 @@
       "id": "X00-02",
       "packet": "X00",
       "name": "源码优先门禁",
-      "acceptance": "审查目标工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
+      "acceptance": "审查已有工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
       "scope": "required",
       "test_id": "test_x00_02",
       "evidence": [
@@ -119,6 +119,18 @@
   "contracts": [],
   "sources": [
     {
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
       "id": "BACK",
       "name": "FastAPI + Pydantic",
       "url": "https://github.com/fastapi/fastapi",
@@ -128,18 +140,6 @@
       "caveat": "合同自定义；每次变更更新schema",
       "role": "runtime_primary",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
@@ -209,7 +209,7 @@
     {
       "id": "X00-02",
       "owner": "X00",
-      "acceptance": "审查目标工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
+      "acceptance": "审查已有工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
       "test_id": "test_x00_02",
       "source_ids": [
         "CORE"
@@ -297,7 +297,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D01: Git + uv (~55k★) + PowerShell 7+ + 无空格短路径源锁",
+    "decision": "统一V4.0+V4.1；实证专业收益选优，合法兼容迁移，不以已能运行否定更优源码。",
     "complete_decisions": [
       {
         "id": "D01",
@@ -308,12 +308,12 @@
           "P35",
           "X00"
         ],
-        "primary": "Git + uv (~55k★) + PowerShell 7+ + 无空格短路径源锁",
-        "conditional": "WinSW / Inno Setup 仅缺口",
-        "action": "Windows节点统一PowerShell 7+与无空格短路径（如D:\\Narralume\\projects）；控制端与工作端独立隔离环境，模型就地复用",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原Git/uv/现有部署及源锁",
+        "conditional": "WinSW/Inno Setup仅缺口",
+        "action": "直接沿现有工程和SSH部署，节点就地复用模型，控制端不下载重组件",
+        "evidence": "原V4.0清单及用户现场陈述",
         "existing_acceptance_focus": "原环境、锁定、升级/回退",
-        "evidence_level": "S/D/C"
+        "evidence_level": "D/C"
       }
     ],
     "source_records": [
@@ -326,10 +326,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -593,7 +593,7 @@
         {
           "id": "X00-02",
           "scope": "required",
-          "acceptance": "审查目标工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
+          "acceptance": "审查已有工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过",
           "test_id": "test_x00_02"
         },
         {
@@ -661,8 +661,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "1,4",
-      "decision": "D01: Git + uv (~55k★) + PowerShell 7+ + 无空格短路径源锁",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "统一V4.0+V4.1；实证专业收益选优，合法兼容迁移，不以已能运行否定更优源码。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -671,7 +671,7 @@
         "decisions": [
           "D01"
         ],
-        "disposition": "保留全部原需求与爆款专项，按技术定案统一实施",
+        "disposition": "保留V4.0+V4.1，技术纠偏而非重建",
         "packets": [
           "P00",
           "P01",
@@ -770,7 +770,7 @@
           "D04",
           "D12"
         ],
-        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "disposition": "确认实际重复才替换，保留必要胶水",
         "packets": [
           "P00",
           "P01",
@@ -1133,7 +1133,7 @@
           "D01",
           "D14"
         ],
-        "disposition": "精简施工管理，仅保留必要独立门禁",
+        "disposition": "精简施工管理，不恢复全局旧钩子",
         "packets": [
           "P00",
           "P01",
@@ -1158,7 +1158,7 @@
           "D15",
           "D16"
         ],
-        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "disposition": "实际包/静态复审与现场未测界限",
         "packets": [
           "P00",
           "P01",
@@ -1185,8 +1185,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [
@@ -1205,8 +1204,8 @@
         "source_candidates": [
           "REA",
           "VIDEOMD",
-          "HYPIT",
-          "REMOTION"
+          "CAPSULE",
+          "HYPIT"
         ],
         "requirement": "真实源锁/路径/符号/版本/许可证、旧接口数据兼容、无重复自研",
         "positive": "同样片选优、原基线回归、已有能力不重写",
@@ -1225,14 +1224,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -1240,299 +1237,299 @@
         "name": "依赖追踪",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "重新生成上游时标记受影响资产",
         "original_test": "test_a15_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A15-12",
         "name": "非破坏性编辑",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "已有实现未完整专项验证",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "原始素材哈希在操作后不变",
         "original_test": "test_a15_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-01",
         "name": "Windows原生部署",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "Win10/11 x64 清洁环境启动并本地生成",
         "original_test": "test_a19_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-02",
         "name": "一键安装",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "用户仅选路径、节点角色、组件和同意事项",
         "original_test": "test_a19_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-04",
         "name": "GPU识别",
         "scope": "required",
         "original_packet": "P01",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "实际返回 GPU 名称、VRAM、驱动",
         "original_test": "test_a19_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-05",
         "name": "依赖兼容检测",
         "scope": "required",
         "original_packet": "P01",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "驱动/torch/硬件不兼容时给具体修复提示",
         "original_test": "test_a19_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-08",
         "name": "一键启动停止",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "正常退出或回收残留进程",
         "original_test": "test_a19_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-09",
         "name": "后台服务管理",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "健康探针、崩溃重启及日志",
         "original_test": "test_a19_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-11",
         "name": "安装目录自定义",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "含空格和中文路径的安装/启动测试",
         "original_test": "test_a19_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-13",
         "name": "软件更新",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "明确版本变化、回退及数据迁移",
         "original_test": "test_a19_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-15",
         "name": "局域网访问",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "认证工作节点，外网不可直接访问",
         "original_test": "test_a19_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A19-16",
         "name": "便携迁移备份",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "新宿主恢复工程、索引及配置",
         "original_test": "test_a19_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-05",
         "name": "worker认证",
         "scope": "required",
         "original_packet": "P04",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "配对令牌或相互认证；未授权机器不能注册或提交",
         "original_test": "test_a22_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A24-11",
         "name": "依赖包审查",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "固定版本hash，第三方代码/节点禁止静默安装执行",
         "original_test": "test_a24_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A24-12",
         "name": "发布更新回滚",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "升级失败不覆盖上一可用版本和工程数据",
         "original_test": "test_a24_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A24-13",
         "name": "安装/卸载验证",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "清洁 Windows 安装，不删除用户工程和模型",
         "original_test": "test_a24_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-01",
         "name": "数据模式版本与向前迁移",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "两代数据库升级和回滚/备份演练；不能静默丢字段",
         "original_test": "test_a26_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-02",
         "name": "并发编辑与乐观锁",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "两个客户端提交同revision仅一方成功，另一方展示冲突",
         "original_test": "test_a26_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-07",
         "name": "会话、CSRF与局域网授权",
         "scope": "required",
         "original_packet": "P04",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "未授权、跨站、过期会话拒绝；本地默认证书或配对token",
         "original_test": "test_a26_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-08",
         "name": "密钥凭据的系统保护",
         "scope": "required",
         "original_packet": "P04",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "token不进入日志、git、工程导出；Windows受限目录/凭据管理",
         "original_test": "test_a26_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-18",
         "name": "Windows自启动与受控卸载",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "重启自动恢复服务；卸载默认保留项目/模型，清理日志可选",
         "original_test": "test_a26_18",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-07",
         "name": "离线安装包可重复构建",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "全套依赖wheel、模型、web assets与文件校验；断外网安装与启动",
         "original_test": "test_a30_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-08",
         "name": "一致的用户与运维手册",
         "scope": "required",
         "original_packet": "P35",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X00;X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "首次启动、六节点加入、配置入口、三模式、恢复、DS/外部服务可选说明",
         "original_test": "test_a30_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [

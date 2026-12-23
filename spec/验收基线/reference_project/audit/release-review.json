@@ -1,0 +1,19 @@
+{
+  "release": "BLOCKED",
+  "original_features": 516,
+  "status_counts": {
+    "功能子集实测": 55,
+    "已有实现未完整专项验证": 35,
+    "未实现或无验收证据": 351,
+    "真实适配代码 / GPU未验证": 19,
+    "真实适配代码 / 模型未验证": 27,
+    "条件项未处置": 12,
+    "部署脚本 / 实机未验证": 12,
+    "文件交付 / 终审未通过": 5
+  },
+  "original_contracts": 49,
+  "matching_route_shapes": 20,
+  "added_routes": 25,
+  "final_feature_gate_passed": 0,
+  "reason": "真实六GPU和模型未在此环境验证；多轨剪辑、完整功能及合同仍缺失"
+}

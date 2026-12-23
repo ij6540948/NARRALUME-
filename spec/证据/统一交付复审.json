@@ -1,0 +1,32 @@
+{
+  "scope": "整合交付包静态一致性、内容保持与原参考测试复审。不是实际生产平台或Windows六GPU验收。",
+  "result": "PASS",
+  "original_v40_files_byte_identical": 234,
+  "original_archive_bytes_preserved": 3,
+  "v42_normative_inputs_sha256_verified": 77,
+  "packets_full_data_and_mappings": 47,
+  "features_byte_semantics": 584,
+  "required": 572,
+  "conditional": 12,
+  "contracts_full": 86,
+  "b41_full_records": 22,
+  "b41_feature_refs": 65,
+  "b41_routes": 35,
+  "source_records_full": 108,
+  "model_matrix_full": 18,
+  "technical_decisions_full": 16,
+  "professional_deepening_mapping_full": 53,
+  "original_visuals": 6,
+  "original_adjustments": "516 feature / 49 contract / 38 packet original records carried and cross linked",
+  "original_frozen_plan_verified": "884d59f81c4f81f604532fee51ad24b0e2302a5e80978d02230b4c2b4bc49045",
+  "original_reference_tests_passed": 64,
+  "v41_static_verification": "PASS 22/65/35/27",
+  "unverified": [
+    "真实用户工程",
+    "外部源码完整克隆及现场兼容性",
+    "实际订阅资格与市场数据",
+    "Windows/GPU生产吞吐及8小时长稳",
+    "生产平台最终独立验收"
+  ],
+  "note": "已核对原完整原文与机器字段、原始压缩包、最终技术选择、最高禁止自研底线及索引中所有物理文件。归档原始路径与旧执行规则仅用于溯源、正式验收或需求正文定位；不是额外执行入口。不承诺排除未知现场缺陷。"
+}

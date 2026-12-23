@@ -1,8 +1,9 @@
 """NARRALUME · 叙光 FastAPI Master Controller Application (86 REST/SSE Contracts + SPA Hosting)."""
 from __future__ import annotations
 
+import asyncio
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -10,35 +11,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import production
 from .config import settings
-from .db import SessionLocal, init_db
-from .models import ProjectModel
+from .db import init_db
 from .routers import core_v1, v3_cluster_cognition, v3_viral_factory
-
-
-def _seed_initial_projects_if_empty() -> None:
-    """Seed clean showcase-ready starter projects only on first launch of an empty DB."""
-    if os.getenv("NARRALUME_NO_SEED") == "1":
-        return
-    with SessionLocal() as db:
-        if db.query(ProjectModel).count() > 0:
-            return
-        from .routers.core_v1 import ProjectCreateReq, create_project
-
-        starters = [
-            ("海岸尽头的光", "一位女孩在海岸寻找失落的灯塔，在冷调海风与晚霞之间重拾记忆的光束。", "guided"),
-            ("山谷的回声", "清晨薄雾笼罩群山，记录一场跨越季节的自然纪实短片。", "assisted"),
-            ("城市之间", "黄昏的跨江天际线与穿梭人群，呈现现代都市的细腻切片。", "manual"),
-        ]
-        for title, prompt, mode in starters:
-            create_project(ProjectCreateReq(title=title, prompt=prompt, active_mode=mode), db=db)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    _seed_initial_projects_if_empty()
+    temporal = asyncio.create_task(production.orchestrator.serve(production.ACTIVITIES))
     yield
+    temporal.cancel()
+    with suppress(asyncio.CancelledError):
+        await temporal
 
 
 def create_app() -> FastAPI:

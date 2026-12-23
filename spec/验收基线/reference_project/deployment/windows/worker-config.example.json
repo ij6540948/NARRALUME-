@@ -1,0 +1,14 @@
+{
+  "ca_file": "C:/FilmForgeCerts/controller-ca.pem",
+  "comfy_url": "http://127.0.0.1:8188",
+  "templates": {
+    "image.generate": {
+      "graph": "C:/FilmForgeWorkflows/image-api.json",
+      "bindings": {}
+    },
+    "video.generate": {
+      "graph": "C:/FilmForgeWorkflows/video-api.json",
+      "bindings": {}
+    }
+  }
+}

@@ -33,7 +33,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A01-02",
@@ -70,7 +73,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A01-03",
@@ -107,7 +114,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A01-04",
@@ -144,7 +155,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A01-05",
@@ -181,7 +196,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A01-06",
@@ -217,7 +236,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A01-07",
@@ -254,7 +276,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A01-08",
@@ -326,7 +352,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A01-10",
@@ -362,7 +391,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A01-11",
@@ -398,7 +430,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A01-12",
@@ -434,7 +469,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A02-01",
@@ -470,7 +508,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-02",
@@ -505,7 +547,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-03",
@@ -541,7 +587,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-04",
@@ -577,7 +627,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-05",
@@ -613,7 +667,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-06",
@@ -649,7 +707,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-07",
@@ -685,7 +747,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-08",
@@ -721,7 +787,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A02-09",
@@ -790,7 +860,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-01",
@@ -826,7 +900,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-02",
@@ -862,7 +940,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-03",
@@ -898,7 +980,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-04",
@@ -934,7 +1020,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-05",
@@ -970,7 +1060,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-06",
@@ -1006,7 +1100,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-07",
@@ -1042,7 +1140,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-08",
@@ -1078,7 +1180,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-09",
@@ -1114,7 +1220,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-10",
@@ -1150,7 +1260,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-11",
@@ -1186,7 +1300,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A03-12",
@@ -1220,7 +1338,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A03-13",
@@ -1254,7 +1374,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A03-14",
@@ -1288,7 +1410,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A03-15",
@@ -1300,9 +1424,7 @@
     "packet": "P26",
     "primary_sources": [
       "VISION",
-      "CORE",
-      "LANGGRAPH",
-      "LITELLM"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -1324,10 +1446,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -1397,7 +1517,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-02",
@@ -1433,7 +1555,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-03",
@@ -1468,7 +1592,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-04",
@@ -1503,7 +1629,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-05",
@@ -1538,7 +1666,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-06",
@@ -1573,7 +1703,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-07",
@@ -1608,7 +1740,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-08",
@@ -1643,7 +1777,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-09",
@@ -1678,7 +1814,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-10",
@@ -1713,7 +1851,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-11",
@@ -1748,7 +1888,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-12",
@@ -1783,7 +1925,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-13",
@@ -1818,7 +1962,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A04-14",
@@ -1853,7 +1999,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A05-01",
@@ -1889,8 +2037,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -1925,8 +2072,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "SEG"
+      "CR",
+      "KR"
     ]
   },
   {
@@ -1961,8 +2108,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "SEG"
+      "CR",
+      "KR"
     ]
   },
   {
@@ -1995,8 +2142,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "SEG"
+      "CR",
+      "KR"
     ]
   },
   {
@@ -2030,8 +2177,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "SEG"
+      "CR",
+      "KR"
     ]
   },
   {
@@ -2066,8 +2213,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "SEG"
+      "CR",
+      "KR"
     ]
   },
   {
@@ -2104,8 +2251,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2142,8 +2288,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2180,8 +2325,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2218,8 +2362,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2256,8 +2399,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2294,8 +2436,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2332,8 +2473,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2370,8 +2510,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2408,8 +2547,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2446,8 +2584,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2484,8 +2621,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2521,8 +2657,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2559,8 +2694,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2573,8 +2707,7 @@
     "packet": "P15",
     "primary_sources": [
       "UP",
-      "CF",
-      "SEEDVR2"
+      "CF"
     ],
     "reference_candidates": [
       "CR",
@@ -2596,8 +2729,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2634,8 +2766,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2672,8 +2803,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2709,8 +2839,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2746,8 +2875,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -2784,9 +2912,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -2823,9 +2950,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -2862,10 +2988,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -2902,9 +3027,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -2941,9 +3065,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -2981,9 +3104,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3020,9 +3142,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3060,9 +3181,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3099,9 +3219,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3138,9 +3257,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3177,9 +3295,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3215,9 +3332,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3253,9 +3369,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3292,9 +3407,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3331,9 +3445,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3369,9 +3482,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3407,9 +3519,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3446,9 +3557,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3485,10 +3595,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3524,10 +3633,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3563,9 +3671,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -3603,10 +3710,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3643,10 +3749,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3682,10 +3787,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3721,10 +3825,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3760,10 +3863,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3800,10 +3902,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3840,10 +3941,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3880,10 +3980,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3920,10 +4019,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -3960,10 +4058,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4000,10 +4097,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4039,9 +4135,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4078,10 +4172,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4118,10 +4211,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4158,10 +4250,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4198,10 +4289,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4216,10 +4306,7 @@
       "SEG",
       "CF",
       "FF",
-      "CANVAS",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CANVAS"
     ],
     "reference_candidates": [
       "OD",
@@ -4241,10 +4328,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -4281,10 +4366,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4321,10 +4405,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4360,10 +4443,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4399,10 +4481,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4438,10 +4519,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -4478,9 +4558,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4517,9 +4595,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4556,9 +4632,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4595,9 +4669,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4634,9 +4706,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4673,9 +4743,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4712,9 +4780,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4751,9 +4817,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4790,9 +4854,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4829,9 +4891,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4868,9 +4928,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4907,9 +4965,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4946,9 +5002,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -4985,9 +5039,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -5023,9 +5075,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -5062,9 +5112,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -5100,7 +5148,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-02",
@@ -5135,7 +5185,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-03",
@@ -5170,7 +5222,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-04",
@@ -5205,7 +5259,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-05",
@@ -5240,7 +5296,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-06",
@@ -5273,7 +5331,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-07",
@@ -5308,7 +5368,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-08",
@@ -5342,7 +5404,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-09",
@@ -5377,7 +5441,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-10",
@@ -5412,7 +5478,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-11",
@@ -5447,7 +5515,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-12",
@@ -5481,7 +5551,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A09-13",
@@ -5514,7 +5586,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A10-01",
@@ -5527,8 +5601,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5550,6 +5623,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5564,8 +5638,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5587,6 +5660,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5601,8 +5675,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "JL",
@@ -5624,6 +5697,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5638,8 +5712,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5661,6 +5734,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5675,8 +5749,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5698,6 +5771,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5712,8 +5786,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "IV",
@@ -5735,6 +5808,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5749,8 +5823,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "JL",
@@ -5772,6 +5845,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5786,8 +5860,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5809,6 +5882,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5823,8 +5897,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5846,6 +5919,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5860,8 +5934,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5883,6 +5956,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5897,8 +5971,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5920,6 +5993,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5934,8 +6008,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5957,6 +6030,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -5971,8 +6045,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -5994,6 +6067,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -6008,8 +6082,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "WG",
@@ -6031,6 +6104,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -6045,8 +6119,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "IV",
@@ -6068,6 +6141,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -6082,8 +6156,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [
       "OD",
@@ -6105,6 +6178,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -6121,10 +6195,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6147,10 +6218,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6166,10 +6235,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6192,10 +6258,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6211,10 +6275,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6237,10 +6298,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6256,10 +6315,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6282,10 +6338,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6301,10 +6355,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6326,10 +6377,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6345,10 +6394,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6370,10 +6416,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6389,10 +6433,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6414,10 +6455,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6433,10 +6472,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6459,10 +6495,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6478,10 +6512,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6504,10 +6535,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6523,10 +6552,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6548,10 +6574,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6567,10 +6591,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6592,10 +6613,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6611,10 +6630,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6636,10 +6652,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6655,10 +6669,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6680,10 +6691,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6699,10 +6708,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "VL",
@@ -6724,10 +6730,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6743,10 +6747,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "VL",
@@ -6768,10 +6769,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6787,10 +6786,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "VL",
@@ -6812,10 +6808,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6831,10 +6825,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6857,10 +6848,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6876,10 +6865,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6901,10 +6887,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6920,10 +6904,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "IV",
@@ -6945,10 +6926,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -6964,10 +6943,7 @@
       "OTIO",
       "FF",
       "DND",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [
       "WG",
@@ -6989,10 +6965,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -7028,7 +7002,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-02",
@@ -7062,7 +7038,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-03",
@@ -7097,7 +7075,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-04",
@@ -7131,7 +7111,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-05",
@@ -7165,7 +7147,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-06",
@@ -7197,7 +7181,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-07",
@@ -7403,7 +7389,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-13",
@@ -7437,7 +7425,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-14",
@@ -7551,8 +7541,7 @@
     "packet": "P23",
     "primary_sources": [
       "SEP",
-      "FF",
-      "AUDIO_SEP"
+      "FF"
     ],
     "reference_candidates": [
       "CR",
@@ -7639,7 +7628,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A12-20",
@@ -7652,10 +7643,7 @@
     "primary_sources": [
       "ASR",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "ASR",
@@ -7677,10 +7665,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -7728,10 +7714,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -7753,10 +7736,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -7770,10 +7751,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -7795,10 +7773,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -7812,10 +7788,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD"
@@ -7836,10 +7809,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -7853,10 +7824,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -7878,10 +7846,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -7895,10 +7861,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -7920,10 +7883,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -7937,10 +7898,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -7962,10 +7920,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -7979,10 +7935,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD"
@@ -8003,10 +7956,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -8020,10 +7971,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD"
@@ -8044,10 +7992,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -8061,10 +8007,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -8086,10 +8029,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -8103,10 +8044,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -8128,10 +8066,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -8145,10 +8081,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD"
@@ -8169,10 +8102,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -8186,10 +8117,7 @@
     "primary_sources": [
       "CANVAS",
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [
       "OD",
@@ -8211,10 +8139,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -8228,9 +8154,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8252,10 +8176,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8269,9 +8191,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8293,10 +8213,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8309,9 +8227,7 @@
     "packet": "P26",
     "primary_sources": [
       "VISION",
-      "CORE",
-      "LANGGRAPH",
-      "LITELLM"
+      "CORE"
     ],
     "reference_candidates": [
       "WG",
@@ -8333,10 +8249,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8350,8 +8264,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "OD",
@@ -8372,9 +8285,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -8388,9 +8300,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8412,10 +8322,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8429,9 +8337,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8453,10 +8359,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8470,9 +8374,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "IV",
@@ -8494,10 +8396,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8511,9 +8411,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "IV",
@@ -8535,10 +8433,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8552,8 +8448,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "OD",
@@ -8574,9 +8469,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -8590,8 +8484,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "IV",
@@ -8612,9 +8505,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -8628,9 +8520,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8652,10 +8542,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8669,9 +8557,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8693,10 +8579,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8710,9 +8594,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8734,10 +8616,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8751,8 +8631,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8773,7 +8652,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -8787,8 +8667,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "DS",
@@ -8809,9 +8688,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -8825,8 +8703,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8847,7 +8724,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -8861,9 +8739,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8885,10 +8761,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -8902,8 +8776,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8924,9 +8797,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -8940,8 +8812,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8962,7 +8833,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -8976,8 +8848,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -8998,7 +8869,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -9011,9 +8883,7 @@
     "packet": "P29",
     "primary_sources": [
       "CORE",
-      "MAP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MAP"
     ],
     "reference_candidates": [
       "CORE"
@@ -9044,9 +8914,7 @@
     "packet": "P29",
     "primary_sources": [
       "CORE",
-      "MAP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MAP"
     ],
     "reference_candidates": [
       "CORE"
@@ -9076,9 +8944,7 @@
     "baseline_v1": true,
     "packet": "P26",
     "primary_sources": [
-      "CORE",
-      "LANGGRAPH",
-      "LITELLM"
+      "CORE"
     ],
     "reference_candidates": [
       "CORE"
@@ -9099,10 +8965,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -9116,9 +8980,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -9139,10 +9001,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ]
   },
   {
@@ -9179,7 +9039,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-02",
@@ -9215,7 +9079,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-03",
@@ -9251,7 +9119,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-04",
@@ -9287,7 +9159,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-05",
@@ -9322,7 +9198,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-06",
@@ -9358,7 +9238,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-07",
@@ -9394,7 +9278,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-08",
@@ -9430,7 +9318,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-09",
@@ -9466,7 +9358,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-10",
@@ -9502,7 +9398,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A15-11",
@@ -9583,8 +9483,7 @@
     "primary_sources": [
       "UP",
       "CF",
-      "WG",
-      "SEEDVR2"
+      "WG"
     ],
     "reference_candidates": [
       "WG",
@@ -10113,7 +10012,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-02",
@@ -10148,7 +10049,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-03",
@@ -10183,7 +10086,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-04",
@@ -10218,7 +10123,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-05",
@@ -10253,7 +10160,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-06",
@@ -10288,7 +10197,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-07",
@@ -10323,7 +10234,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-08",
@@ -10358,7 +10271,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-09",
@@ -10393,7 +10308,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-10",
@@ -10428,7 +10345,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-11",
@@ -10463,7 +10382,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-12",
@@ -10498,7 +10419,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-13",
@@ -10533,7 +10456,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-14",
@@ -10568,7 +10493,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-15",
@@ -10603,7 +10530,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-16",
@@ -10638,7 +10567,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-17",
@@ -10674,7 +10605,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-18",
@@ -10742,7 +10675,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A17-20",
@@ -10777,7 +10712,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A18-01",
@@ -10792,8 +10729,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "WG",
@@ -10829,8 +10765,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "CORE"
@@ -10864,8 +10799,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "WG",
@@ -10900,8 +10834,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "CORE"
@@ -10935,8 +10868,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "WG",
@@ -10971,8 +10903,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "CF",
@@ -11109,8 +11040,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "WG",
@@ -11180,8 +11110,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "CORE"
@@ -11215,8 +11144,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "CORE"
@@ -11250,8 +11178,7 @@
       "DB",
       "MON",
       "CF",
-      "WG",
-      "TEMPORAL"
+      "WG"
     ],
     "reference_candidates": [
       "CORE"
@@ -11444,7 +11371,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A19-04",
@@ -11547,7 +11476,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A19-07",
@@ -11582,7 +11513,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A19-08",
@@ -11686,7 +11619,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A19-11",
@@ -11756,7 +11691,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A19-13",
@@ -11826,7 +11763,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A19-15",
@@ -11930,6 +11869,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -11967,6 +11907,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -12004,6 +11945,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -12041,6 +11983,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -12056,8 +11999,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "IV",
@@ -12079,7 +12021,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12094,8 +12037,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12116,7 +12058,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12131,8 +12074,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12165,8 +12107,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12199,8 +12140,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12233,8 +12173,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12267,8 +12206,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12289,7 +12227,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12304,8 +12243,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12326,7 +12264,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12341,8 +12280,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE",
@@ -12363,7 +12301,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12378,8 +12317,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE",
@@ -12400,7 +12338,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12415,8 +12354,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12437,7 +12375,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12452,8 +12391,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12474,7 +12412,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12489,8 +12428,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "IV",
@@ -12511,7 +12449,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12526,8 +12465,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12548,7 +12486,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12563,8 +12502,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12585,7 +12523,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12600,8 +12539,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12622,7 +12560,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12637,8 +12576,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12659,7 +12597,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12674,8 +12613,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "WG",
@@ -12696,7 +12634,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12711,8 +12650,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12745,8 +12683,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12779,8 +12716,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12813,8 +12749,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12847,8 +12782,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12881,8 +12815,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12915,8 +12848,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12936,7 +12868,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -12951,8 +12884,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -12985,8 +12917,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -13041,6 +12972,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -13056,8 +12988,7 @@
       "CORE",
       "DB",
       "LLM",
-      "MCP",
-      "TEMPORAL"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -13112,6 +13043,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -14041,8 +13973,7 @@
       "CORE",
       "MON",
       "BACK",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [
       "CORE"
@@ -14108,8 +14039,7 @@
       "CORE",
       "MON",
       "BACK",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [
       "CORE"
@@ -14241,8 +14171,7 @@
       "CORE",
       "MON",
       "BACK",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [
       "CORE"
@@ -14275,8 +14204,7 @@
       "CORE",
       "MON",
       "BACK",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [
       "CORE"
@@ -14600,9 +14528,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -14634,9 +14560,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -14668,9 +14592,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -14702,9 +14624,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -14736,9 +14656,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -14770,9 +14688,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -14804,9 +14720,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -14858,7 +14772,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A23-09",
@@ -14871,9 +14787,7 @@
     "primary_sources": [
       "CORE",
       "HUB",
-      "MCP",
-      "LANGGRAPH",
-      "LITELLM"
+      "MCP"
     ],
     "reference_candidates": [
       "CORE"
@@ -15414,10 +15328,7 @@
     "packet": "P20",
     "primary_sources": [
       "OTIO",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [],
     "implementation": "轨道/片段/关键帧/历史；rational时间；确定性渲染计划；复用IV/VL已验证组件但不依赖整套App。；具体落实本功能的验收断言",
@@ -15436,10 +15347,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -15452,10 +15361,7 @@
     "packet": "P20",
     "primary_sources": [
       "CORE",
-      "DND",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "DND"
     ],
     "reference_candidates": [],
     "implementation": "轨道/片段/关键帧/历史；rational时间；确定性渲染计划；复用IV/VL已验证组件但不依赖整套App。；具体落实本功能的验收断言",
@@ -15474,10 +15380,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -15490,10 +15394,7 @@
     "packet": "P20",
     "primary_sources": [
       "CORE",
-      "OTIO",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "OTIO"
     ],
     "reference_candidates": [],
     "implementation": "轨道/片段/关键帧/历史；rational时间；确定性渲染计划；复用IV/VL已验证组件但不依赖整套App。；具体落实本功能的验收断言",
@@ -15512,10 +15413,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -15528,10 +15427,7 @@
     "packet": "P20",
     "primary_sources": [
       "CORE",
-      "OTIO",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "OTIO"
     ],
     "reference_candidates": [],
     "implementation": "轨道/片段/关键帧/历史；rational时间；确定性渲染计划；复用IV/VL已验证组件但不依赖整套App。；具体落实本功能的验收断言",
@@ -15550,10 +15446,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -15566,10 +15460,7 @@
     "packet": "P21",
     "primary_sources": [
       "FF",
-      "PYAV",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "PYAV"
     ],
     "reference_candidates": [],
     "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
@@ -15588,10 +15479,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -15605,10 +15494,7 @@
     "primary_sources": [
       "CORE",
       "CANVAS",
-      "FF",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "FF"
     ],
     "reference_candidates": [],
     "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
@@ -15627,10 +15513,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -15643,10 +15527,7 @@
     "packet": "P21",
     "primary_sources": [
       "FF",
-      "CORE",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "CORE"
     ],
     "reference_candidates": [],
     "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
@@ -15665,10 +15546,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -15918,10 +15797,7 @@
     "packet": "P24",
     "primary_sources": [
       "ASR",
-      "FF",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "FF"
     ],
     "reference_candidates": [],
     "implementation": "字幕/字幕文件、文本/矢量Logo、品牌模板、动画和确定性排版。；具体落实本功能的验收断言",
@@ -15940,10 +15816,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -15956,10 +15830,7 @@
     "packet": "P24",
     "primary_sources": [
       "CANVAS",
-      "FF",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "FF"
     ],
     "reference_candidates": [],
     "implementation": "字幕/字幕文件、文本/矢量Logo、品牌模板、动画和确定性排版。；具体落实本功能的验收断言",
@@ -15978,10 +15849,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ]
   },
   {
@@ -16013,9 +15882,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -16263,8 +16130,7 @@
     "packet": "P05",
     "primary_sources": [
       "CORE",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [],
     "implementation": "状态机、租约fencing、idempotency、重试预算、暂停和取消语义。；具体落实本功能的验收断言",
@@ -16293,8 +16159,7 @@
     "packet": "P05",
     "primary_sources": [
       "CORE",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [],
     "implementation": "状态机、租约fencing、idempotency、重试预算、暂停和取消语义。；具体落实本功能的验收断言",
@@ -16322,8 +16187,7 @@
     "baseline_v1": false,
     "packet": "P05",
     "primary_sources": [
-      "CORE",
-      "TEMPORAL"
+      "CORE"
     ],
     "reference_candidates": [],
     "implementation": "状态机、租约fencing、idempotency、重试预算、暂停和取消语义。；具体落实本功能的验收断言",
@@ -16428,7 +16292,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A26-15",
@@ -16459,7 +16325,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A26-16",
@@ -16578,7 +16446,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A27-02",
@@ -16724,7 +16594,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD"
+    ]
   },
   {
     "id": "A27-07",
@@ -16755,7 +16627,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "CR"
+    ]
   },
   {
     "id": "A27-08",
@@ -16787,9 +16661,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ]
   },
   {
@@ -16821,9 +16694,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -16836,8 +16707,7 @@
     "packet": "P30",
     "primary_sources": [
       "CORE",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [],
     "implementation": "工作流DAG、条件、并行、有限循环、事件触发、定时、输入hash、节点局部缓存与重试。；具体落实本功能的验收断言",
@@ -16865,8 +16735,7 @@
     "baseline_v1": false,
     "packet": "P30",
     "primary_sources": [
-      "CORE",
-      "TEMPORAL"
+      "CORE"
     ],
     "reference_candidates": [],
     "implementation": "工作流DAG、条件、并行、有限循环、事件触发、定时、输入hash、节点局部缓存与重试。；具体落实本功能的验收断言",
@@ -16895,8 +16764,7 @@
     "packet": "P30",
     "primary_sources": [
       "CORE",
-      "DB",
-      "TEMPORAL"
+      "DB"
     ],
     "reference_candidates": [],
     "implementation": "工作流DAG、条件、并行、有限循环、事件触发、定时、输入hash、节点局部缓存与重试。；具体落实本功能的验收断言",
@@ -16944,6 +16812,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -16976,6 +16845,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "CR",
       "WG"
     ]
   },
@@ -17065,7 +16935,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A28-02",
@@ -17096,7 +16968,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A28-03",
@@ -17126,7 +17000,9 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "IV"
+    ]
   },
   {
     "id": "A28-04",
@@ -17158,8 +17034,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CANVAS",
-      "THREE"
+      "CR"
     ]
   },
   {
@@ -17192,10 +17067,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -17228,10 +17102,9 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "CF",
-      "WG",
-      "VACE",
-      "SAGEATTN"
+      "CR",
+      "LT",
+      "IV"
     ]
   },
   {
@@ -17264,9 +17137,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -17299,9 +17170,7 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ]
   },
   {
@@ -17314,8 +17183,7 @@
     "packet": "P27",
     "primary_sources": [
       "CORE",
-      "LLM",
-      "LANGGRAPH"
+      "LLM"
     ],
     "reference_candidates": [],
     "implementation": "文字主题到结构化FilmPlan；每镜头参考、演员状态、对白、时长、音轨，单项修订。；具体落实本功能的验收断言",
@@ -17334,6 +17202,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -17347,8 +17216,7 @@
     "packet": "P27",
     "primary_sources": [
       "CORE",
-      "LLM",
-      "LANGGRAPH"
+      "LLM"
     ],
     "reference_candidates": [],
     "implementation": "文字主题到结构化FilmPlan；每镜头参考、演员状态、对白、时长、音轨，单项修订。；具体落实本功能的验收断言",
@@ -17367,6 +17235,7 @@
     ],
     "status": "pending",
     "reuse_first": [
+      "IV",
       "WG"
     ]
   },
@@ -17380,8 +17249,7 @@
     "packet": "P31",
     "primary_sources": [
       "CORE",
-      "VISION",
-      "LANGGRAPH"
+      "VISION"
     ],
     "reference_candidates": [],
     "implementation": "brief→script→shot→takes→QC→timeline→audio→brand→render→review；人工/AI/自动共用工具。；具体落实本功能的验收断言",
@@ -17399,7 +17267,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -17411,8 +17280,7 @@
     "baseline_v1": false,
     "packet": "P31",
     "primary_sources": [
-      "CORE",
-      "LANGGRAPH"
+      "CORE"
     ],
     "reference_candidates": [],
     "implementation": "brief→script→shot→takes→QC→timeline→audio→brand→render→review；人工/AI/自动共用工具。；具体落实本功能的验收断言",
@@ -17430,7 +17298,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -17473,8 +17342,7 @@
     "packet": "P31",
     "primary_sources": [
       "CORE",
-      "FF",
-      "LANGGRAPH"
+      "FF"
     ],
     "reference_candidates": [],
     "implementation": "brief→script→shot→takes→QC→timeline→audio→brand→render→review；人工/AI/自动共用工具。；具体落实本功能的验收断言",
@@ -17492,7 +17360,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {
@@ -17523,7 +17392,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A29-02",
@@ -17554,7 +17426,10 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV"
+    ]
   },
   {
     "id": "A29-03",
@@ -17585,7 +17460,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A29-04",
@@ -17616,7 +17495,11 @@
       "result_artifact_or_reason"
     ],
     "status": "pending",
-    "reuse_first": []
+    "reuse_first": [
+      "OD",
+      "IV",
+      "JL"
+    ]
   },
   {
     "id": "A29-05",
@@ -17688,10 +17571,7 @@
     "packet": "P21",
     "primary_sources": [
       "WEB",
-      "FF",
-      "OPENREEL",
-      "SHOTCUT",
-      "MLT"
+      "FF"
     ],
     "reference_candidates": [],
     "implementation": "代理预览、逐帧seek、复合轨道、画中画、速度、变换、过渡及渲染计划。；具体落实本功能的验收断言",
@@ -17710,10 +17590,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "OPENREEL",
-      "MEDIABUNNY",
-      "SHOTCUT",
-      "MLT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -17726,8 +17604,7 @@
     "packet": "P28",
     "primary_sources": [
       "CORE",
-      "WEB",
-      "LANGGRAPH"
+      "WEB"
     ],
     "reference_candidates": [],
     "implementation": "工具调用预览、确认、撤销；作用范围与预算；支持同工程自然语言改图改片。；具体落实本功能的验收断言",
@@ -17745,9 +17622,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT"
+      "VL",
+      "IV"
     ]
   },
   {
@@ -17760,8 +17636,7 @@
     "packet": "P31",
     "primary_sources": [
       "CORE",
-      "WEB",
-      "LANGGRAPH"
+      "WEB"
     ],
     "reference_candidates": [],
     "implementation": "brief→script→shot→takes→QC→timeline→audio→brand→render→review；人工/AI/自动共用工具。；具体落实本功能的验收断言",
@@ -17779,7 +17654,8 @@
     ],
     "status": "pending",
     "reuse_first": [
-      "WG"
+      "WG",
+      "IV"
     ]
   },
   {

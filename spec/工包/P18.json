@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P18",
     "stage": "S4",
@@ -18,9 +18,7 @@
       "ANIM",
       "VACE",
       "THREE",
-      "CF",
-      "BLENDER",
-      "SAGEATTN"
+      "CF"
     ],
     "objective": "预设相机、关键帧、视角/焦距/景深、Wan Animate动作迁移；自定义轨迹仅已验证adapter。",
     "gate": "预览→工作流真实绑定；与实际运动比对，不伪称精确",
@@ -51,9 +49,7 @@
       "A28-08"
     ],
     "reuse_first": [
-      "THREE",
-      "BLENDER",
-      "ANIM"
+      "CR"
     ],
     "required_evidence": [
       "code_paths",
@@ -103,9 +99,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -142,9 +136,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -181,9 +173,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -220,9 +210,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -259,9 +247,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -298,9 +284,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -337,9 +321,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -376,9 +358,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -415,9 +395,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -454,9 +432,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -493,9 +469,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -532,9 +506,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -571,9 +543,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -610,9 +580,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -649,9 +617,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -687,9 +653,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -726,9 +690,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -760,9 +722,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -794,9 +754,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -829,9 +787,7 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     },
     {
@@ -864,37 +820,49 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ]
     }
   ],
   "contracts": [],
   "sources": [
     {
-      "id": "ANIM",
-      "name": "Wan Animate / camera workflows",
-      "url": "https://github.com/Wan-Video/Wan2.2",
-      "detail_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/wan2-2-animate.mdx",
-      "entry": "官方Wan2.2 Animate及Fun Camera模板先走Comfy；动作/换人/运镜",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "原生相机预设另见 docs/tutorials/video/wan/wan2-2-fun-camera.mdx；任意轨迹需验证",
-      "role": "runtime_specialist",
+      "id": "OD",
+      "name": "OpenDirector",
+      "url": "https://github.com/ThinkFlowLab/OpenDirector",
+      "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+      "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+      "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+      "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+      "role": "reuse_first",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
     },
     {
-      "id": "BLENDER",
-      "name": "Blender (Headless 3D Control)",
-      "role": "runtime_specialist",
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+      "role": "runtime_primary",
       "acquisition": "git",
-      "url": "https://github.com/blender/blender",
-      "detail_url": "https://www.blender.org/",
-      "entry": "全球最成熟开源 3D 引擎，按需无头 CLI 渲染精确深度/法线/骨骼姿态/相机轨迹控制图（~15k★ 镜像）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "仅在 R3F 轻量预演无法满足精确几何约束时以独立 CLI 子进程调用，不建完整 3D 建模软件",
-      "extraction_rule": "与 react-three-fiber 协同升级替代 GPLv3 ComfyReel 的 3D 导演功能"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CR",
+      "name": "ComfyReel",
+      "url": "https://github.com/jtydhr88/ComfyReel",
+      "detail_url": "https://comfyreel.org/",
+      "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+      "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+      "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
     },
     {
       "id": "CF",
@@ -909,28 +877,28 @@
       "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      "id": "LT",
+      "name": "LTX Desktop",
+      "url": "https://github.com/Lightricks/LTX-Desktop",
+      "detail_url": "https://docs.ltx.io/open-source-model/getting-started/overview",
+      "entry": "项目资产、队列、Retake、Extend、IC-LoRA；调用链待源码定位",
+      "evidence": "官方桌面产品与本地 LTX 推理适配候选",
+      "caveat": "官方本地推荐 24GB+，16GB 需实测 offload、短片段与质量；非默认",
+      "role": "reference_only",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
-      "id": "SAGEATTN",
-      "name": "SageAttention (Blackwell sm_120)",
-      "role": "runtime_specialist",
-      "acquisition": "git",
-      "url": "https://github.com/thu-ml/SageAttention",
-      "detail_url": "https://github.com/thu-ml/SageAttention",
-      "entry": "2–5x 量化注意力加速核，配合 50 系 NVFP4/FP8 + LightX2V 蒸馏将 16GB 单镜压入 35–90 秒（~4k★，Apache-2.0）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "Windows RTX 50 系必须安装匹配 Python/CUDA 12.8–13.0 的 sm_120 预编译 .whl，并在 ComfyUI 中通过 KJNodes Patch Sage Attention 节点（sageattn_qk_int8_pv_fp16_cuda）启用；严禁裸 pip install 与全局 --use-sage-attention 启动参数（防黑图崩溃）",
-      "extraction_rule": "集成进 6 张 16GB 50 系 ComfyUI 推理环境"
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
       "id": "THREE",
@@ -957,6 +925,18 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
+      "id": "ANIM",
+      "name": "Wan Animate / camera workflows",
+      "url": "https://github.com/Wan-Video/Wan2.2",
+      "detail_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/wan2-2-animate.mdx",
+      "entry": "官方Wan2.2 Animate及Fun Camera模板先走Comfy；动作/换人/运镜",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "原生相机预设另见 docs/tutorials/video/wan/wan2-2-fun-camera.mdx；任意轨迹需验证",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
       "id": "VISION",
       "name": "Qwen3-VL / Transformers",
       "url": "https://github.com/huggingface/transformers",
@@ -976,273 +956,273 @@
       "name": "人物动作迁移",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "参考动作对应并检查抖动",
       "original_test": "test_a07_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-01",
       "name": "相机位置",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "预览相机位置并传入模型支持的控制信号",
       "original_test": "test_a08_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-02",
       "name": "相机角度",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "俯仰/旋转变化可视化并生成测试片",
       "original_test": "test_a08_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-03",
       "name": "推进拉远",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "推近与拉远产生方向正确的运动",
       "original_test": "test_a08_03",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-04",
       "name": "水平摇镜",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "左右摇镜方向可辨",
       "original_test": "test_a08_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-05",
       "name": "垂直摇镜",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "上下摇镜方向可辨",
       "original_test": "test_a08_05",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-06",
       "name": "水平移动",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "主体与背景产生相符的视差",
       "original_test": "test_a08_06",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-07",
       "name": "垂直升降",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "相机高度移动效果经评审",
       "original_test": "test_a08_07",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-08",
       "name": "环绕拍摄",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "参考目标环绕且主体大体一致",
       "original_test": "test_a08_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-09",
       "name": "主体跟拍",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "目标被保持在指定构图区",
       "original_test": "test_a08_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-10",
       "name": "镜头焦距",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "宽角与长焦视觉不同，不宣称精确物理焦距",
       "original_test": "test_a08_10",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-11",
       "name": "景深控制",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "焦点与前后景虚化符合创作意图",
       "original_test": "test_a08_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-12",
       "name": "景别选择",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "远中近特写预设产出可辨样片",
       "original_test": "test_a08_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-13",
       "name": "第一人称视角",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "视点和动作符合指令",
       "original_test": "test_a08_13",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-14",
       "name": "自定义轨迹",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "轨迹编辑及预览，模型不支持时回退",
       "original_test": "test_a08_14",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-15",
       "name": "3D相机预演",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "布景、灯光、相机动画预览导出",
       "original_test": "test_a08_15",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A08-16",
       "name": "运镜预设可视化",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "已有实现未完整专项验证",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "预设动图/示意，选择后参数实际传入",
       "original_test": "test_a08_16",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A25-18",
       "name": "镜头素材元数据与焦点",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "镜头运动/焦点/景深元数据可编辑；预演与生成能力标记不同",
       "original_test": "test_a25_18",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A27-09",
       "name": "硬件预算与真实能力不降级",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "不能达到目标时明确等待、改参数预览或失败；不默认偷偷换低质量",
       "original_test": "test_a27_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A28-07",
       "name": "控制信号输入管理",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "姿势、深度、线稿、相机信号资产独立存档并验证长度",
       "original_test": "test_a28_07",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A28-08",
       "name": "镜头对比与运动评分",
       "scope": "required",
       "original_packet": "P18",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "对照预演相机路径和生成影像，近似与精确分开标识",
       "original_test": "test_a28_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -1270,7 +1250,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D05: LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流 | D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
+    "decision": "运镜/运动/3D复用上游，非自造轨迹模型。",
     "complete_decisions": [
       {
         "id": "D05",
@@ -1284,10 +1264,10 @@
           "P31",
           "X05"
         ],
-        "primary": "LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流",
-        "conditional": "无（已淘汰低星 IV Studio ~206★ 与 OpenDirector ~876★）",
-        "action": "完整实现剧本→分镜→定妆→多Take挑选→粗剪→局部重绘人机闭环，支持多集短剧系列级资产与跨集正典自动继承",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "IV Studio专业导演/编辑Skill和粗剪 + OpenDirector现有本地工作流/CLI",
+        "conditional": "本地H3仅确认16GB及独立环境与质量；不装第二UI",
+        "action": "复用已存在完整导演方式和工具；H3需实际设备验证，现有兼容引擎优先；不使用默认付费provider",
+        "evidence": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md ; https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/guides/cli.md ; https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
         "existing_acceptance_focus": "从剧本到真实镜头、对白/连续性、局改及粗剪",
         "evidence_level": "S/D/C"
       },
@@ -1299,10 +1279,10 @@
           "P18",
           "P27"
         ],
-        "primary": "React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
-        "conditional": "精确几何深度/姿态控制图按需调用 Blender 无头 CLI（已淘汰低星 GPLv3 ComfyReel ~270★）",
-        "action": "2D无限画布/遮罩与3D机位预演直连同一资产ID，需要严格几何控制时由Blender无头输出控制图进ComfyUI",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "ComfyReel专业画布、3D导演、原R3F",
+        "conditional": "Blender仅真实控制图缺口；ComfyUI-qwenmultiangle仅角度提示",
+        "action": "预演与正式生产共享镜头、摄影轨迹、参考；需几何保证用真实渲染控制而非提示词",
+        "evidence": "https://github.com/jtydhr88/ComfyReel/blob/main/README.zh-CN.md ; https://github.com/jtydhr88/ComfyUI-qwenmultiangle",
         "existing_acceptance_focus": "原相机、走位、控制图、复杂镜头真实生成",
         "evidence_level": "S/D/C"
       }
@@ -1434,10 +1414,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -1611,14 +1591,13 @@
         "sources": [
           "ANIM",
           "CF",
-          "VACE",
-          "SAGEATTN"
+          "VACE"
         ],
-        "candidate": "Wan 2.2 Animate & Fun Camera（kijai/ComfyUI-WanVideoWrapper ~6.9k★）NVFP4/FP8 + Blender/R3F 深度轨迹",
+        "candidate": "Wan2.2 Animate及Fun Camera实际维护版本",
         "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/wan2-2-fun-camera.mdx",
         "selection_gate": "实际运动输入/姿态/预设；有结构控制才标精确",
         "inputs": "替换人物/运镜/动作迁移",
-        "devices": "5070 Ti / 5080（16GB 主力池）",
+        "devices": "5070Ti/5080",
         "packet": "P18",
         "status": "not_benchmarked"
       }
@@ -1787,9 +1766,7 @@
         "ANIM",
         "VACE",
         "THREE",
-        "CF",
-        "BLENDER",
-        "SAGEATTN"
+        "CF"
       ],
       "feature_primary_sources": [
         "ANIM",
@@ -1800,9 +1777,7 @@
         "VISION"
       ],
       "reuse_first": [
-        "THREE",
-        "BLENDER",
-        "ANIM"
+        "CR"
       ],
       "original_reference_candidates": [
         "CR",
@@ -1817,8 +1792,8 @@
         "CAM-MOTION"
       ],
       "technical_sections": "5",
-      "decision": "D05: LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流 | D07: React Konva (~6.5k★ MIT) + React Three Fiber (~34.6k★ MIT) + Three.js (~110k★) + SAM 3/2 (~12.6k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "运镜/运动/3D复用上游，非自造轨迹模型。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -2250,8 +2225,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -2259,14 +2233,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -2274,273 +2246,273 @@
         "name": "人物动作迁移",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "参考动作对应并检查抖动",
         "original_test": "test_a07_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-01",
         "name": "相机位置",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "预览相机位置并传入模型支持的控制信号",
         "original_test": "test_a08_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-02",
         "name": "相机角度",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "俯仰/旋转变化可视化并生成测试片",
         "original_test": "test_a08_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-03",
         "name": "推进拉远",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "推近与拉远产生方向正确的运动",
         "original_test": "test_a08_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-04",
         "name": "水平摇镜",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "左右摇镜方向可辨",
         "original_test": "test_a08_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-05",
         "name": "垂直摇镜",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "上下摇镜方向可辨",
         "original_test": "test_a08_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-06",
         "name": "水平移动",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "主体与背景产生相符的视差",
         "original_test": "test_a08_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-07",
         "name": "垂直升降",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "相机高度移动效果经评审",
         "original_test": "test_a08_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-08",
         "name": "环绕拍摄",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "参考目标环绕且主体大体一致",
         "original_test": "test_a08_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-09",
         "name": "主体跟拍",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "目标被保持在指定构图区",
         "original_test": "test_a08_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-10",
         "name": "镜头焦距",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "宽角与长焦视觉不同，不宣称精确物理焦距",
         "original_test": "test_a08_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-11",
         "name": "景深控制",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "焦点与前后景虚化符合创作意图",
         "original_test": "test_a08_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-12",
         "name": "景别选择",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "远中近特写预设产出可辨样片",
         "original_test": "test_a08_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-13",
         "name": "第一人称视角",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "视点和动作符合指令",
         "original_test": "test_a08_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-14",
         "name": "自定义轨迹",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "轨迹编辑及预览，模型不支持时回退",
         "original_test": "test_a08_14",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-15",
         "name": "3D相机预演",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "布景、灯光、相机动画预览导出",
         "original_test": "test_a08_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A08-16",
         "name": "运镜预设可视化",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "已有实现未完整专项验证",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "预设动图/示意，选择后参数实际传入",
         "original_test": "test_a08_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A25-18",
         "name": "镜头素材元数据与焦点",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "镜头运动/焦点/景深元数据可编辑；预演与生成能力标记不同",
         "original_test": "test_a25_18",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A27-09",
         "name": "硬件预算与真实能力不降级",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不能达到目标时明确等待、改参数预览或失败；不默认偷偷换低质量",
         "original_test": "test_a27_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A28-07",
         "name": "控制信号输入管理",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "姿势、深度、线稿、相机信号资产独立存档并验证长度",
         "original_test": "test_a28_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A28-08",
         "name": "镜头对比与运动评分",
         "scope": "required",
         "original_packet": "P18",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "对照预演相机路径和生成影像，近似与精确分开标识",
         "original_test": "test_a28_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [],
@@ -2552,5 +2524,73 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补02",
+      "name": "三维预演台（白模预演）",
+      "packets": [
+        "P18",
+        "P27",
+        "X05",
+        "X07"
+      ],
+      "用户怎么用": "分镜页点“预演”，剧本自动搭好场景、站好人、分好镜头；拖人物改走位，拖机位改镜头，满意后一键出片",
+      "首选": "HBAI-Ltd/Toonflow-app",
+      "入口": "packages/nodes/trumanMap：一键预演不接 AI、可离线；exportBundle.ts 可导出首尾帧、白模视频、深度视频、线稿、法线，按镜头或整场",
+      "备选": "ahujasid/mcp-for-blender",
+      "备选用途": "需要外部 AI 全自动搭景或导入 Blender 工程时用",
+      "核实": "A",
+      "限制": "没有查到从外部程序直接操作预演台的公开接口，所以先作为本机服务原样打开，导出文件回写项目；不改它的源码",
+      "验收": "同一段剧本预演后导出深度视频，走位和运镜与出片结果并排对比一致；预演与成片都进同一个项目"
+    },
+    {
+      "id": "补03",
+      "name": "按预演的走位和运镜出片",
+      "packets": [
+        "P08",
+        "P16",
+        "P18"
+      ],
+      "用户怎么用": "预演满意后点“按这个拍”",
+      "首选": "Comfy-Org/workflow_templates",
+      "入口": "templates/video_minimax_h3_fun_controlnet_union.json（控制模型 minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors）；白模视频当参考走 video_minimax_h3_r2v.json",
+      "备选": "Comfy-Org/workflow_templates",
+      "备选入口": "video_wan2_2_14B_fun_control.json、video_ltx2_depth_to_video.json",
+      "核实": "A",
+      "限制": "官方模板自带的是人物骨骼控制，深度视频能否直接接入要在 16GB 卡上实测；不行就用白模视频参考或备选入口",
+      "验收": "深度或白模输入真实参与生成，关掉输入后结果明显不同"
+    },
+    {
+      "id": "补11",
+      "name": "元素替换式复刻",
+      "packets": [
+        "P17",
+        "P18",
+        "X05",
+        "X06"
+      ],
+      "用户怎么用": "保留原片动作和镜头，只换人、换商品或换场景",
+      "首选": "Comfy-Org/workflow_templates",
+      "入口": "video_minimax_h3_character_swap.json、video_wan_animate2_distilled.json",
+      "备选": "Comfy-Org/workflow_templates",
+      "备选入口": "video_wan21_scail2_character_replacement_int8.json",
+      "核实": "A",
+      "验收": "动作和运镜与原片对得上；没有授权的人脸、声音、商标不许用"
+    },
+    {
+      "id": "补14",
+      "name": "动作与深度提取",
+      "packets": [
+        "P18",
+        "X04"
+      ],
+      "用户怎么用": "拿一段参考视频，只学它的动作和镜头，不带走原来的画风和人",
+      "首选": "Comfy-Org/workflow_templates",
+      "入口": "utility_depth_anything3_video_depth_estimation.json、utility_sdpose_multi_person_video.json",
+      "备选": "Fannovel16/comfyui_controlnet_aux",
+      "核实": "A",
+      "验收": "深度和骨骼与原片帧数、时长一致"
+    }
+  ]
 }

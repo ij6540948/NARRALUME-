@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P02",
     "stage": "S1",
@@ -195,6 +195,30 @@
   ],
   "sources": [
     {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
       "id": "BACK",
       "name": "FastAPI + Pydantic",
       "url": "https://github.com/fastapi/fastapi",
@@ -204,18 +228,6 @@
       "caveat": "合同自定义；每次变更更新schema",
       "role": "runtime_primary",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
@@ -229,18 +241,6 @@
       "role": "runtime_primary",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "FF",
-      "name": "FFmpeg / ffprobe",
-      "url": "https://github.com/FFmpeg/FFmpeg",
-      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
-      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
-      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
-      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     }
   ],
   "overlay_trace": [],
@@ -250,52 +250,52 @@
       "name": "依赖追踪",
       "scope": "required",
       "original_packet": "P02",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X00",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "重新生成上游时标记受影响资产",
       "original_test": "test_a15_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A15-12",
       "name": "非破坏性编辑",
       "scope": "required",
       "original_packet": "P02",
-      "original_status": "pending",
+      "original_status": "已有实现未完整专项验证",
       "overlay_packets": "X00",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "原始素材哈希在操作后不变",
       "original_test": "test_a15_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-01",
       "name": "数据模式版本与向前迁移",
       "scope": "required",
       "original_packet": "P02",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X00",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "两代数据库升级和回滚/备份演练；不能静默丢字段",
       "original_test": "test_a26_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-02",
       "name": "并发编辑与乐观锁",
       "scope": "required",
       "original_packet": "P02",
-      "original_status": "pending",
+      "original_status": "功能子集实测",
       "overlay_packets": "X00",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "两个客户端提交同revision仅一方成功，另一方展示冲突",
       "original_test": "test_a26_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -306,7 +306,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D02: SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL）",
+    "decision": "SQLite WAL与实际已有PG同负载比较；保留ORM/合同及数据库主权。",
     "complete_decisions": [
       {
         "id": "D02",
@@ -318,10 +318,10 @@
           "X03",
           "X08"
         ],
-        "primary": "SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL）",
-        "conditional": "多机对象扩容选 rustfs/rustfs (~37.4k★ Apache-2.0，替代已归档 MinIO)；PG 时择 pgvector (~24k★)",
-        "action": "单领域真源；支持 Series→Episode→Scene→Shot→Take 多集短剧一等公民数据模型",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "现有SQLAlchemy/Alembic + SQLite WAL",
+        "conditional": "已存在PG有收益再授权迁移；pgvector仅在PG适用时",
+        "action": "单领域真源，WAL本地；PG与Temporal各自数据库/权限，存储对象hash不复制",
+        "evidence": "https://www.sqlite.org/wal.html ; https://github.com/pgvector/pgvector",
         "existing_acceptance_focus": "并发、恢复、历史、迁移无损",
         "evidence_level": "S/D/C"
       }
@@ -359,10 +359,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -522,8 +522,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "4",
-      "decision": "D02: SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL）",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "SQLite WAL与实际已有PG同负载比较；保留ORM/合同及数据库主权。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -542,8 +542,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -551,14 +550,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -566,52 +563,52 @@
         "name": "依赖追踪",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "重新生成上游时标记受影响资产",
         "original_test": "test_a15_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A15-12",
         "name": "非破坏性编辑",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "已有实现未完整专项验证",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "原始素材哈希在操作后不变",
         "original_test": "test_a15_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-01",
         "name": "数据模式版本与向前迁移",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "两代数据库升级和回滚/备份演练；不能静默丢字段",
         "original_test": "test_a26_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-02",
         "name": "并发编辑与乐观锁",
         "scope": "required",
         "original_packet": "P02",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X00",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "两个客户端提交同revision仅一方成功，另一方展示冲突",
         "original_test": "test_a26_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [

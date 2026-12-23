@@ -1,99 +1,96 @@
-"""Durable orchestration adapter: Temporal (Docker/PG production) with native Prefect 3 fallback.
-
-Never invokes `temporal server start-dev` for production. Routes GPU video tasks exclusively
-to `narralume-video-50xx` and aux tasks to `narralume-aux-3050`.
-"""
+"""主控与 Temporal 的接线。只有 Temporal 一种调度，连不上就如实报错，没有后备。"""
 from __future__ import annotations
 
 import asyncio
-import os
-from typing import Any
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from typing import Any, Callable
 
-import prefect
-import temporalio
-from temporalio.client import Client as TemporalClient
+import temporalio.service
+from google.protobuf.duration_pb2 import Duration
+from temporalio.api.common.v1 import WorkflowExecution
+from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest
+from temporalio.client import Client
+from temporalio.common import WorkflowIDReusePolicy
+from temporalio.service import RPCError, RPCStatusCode
+from temporalio.worker import Worker
 
-TASK_QUEUE_VIDEO_50XX = "narralume-video-50xx"
-TASK_QUEUE_AUX_3050 = "narralume-aux-3050"
-TASK_QUEUE_CPU = "narralume-cpu-control"
+from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, JobWorkflow, ProductionWorkflow
 
-
-def resolve_task_queue(capability: str) -> str:
-    if capability.startswith("video.") or capability in {"image.generate", "image.keyframe", "enhance.video"}:
-        return TASK_QUEUE_VIDEO_50XX
-    if capability.startswith(("asr.", "ocr.", "audio.", "media.", "scene.", "color.", "render.")):
-        return TASK_QUEUE_AUX_3050
-    return TASK_QUEUE_CPU
-
-
-async def probe_orchestrator_health() -> dict[str, Any]:
-    """Check whether production Temporal Server (Docker/PG) is reachable; else report Prefect 3 mode."""
-    temporal_addr = os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233")
-    namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
-    try:
-        client = await asyncio.wait_for(
-            TemporalClient.connect(temporal_addr, namespace=namespace),
-            timeout=1.5,
-        )
-        return {
-            "active_engine": "temporal",
-            "temporal_sdk": temporalio.__version__,
-            "prefect_sdk": prefect.__version__,
-            "endpoint": temporal_addr,
-            "namespace": namespace,
-            "connected": True,
-            "service_client": bool(client.service_client),
-            "task_queues": [TASK_QUEUE_VIDEO_50XX, TASK_QUEUE_AUX_3050, TASK_QUEUE_CPU],
-        }
-    except Exception as exc:
-        return {
-            "active_engine": "prefect_local_native",
-            "temporal_sdk": temporalio.__version__,
-            "prefect_sdk": prefect.__version__,
-            "endpoint": temporal_addr,
-            "connected": False,
-            "fallback_reason": f"Temporal Docker/PG server unreachable ({type(exc).__name__}); using Prefect 3 native Python mode",
-            "task_queues": [TASK_QUEUE_VIDEO_50XX, TASK_QUEUE_AUX_3050, TASK_QUEUE_CPU],
-        }
+log = logging.getLogger("narralume.temporal")
+POOL_QUEUES = {
+    "video": "narralume-video-50xx",
+    "aux_cuda": "narralume-aux-3050",
+    "aux_amd": "narralume-aux-amd",
+    "cpu": "narralume-cpu-control",
+}
 
 
-async def dispatch_durable_workflow(
-    workflow_id: str,
-    capability: str,
-    payload: dict[str, Any],
-) -> dict[str, Any]:
-    """Dispatch a durable run to Temporal if connected, else return honest Prefect-backed local state."""
-    queue = resolve_task_queue(capability)
-    health = await probe_orchestrator_health()
-    if health["connected"]:
+class OrchestratorUnavailable(RuntimeError):
+    pass
+
+
+class Orchestrator:
+    def __init__(self, address: str, namespace: str) -> None:
+        self.address, self.namespace = address, namespace
+        self._client: Client | None = None
+
+    async def connect(self) -> Client:
+        client = await Client.connect(self.address, namespace=self.namespace)
         try:
-            client = await TemporalClient.connect(health["endpoint"], namespace=health["namespace"])
-            handle = await client.start_workflow(
-                "NarralumeProductionWorkflow",
-                payload,
-                id=workflow_id,
-                task_queue=queue,
+            await client.workflow_service.register_namespace(
+                RegisterNamespaceRequest(namespace=self.namespace, workflow_execution_retention_period=Duration(seconds=int(timedelta(days=90).total_seconds())))
             )
-            return {
-                "engine": "temporal",
-                "workflow_id": handle.id,
-                "run_id": handle.result_run_id,
-                "task_queue": queue,
-                "dispatched": True,
-            }
-        except Exception as exc:
-            return {
-                "engine": "temporal",
-                "workflow_id": workflow_id,
-                "task_queue": queue,
-                "dispatched": False,
-                "error": str(exc),
-            }
-    return {
-        "engine": "prefect_local_native",
-        "prefect_version": prefect.__version__,
-        "workflow_id": workflow_id,
-        "task_queue": queue,
-        "dispatched": True,
-        "note": "Durable SQLite/Prefect state recorded; waiting for qualified GPU worker lease",
-    }
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.ALREADY_EXISTS:
+                raise
+        self._client = client
+        return client
+
+    @property
+    def client(self) -> Client:
+        if self._client is None:
+            raise OrchestratorUnavailable(f"任务调度服务（Temporal {self.address}）还没有连上")
+        return self._client
+
+    async def health(self) -> dict[str, Any]:
+        connected = False
+        if self._client is not None:
+            try:
+                connected = await self._client.service_client.check_health(timeout=timedelta(seconds=2))
+            except (RPCError, temporalio.service.RPCError):
+                connected = False
+        return {"active_engine": "temporal", "endpoint": self.address, "namespace": self.namespace, "connected": connected, "task_queues": sorted(POOL_QUEUES.values())}
+
+    async def serve(self, activities: list[Callable[..., Any]]) -> None:
+        """连上后常驻处理主控自己的流程；断线由 SDK 自动重连，启动时服务未就绪则等待。"""
+        while True:
+            try:
+                client = await self.connect()
+                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[JobWorkflow, ProductionWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
+            except (RPCError, RuntimeError) as exc:
+                log.warning("Temporal 未就绪，3 秒后再连：%s", exc)
+                await asyncio.sleep(3)
+
+    async def _start(self, workflow: Any, args: list[Any], workflow_id: str) -> None:
+        await self.client.start_workflow(workflow, args=args, id=workflow_id, task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE)
+
+    async def start_job(self, spec: dict[str, Any]) -> None:
+        await self._start(JobWorkflow.run, [spec], spec["job_id"])
+
+    async def start_production(self, run_id: str, steps: list[dict[str, Any]]) -> None:
+        await self._start(ProductionWorkflow.run, [run_id, steps], run_id)
+
+    async def cancel(self, workflow_id: str) -> None:
+        await self.client.get_workflow_handle(workflow_id).cancel()
+
+    async def signal(self, run_id: str, name: str, *args: Any) -> None:
+        await self.client.get_workflow_handle(run_id).signal(name, args=list(args))
+
+    async def set_job_paused(self, job_id: str, paused: bool) -> None:
+        target = {"namespace": self.namespace, "execution": WorkflowExecution(workflow_id=job_id), "id": JOB_ACTIVITY_ID, "identity": "narralume"}
+        if paused:
+            await self.client.workflow_service.pause_activity(PauseActivityRequest(**target))
+        else:
+            await self.client.workflow_service.unpause_activity(UnpauseActivityRequest(**target))

@@ -1,0 +1,44 @@
+# enable-template
+log:
+  stdout: true
+  level: warn
+persistence:
+  defaultStore: sqlite-default
+  visibilityStore: sqlite-default
+  numHistoryShards: 1
+  datastores:
+    sqlite-default:
+      sql:
+        pluginName: "sqlite"
+        databaseName: {{ env "TEMPORAL_SQLITE_FILE" | quote }}
+        connectAddr: "localhost"
+        connectProtocol: "tcp"
+        connectAttributes:
+          mode: "rwc"
+          setup: "true"
+          journal_mode: "wal"
+          synchronous: "2"
+        maxConns: 1
+        maxIdleConns: 1
+global:
+  membership:
+    maxJoinDuration: 30s
+    broadcastAddress: "127.0.0.1"
+services:
+  frontend:
+    rpc: { grpcPort: 17233, membershipPort: 16933, bindOnIP: {{ default "127.0.0.1" (env "TEMPORAL_BIND_IP") | quote }} }
+  matching:
+    rpc: { grpcPort: 17235, membershipPort: 16935, bindOnLocalHost: true }
+  history:
+    rpc: { grpcPort: 17234, membershipPort: 16934, bindOnLocalHost: true }
+  worker:
+    rpc: { grpcPort: 17239, membershipPort: 16939, bindOnLocalHost: true }
+clusterMetadata:
+  enableGlobalNamespace: false
+  failoverVersionIncrement: 10
+  masterClusterName: "active"
+  currentClusterName: "active"
+  clusterInformation:
+    active: { enabled: true, initialFailoverVersion: 1, rpcName: "frontend", rpcAddress: "127.0.0.1:17233" }
+publicClient:
+  hostPort: "127.0.0.1:17233"

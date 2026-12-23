@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P26",
     "stage": "S4",
@@ -19,10 +19,7 @@
       "VISION",
       "MCP",
       "BACK",
-      "CORE",
-      "LANGGRAPH",
-      "LITELLM",
-      "SCREENWRITING"
+      "CORE"
     ],
     "objective": "本地规划模型和视觉审核模型、JSON schema/工具白名单、结构化工具、保留输入输出证据。",
     "gate": "完全拔公网；200条工具schema成功规则校验，错误拒绝且可恢复",
@@ -46,10 +43,8 @@
       "A14-24"
     ],
     "reuse_first": [
-      "LANGGRAPH",
-      "MCP",
-      "LITELLM",
-      "SCREENWRITING"
+      "IV",
+      "VL"
     ],
     "required_evidence": [
       "code_paths",
@@ -76,9 +71,7 @@
       "packet": "P26",
       "primary_sources": [
         "VISION",
-        "CORE",
-        "LANGGRAPH",
-        "LITELLM"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -100,10 +93,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -117,9 +108,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -141,10 +130,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -158,9 +145,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -182,10 +167,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -198,9 +181,7 @@
       "packet": "P26",
       "primary_sources": [
         "VISION",
-        "CORE",
-        "LANGGRAPH",
-        "LITELLM"
+        "CORE"
       ],
       "reference_candidates": [
         "WG",
@@ -222,10 +203,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -239,9 +218,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -263,10 +240,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -280,9 +255,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -304,10 +277,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -321,9 +292,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "IV",
@@ -345,10 +314,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -362,9 +329,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "IV",
@@ -386,10 +351,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -403,9 +366,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -427,10 +388,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -444,9 +403,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -468,10 +425,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -485,9 +440,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -509,10 +462,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -526,9 +477,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -550,10 +499,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -565,9 +512,7 @@
       "baseline_v1": true,
       "packet": "P26",
       "primary_sources": [
-        "CORE",
-        "LANGGRAPH",
-        "LITELLM"
+        "CORE"
       ],
       "reference_candidates": [
         "CORE"
@@ -588,10 +533,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     },
     {
@@ -605,9 +548,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "LITELLM"
+        "MCP"
       ],
       "reference_candidates": [
         "CORE"
@@ -628,10 +569,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ]
     }
   ],
@@ -649,52 +588,55 @@
   ],
   "sources": [
     {
-      "id": "BACK",
-      "name": "FastAPI + Pydantic",
-      "url": "https://github.com/fastapi/fastapi",
-      "detail_url": "https://github.com/pydantic/pydantic",
-      "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "合同自定义；每次变更更新schema",
-      "role": "runtime_primary",
+      "id": "OD",
+      "name": "OpenDirector",
+      "url": "https://github.com/ThinkFlowLab/OpenDirector",
+      "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+      "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+      "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+      "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+      "role": "reuse_first",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
     },
     {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
+      "id": "IV",
+      "name": "IV Studio",
+      "url": "https://github.com/hollisorg/iv-studio",
+      "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+      "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+      "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+      "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+    },
+    {
+      "id": "VL",
+      "name": "Velorn",
+      "url": "https://github.com/VelornLabs/velorn",
       "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+      "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+      "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
     },
     {
-      "id": "LANGGRAPH",
-      "name": "LangGraph",
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
       "role": "runtime_primary",
       "acquisition": "git",
-      "url": "https://github.com/langchain-ai/langgraph",
-      "detail_url": "https://github.com/langchain-ai/langgraph",
-      "entry": "有状态多步 AI 导演图编排、持久化 Checkpoint、人机审批中断（HITL）与多轮修订（~46.5k★，MIT）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "作为 AI 导演与认知子流程编排，受中央 Temporal 作业与权限契约管控，不另建 GPU 派单权威",
-      "extraction_rule": "升级替代低星导演壳（IV Studio / OpenDirector）的 Agent 编排层"
-    },
-    {
-      "id": "LITELLM",
-      "name": "LiteLLM",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/BerriAI/litellm",
-      "detail_url": "https://github.com/BerriAI/litellm",
-      "entry": "统一外部单订阅与本地 llama.cpp 模型调用网关、结构化输出、预算限额与脱敏审计日志（~65.5k★，MIT）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "仅接入用户明确授权的单一活跃订阅入口或本地 llama-server，严禁擅开额外付费生成 API",
-      "extraction_rule": "作为 X02 认知网关统一适配与预算治理底座"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
       "id": "LLM",
@@ -709,28 +651,28 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "MCP",
-      "name": "Model Context Protocol Python SDK",
-      "url": "https://github.com/modelcontextprotocol/python-sdk",
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
       "detail_url": "",
-      "entry": "本地stdio / streamable HTTP；typed tools",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "不接受远端未经授权的工具/命令",
-      "role": "runtime_specialist",
-      "acquisition": "git",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "SCREENWRITING",
-      "name": "Screenwriting Skills",
-      "role": "runtime_specialist",
+      "id": "BACK",
+      "name": "FastAPI + Pydantic",
+      "url": "https://github.com/fastapi/fastapi",
+      "detail_url": "https://github.com/pydantic/pydantic",
+      "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "合同自定义；每次变更更新schema",
+      "role": "runtime_primary",
       "acquisition": "git",
-      "url": "https://github.com/jtydhr88/screenwriting-skills",
-      "detail_url": "https://github.com/jtydhr88/screenwriting-skills",
-      "entry": "职业编剧、长剧故事圣经、季弧、角色冲突、对白润色与跨文化本土化 Skill 集（~2.4k★，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "仅复用编剧方法论与模板，不作为全局钩子安装，不照搬样例剧本",
-      "extraction_rule": "融合进叙光 Series→Episode→Scene→Shot 编剧与长剧连续性正典"
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
       "id": "VISION",
@@ -743,6 +685,18 @@
       "role": "runtime_specialist",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "MCP",
+      "name": "Model Context Protocol Python SDK",
+      "url": "https://github.com/modelcontextprotocol/python-sdk",
+      "detail_url": "",
+      "entry": "本地stdio / streamable HTTP；typed tools",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "不接受远端未经授权的工具/命令",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
   ],
   "overlay_trace": [],
@@ -752,182 +706,182 @@
       "name": "素材自动识别分类",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "视觉模型输出建议标签，人可纠正",
       "original_test": "test_a03_15",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-01",
       "name": "自然语言对话创作",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / 模型未验证",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "中文需求触发明确计划而非直接乱改",
       "original_test": "test_a14_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-02",
       "name": "多轮上下文",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "记住当前项目、先前要求及人工修正",
       "original_test": "test_a14_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-03",
       "name": "图片视频理解",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "返回时间戳/图像引用及不确定项",
       "original_test": "test_a14_03",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-05",
       "name": "自动模型选择",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "按能力、显存、基准结果和用户偏好路由",
       "original_test": "test_a14_05",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-06",
       "name": "提示词优化",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "展示原始与优化版本并支持恢复",
       "original_test": "test_a14_06",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-07",
       "name": "自动调用生成",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "工具请求可追踪到生成 JobID",
       "original_test": "test_a14_07",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-08",
       "name": "自动调用编辑",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "执行前 diff 和确认/授权模式",
       "original_test": "test_a14_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-11",
       "name": "多步骤规划",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / 模型未验证",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "结构化计划有依赖和目标",
       "original_test": "test_a14_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-12",
       "name": "项目长期指令",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "不同项目之间指令隔离",
       "original_test": "test_a14_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-13",
       "name": "多会话管理",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / 模型未验证",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "保存和切换会话，媒体与工程不丢",
       "original_test": "test_a14_13",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-17",
       "name": "普通和深度规划",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "不同规划预算有显式差异，非假按钮",
       "original_test": "test_a14_17",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-23",
       "name": "受限代码执行",
       "scope": "conditional",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "条件项未处置",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "隔离目录、命令白名单、危险操作确认",
       "original_test": "test_a14_23",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-24",
       "name": "Agent操作日志",
       "scope": "required",
       "original_packet": "P26",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "记录请求、工具、变更和错误，敏感数据脱敏",
       "original_test": "test_a14_24",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -948,7 +902,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D09: OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★) | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
+    "decision": "单订阅高阶语义/辅助AI；LangGraph仅适用子流程。",
     "complete_decisions": [
       {
         "id": "D08",
@@ -960,10 +914,10 @@
           "X02",
           "X05"
         ],
-        "primary": "screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储",
-        "conditional": "无",
-        "action": "系列级故事圣经、角色/服装/场景/音色绑定、季弧伏笔与跨文化本土化进入统一工程，未确认AI不得擅改已锁定正典",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "IV Studio + screenwriting-skills选择性复用",
+        "conditional": "仅实际匹配的剧本/季弧/角色/本土化Skill；不装全局钩子",
+        "action": "故事圣经、既定正典、伏笔、人物与场景版本进入原项目，批准后才更新事实，按需检索，逐镜继承导演意图",
+        "evidence": "https://github.com/jtydhr88/screenwriting-skills/blob/main/plugins/screenwriting/skills/sw-workflow/SKILL.md",
         "existing_acceptance_focus": "原角色/剧本/风格连续性与跨市场；跨集状态按收益深化",
         "evidence_level": "S/D/C"
       },
@@ -976,10 +930,10 @@
           "X04",
           "X06"
         ],
-        "primary": "OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★)",
-        "conditional": "启用 PostgreSQL 时统一切换 pgvector (~24k★)，不双索引权威",
-        "action": "图文分模态精确检索，音频配合 ASR/特征检索，支持跨项目与跨集资产一键复用",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原OpenCLIP + Sentence Transformers + hash/权限元数据",
+        "conditional": "SQLite用现有FAISS（按规模）；PG已有时择pgvector；不默认Qdrant",
+        "action": "图文分模态检索，声音先现有元数据/ASR/音频特征，不声称文本模型能理解音频；按相关性、授权、质量决定复用",
+        "evidence": "https://github.com/pgvector/pgvector ; https://github.com/facebookresearch/faiss",
         "existing_acceptance_focus": "原跨项目资产、版本、搜索及复用",
         "evidence_level": "S/D/C"
       },
@@ -995,10 +949,10 @@
           "X02",
           "X05"
         ],
-        "primary": "LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
-        "conditional": "无",
-        "action": "唯一活跃外部订阅，支持无缝降级人工交接与严格 JSON Schema 回传校验，零意外额外生成费用",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "单订阅高级多模态AI + 原工具注册/ComfyUI模板/Hypit配方",
+        "conditional": "LangGraph仅局部确有必要；MCP渐进发现按客户端真实能力",
+        "action": "专业工具按需加载；事实、命令、权限和影响预览共享；不另建通用编程、记忆模型、自动化执行引擎",
+        "evidence": "https://docs.langchain.com/oss/python/langgraph/persistence ; https://modelcontextprotocol.io/specification",
         "existing_acceptance_focus": "自然语言真实改工程、审批、撤销、三模式",
         "evidence_level": "S/D/C"
       }
@@ -1131,10 +1085,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -1283,14 +1237,13 @@
         "id": "LLM",
         "capability": "本地导演",
         "sources": [
-          "LLM",
-          "LITELLM"
+          "LLM"
         ],
-        "candidate": "本地补位 llama.cpp (~140k★) GGUF（高阶导演默认走单订阅 LiteLLM 网关；本地模型仅辅助机/CPU 补位，不占 50 系）",
+        "candidate": "当前Qwen兼容Instruct/MoE与强结构化输出模型，4bit/GGUF候选",
         "evidence_url": "https://github.com/ggml-org/llama.cpp",
         "selection_gate": "实际模型/ctx/loader；大模型CPU offload仅质量/速度通过",
         "inputs": "中文剧本、JSON计划、工具调用",
-        "devices": "辅助机（RX6700/3050/CPU）或外部单订阅",
+        "devices": "5060Ti或闲卡",
         "packet": "P26",
         "status": "not_benchmarked"
       },
@@ -1298,14 +1251,13 @@
         "id": "VLM",
         "capability": "素材和画质判断",
         "sources": [
-          "VISION",
-          "LITELLM"
+          "VISION"
         ],
-        "candidate": "高阶视频语义默认走单订阅；本地补位 Qwen3-VL 量化仅在辅助机实测准入，不占 50 系",
+        "candidate": "Qwen3-VL或当前更强的小中型可本地模型",
         "evidence_url": "https://github.com/huggingface/transformers/blob/main/docs/source/en/model_doc/qwen3_vl.md",
         "selection_gate": "图片多帧输入与量化实际支持；不把VLM评分当人工",
         "inputs": "角色/文字/时序/视频审核",
-        "devices": "外部单订阅或辅助机（3050/RX6700）",
+        "devices": "5060Ti/5070Ti",
         "packet": "P26",
         "status": "not_benchmarked"
       }
@@ -1437,10 +1389,7 @@
         "VISION",
         "MCP",
         "BACK",
-        "CORE",
-        "LANGGRAPH",
-        "LITELLM",
-        "SCREENWRITING"
+        "CORE"
       ],
       "feature_primary_sources": [
         "CORE",
@@ -1449,10 +1398,8 @@
         "VISION"
       ],
       "reuse_first": [
-        "LANGGRAPH",
-        "MCP",
-        "LITELLM",
-        "SCREENWRITING"
+        "IV",
+        "VL"
       ],
       "original_reference_candidates": [
         "CORE",
@@ -1468,8 +1415,8 @@
         "VLM"
       ],
       "technical_sections": "5",
-      "decision": "D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D09: OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★) | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "单订阅高阶语义/辅助AI；LangGraph仅适用子流程。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1940,7 +1887,7 @@
           "D01",
           "D14"
         ],
-        "disposition": "精简施工管理，仅保留必要独立门禁",
+        "disposition": "精简施工管理，不恢复全局旧钩子",
         "packets": [
           "P00",
           "P01",
@@ -1957,8 +1904,7 @@
           "X05"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -1966,14 +1912,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -1981,182 +1925,182 @@
         "name": "素材自动识别分类",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "视觉模型输出建议标签，人可纠正",
         "original_test": "test_a03_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-01",
         "name": "自然语言对话创作",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "中文需求触发明确计划而非直接乱改",
         "original_test": "test_a14_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-02",
         "name": "多轮上下文",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "记住当前项目、先前要求及人工修正",
         "original_test": "test_a14_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-03",
         "name": "图片视频理解",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "返回时间戳/图像引用及不确定项",
         "original_test": "test_a14_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-05",
         "name": "自动模型选择",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "按能力、显存、基准结果和用户偏好路由",
         "original_test": "test_a14_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-06",
         "name": "提示词优化",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "展示原始与优化版本并支持恢复",
         "original_test": "test_a14_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-07",
         "name": "自动调用生成",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "工具请求可追踪到生成 JobID",
         "original_test": "test_a14_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-08",
         "name": "自动调用编辑",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "执行前 diff 和确认/授权模式",
         "original_test": "test_a14_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-11",
         "name": "多步骤规划",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "结构化计划有依赖和目标",
         "original_test": "test_a14_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-12",
         "name": "项目长期指令",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不同项目之间指令隔离",
         "original_test": "test_a14_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-13",
         "name": "多会话管理",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "保存和切换会话，媒体与工程不丢",
         "original_test": "test_a14_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-17",
         "name": "普通和深度规划",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不同规划预算有显式差异，非假按钮",
         "original_test": "test_a14_17",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-23",
         "name": "受限代码执行",
         "scope": "conditional",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "隔离目录、命令白名单、危险操作确认",
         "original_test": "test_a14_23",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-24",
         "name": "Agent操作日志",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "记录请求、工具、变更和错误，敏感数据脱敏",
         "original_test": "test_a14_24",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [
@@ -2176,5 +2120,27 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补05",
+      "name": "导演与编剧方法库",
+      "packets": [
+        "P26",
+        "P27",
+        "P28",
+        "X05"
+      ],
+      "用户怎么用": "选“短剧、广告、纪录、动画”等类型，也可以存成自己的导演风格",
+      "首选": "eternityspring/shuohao-skills",
+      "入口": "skills/ 七项：改编大纲、角色、美术、剧本、开场站位、分镜、角色参考图，各带检查脚本",
+      "备选": "zenstory-ai/drama-skills",
+      "并用": [
+        "jtydhr88/screenwriting-skills（长剧、季弧、本土化）",
+        "hollisorg/iv-studio（导演与粗剪方法、角色声音一致）"
+      ],
+      "核实": "B",
+      "验收": "换一个外接 AI 后同一套方法仍可用；方法文件外置，代码里没有写死提示词"
+    }
+  ]
 }

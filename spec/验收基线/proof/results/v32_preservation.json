@@ -1,0 +1,24 @@
+{
+  "unchanged": 64,
+  "modified": [
+    "AGENTS.md",
+    "START_HERE.md",
+    "proof/local_core.py",
+    "proof/results/local_tests.log",
+    "proof/results/original_frontend_build.log",
+    "proof/results/original_frontend_unit.log",
+    "proof/results/overlay_tests.log",
+    "proof/results/reuse_gate_tests.log",
+    "proof/results/schema_tests.log",
+    "proof/stage_guard.py",
+    "proof/test_local_core.py",
+    "proof/verify_stage_cli.py",
+    "spec/route_policy.json",
+    "tools/verify_combined.ps1",
+    "tools/verify_overlay.py",
+    "发给施工AI的话术.txt"
+  ],
+  "missing": [],
+  "original_baseline_byte_identical": true,
+  "requirements_and_contracts_byte_identical": true
+}

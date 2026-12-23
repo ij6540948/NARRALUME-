@@ -1,35 +1,71 @@
-; NARRALUME · 叙光 — 主控端 Windows 一键安装脚本 (Inno Setup)
+﻿; 叙光 NARRALUME 主控一键安装（Inno Setup）。后台常驻用 WinSW，任务调度用 Temporal 官方服务端。
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "0.0.0"
 #endif
 
 [Setup]
 AppId={{8D4F7A21-6E3B-4B9E-A123-90C5E1F8A001}
-AppName=叙光 NARRALUME 主控端
+AppName=叙光 NARRALUME
 AppVersion={#MyAppVersion}
 AppPublisher=NARRALUME STUDIO
-DefaultDirName={localappdata}\Narralume\Controller
+DefaultDirName={autopf}\Narralume\Controller
 DefaultGroupName=叙光 NARRALUME
 DisableProgramGroupPage=yes
-OutputDir=..\Releases\inno
+OutputDir=..\Releases
 OutputBaseFilename=Narralume-Controller-Setup-{#MyAppVersion}
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chs"; MessagesFile: "compiler:Default.isl"
 
-[Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式（叙光 NARRALUME）"; GroupDescription: "快捷方式:"
+[Dirs]
+Name: "{commonappdata}\Narralume\data"
+Name: "{commonappdata}\Narralume\temporal"
+Name: "{commonappdata}\Narralume\logs"
 
 [Files]
 Source: "..\services\controller\dist\NarralumeController\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\temporal\temporal-server.exe"; DestDir: "{app}\temporal"; Flags: ignoreversion
+Source: "..\config\temporal-server.yaml"; DestDir: "{app}\config"; Flags: ignoreversion
+Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-temporal.exe"; Flags: ignoreversion
+Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-controller.exe"; Flags: ignoreversion
+Source: "services\narralume-temporal.xml"; DestDir: "{app}\services"; Flags: ignoreversion
+Source: "services\narralume-controller.xml"; DestDir: "{app}\services"; Flags: ignoreversion
+
+[INI]
+Filename: "{app}\叙光.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8000"
 
 [Icons]
-Name: "{group}\叙光 NARRALUME 主控端"; Filename: "{app}\NarralumeController.exe"
-Name: "{autodesktop}\叙光 NARRALUME"; Filename: "{app}\NarralumeController.exe"; Tasks: desktopicon
+Name: "{group}\叙光 NARRALUME"; Filename: "{app}\叙光.url"; IconFilename: "{app}\NarralumeController.exe"
+Name: "{autodesktop}\叙光 NARRALUME"; Filename: "{app}\叙光.url"; IconFilename: "{app}\NarralumeController.exe"
 
 [Run]
-Filename: "{app}\NarralumeController.exe"; Description: "立即启动 叙光 NARRALUME"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\services\narralume-temporal.exe"; Parameters: "install"; Flags: runhidden
+Filename: "{app}\services\narralume-controller.exe"; Parameters: "install"; Flags: runhidden
+Filename: "{app}\services\narralume-temporal.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动任务调度…"
+Filename: "{app}\services\narralume-controller.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动叙光…"
+Filename: "http://127.0.0.1:8000"; Description: "打开叙光"; Flags: shellexec postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\services\narralume-controller.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopController"
+Filename: "{app}\services\narralume-temporal.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopTemporal"
+Filename: "{app}\services\narralume-controller.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveController"
+Filename: "{app}\services\narralume-temporal.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveTemporal"
+
+[UninstallDelete]
+Type: files; Name: "{app}\叙光.url"
+
+[Code]
+// 升级时先停掉旧服务，文件才能替换；项目和素材在 ProgramData，不受影响
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{app}\services\narralume-controller.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{app}\services\narralume-temporal.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;

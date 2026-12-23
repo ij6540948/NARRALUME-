@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "X02",
     "name": "单订阅智能中枢",
@@ -272,6 +272,18 @@
   ],
   "sources": [
     {
+      "id": "LLM",
+      "name": "llama.cpp",
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "detail_url": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md",
+      "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
       "id": "BACK",
       "name": "FastAPI + Pydantic",
       "url": "https://github.com/fastapi/fastapi",
@@ -296,50 +308,14 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "GOOGLE",
-      "name": "Google AI Ultra / Gemini",
-      "url": "https://support.google.com/googleone/",
-      "documentation": "https://discuss.ai.google.dev/t/requesting-connect-with-gemini-oauth-pilot-access-for-miao/213251",
-      "entry": "官方试点公告与回复、Gemini app",
-      "qualification": "试点至2027-01-09，限获准编码agent/个人Ultra；不假定叙光可程序接入或用于任意媒体任务。",
-      "packets": [
-        "X02"
-      ],
-      "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
-    },
-    {
-      "id": "LANGGRAPH",
-      "name": "LangGraph",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/langchain-ai/langgraph",
-      "detail_url": "https://github.com/langchain-ai/langgraph",
-      "entry": "有状态多步 AI 导演图编排、持久化 Checkpoint、人机审批中断（HITL）与多轮修订（~46.5k★，MIT）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "作为 AI 导演与认知子流程编排，受中央 Temporal 作业与权限契约管控，不另建 GPU 派单权威",
-      "extraction_rule": "升级替代低星导演壳（IV Studio / OpenDirector）的 Agent 编排层"
-    },
-    {
-      "id": "LITELLM",
-      "name": "LiteLLM",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/BerriAI/litellm",
-      "detail_url": "https://github.com/BerriAI/litellm",
-      "entry": "统一外部单订阅与本地 llama.cpp 模型调用网关、结构化输出、预算限额与脱敏审计日志（~65.5k★，MIT）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "仅接入用户明确授权的单一活跃订阅入口或本地 llama-server，严禁擅开额外付费生成 API",
-      "extraction_rule": "作为 X02 认知网关统一适配与预算治理底座"
-    },
-    {
-      "id": "LLM",
-      "name": "llama.cpp",
-      "url": "https://github.com/ggml-org/llama.cpp",
-      "detail_url": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md",
-      "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
+      "id": "VISION",
+      "name": "Qwen3-VL / Transformers",
+      "url": "https://github.com/huggingface/transformers",
+      "detail_url": "https://github.com/QwenLM/Qwen3-VL",
+      "entry": "docs/source/en/model_doc/qwen3_vl.md；本地小/中型VLM，采样视频帧",
       "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
-      "role": "runtime_primary",
+      "caveat": "更先进兼容模型可按门禁替代；VLM判断非客观真值",
+      "role": "runtime_specialist",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
@@ -356,6 +332,31 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
+      "id": "LLAMA",
+      "name": "llama.cpp",
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "documentation": "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+      "entry": "GGML_VULKAN Windows builds; llama-server",
+      "qualification": "RX6700/RX6600 Vulkan候选，逐任务可用性实测。",
+      "packets": [
+        "X01",
+        "X02"
+      ],
+      "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+    },
+    {
+      "id": "GOOGLE",
+      "name": "Google AI Ultra / Gemini",
+      "url": "https://support.google.com/googleone/",
+      "documentation": "https://discuss.ai.google.dev/t/requesting-connect-with-gemini-oauth-pilot-access-for-miao/213251",
+      "entry": "官方试点公告与回复、Gemini app",
+      "qualification": "试点至2027-01-09，限获准编码agent/个人Ultra；不假定叙光可程序接入或用于任意媒体任务。",
+      "packets": [
+        "X02"
+      ],
+      "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
+    },
+    {
       "id": "OPENAI",
       "name": "OpenAI ChatGPT/Codex",
       "url": "https://developers.openai.com/codex/",
@@ -366,18 +367,6 @@
         "X02"
       ],
       "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
-    },
-    {
-      "id": "VISION",
-      "name": "Qwen3-VL / Transformers",
-      "url": "https://github.com/huggingface/transformers",
-      "detail_url": "https://github.com/QwenLM/Qwen3-VL",
-      "entry": "docs/source/en/model_doc/qwen3_vl.md；本地小/中型VLM，采样视频帧",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "更先进兼容模型可按门禁替代；VLM判断非客观真值",
-      "role": "runtime_specialist",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
   ],
   "overlay_trace": [
@@ -388,9 +377,7 @@
       "test_id": "test_x02_01",
       "source_ids": [
         "BACK",
-        "DB",
-        "LITELLM",
-        "LANGGRAPH"
+        "DB"
       ],
       "source_entry": "DB unique active row; provider adapter",
       "contract_ids": [
@@ -411,9 +398,7 @@
       "source_ids": [
         "GOOGLE",
         "OPENAI",
-        "MCP",
-        "LITELLM",
-        "LANGGRAPH"
+        "MCP"
       ],
       "source_entry": "official docs, provider capability receipt",
       "contract_ids": [
@@ -432,9 +417,7 @@
       "test_id": "test_x02_03",
       "source_ids": [
         "GOOGLE",
-        "OPENAI",
-        "LITELLM",
-        "LANGGRAPH"
+        "OPENAI"
       ],
       "source_entry": "official eligible OAuth or supported CLI; manual fallback",
       "contract_ids": [
@@ -452,9 +435,7 @@
       "acceptance": "无合法程序入口则导出可复制提示、时间码媒体包、JSON schema；导入校验、续跑、出处可追踪",
       "test_id": "test_x02_04",
       "source_ids": [
-        "BACK",
-        "LITELLM",
-        "LANGGRAPH"
+        "BACK"
       ],
       "source_entry": "Pydantic JSON handoff contracts",
       "contract_ids": [
@@ -474,9 +455,7 @@
       "source_ids": [
         "LLM",
         "VISION",
-        "MCP",
-        "LITELLM",
-        "LANGGRAPH"
+        "MCP"
       ],
       "source_entry": "existing local llama.cpp only approved auxiliary; external authorization",
       "contract_ids": [
@@ -495,9 +474,7 @@
       "test_id": "test_x02_06",
       "source_ids": [
         "BACK",
-        "DB",
-        "LITELLM",
-        "LANGGRAPH"
+        "DB"
       ],
       "source_entry": "persistent task receipts; context delta/hash",
       "contract_ids": [
@@ -515,9 +492,7 @@
       "acceptance": "同一个订阅可二次批判/分支，能力实测；非独立模型证据，不强制多账号；确定性校验独立",
       "test_id": "test_x02_07",
       "source_ids": [
-        "BACK",
-        "LITELLM",
-        "LANGGRAPH"
+        "BACK"
       ],
       "source_entry": "structured outputs + deterministic checks",
       "contract_ids": [
@@ -535,9 +510,7 @@
       "test_id": "test_x02_08",
       "source_ids": [
         "BACK",
-        "DB",
-        "LITELLM",
-        "LANGGRAPH"
+        "DB"
       ],
       "source_entry": "consent per asset and scope; OS credential vault",
       "contract_ids": [
@@ -556,9 +529,7 @@
       "test_id": "test_x02_09",
       "source_ids": [
         "LLM",
-        "VISION",
-        "LITELLM",
-        "LANGGRAPH"
+        "VISION"
       ],
       "source_entry": "llama.cpp/VLM qualified capability only",
       "contract_ids": [
@@ -607,7 +578,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
+    "decision": "唯一获准订阅中枢与Agent子图边界；无额外费用。",
     "complete_decisions": [
       {
         "id": "D08",
@@ -619,10 +590,10 @@
           "X02",
           "X05"
         ],
-        "primary": "screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储",
-        "conditional": "无",
-        "action": "系列级故事圣经、角色/服装/场景/音色绑定、季弧伏笔与跨文化本土化进入统一工程，未确认AI不得擅改已锁定正典",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "IV Studio + screenwriting-skills选择性复用",
+        "conditional": "仅实际匹配的剧本/季弧/角色/本土化Skill；不装全局钩子",
+        "action": "故事圣经、既定正典、伏笔、人物与场景版本进入原项目，批准后才更新事实，按需检索，逐镜继承导演意图",
+        "evidence": "https://github.com/jtydhr88/screenwriting-skills/blob/main/plugins/screenwriting/skills/sw-workflow/SKILL.md",
         "existing_acceptance_focus": "原角色/剧本/风格连续性与跨市场；跨集状态按收益深化",
         "evidence_level": "S/D/C"
       },
@@ -638,10 +609,10 @@
           "X02",
           "X05"
         ],
-        "primary": "LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
-        "conditional": "无",
-        "action": "唯一活跃外部订阅，支持无缝降级人工交接与严格 JSON Schema 回传校验，零意外额外生成费用",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "单订阅高级多模态AI + 原工具注册/ComfyUI模板/Hypit配方",
+        "conditional": "LangGraph仅局部确有必要；MCP渐进发现按客户端真实能力",
+        "action": "专业工具按需加载；事实、命令、权限和影响预览共享；不另建通用编程、记忆模型、自动化执行引擎",
+        "evidence": "https://docs.langchain.com/oss/python/langgraph/persistence ; https://modelcontextprotocol.io/specification",
         "existing_acceptance_focus": "自然语言真实改工程、审批、撤销、三模式",
         "evidence_level": "S/D/C"
       }
@@ -1168,8 +1139,8 @@
       ],
       "model_matrix_ids": [],
       "technical_sections": "5,7",
-      "decision": "D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "唯一获准订阅中枢与Agent子图边界；无额外费用。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1625,7 +1596,7 @@
           "D01",
           "D14"
         ],
-        "disposition": "精简施工管理，仅保留必要独立门禁",
+        "disposition": "精简施工管理，不恢复全局旧钩子",
         "packets": [
           "P00",
           "P01",
@@ -1642,8 +1613,7 @@
           "X05"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [
@@ -1674,8 +1644,8 @@
         "cross_packet_dependencies": [],
         "source_candidates": [
           "REA",
-          "HYPIT",
-          "REMOTION"
+          "CAPSULE",
+          "HYPIT"
         ],
         "requirement": "单活、无额外付费API、真实媒体资格、最少数据交接、同账号非独立事实",
         "positive": "合法入口实际任务或手工交接及恢复，数据授权真实记录",
@@ -1727,14 +1697,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -1742,390 +1710,390 @@
         "name": "素材自动识别分类",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "视觉模型输出建议标签，人可纠正",
         "original_test": "test_a03_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-01",
         "name": "自然语言对话创作",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "中文需求触发明确计划而非直接乱改",
         "original_test": "test_a14_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-02",
         "name": "多轮上下文",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "记住当前项目、先前要求及人工修正",
         "original_test": "test_a14_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-03",
         "name": "图片视频理解",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "返回时间戳/图像引用及不确定项",
         "original_test": "test_a14_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-04",
         "name": "对话引用项目素材",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "@引用解析到具体资产和版本",
         "original_test": "test_a14_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-05",
         "name": "自动模型选择",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "按能力、显存、基准结果和用户偏好路由",
         "original_test": "test_a14_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-06",
         "name": "提示词优化",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "展示原始与优化版本并支持恢复",
         "original_test": "test_a14_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-07",
         "name": "自动调用生成",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "工具请求可追踪到生成 JobID",
         "original_test": "test_a14_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-08",
         "name": "自动调用编辑",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "执行前 diff 和确认/授权模式",
         "original_test": "test_a14_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-09",
         "name": "自动整理素材",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "分类改名结果可撤销；不直接删除源文件",
         "original_test": "test_a14_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-10",
         "name": "批量创作",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "一次请求创建多项独立作业",
         "original_test": "test_a14_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-11",
         "name": "多步骤规划",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "结构化计划有依赖和目标",
         "original_test": "test_a14_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-12",
         "name": "项目长期指令",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不同项目之间指令隔离",
         "original_test": "test_a14_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-13",
         "name": "多会话管理",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "保存和切换会话，媒体与工程不丢",
         "original_test": "test_a14_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-15",
         "name": "生成前确认",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "可见预计资源、动作预览；无需逐次确认模式可配置",
         "original_test": "test_a14_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-17",
         "name": "普通和深度规划",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不同规划预算有显式差异，非假按钮",
         "original_test": "test_a14_17",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-18",
         "name": "修改指定部分",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "只改选定镜头/文字，展示影响范围",
         "original_test": "test_a14_18",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-21",
         "name": "可选联网检索",
         "scope": "conditional",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "默认关闭；来源可追溯且无强制联网",
         "original_test": "test_a14_21",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-22",
         "name": "可选地图和场景参考",
         "scope": "conditional",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "可导入授权资料，地理引用非必需",
         "original_test": "test_a14_22",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-23",
         "name": "受限代码执行",
         "scope": "conditional",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "隔离目录、命令白名单、危险操作确认",
         "original_test": "test_a14_23",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-24",
         "name": "Agent操作日志",
         "scope": "required",
         "original_packet": "P26",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "记录请求、工具、变更和错误，敏感数据脱敏",
         "original_test": "test_a14_24",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-01",
         "name": "默认本地模式",
         "scope": "required",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-05",
         "action": "本地素材、生成、存储保持默认；高阶认知默认单活获准订阅，离线可选但不降质。",
         "original_acceptance": "断开公网后完整60秒生产仍可执行",
         "original_test": "test_a23_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-02",
         "name": "第三方订阅可选入口",
         "scope": "conditional",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-01",
         "action": "第三方不是多个并行备援；唯一激活订阅，支持无账号、显式切换、官方/人工两路线。",
         "original_acceptance": "有官方授权客户端/CLI时选择接入；否则走手动网页交接",
         "original_test": "test_a23_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-03",
         "name": "Google Flow参考素材往返",
         "scope": "conditional",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-04",
         "action": "Flow官方允许入口才自动；否则材料导出/人工结果导入，不伪造Flow自动化。",
         "original_acceptance": "用户通过订阅网页生成并合法导出，再导入本地工程",
         "original_test": "test_a23_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-04",
         "name": "不依赖第三方API",
         "scope": "required",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-03",
         "action": "禁止新增付费API与账单；内部HTTP/本地API允许；官方订阅接口需真实资格和范围。",
         "original_acceptance": "没有Key、会员过期或外网断连时核心流水线成功",
         "original_test": "test_a23_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-05",
         "name": "外部内容权限确认",
         "scope": "conditional",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-08",
         "action": "逐项目及媒体同意、最小上传、撤回和过期。",
         "original_acceptance": "上传素材前明确外部服务及输入；拒绝则保持本地",
         "original_test": "test_a23_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-06",
         "name": "提供商能力发现",
         "scope": "conditional",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "条件项未处置",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-02",
         "action": "动态能力矩阵含语义/视频/文件/联网/额度/权限，不凭订阅品牌猜。",
         "original_acceptance": "仅启用服务官方支持的运行方式，不模拟私有接口/绕过计费",
         "original_test": "test_a23_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-07",
         "name": "模型与订阅降级",
         "scope": "required",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-09",
         "action": "不可降质；等待、人工确认或合格本地；禁止隐性切换。",
         "original_acceptance": "外部任务失败后转本地候选或用户确认，不自动花钱",
         "original_test": "test_a23_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A23-09",
         "name": "外部结果溯源",
         "scope": "required",
         "original_packet": "P29",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X03",
         "explicit_overlay_feature": "X02-04",
         "action": "记录提供方、账号匿名ID、模式、时间、输入输出hash及人工验证。",
         "original_acceptance": "导入素材标注提供商、来源、时间和人工审批",
         "original_test": "test_a23_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A29-08",
         "name": "变更预览和明确确认",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "AI拟改镜头/图层/范围/预计任务；取消不改项目，确认后可undo",
         "original_test": "test_a29_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [

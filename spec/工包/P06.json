@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P06",
     "stage": "S1",
@@ -15,8 +15,7 @@
     "primary_sources": [
       "CORE",
       "MON",
-      "UV",
-      "TEMPORAL"
+      "UV"
     ],
     "objective": "独立进程和独立venv、GPU独占、模型缓存、heartbeat、温控、动态能力路由。",
     "gate": "六张卡同时独立作业、可选节点不影响核心、断网恢复",
@@ -43,9 +42,7 @@
       "A26-12",
       "A26-13"
     ],
-    "reuse_first": [
-      "TEMPORAL"
-    ],
+    "reuse_first": [],
     "required_evidence": [
       "code_paths",
       "test_log",
@@ -677,16 +674,16 @@
   ],
   "sources": [
     {
-      "id": "BACK",
-      "name": "FastAPI + Pydantic",
-      "url": "https://github.com/fastapi/fastapi",
-      "detail_url": "https://github.com/pydantic/pydantic",
-      "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "合同自定义；每次变更更新schema",
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
       "role": "runtime_primary",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
       "id": "CF",
@@ -702,14 +699,26 @@
     },
     {
       "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
+      "name": "本工程 FilmForge",
       "url": "local://filmforge",
       "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
       "evidence": "本交付包拟定合同",
       "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
+      "role": "integration_only",
       "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "BACK",
+      "name": "FastAPI + Pydantic",
+      "url": "https://github.com/fastapi/fastapi",
+      "detail_url": "https://github.com/pydantic/pydantic",
+      "entry": "FastAPI routers、WebSocket、OpenAPI；Pydantic strict models",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "合同自定义；每次变更更新schema",
+      "role": "runtime_primary",
+      "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
@@ -749,18 +758,6 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "TEMPORAL",
-      "name": "Temporal Durable Execution",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/temporalio/temporal",
-      "detail_url": "https://github.com/temporalio/sdk-python",
-      "entry": "中央耐久 DAG 编排、重试/超时/心跳/取消与按 GPU 池分 Task Queue 派发（~25.2k★，MIT）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "生产服务端须在主控机经 Docker/WSL2 + PostgreSQL 部署，严禁拿 start-dev 当生产；各 Windows GPU 节点跑原生 Python Worker；外部 GPU 进程清理仍由 NVML+fencing 闭环",
-      "extraction_rule": "唯一中央持久执行主权，配合业务控制面状态投影，不双主"
-    },
-    {
       "id": "UV",
       "name": "uv",
       "url": "https://github.com/astral-sh/uv",
@@ -771,18 +768,6 @@
       "role": "build_test",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "WG",
-      "name": "WanGP",
-      "url": "https://github.com/deepbeepmeep/WanGP",
-      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
-      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
-      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
-      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     }
   ],
   "overlay_trace": [],
@@ -792,234 +777,234 @@
       "name": "多GPU支持",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "X01-01",
       "action": "六台独立工作者，不合并为96GB单显存；禁止杂活占据。",
       "original_acceptance": "六个独立节点并发，不承诺跨机显存合并",
       "original_test": "test_a17_18",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A18-07",
       "name": "GPU显存监控",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "每机采集峰值/空闲，超时显示离线",
       "original_test": "test_a18_07",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A18-08",
       "name": "温度功耗监控",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "每机采集显卡遥测，过热策略可配置",
       "original_test": "test_a18_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A18-09",
       "name": "CPU内存磁盘监控",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "节点资源指标和磁盘低空间提示",
       "original_test": "test_a18_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A18-11",
       "name": "模型间资源调度",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "X01-05",
       "action": "资源池、独占GPU租约、背压、无合格设备不溢出。",
       "original_acceptance": "同 GPU 不同时加载超预算任务",
       "original_test": "test_a18_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A18-15",
       "name": "生成耗时统计",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08;X01",
       "explicit_overlay_feature": "X08-01",
       "action": "区分生成时间、排队、切换、传输、成片合格吞吐。",
       "original_acceptance": "队列、模型加载、推理、编码分开采集",
       "original_test": "test_a18_15",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A18-16",
       "name": "性能测试历史",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08;X01",
       "explicit_overlay_feature": "X08-01",
       "action": "存储固定工作负载配对基准、重复测量和版本。",
       "original_acceptance": "同模型样本记录显卡、量化、时间和峰值显存",
       "original_test": "test_a18_16",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-01",
       "name": "集群拓扑发现",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "六个节点唯一 ID、设备型号、健康状态准确",
       "original_test": "test_a22_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-02",
       "name": "10GbE网络基准",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "iperf3记录双向吞吐和延迟；不把10Gbps视作10GB/s",
       "original_test": "test_a22_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-07",
       "name": "硬件能力注册",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "功能子集实测",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "5060Ti×1、5070Ti×4、5080×1 实际探测",
       "original_test": "test_a22_07",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-09",
       "name": "六节点批量并发",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "部署脚本 / 实机未验证",
       "overlay_packets": "X08;X01",
       "explicit_overlay_feature": "X08-03",
       "action": "所有六主力机真实并发视频推理。",
       "original_acceptance": "至少6个独立作业同时运行并汇总输出",
       "original_test": "test_a22_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-10",
       "name": "异构任务组合",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "X01-02",
       "action": "杂活只走独立辅助池及CPU，不能回流主力GPU。",
       "original_acceptance": "图片、视频、语音、检查、导出各能力可路由",
       "original_test": "test_a22_10",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-14",
       "name": "任务预算和温控",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "功耗、温度、RAM/磁盘资源超过配置触发限流",
       "original_test": "test_a22_14",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-15",
       "name": "集群监控",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "部署脚本 / 实机未验证",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "每机显存、队列、日志、磁盘、温度横向对比",
       "original_test": "test_a22_15",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-16",
       "name": "并行稿件质量对齐",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "锁模型哈希、工作流、seed策略、编码设置",
       "original_test": "test_a22_16",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-17",
       "name": "空闲节点节能",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "长时间闲置按策略卸载模型或睡眠",
       "original_test": "test_a22_17",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-12",
       "name": "节点版本与能力兼容矩阵",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "不兼容模型/worker/schema版本不会获分配",
       "original_test": "test_a26_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-13",
       "name": "子进程进程树清理",
       "scope": "required",
       "original_packet": "P06",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "取消或崩溃后Windows进程树退出，NVML显存回落",
       "original_test": "test_a26_13",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -1044,7 +1029,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D03: Temporal (~25.2k★ MIT，主控机经 Docker/WSL2 + PostgreSQL 运行生产服务端；各 Windows GPU 节点跑原生 Python Worker)",
+    "decision": "保持独立worker/独占槽,真实引擎状态和fence，对账/取消/清理；中央统一。",
     "complete_decisions": [
       {
         "id": "D03",
@@ -1058,12 +1043,12 @@
           "X06",
           "X08"
         ],
-        "primary": "Temporal (~25.2k★ MIT，主控机经 Docker/WSL2 + PostgreSQL 运行生产服务端；各 Windows GPU 节点跑原生 Python Worker)",
-        "conditional": "主控机禁止 Docker/WSL2 时切纯原生 Windows Prefect 3 (~24.4k★ Apache-2.0)",
-        "action": "严禁拿 temporal start-dev 当生产；按物理GPU分Task Queue派发，配合 NVML 进程树清理与 fencing 彻底杜绝 GPU 僵尸任务",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "现有正确调度；必要时优先Temporal",
+        "conditional": "无第二选择，任务调度只用Temporal；Dask、Flamenco、Taskiq不用作任务调度",
+        "action": "通用持久执行复用Temporal，现有业务合同映射；明确队列期限、重试/超时、迟到fence、引擎取消和槽位回收；不双主",
+        "evidence": "https://github.com/temporalio/temporal ; https://docs.temporal.io/encyclopedia/retry-policies ; 附件参考调度复现",
         "existing_acceptance_focus": "原真实故障、旧任务、GPU健康、恢复和8h",
-        "evidence_level": "S/D/C"
+        "evidence_level": "F/S/D/C"
       }
     ],
     "source_records": [
@@ -1122,10 +1107,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -1457,8 +1442,7 @@
       "original_packet_primary_sources": [
         "CORE",
         "MON",
-        "UV",
-        "TEMPORAL"
+        "UV"
       ],
       "feature_primary_sources": [
         "BACK",
@@ -1469,9 +1453,7 @@
         "MON",
         "WG"
       ],
-      "reuse_first": [
-        "TEMPORAL"
-      ],
+      "reuse_first": [],
       "original_reference_candidates": [
         "CORE"
       ],
@@ -1480,8 +1462,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "3,5",
-      "decision": "D03: Temporal (~25.2k★ MIT，主控机经 Docker/WSL2 + PostgreSQL 运行生产服务端；各 Windows GPU 节点跑原生 Python Worker)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "保持独立worker/独占槽,真实引擎状态和fence，对账/取消/清理；中央统一。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1493,7 +1475,7 @@
           "D04",
           "D12"
         ],
-        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "disposition": "确认实际重复才替换，保留必要胶水",
         "packets": [
           "P00",
           "P01",
@@ -1725,8 +1707,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -1734,14 +1715,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -1749,234 +1728,234 @@
         "name": "多GPU支持",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "X01-01",
         "action": "六台独立工作者，不合并为96GB单显存；禁止杂活占据。",
         "original_acceptance": "六个独立节点并发，不承诺跨机显存合并",
         "original_test": "test_a17_18",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A18-07",
         "name": "GPU显存监控",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "每机采集峰值/空闲，超时显示离线",
         "original_test": "test_a18_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A18-08",
         "name": "温度功耗监控",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "每机采集显卡遥测，过热策略可配置",
         "original_test": "test_a18_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A18-09",
         "name": "CPU内存磁盘监控",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "节点资源指标和磁盘低空间提示",
         "original_test": "test_a18_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A18-11",
         "name": "模型间资源调度",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "X01-05",
         "action": "资源池、独占GPU租约、背压、无合格设备不溢出。",
         "original_acceptance": "同 GPU 不同时加载超预算任务",
         "original_test": "test_a18_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A18-15",
         "name": "生成耗时统计",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08;X01",
         "explicit_overlay_feature": "X08-01",
         "action": "区分生成时间、排队、切换、传输、成片合格吞吐。",
         "original_acceptance": "队列、模型加载、推理、编码分开采集",
         "original_test": "test_a18_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A18-16",
         "name": "性能测试历史",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08;X01",
         "explicit_overlay_feature": "X08-01",
         "action": "存储固定工作负载配对基准、重复测量和版本。",
         "original_acceptance": "同模型样本记录显卡、量化、时间和峰值显存",
         "original_test": "test_a18_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-01",
         "name": "集群拓扑发现",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "六个节点唯一 ID、设备型号、健康状态准确",
         "original_test": "test_a22_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-02",
         "name": "10GbE网络基准",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "iperf3记录双向吞吐和延迟；不把10Gbps视作10GB/s",
         "original_test": "test_a22_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-07",
         "name": "硬件能力注册",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "5060Ti×1、5070Ti×4、5080×1 实际探测",
         "original_test": "test_a22_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-09",
         "name": "六节点批量并发",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X08;X01",
         "explicit_overlay_feature": "X08-03",
         "action": "所有六主力机真实并发视频推理。",
         "original_acceptance": "至少6个独立作业同时运行并汇总输出",
         "original_test": "test_a22_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-10",
         "name": "异构任务组合",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "X01-02",
         "action": "杂活只走独立辅助池及CPU，不能回流主力GPU。",
         "original_acceptance": "图片、视频、语音、检查、导出各能力可路由",
         "original_test": "test_a22_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-14",
         "name": "任务预算和温控",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "功耗、温度、RAM/磁盘资源超过配置触发限流",
         "original_test": "test_a22_14",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-15",
         "name": "集群监控",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "部署脚本 / 实机未验证",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "每机显存、队列、日志、磁盘、温度横向对比",
         "original_test": "test_a22_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-16",
         "name": "并行稿件质量对齐",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "锁模型哈希、工作流、seed策略、编码设置",
         "original_test": "test_a22_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-17",
         "name": "空闲节点节能",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "长时间闲置按策略卸载模型或睡眠",
         "original_test": "test_a22_17",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-12",
         "name": "节点版本与能力兼容矩阵",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不兼容模型/worker/schema版本不会获分配",
         "original_test": "test_a26_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-13",
         "name": "子进程进程树清理",
         "scope": "required",
         "original_packet": "P06",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "取消或崩溃后Windows进程树退出，NVML显存回落",
         "original_test": "test_a26_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [
@@ -2003,5 +1982,24 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补32",
+      "name": "真正把任务交给显卡机",
+      "packets": [
+        "P05",
+        "P06",
+        "P08",
+        "P12"
+      ],
+      "用户怎么用": "看到真实进度，可暂停、停止、重来",
+      "首选": "temporalio/temporal",
+      "入口": "Temporal 工作流调度；ComfyUI 用官方 /prompt、/history、/view、/ws、/interrupt、/free 接口，调用客户端取自 OpenMontage 的 tools/_comfyui/client.py",
+      "备选": "robertvoy/ComfyUI-Distributed",
+      "备选用途": "同一张图或放大任务多机分摊，不代替总调度",
+      "核实": "A",
+      "验收": "拔掉显卡机网线，任务必须显示失败或等待，绝不显示完成"
+    }
+  ]
 }

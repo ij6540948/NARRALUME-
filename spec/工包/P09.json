@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P09",
     "stage": "S1",
@@ -68,18 +68,6 @@
   "contracts": [],
   "sources": [
     {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
       "id": "WG",
       "name": "WanGP",
       "url": "https://github.com/deepbeepmeep/WanGP",
@@ -90,6 +78,18 @@
       "role": "runtime_primary",
       "acquisition": "git",
       "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
   ],
   "overlay_trace": [],
@@ -99,13 +99,13 @@
       "name": "WanGP API状态适配",
       "scope": "required",
       "original_packet": "P09",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X01",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "真实session job id、cancel、result和controller id映射，重启同步",
       "original_test": "test_a27_05",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -113,7 +113,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
+    "decision": "WG真实API/CLI执行/驻留，取消与隔离。",
     "complete_decisions": [
       {
         "id": "D06",
@@ -128,10 +128,10 @@
           "P32",
           "X01"
         ],
-        "primary": "ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
-        "conditional": "无",
-        "action": "6×16GB 50系主力池优先 Blackwell 原生 NVFP4/W6A8/FP8 + LightX2V/FastH3 蒸馏加速；商业主力视频模型锁定 Wan 2.2 (Apache-2.0) + LTX-2.3/2.5 + HunyuanVideo 1.5；MiniMax H3 标红为美/欧/英/韩受限可选对照；严禁裸 pip install sageattention 与全局 --use-sage-attention",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原ComfyUI/WanGP及原18模型候选/官方工作流",
+        "conditional": "只有实际收益的新增节点、模型",
+        "action": "原生执行、缓存、模型驻留、隔离运行环境；锁真实模板/模型/参数；先已有质量合格模型，按原任务选优",
+        "evidence": "https://github.com/Comfy-Org/ComfyUI/blob/master/execution.py ; https://github.com/Comfy-Org/workflow_templates ; https://github.com/deepbeepmeep/WanGP/blob/main/shared/api.py",
         "existing_acceptance_focus": "现有工作流真正调用、质量、显存、合格产量",
         "evidence_level": "S/D/C"
       }
@@ -169,10 +169,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -239,8 +239,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "3,5",
-      "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "WG真实API/CLI执行/驻留，取消与隔离。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -723,8 +723,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -732,14 +731,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -747,13 +744,13 @@
         "name": "WanGP API状态适配",
         "scope": "required",
         "original_packet": "P09",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X01",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "真实session job id、cancel、result和controller id映射，重启同步",
         "original_test": "test_a27_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [],
@@ -765,5 +762,23 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补31",
+      "name": "小显存出片后备",
+      "packets": [
+        "P09",
+        "P16",
+        "O01"
+      ],
+      "用户怎么用": "无感；主引擎不可用时换它",
+      "首选": "FlashML-org/FreeVideo",
+      "入口": "独立本机程序，官方写 8GB 显存起",
+      "备选": "deepbeepmeep/WanGP",
+      "核实": "B",
+      "限制": "主力仍是 ComfyUI 官方 H3 工作流；3050 仍做杂活，未经实测合格不进主力队列",
+      "验收": "同镜头与主引擎盲比，不合格不启用"
+    }
+  ]
 }

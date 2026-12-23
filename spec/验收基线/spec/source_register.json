@@ -11,23 +11,20 @@
       "X05",
       "X06"
     ],
-    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
-    "role": "词级锚定可执行配方与批量变体引擎（~33k+★；自用/单租户免费，对外多租户SaaS需商授）"
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
   },
   {
-    "id": "REA",
-    "name": "REA-Video (VIDEO.md)",
-    "url": "https://github.com/JuneYaooo/rea-video",
+    "id": "VRW",
+    "name": "viral-replica-workbench",
+    "url": "https://github.com/alyunzhangu/viral-replica-workbench",
     "documentation": "https://github.com/alyunzhangu/viral-replica-workbench",
-    "entry": "rea_video CLI / VIDEO.md 输出与验证器",
+    "entry": "README and source tree; compare against Hypit",
     "qualification": "小型社区分支，默认外部模型与更新风险，备选研究；只复用经核查独有成熟部分。",
     "packets": [
       "X04",
-      "X05",
-      "X06"
+      "X07"
     ],
-    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
-    "role": "逐镜逆向拆解首选（~18.9k★，Apache-2.0；替代早期低星 viral-replica-workbench）"
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
   },
   {
     "id": "SCENE",
@@ -39,8 +36,7 @@
     "packets": [
       "X04"
     ],
-    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
-    "role": "主镜头边界检测（PySceneDetect v0.7.4，~5.9k★ 2026-12 活跃）"
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
   },
   {
     "id": "WHISPER",
@@ -86,7 +82,7 @@
     "url": "https://github.com/soCzech/TransNetV2",
     "documentation": "https://github.com/soCzech/TransNetV2",
     "entry": "inference module, shot boundary model",
-    "qualification": "【已降为仅难例备选】原 TensorFlow 仓长期静态维护，生产默认统一使用 2026-12 活跃的 PySceneDetect v0.7.4 (~5.9k★)；如确需深度切镜仅在独立隔离环境评估 PyTorch 移植版，不默认安装旧 TF 依赖。",
+    "qualification": "可选对照，不默认另装；若PySceneDetect已够用保持单实现。",
     "packets": [
       "X04"
     ],
@@ -115,8 +111,7 @@
       "X03",
       "X04"
     ],
-    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行",
-    "role": "多语文本向量嵌入（~19.1k★，搭配 OpenCLIP ~14.3k★）"
+    "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
   },
   {
     "id": "SKLEARN",
@@ -253,99 +248,5 @@
       "X07"
     ],
     "status": "文档/源码入口候选；施工须解析并锁定具体版本、验证运行"
-  },
-  {
-    "id": "TRENDRADAR",
-    "name": "TrendRadar",
-    "url": "https://github.com/sansan0/TrendRadar",
-    "role": "公开热点聚合与趋势发现（~64.6k★）",
-    "entry": "TrendRadar MCP/聚合接口",
-    "packets": [
-      "X03"
-    ]
-  },
-  {
-    "id": "RSSHUB",
-    "name": "RSSHub",
-    "url": "https://github.com/DIYgod/RSSHub",
-    "role": "公开 RSS 发现路由（~47.7k★）",
-    "entry": "RSSHub 路由服务",
-    "packets": [
-      "X03"
-    ]
-  },
-  {
-    "id": "SCRAPY",
-    "name": "Scrapy",
-    "url": "https://github.com/scrapy/scrapy",
-    "role": "合法公开采集兜底框架（~66k★）",
-    "entry": "Scrapy Spider",
-    "packets": [
-      "X03"
-    ]
-  },
-  {
-    "id": "OPENREEL",
-    "name": "OpenReel Video (packages/core)",
-    "url": "https://github.com/Augani/openreel-video",
-    "role": "Web多轨NLE核心（~6.8k★ MIT）",
-    "entry": "packages/core",
-    "packets": [
-      "X07"
-    ]
-  },
-  {
-    "id": "MEDIABUNNY",
-    "name": "Mediabunny",
-    "url": "https://github.com/Vanilagy/mediabunny",
-    "role": "帧级WebCodecs同步审片底座（~7.7k★）",
-    "entry": "mediabunny TS SDK",
-    "packets": [
-      "X04",
-      "X07"
-    ]
-  },
-  {
-    "id": "REMOTION",
-    "name": "Remotion",
-    "url": "https://github.com/remotion-dev/remotion",
-    "role": "React程序动画/动效字幕引擎（~78k★）",
-    "entry": "remotion render",
-    "packets": [
-      "X06"
-    ]
-  },
-  {
-    "id": "TEMPORAL",
-    "name": "Temporal",
-    "url": "https://github.com/temporalio/temporal",
-    "role": "中央耐久编排（~25.2k★ MIT）",
-    "entry": "temporalio/sdk-python",
-    "packets": [
-      "X01",
-      "X06",
-      "X08"
-    ]
-  },
-  {
-    "id": "LANGGRAPH",
-    "name": "LangGraph",
-    "url": "https://github.com/langchain-ai/langgraph",
-    "role": "有状态AI导演编排（~46.5k★ MIT）",
-    "entry": "langgraph StateGraph",
-    "packets": [
-      "X02",
-      "X05"
-    ]
-  },
-  {
-    "id": "LITELLM",
-    "name": "LiteLLM",
-    "url": "https://github.com/BerriAI/litellm",
-    "role": "单订阅/本地LLM网关（~65.5k★ MIT）",
-    "entry": "litellm proxy/SDK",
-    "packets": [
-      "X02"
-    ]
   }
 ]

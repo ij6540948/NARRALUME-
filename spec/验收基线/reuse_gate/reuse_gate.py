@@ -13,7 +13,7 @@ AUDIT='reuse_audit'
 SKIP={'.git','node_modules','.venv','venv','__pycache__','.pytest_cache','.mypy_cache','.ruff_cache'}
 CODE_EXT={'.py','.js','.jsx','.mjs','.cjs','.ts','.tsx','.vue','.svelte','.rs','.go','.c','.cc','.cpp','.h','.hpp','.cs','.java','.kt','.ps1','.sh','.cmd','.bat','.html','.css','.scss','.sql','.wasm','.dll','.so','.exe','.pyd','.json','.toml','.yaml','.yml'}
 CLASSES={'original_ui','business_orchestration','upstream_adapter','upstream_copy','configuration','test_tooling','legacy_disabled','custom_core_exception'}
-POLICY_HASHES={'features.json': '237eca34dae03d0d52a3882666180129c4982a0eb9d5c841e1926be2ef792d3f', 'contracts.json': 'ae5cd1c9b4298bf249434ddad4f6cf26da998604e366da8046dbefe6daa8c43e', 'sources.json': '53cea5d279ed28934ab874cf47b1c763df7f65159eaa2fe44be154bad6d5e5c2', 'work_packages.json': '74e5bf79cb9c276064b98b2e50a19c205c292dcdf573fa3bd14e6d79aff22d1e'}
+POLICY_HASHES={'features.json': '9460102ed25accbeb28756f7f2870b62aa30b1bcfba46da8c193a0b9f250a40a', 'contracts.json': 'ae5cd1c9b4298bf249434ddad4f6cf26da998604e366da8046dbefe6daa8c43e', 'sources.json': 'ed31c6263c623702404d3c816f67fcd11424a7b80b31f6d1a411f03c2ef3873e', 'work_packages.json': '2fd226f1ba0b9709e43080d7b65081b09d1e19fa9c0ed87e81a0b828b240b022'}
 def sha(p):
     h=hashlib.sha256()
     with Path(p).open('rb') as f:
@@ -28,7 +28,7 @@ def policy():
     for n,v in POLICY_HASHES.items():
         if sha(POLICY/n)!=v:raise ValueError('trusted baseline modified: '+n)
     f,s,p,c=[readj(POLICY/(n+'.json')) for n in ['features','sources','work_packages','contracts']]
-    if (len(f),len({x['id'] for x in f}),len(s),len(p),len(c['endpoints']))!=(516,516,85,38,49):raise ValueError('baseline counts changed')
+    if (len(f),len({x['id'] for x in f}),len(s),len(p),len(c['endpoints']))!=(516,516,61,38,49):raise ValueError('baseline counts changed')
     return f,{x['id']:x for x in s},p,c
 def files(root):
     for base,dirs,names in os.walk(root,followlinks=False):

@@ -1,22 +1,22 @@
-﻿{
-    "screenwriting-skills":  {
-                                 "checkout":  "vendor/screenwriting-skills",
-                                 "url":  "https://github.com/jtydhr88/screenwriting-skills.git",
-                                 "commit":  "81110874ee98d4415f86efb8310e06b0e778e2d9"
-                             },
-    "rea-video":  {
-                      "checkout":  "vendor/rea-video",
-                      "url":  "https://github.com/JuneYaooo/rea-video.git",
-                      "commit":  "80deb2b46c09242aa3bf20fcd2ba65beb84c0345"
-                  },
-    "hypit":  {
-                  "checkout":  "vendor/hypit",
-                  "url":  "https://github.com/hypit-ai/hypit.git",
-                  "commit":  "11ddf34c5a5f20cc17e82e9277fc879d2c371fd3"
-              },
-    "openreel-video":  {
-                           "checkout":  "vendor/openreel-video",
-                           "url":  "https://github.com/Augani/openreel-video.git",
-                           "commit":  "a245e661f4a674e490667861df5f06419abb5d37"
-                       }
+{
+  "hypit": {
+    "checkout": "vendor/hypit",
+    "url": "https://github.com/hypit-ai/hypit.git",
+    "commit": "11ddf34c5a5f20cc17e82e9277fc879d2c371fd3"
+  },
+  "openreel-video": {
+    "checkout": "vendor/openreel-video",
+    "url": "https://github.com/Augani/openreel-video.git",
+    "commit": "a245e661f4a674e490667861df5f06419abb5d37"
+  },
+  "rea-video": {
+    "checkout": "vendor/rea-video",
+    "url": "https://github.com/JuneYaooo/rea-video.git",
+    "commit": "80deb2b46c09242aa3bf20fcd2ba65beb84c0345"
+  },
+  "screenwriting-skills": {
+    "checkout": "vendor/screenwriting-skills",
+    "url": "https://github.com/jtydhr88/screenwriting-skills.git",
+    "commit": "81110874ee98d4415f86efb8310e06b0e778e2d9"
+  }
 }

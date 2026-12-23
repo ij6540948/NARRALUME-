@@ -29,6 +29,7 @@ SPEC = ROOT / "spec"
 ADAPTER_MAX_NONEMPTY_LINES = 300
 
 BANNED_REPOS_OR_PACKAGES = [
+    "prefect",
     "facebookresearch/demucs",
     "xinntao/real-esrgan",
     "realesrgan",
@@ -79,7 +80,6 @@ REQUIRED_CONTROLLER_DEPS = [
     "sqlalchemy",
     "alembic",
     "temporalio",
-    "prefect",
     "langgraph",
     "litellm",
     "mcp",
@@ -113,7 +113,7 @@ def check_spec_integrity() -> None:
         ("verify_overlay.py", [sys.executable, "-B", str(SPEC / "验收基线/tools/verify_overlay.py")]),
         ("test_gate.py (85-source reuse gate)", [sys.executable, "-B", str(SPEC / "验收基线/reuse_gate/test_gate.py")]),
         ("test_review.py (27 route & release tests)", [sys.executable, "-B", str(SPEC / "验收基线/review/test_review.py")]),
-        ("planctl.py validate (422 V1 Excel + 516 base)", [sys.executable, "-B", str(SPEC / "验收基线/tools/planctl.py"), "validate"]),
+        ("planctl.py validate (422 V1 Excel + 516 base)", [sys.executable, "-B", str(SPEC / "验收基线/original_baseline/tools/planctl.py"), "validate"]),
     ]
     for label, cmd in suites:
         r = subprocess.run(cmd, env=env, capture_output=True, text=True)
@@ -234,14 +234,16 @@ def check_cloud_and_e2e_assets() -> None:
         "scripts/setup_vendor_repos.ps1",
         "scripts/install_gpu_50xx_engines.ps1",
         "scripts/install_aux_3050_engines.ps1",
-        "scripts/e2e_live_acceptance.py",
+        "tests/line/test_temporal_line.py",
+        "config/temporal-server.yaml",
+        "config/generation_workflows.json",
         "packaging/narralume-controller.spec",
         "packaging/narralume-worker.spec",
         "packaging/controller_installer.iss",
         "packaging/worker_installer.iss",
         "services/controller/src/narralume_controller/paths.py",
         "services/controller/adapters/trend_collector.py",
-        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/comfy_cli_bridge.py",
         "services/worker/adapters/aux_engines.py",
     ]
     for rel in required_files:
@@ -259,12 +261,11 @@ def check_cloud_and_e2e_assets() -> None:
     ok("packaging/narralume-controller.spec 打包完整性门禁通过（含 static/deploy/spec/vendor/alembic/OTIO/Temporal）")
 
     # Real Worker Execution Gate: prevent stub worker that never submits to ComfyUI or commits outputs
-    comfy_src = (ROOT / "services/worker/adapters/comfy_runner.py").read_text(encoding="utf-8")
+    comfy_src = (ROOT / "services/worker/adapters/comfy_cli_bridge.py").read_text(encoding="utf-8")
     worker_src = (ROOT / "services/worker/src/narralume_worker/worker_entry.py").read_text(encoding="utf-8")
     for label, hay, needle in [
-        ("comfy_runner /prompt submit", comfy_src, "/prompt"),
-        ("comfy_runner /history poll", comfy_src, "/history/"),
-        ("comfy_runner /view download", comfy_src, "/view"),
+        ("官方 comfy-cli 运行官方模板", comfy_src, '"run", "--workflow"'),
+        ("官方 comfy-cli 取消", comfy_src, '"jobs", "cancel"'),
         ("worker_entry chunked asset upload", worker_src, "/api/v1/assets/uploads"),
         ("worker_entry job commit", worker_src, "/commit"),
         ("worker_entry aux engine call", worker_src, "execute_aux_task"),

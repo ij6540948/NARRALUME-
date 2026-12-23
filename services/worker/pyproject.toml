@@ -17,7 +17,6 @@ dependencies = [
 [project.optional-dependencies]
 packaging = [
   "pyinstaller>=6.13.0",
-  "velopack>=0.0.1053",
 ]
 dev = [
   "pytest>=8.3.5",

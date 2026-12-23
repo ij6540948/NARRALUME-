@@ -1,7 +1,10 @@
 """Unit tests for NARRALUME Worker hardware auto-detection & RTX 50xx vs RTX 3050 isolation."""
 from __future__ import annotations
 
-from adapters.engine_bridge import build_blackwell_comfyui_workflow
+from pathlib import Path
+
+import pytest
+
 from adapters.gpu_discovery import classify_gpu_pool, probe_local_hardware
 from narralume_worker.worker_entry import is_task_permitted_on_hardware
 
@@ -36,58 +39,28 @@ def test_rtx_3050_8gb_classified_as_aux_and_refuses_all_video_gen():
     assert is_task_permitted_on_hardware(prof, "video.retake") is False
 
 
-def test_blackwell_workflow_uses_kjnodes_sage_attention():
-    wf = build_blackwell_comfyui_workflow("A girl walking toward a lighthouse at dusk")
-    assert wf["2"]["class_type"] == "PathchSageAttentionKJ"
-    assert wf["2"]["inputs"]["sage_attention"] == "sageattn_qk_int8_pv_fp16_cuda"
-
-
 def test_probe_local_hardware_returns_valid_profile():
     hw = probe_local_hardware()
     assert hw["pool"] in {"video", "aux_cuda", "cpu"}
     assert hw["ram_bytes"] > 0
 
 
-def test_temporal_worker_adapter_exports():
-    from adapters.temporal_worker import NarralumeProductionWorkflow, execute_isolated_job
-
-    assert NarralumeProductionWorkflow is not None
-    assert callable(execute_isolated_job)
-
-
-def test_comfy_runner_builds_executable_flux_and_wan22_workflows():
-    from adapters.comfy_runner import build_live_image_workflow, build_live_video_workflow
-
-    catalog = {
-        "reachable": True,
-        "url": "http://127.0.0.1:8189",
-        "has_sage_kj": True,
-        "has_wan_i2v": True,
-        "has_create_video": True,
-        "has_save_video": True,
-        "checkpoints": ["flux1-schnell-fp8.safetensors"],
-        "unets": ["wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"],
-        "clips": ["umt5_xxl_fp8_e4m3fn_scaled.safetensors"],
-        "vaes": ["Wan2_1_VAE_bf16.safetensors"],
-        "loras": ["wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"],
-    }
-    img_wf, img_model = build_live_image_workflow("lighthouse at dusk", catalog)
-    assert img_model == "flux1-schnell-fp8.safetensors"
-    assert img_wf["7"]["class_type"] == "SaveImage"
-    assert img_wf["10"]["class_type"] == "PathchSageAttentionKJ"
-
-    vid_wf, vid_model = build_live_video_workflow("slow camera push in", catalog, start_image_name="kf.png", frames=17)
-    assert vid_model == "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
-    assert vid_wf["6"]["class_type"] == "WanImageToVideo"
-    assert vid_wf["10"]["class_type"] == "SaveVideo"
-    assert vid_wf["7"]["inputs"]["steps"] == 4
-
-
 def test_aux_engines_strictly_refuses_video_generation(tmp_path):
-    import pytest
     from adapters.aux_engines import execute_aux_task
 
     with pytest.raises(PermissionError):
         execute_aux_task("video.generate", {}, [], tmp_path)
 
 
+
+def test_catalog_picks_official_template_by_media_and_model():
+    from adapters import comfy_cli_bridge as comfy
+    from narralume_worker.worker_entry import _catalog_path
+
+    catalog = comfy.load_catalog(_catalog_path())
+    image = {"image": [Path("a.png")]}
+    assert comfy.choose(catalog, "video.generate", "default", image)["template"] == "video_minimax_h3_i2v"
+    assert comfy.choose(catalog, "video.generate", "default", {})["template"] == "video_minimax_h3_t2v"
+    assert comfy.choose(catalog, "video.generate", "wan-2.2", image)["template"] == "video_wan2_2_14B_i2v"
+    with pytest.raises(comfy.ComfyCliError):
+        comfy.choose(catalog, "enhance.video", "default", {})

@@ -1,0 +1,163 @@
+{
+  "version": "4.0",
+  "sections": [
+    {
+      "id": "R01",
+      "title": "完整读取/上下文"
+    },
+    {
+      "id": "R02",
+      "title": "顺序/阻塞"
+    },
+    {
+      "id": "R03",
+      "title": "现有工程保护"
+    },
+    {
+      "id": "R04",
+      "title": "基线完整"
+    },
+    {
+      "id": "R05",
+      "title": "未授权变更"
+    },
+    {
+      "id": "R06",
+      "title": "源码复用"
+    },
+    {
+      "id": "R07",
+      "title": "版本来源"
+    },
+    {
+      "id": "R08",
+      "title": "供应链"
+    },
+    {
+      "id": "R09",
+      "title": "模型生成"
+    },
+    {
+      "id": "R10",
+      "title": "真实集成"
+    },
+    {
+      "id": "R11",
+      "title": "前端"
+    },
+    {
+      "id": "R12",
+      "title": "影视编辑"
+    },
+    {
+      "id": "R13",
+      "title": "爆款"
+    },
+    {
+      "id": "R14",
+      "title": "自动化"
+    },
+    {
+      "id": "R15",
+      "title": "设备分工"
+    },
+    {
+      "id": "R16",
+      "title": "订阅/施工辅助"
+    },
+    {
+      "id": "R17",
+      "title": "耗时"
+    },
+    {
+      "id": "R18",
+      "title": "审计复用"
+    },
+    {
+      "id": "R19",
+      "title": "纠正"
+    },
+    {
+      "id": "R20",
+      "title": "连续施工"
+    },
+    {
+      "id": "R21",
+      "title": "恢复"
+    },
+    {
+      "id": "R22",
+      "title": "独立验收"
+    },
+    {
+      "id": "R23",
+      "title": "Token"
+    },
+    {
+      "id": "R24",
+      "title": "全量复审"
+    },
+    {
+      "id": "R25",
+      "title": "停止条件"
+    }
+  ],
+  "end_marker": "END-V4-25",
+  "read_once_in_full": [
+    "AGENTS.md",
+    "START_HERE.md",
+    "施工总指令.md",
+    "review/施工约束与验收协议.md",
+    "review/上游与订阅复核.md",
+    "review/商业前端与三模式验收.md",
+    "整体审计与调整方案.md",
+    "baseline_snapshot/ARCHITECTURE.md",
+    "baseline_snapshot/ENGINE_RUNBOOK.md",
+    "baseline_snapshot/QUALITY_RELEASE.md",
+    "baseline_snapshot/CONDITIONAL_FEATURES.md",
+    "baseline_snapshot/SOURCE_REGISTER.md",
+    "baseline_snapshot/WORK_PACKAGES.md",
+    "specialist/专项施工和验收.md",
+    "specialist/防虚报施工门禁.md",
+    "specialist/source_verification.md",
+    "visual/施工指令.md",
+    "visual/验收清单.csv",
+    "visual/design-tokens.json"
+  ],
+  "machine_parse_once_then_per_packet": [
+    "baseline_snapshot/features.json",
+    "baseline_snapshot/work_packages.json",
+    "baseline_snapshot/contracts.json",
+    "baseline_snapshot/sources.json",
+    "baseline_snapshot/model_matrix.json",
+    "baseline_snapshot/execution_order.json",
+    "spec/overlay_features.json",
+    "spec/overlay_work_packages.json",
+    "spec/overlay_contracts.json",
+    "spec/source_register.json",
+    "spec/route_policy.json",
+    "specialist/domain.schema.json",
+    "specialist/lifecycle_contracts.json",
+    "specialist/platform_matrix.csv",
+    "specialist/68项源码及验收追踪.csv",
+    "spec/original_516_adjustment.csv",
+    "spec/original_38_packet_adjustment.csv",
+    "spec/original_49_contract_adjustment.csv",
+    "review/overlay_trace.json",
+    "review/combined_plan.json"
+  ],
+  "visual_inspect_once": [
+    "visual/reference/00_品牌与主题设计.png",
+    "visual/reference/01_创作首页.png",
+    "visual/reference/02_引导制作.png",
+    "visual/reference/03_AI辅助.png",
+    "visual/reference/04_专业剪辑.png",
+    "visual/reference/05_自动成片.png"
+  ],
+  "historical_only": [
+    "history/",
+    "reference_project/",
+    "original_baseline/"
+  ],
+  "note": "阅读记录必须有具体动作和正文位置，不能以hash或程序成功证明模型理解。机器清单完整解析，按工包只加载相关内容；原始来源、验收和真实缺口不删减。"
+}

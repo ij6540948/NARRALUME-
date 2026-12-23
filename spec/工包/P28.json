@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P28",
     "stage": "S5",
@@ -19,11 +19,7 @@
     "primary_sources": [
       "CORE",
       "LLM",
-      "MCP",
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT",
-      "SCREENWRITING"
+      "MCP"
     ],
     "objective": "工具调用预览、确认、撤销；作用范围与预算；支持同工程自然语言改图改片。",
     "gate": "对话修改镜头/剪辑/声音，预览与确认前后revision验证",
@@ -39,9 +35,8 @@
       "A29-08"
     ],
     "reuse_first": [
-      "LANGGRAPH",
-      "OPENREEL",
-      "SHOTCUT"
+      "VL",
+      "IV"
     ],
     "required_evidence": [
       "code_paths",
@@ -72,8 +67,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH"
+        "MCP"
       ],
       "reference_candidates": [
         "OD",
@@ -94,9 +88,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT"
+        "VL",
+        "IV"
       ]
     },
     {
@@ -110,8 +103,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH"
+        "MCP"
       ],
       "reference_candidates": [
         "OD",
@@ -132,9 +124,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT"
+        "VL",
+        "IV"
       ]
     },
     {
@@ -148,8 +139,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH"
+        "MCP"
       ],
       "reference_candidates": [
         "IV",
@@ -170,9 +160,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT"
+        "VL",
+        "IV"
       ]
     },
     {
@@ -186,8 +175,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH"
+        "MCP"
       ],
       "reference_candidates": [
         "DS",
@@ -208,9 +196,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT"
+        "VL",
+        "IV"
       ]
     },
     {
@@ -224,8 +211,7 @@
       "primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH"
+        "MCP"
       ],
       "reference_candidates": [
         "WG",
@@ -246,9 +232,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT"
+        "VL",
+        "IV"
       ]
     },
     {
@@ -261,8 +246,7 @@
       "packet": "P28",
       "primary_sources": [
         "CORE",
-        "WEB",
-        "LANGGRAPH"
+        "WEB"
       ],
       "reference_candidates": [],
       "implementation": "工具调用预览、确认、撤销；作用范围与预算；支持同工程自然语言改图改片。；具体落实本功能的验收断言",
@@ -280,9 +264,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT"
+        "VL",
+        "IV"
       ]
     }
   ],
@@ -320,28 +303,67 @@
   ],
   "sources": [
     {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      "id": "OD",
+      "name": "OpenDirector",
+      "url": "https://github.com/ThinkFlowLab/OpenDirector",
+      "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+      "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+      "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+      "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
     },
     {
-      "id": "LANGGRAPH",
-      "name": "LangGraph",
+      "id": "IV",
+      "name": "IV Studio",
+      "url": "https://github.com/hollisorg/iv-studio",
+      "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+      "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+      "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+      "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+    },
+    {
+      "id": "VL",
+      "name": "Velorn",
+      "url": "https://github.com/VelornLabs/velorn",
+      "detail_url": "",
+      "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+      "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+      "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
+    },
+    {
+      "id": "DS",
+      "name": "Drama Studio",
+      "url": "https://github.com/jeffreycayao/Drama-Studio",
+      "detail_url": "",
+      "entry": "本地 MCP http://127.0.0.1:19790/mcp；Ollama/LM Studio 编辑助手；确认后应用",
+      "evidence": "可参考自然语言编辑、预览确认、订阅 CLI 接入能力",
+      "caveat": "核对与 Velorn 代码血缘、具体 CLI 支持、离线功能边界",
+      "role": "reference_only",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
       "role": "runtime_primary",
       "acquisition": "git",
-      "url": "https://github.com/langchain-ai/langgraph",
-      "detail_url": "https://github.com/langchain-ai/langgraph",
-      "entry": "有状态多步 AI 导演图编排、持久化 Checkpoint、人机审批中断（HITL）与多轮修订（~46.5k★，MIT）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "作为 AI 导演与认知子流程编排，受中央 Temporal 作业与权限契约管控，不另建 GPU 派单权威",
-      "extraction_rule": "升级替代低星导演壳（IV Studio / OpenDirector）的 Agent 编排层"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
       "id": "LLM",
@@ -351,6 +373,30 @@
       "entry": "llama-server /v1/chat/completions、JSON schema grammar；本地 GGUF",
       "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
       "caveat": "工具调用模型模板需实测；更高质模型可替代，不购买API",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "WEB",
+      "name": "React / Vite + TypeScript",
+      "url": "https://github.com/vitejs/vite",
+      "detail_url": "https://github.com/facebook/react",
+      "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
       "role": "runtime_primary",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
@@ -366,54 +412,6 @@
       "role": "runtime_specialist",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "OPENREEL",
-      "name": "OpenReel Video (packages/core)",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/Augani/openreel-video",
-      "detail_url": "https://github.com/Augani/openreel-video",
-      "entry": "packages/core 无头多轨剪辑引擎（actions/video/audio/graphics/text/export，WebCodecs + WebGPU，~6.8k★ MIT，2026 活跃）",
-      "evidence": "2026-12 实证核查：Monorepo 解耦架构，MIT 许可",
-      "caveat": "浏览器专属着色器走服务端 MLT 导出前须自动栅格化透明轨保所见即所得",
-      "extraction_rule": "直接复用 packages/core 剪辑核心接入叙光原创 UI 壳，不照搬原皮肤"
-    },
-    {
-      "id": "SCREENWRITING",
-      "name": "Screenwriting Skills",
-      "role": "runtime_specialist",
-      "acquisition": "git",
-      "url": "https://github.com/jtydhr88/screenwriting-skills",
-      "detail_url": "https://github.com/jtydhr88/screenwriting-skills",
-      "entry": "职业编剧、长剧故事圣经、季弧、角色冲突、对白润色与跨文化本土化 Skill 集（~2.4k★，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "仅复用编剧方法论与模板，不作为全局钩子安装，不照搬样例剧本",
-      "extraction_rule": "融合进叙光 Series→Episode→Scene→Shot 编剧与长剧连续性正典"
-    },
-    {
-      "id": "SHOTCUT",
-      "name": "Shotcut (预编译 Windows melt.exe)",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/mltframework/shotcut",
-      "detail_url": "https://github.com/mltframework/shotcut/releases",
-      "entry": "Windows 官方预编译便携包内置无头 melt.exe CLI 渲染器（~16k★，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "以独立 CLI 子进程隔离调用渲染 MLT XML，避免 Windows 编译 mlt7 绑定与 GPL 传染",
-      "extraction_rule": "作为服务端专业多轨渲染与批导出执行器"
-    },
-    {
-      "id": "WEB",
-      "name": "React / Vite + TypeScript",
-      "url": "https://github.com/vitejs/vite",
-      "detail_url": "https://github.com/facebook/react",
-      "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
   ],
   "overlay_trace": [],
@@ -423,78 +421,78 @@
       "name": "对话引用项目素材",
       "scope": "required",
       "original_packet": "P28",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X05;X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "@引用解析到具体资产和版本",
       "original_test": "test_a14_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-09",
       "name": "自动整理素材",
       "scope": "required",
       "original_packet": "P28",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X05;X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "分类改名结果可撤销；不直接删除源文件",
       "original_test": "test_a14_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-10",
       "name": "批量创作",
       "scope": "required",
       "original_packet": "P28",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X02;X05;X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "一次请求创建多项独立作业",
       "original_test": "test_a14_10",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-15",
       "name": "生成前确认",
       "scope": "required",
       "original_packet": "P28",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / 模型未验证",
       "overlay_packets": "X02;X05;X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "可见预计资源、动作预览；无需逐次确认模式可配置",
       "original_test": "test_a14_15",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A14-18",
       "name": "修改指定部分",
       "scope": "required",
       "original_packet": "P28",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X02;X05;X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "只改选定镜头/文字，展示影响范围",
       "original_test": "test_a14_18",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A29-08",
       "name": "变更预览和明确确认",
       "scope": "required",
       "original_packet": "P28",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / 模型未验证",
       "overlay_packets": "X02;X05;X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "AI拟改镜头/图层/范围/预计任务；取消不改项目，确认后可undo",
       "original_test": "test_a29_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -507,7 +505,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D04: 前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO | D05: LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流 | D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D12: REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★) | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
+    "decision": "共享专业编辑命令与AI接管，MCP/Graph边界。",
     "complete_decisions": [
       {
         "id": "D04",
@@ -521,12 +519,12 @@
           "X04",
           "X07"
         ],
-        "primary": "前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO",
-        "conditional": "无（已淘汰归档 OpenCut 与低星 GPLv3 Velorn）",
-        "action": "唯一可编辑时间线；常规快速成片支持 OpenReel 同源导出保100%所见即所得；服务端 MLT 批渲染对浏览器专属特效自动栅格化透明轨，彻底消除预览与导出差异",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "MLT多轨合成 + 优先提取IV Studio编辑命令 + 原叙光UI",
+        "conditional": "Kdenlive专业命令/Velorn独立业务组件按需；OpenCut classic仅参考",
+        "action": "唯一可编辑时间线；先复用实际命令/Undo/trim/ripple/锁定/预览，OTIO交换、FFmpeg与PyAV媒体操作，不自研完整核心",
+        "evidence": "https://github.com/mltframework/mlt/blob/master/src/framework/mlt_tractor.c ; https://github.com/KDE/kdenlive/blob/master/src/timeline2/model/timelinemodel.cpp ; https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md ; 附件MLT真实合成测试",
         "existing_acceptance_focus": "原多轨、编辑、同步预览、成片、恢复；先Win真实专业测试",
-        "evidence_level": "S/D/C"
+        "evidence_level": "F/S/D/C"
       },
       {
         "id": "D05",
@@ -540,10 +538,10 @@
           "P31",
           "X05"
         ],
-        "primary": "LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流",
-        "conditional": "无（已淘汰低星 IV Studio ~206★ 与 OpenDirector ~876★）",
-        "action": "完整实现剧本→分镜→定妆→多Take挑选→粗剪→局部重绘人机闭环，支持多集短剧系列级资产与跨集正典自动继承",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "IV Studio专业导演/编辑Skill和粗剪 + OpenDirector现有本地工作流/CLI",
+        "conditional": "本地H3仅确认16GB及独立环境与质量；不装第二UI",
+        "action": "复用已存在完整导演方式和工具；H3需实际设备验证，现有兼容引擎优先；不使用默认付费provider",
+        "evidence": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md ; https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/guides/cli.md ; https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
         "existing_acceptance_focus": "从剧本到真实镜头、对白/连续性、局改及粗剪",
         "evidence_level": "S/D/C"
       },
@@ -557,10 +555,10 @@
           "X02",
           "X05"
         ],
-        "primary": "screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储",
-        "conditional": "无",
-        "action": "系列级故事圣经、角色/服装/场景/音色绑定、季弧伏笔与跨文化本土化进入统一工程，未确认AI不得擅改已锁定正典",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "IV Studio + screenwriting-skills选择性复用",
+        "conditional": "仅实际匹配的剧本/季弧/角色/本土化Skill；不装全局钩子",
+        "action": "故事圣经、既定正典、伏笔、人物与场景版本进入原项目，批准后才更新事实，按需检索，逐镜继承导演意图",
+        "evidence": "https://github.com/jtydhr88/screenwriting-skills/blob/main/plugins/screenwriting/skills/sw-workflow/SKILL.md",
         "existing_acceptance_focus": "原角色/剧本/风格连续性与跨市场；跨集状态按收益深化",
         "evidence_level": "S/D/C"
       },
@@ -579,10 +577,10 @@
           "P30",
           "P31"
         ],
-        "primary": "REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★)",
-        "conditional": "PySceneDetect v0.7.4 (~5.9k★) + PaddleOCR (~94k★) + librosa (~8k★) + OpenCV (~80k★)（已淘汰无正式版 Capsule Cinema）",
-        "action": "REA 逐镜拆解出 VIDEO.md → Hypit/Remotion 可执行配方与多变体混合制片，统一受中央 Temporal 调度与本地 ComfyUI/WanGP 执行；Windows 强制 PowerShell 7+ 与短路径；注意 Hypit 单租户自用免费、Remotion ≤3人免费许可边界",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "REA-Video/VIDEO.md + Capsule Cinema + Hypit runtime-local",
+        "conditional": "现有PaddleOCR/RapidOCR按语言/质量；scene/ASR/audio按现有能力复用",
+        "action": "以REA已有桥将VIDEO.md导入Capsule，比较真实目标重建；Hypit可执行配方及显式build-record，原中央统一调度；不自动加载付费provider",
+        "evidence": "https://github.com/JuneYaooo/rea-video/blob/main/docs/en/capsule-cinema.md ; https://github.com/JuneYaooo/capsule-cinema ; https://github.com/hypit-ai/hypit/blob/main/packages/runtime-local/README.md",
         "existing_acceptance_focus": "全部原22专项真实任务，含局改、原创及批量",
         "evidence_level": "S/D/C"
       },
@@ -598,10 +596,10 @@
           "X02",
           "X05"
         ],
-        "primary": "LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
-        "conditional": "无",
-        "action": "唯一活跃外部订阅，支持无缝降级人工交接与严格 JSON Schema 回传校验，零意外额外生成费用",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "单订阅高级多模态AI + 原工具注册/ComfyUI模板/Hypit配方",
+        "conditional": "LangGraph仅局部确有必要；MCP渐进发现按客户端真实能力",
+        "action": "专业工具按需加载；事实、命令、权限和影响预览共享；不另建通用编程、记忆模型、自动化执行引擎",
+        "evidence": "https://docs.langchain.com/oss/python/langgraph/persistence ; https://modelcontextprotocol.io/specification",
         "existing_acceptance_focus": "自然语言真实改工程、审批、撤销、三模式",
         "evidence_level": "S/D/C"
       }
@@ -757,10 +755,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -974,11 +972,7 @@
       "original_packet_primary_sources": [
         "CORE",
         "LLM",
-        "MCP",
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT",
-        "SCREENWRITING"
+        "MCP"
       ],
       "feature_primary_sources": [
         "CORE",
@@ -987,9 +981,8 @@
         "WEB"
       ],
       "reuse_first": [
-        "LANGGRAPH",
-        "OPENREEL",
-        "SHOTCUT"
+        "IV",
+        "VL"
       ],
       "original_reference_candidates": [
         "DS",
@@ -1002,8 +995,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "2,5",
-      "decision": "D04: 前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO | D05: LangGraph (~46.5k★ MIT) + MCP Python SDK (~25k★) + screenwriting-skills (~2.4k★) + ComfyUI/WanGP 本地工作流 | D08: screenwriting-skills (~2.4k★) + LangGraph (~46.5k★) 持久化正典存储 | D12: REA-Video (~18.9k★ Apache-2.0, VIDEO.md) + Hypit (~33k+★ SVML/build-record) + Remotion (~78k★) | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "共享专业编辑命令与AI接管，MCP/Graph边界。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1161,7 +1154,7 @@
           "D04",
           "D12"
         ],
-        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "disposition": "确认实际重复才替换，保留必要胶水",
         "packets": [
           "P00",
           "P01",
@@ -2096,7 +2089,7 @@
           "D01",
           "D14"
         ],
-        "disposition": "精简施工管理，仅保留必要独立门禁",
+        "disposition": "精简施工管理，不恢复全局旧钩子",
         "packets": [
           "P00",
           "P01",
@@ -2158,8 +2151,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -2167,14 +2159,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -2182,78 +2172,78 @@
         "name": "对话引用项目素材",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "@引用解析到具体资产和版本",
         "original_test": "test_a14_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-09",
         "name": "自动整理素材",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "分类改名结果可撤销；不直接删除源文件",
         "original_test": "test_a14_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-10",
         "name": "批量创作",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "一次请求创建多项独立作业",
         "original_test": "test_a14_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-15",
         "name": "生成前确认",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "可见预计资源、动作预览；无需逐次确认模式可配置",
         "original_test": "test_a14_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A14-18",
         "name": "修改指定部分",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "只改选定镜头/文字，展示影响范围",
         "original_test": "test_a14_18",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A29-08",
         "name": "变更预览和明确确认",
         "scope": "required",
         "original_packet": "P28",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X02;X05;X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "AI拟改镜头/图层/范围/预计任务；取消不改项目，确认后可undo",
         "original_test": "test_a29_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [
@@ -2287,5 +2277,91 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补05",
+      "name": "导演与编剧方法库",
+      "packets": [
+        "P26",
+        "P27",
+        "P28",
+        "X05"
+      ],
+      "用户怎么用": "选“短剧、广告、纪录、动画”等类型，也可以存成自己的导演风格",
+      "首选": "eternityspring/shuohao-skills",
+      "入口": "skills/ 七项：改编大纲、角色、美术、剧本、开场站位、分镜、角色参考图，各带检查脚本",
+      "备选": "zenstory-ai/drama-skills",
+      "并用": [
+        "jtydhr88/screenwriting-skills（长剧、季弧、本土化）",
+        "hollisorg/iv-studio（导演与粗剪方法、角色声音一致）"
+      ],
+      "核实": "B",
+      "验收": "换一个外接 AI 后同一套方法仍可用；方法文件外置，代码里没有写死提示词"
+    },
+    {
+      "id": "补08",
+      "name": "智能引用素材",
+      "packets": [
+        "P11",
+        "P27",
+        "P28"
+      ],
+      "用户怎么用": "写到“小雨走进茶馆”，系统自动带上小雨和茶馆的参考图，也可以手动 @",
+      "首选": "AIMixer/ComfyUI_MiniMaxH3_Director",
+      "入口": "分镜里的 @ 引用映射到它的图片1–9、视频1–3、音频1–3；匹配由外接 AI 按素材库名单返回结构化结果",
+      "备选": "mlfoundations/open_clip",
+      "核实": "B",
+      "验收": "引用解析到确定的素材版本；名单里没有的不许编造，要提示用户补"
+    },
+    {
+      "id": "补09",
+      "name": "片段重拍",
+      "packets": [
+        "P17",
+        "P28"
+      ],
+      "用户怎么用": "在时间线上框住不满意的几秒，写一句要怎么改，只重做这几秒",
+      "首选": "AIMixer/ComfyUI_MiniMaxH3_Director",
+      "入口": "源视频编辑任务（v2v、rv2v）加勾选片段运行",
+      "备选": "deepbeepmeep/WanGP",
+      "核实": "B",
+      "验收": "框外画面和声音校验值不变，接缝处逐帧看过"
+    },
+    {
+      "id": "补17",
+      "name": "智能粗剪（口播、混剪、解说）",
+      "packets": [
+        "P20",
+        "P28",
+        "P31"
+      ],
+      "用户怎么用": "丢一堆素材，选“口播、混剪、影视解说、批量广告”，自动去停顿和口误、配画面、上字幕，得到可改的时间线",
+      "首选": "OpenMontageInc/OpenMontage",
+      "入口": "pipeline_defs/talking-head、hybrid、documentary-montage、podcast-repurpose；tools/video/silence_cutter.py",
+      "备选": "linyqh/NarratoAI",
+      "备选用途": "短剧混剪与影视解说",
+      "并用": [
+        "WyattBlue/auto-editor（去静音）",
+        "modelscope/FunClip（按文字剪）"
+      ],
+      "核实": "A",
+      "验收": "结果写回项目时间线并能逐段修改，不许只给一个压死的视频"
+    },
+    {
+      "id": "补18",
+      "name": "按文字剪视频",
+      "packets": [
+        "P20",
+        "P22",
+        "P28"
+      ],
+      "用户怎么用": "看着台词稿，删掉哪句就剪掉哪段",
+      "首选": "modelscope/FunClip",
+      "入口": "文本选段剪辑，底层 FunASR",
+      "备选": "0xsline/OpenChatCut",
+      "核实": "B",
+      "验收": "删一句后画面、声音、字幕同时对齐，可撤销"
+    }
+  ]
 }

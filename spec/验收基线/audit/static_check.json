@@ -1,0 +1,10 @@
+{
+  "static": "PASS",
+  "original_features": 516,
+  "original_packets": 38,
+  "original_contracts": 49,
+  "overlay_features": 68,
+  "overlay_packets": 9,
+  "overlay_contracts": 25,
+  "note": "Planning consistency only; no implementation/hardware attested."
+}

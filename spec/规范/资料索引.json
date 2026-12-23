@@ -1,8 +1,10 @@
 {
-  "scope": "根目录为唯一全新施工入口。完整保留全平台需求、合同、视觉、专业技术定案、爆款专项及独立验收协议，已彻底移除历史构建产物与过往施工痕迹。",
+  "scope": "根目录是唯一施工入口。验收基线中的技术、要求、数据合同、视觉及独立验收原文完全保留；历史版本入口、执行话术、参考工程控制逻辑不是施工控制指令。发生历史规则差异按根施工总则已经明确的单一执行口径；不减少业务能力、质量或正式验收。",
   "must_read": [
+    "规范/系统全景.md",
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
+    "规范/补强方案.md",
+    "规范/云端构建与一键安装.md",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "验收基线/review/施工约束与验收协议.md",
@@ -23,7 +25,8 @@
     "验收基线/visual/design-tokens.json"
   ],
   "machine_records": [
-    "规范/最终开源代码锁定清单.json",
+    "规范/功能补强清单.json",
+    "规范/源码锁定表.csv",
     "规范/来源与模型.json",
     "规范/全部技术实施决策.json",
     "规范/全部专项验收.json",
@@ -50,6 +53,7 @@
     "验收基线/review/combined_plan.json"
   ],
   "visual_inspect_once": [
+    "规范/系统全景图.png",
     "验收基线/visual/reference/00_品牌与主题设计.png",
     "验收基线/visual/reference/01_创作首页.png",
     "验收基线/visual/reference/02_引导制作.png",
@@ -107,18 +111,11 @@
     "工包/P36.json"
   ],
   "original_formal_acceptance_plan": "验收基线/review/combined_plan.json",
-  "reference_tools_and_gates": [
-    "验收基线/tools/entry.py",
-    "验收基线/tools/planctl.py",
-    "验收基线/tools/source_lock.py",
-    "验收基线/tools/inventory.ps1",
-    "验收基线/tools/verify_overlay.py",
-    "验收基线/tools/verify_combined.ps1",
-    "验收基线/specialist/verify_specialist.py",
-    "验收基线/reuse_gate/reuse_gate.py",
-    "验收基线/review/release_guard.py",
-    "验收基线/review/route_guard.py",
-    "验收基线/proof/stage_guard.py"
-  ],
-  "original_excel_baseline": "验收基线/baseline_snapshot/本地AI影视平台_完整施工清单_V1.0.xlsx"
+  "historical_reference_only": [
+    "验收基线/history/",
+    "验收基线/reference_project/",
+    "验收基线/original_baseline/",
+    "溯源/",
+    "证据/"
+  ]
 }

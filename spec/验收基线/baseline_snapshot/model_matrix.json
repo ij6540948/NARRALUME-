@@ -6,14 +6,13 @@
       "CF",
       "WFT",
       "IMG",
-      "WG",
-      "SAGEATTN"
+      "WG"
     ],
-    "candidate": "Qwen-Image / FLUX.1-2（50 系优先 Blackwell 原生 NVFP4，1024² ~8s；GGUF Q6_K 备选）",
+    "candidate": "Ideogram 4.6当前开放工作流 / Qwen-Image当前 / FLUX当前",
     "evidence_url": "https://blog.comfy.org/p/ideogram-46-open-weights-are-now",
     "selection_gate": "12-step等仅按官方模板；比较可用FP8/FP4/GGUF版本及encoder",
     "inputs": "图文、参考、seed、文字产品",
-    "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+    "devices": "5070 Ti、5060 Ti",
     "packet": "P13",
     "status": "not_benchmarked"
   },
@@ -23,14 +22,13 @@
     "sources": [
       "CF",
       "WFT",
-      "IMG",
-      "SAGEATTN"
+      "IMG"
     ],
-    "candidate": "Qwen-Image Edit / FLUX Kontext NVFP4/FP8；官方 Union Control",
+    "candidate": "Qwen-Image Edit / FLUX Kontext/Klein当前；官方Union Control",
     "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/image/qwen/qwen-image.mdx",
     "selection_gate": "兼容原生/量化先验证；mask与姿态depth参数必须真实存在",
     "inputs": "inpaint/outpaint、背景、姿势",
-    "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+    "devices": "5070 Ti",
     "packet": "P15",
     "status": "not_benchmarked"
   },
@@ -42,11 +40,11 @@
       "WFT",
       "SEG"
     ],
-    "candidate": "Meta SAM 3 (facebookresearch/sam3 ~12.6k★) 兼容 SAM 2；原生 FP16 与 ComfyUI 节点",
-    "evidence_url": "https://github.com/facebookresearch/sam3",
+    "candidate": "SAM3.1 checkpoints/sam3.1_multiplex_fp16.safetensors",
+    "evidence_url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_video_segment_sam3.json",
     "selection_gate": "原生FP16~1.63GB文件（非峰值）；图片和视频分别测",
     "inputs": "点/框/文字，跟踪mask",
-    "devices": "5060 Ti / 5070 Ti（16GB 主力池）",
+    "devices": "5060 Ti/5070 Ti",
     "packet": "P14",
     "status": "not_benchmarked"
   },
@@ -55,14 +53,13 @@
     "capability": "高质量视频主候选",
     "sources": [
       "CF",
-      "WG",
-      "SAGEATTN"
+      "WG"
     ],
-    "candidate": "【区域受限可选对照】MiniMax H3 W6A8 (~14.9GB) / Q4_K GGUF + FastH3 8-step（社区协议排除美/欧/英/韩商用，默认商业主力用 Wan 2.2 + LTX-2.3/2.5）",
+    "candidate": "H3 FL2VA pruned Q4_K 10.64GiB / Ref2VA Q4_K10.60GiB，Q3/Q2作测试",
     "evidence_url": "https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/README.md",
     "selection_gate": "共享Q4_K_M编码器16.97GiB；阶段卸载，不假定任意loader支持",
     "inputs": "首尾帧/参考/4–15s/音视频按实际模板",
-    "devices": "5080 / 5070 Ti（16GB，仅非受限区或获授权）",
+    "devices": "5080+5070Ti+5060Ti",
     "packet": "P16",
     "status": "not_benchmarked"
   },
@@ -71,14 +68,14 @@
     "capability": "H3高质量对照",
     "sources": [
       "CF",
-      "WFT",
-      "SAGEATTN"
+      "OD",
+      "WFT"
     ],
-    "candidate": "【商业主力新增】HunyuanVideo 1.5 FP8 + Tiling（~8GB 峰值，宽松许可）与 LTX-2.3/2.5 NVFP4 对照",
-    "evidence_url": "https://github.com/Comfy-Org/workflow_templates",
+    "candidate": "OpenDirector公开W6A8 FL2VA 15.98GB，NVFP4/AWQ encoder15.69GB",
+    "evidence_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
     "selection_gate": "单独encoder/VAE/LoRA；按OD pin实际试装并与GGUF比",
     "inputs": "高质量主候选及实际支持的Ref2VA",
-    "devices": "5080 / 5070 Ti（16GB 主力池）",
+    "devices": "5080",
     "packet": "P16",
     "status": "not_benchmarked"
   },
@@ -89,14 +86,13 @@
       "WG",
       "CF",
       "VACE",
-      "WFT",
-      "SAGEATTN"
+      "WFT"
     ],
-    "candidate": "【商业主力首选】Wan 2.2 (14B MoE, Apache-2.0) NVFP4/FP8/Q4_K + LightX2V 4-step + SageAttention（5080 ~35–55s / 5070Ti ~45–75s）+ Wan VACE",
+    "candidate": "Wan VACE/当前Wan T2V/I2V，原生及匹配量化",
     "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/vace.mdx",
     "selection_gate": "小模型与高质模型分档；VACE mask/参考/首尾真实模板",
     "inputs": "R2V/V2V/masked/edit/extend",
-    "devices": "5080 + 4×5070 Ti + 5060 Ti（6×16GB 主力池）",
+    "devices": "5070Ti/5080",
     "packet": "P17",
     "status": "not_benchmarked"
   },
@@ -106,14 +102,13 @@
     "sources": [
       "ANIM",
       "CF",
-      "VACE",
-      "SAGEATTN"
+      "VACE"
     ],
-    "candidate": "Wan 2.2 Animate & Fun Camera（kijai/ComfyUI-WanVideoWrapper ~6.9k★）NVFP4/FP8 + Blender/R3F 深度轨迹",
+    "candidate": "Wan2.2 Animate及Fun Camera实际维护版本",
     "evidence_url": "https://github.com/Comfy-Org/docs/blob/main/tutorials/video/wan/wan2-2-fun-camera.mdx",
     "selection_gate": "实际运动输入/姿态/预设；有结构控制才标精确",
     "inputs": "替换人物/运镜/动作迁移",
-    "devices": "5070 Ti / 5080（16GB 主力池）",
+    "devices": "5070Ti/5080",
     "packet": "P18",
     "status": "not_benchmarked"
   },
@@ -123,14 +118,14 @@
     "sources": [
       "CF",
       "WG",
-      "WFT",
-      "SAGEATTN"
+      "LT",
+      "WFT"
     ],
-    "candidate": "【音画一体快出主力】LTX-2 / LTX-2.3 / LTX-2.5 (19B–22B) NVFP4 / FP8 / Q4_K_M + SageAttention（12–14GB 稳锁，5080 ~100–140s / 5070Ti ~125–200s）",
+    "candidate": "LTX当前可用/蒸馏版本",
     "evidence_url": "https://github.com/Lightricks/LTX-Desktop",
     "selection_gate": "24GB+推荐路径不等于16GB可跑；短段/offload资格门",
     "inputs": "局部重生成/延长/音视频",
-    "devices": "5080 / 5070 Ti（16GB 主力池）",
+    "devices": "5080",
     "packet": "P17",
     "status": "not_benchmarked"
   },
@@ -141,11 +136,11 @@
       "TRAIN",
       "CF"
     ],
-    "candidate": "ostris/ai-toolkit (~13k★) 16GB 低显存 LoRA 训练（FLUX / Wan 2.2 角色/风格 LoRA）",
+    "candidate": "AI Toolkit实际支持的模型和配置",
     "evidence_url": "https://github.com/ostris/ai-toolkit",
     "selection_gate": "16GB训练需低显存配置；失败不得宣称功能通过",
     "inputs": "授权角色数据集+checkpoint+有效参考",
-    "devices": "5080 / 5060 Ti（16GB 主力池）",
+    "devices": "5080",
     "packet": "P19",
     "status": "not_benchmarked"
   },
@@ -153,14 +148,13 @@
     "id": "LLM",
     "capability": "本地导演",
     "sources": [
-      "LLM",
-      "LITELLM"
+      "LLM"
     ],
-    "candidate": "本地补位 llama.cpp (~140k★) GGUF（高阶导演默认走单订阅 LiteLLM 网关；本地模型仅辅助机/CPU 补位，不占 50 系）",
+    "candidate": "当前Qwen兼容Instruct/MoE与强结构化输出模型，4bit/GGUF候选",
     "evidence_url": "https://github.com/ggml-org/llama.cpp",
     "selection_gate": "实际模型/ctx/loader；大模型CPU offload仅质量/速度通过",
     "inputs": "中文剧本、JSON计划、工具调用",
-    "devices": "辅助机（RX6700/3050/CPU）或外部单订阅",
+    "devices": "5060Ti或闲卡",
     "packet": "P26",
     "status": "not_benchmarked"
   },
@@ -168,14 +162,13 @@
     "id": "VLM",
     "capability": "素材和画质判断",
     "sources": [
-      "VISION",
-      "LITELLM"
+      "VISION"
     ],
-    "candidate": "高阶视频语义默认走单订阅；本地补位 Qwen3-VL 量化仅在辅助机实测准入，不占 50 系",
+    "candidate": "Qwen3-VL或当前更强的小中型可本地模型",
     "evidence_url": "https://github.com/huggingface/transformers/blob/main/docs/source/en/model_doc/qwen3_vl.md",
     "selection_gate": "图片多帧输入与量化实际支持；不把VLM评分当人工",
     "inputs": "角色/文字/时序/视频审核",
-    "devices": "外部单订阅或辅助机（3050/RX6700）",
+    "devices": "5060Ti/5070Ti",
     "packet": "P26",
     "status": "not_benchmarked"
   },
@@ -186,11 +179,11 @@
       "TTS",
       "MOSS"
     ],
-    "candidate": "Qwen3-TTS 0.6B/1.7B (~15k★) 与 OpenMOSS/MOSS-TTS (~4.5k★)；3050 8GB 流畅跑 0.6B/量化版",
+    "candidate": "Qwen3-TTS 0.6B/1.7B、MOSS-TTS local v1.5 4B",
     "evidence_url": "https://github.com/QwenLM/Qwen3-TTS",
     "selection_gate": "实际语言、情绪、音色、授权；独立环境",
     "inputs": "中英声音/旁白/多角色",
-    "devices": "RTX 3050 8GB / 辅助机 / CPU",
+    "devices": "5060Ti或3050可选",
     "packet": "P22",
     "status": "not_benchmarked"
   },
@@ -200,11 +193,11 @@
     "sources": [
       "ACE"
     ],
-    "candidate": "ACE-Step 1.5 (~14.4k★, Apache-2.0)，实测 <4GB VRAM，3050 8GB 秒出商业级配乐",
+    "candidate": "ACE-Step 1.5当前",
     "evidence_url": "https://github.com/ACE-Music/ACE-Step-1.5",
     "selection_gate": "独立API队列；模型内存实测",
     "inputs": "配乐、歌词/无歌词、节拍",
-    "devices": "RTX 3050 8GB / 辅助机",
+    "devices": "5060Ti或5070Ti",
     "packet": "P23",
     "status": "not_benchmarked"
   },
@@ -212,13 +205,14 @@
     "id": "FOLEY",
     "capability": "动作及环境声",
     "sources": [
-      "MM"
+      "MM",
+      "MOSS"
     ],
-    "candidate": "MMAudio large_44k_v2 (~2.4k★)，8 秒短段视频同步音效（6–10GB，优先辅助机量化/CPU 或 5060 Ti 机动）",
+    "candidate": "MMAudio large_44k_v2或兼容当前版本",
     "evidence_url": "https://github.com/hkchengrex/MMAudio",
     "selection_gate": "真实视频条件量化/FP16，8秒短段对照",
     "inputs": "事件同步，环境",
-    "devices": "RTX 3050 8GB(量化) / 5060 Ti(机动)",
+    "devices": "5060Ti",
     "packet": "P23",
     "status": "not_benchmarked"
   },
@@ -226,14 +220,13 @@
     "id": "ASR",
     "capability": "转录及字幕",
     "sources": [
-      "ASR",
-      "PYANNOTE"
+      "ASR"
     ],
-    "candidate": "faster-whisper (~27k★) + WhisperX (~27k★) + pyannote-audio (~10.9k★)",
+    "candidate": "faster-whisper large-v3及WhisperX对齐",
     "evidence_url": "https://github.com/SYSTRAN/faster-whisper",
     "selection_gate": "int8_float16/FP16、CPU int8对照；语言边界",
     "inputs": "字幕逐词时间戳",
-    "devices": "RTX 3050 8GB / CPU",
+    "devices": "5060Ti/3050/CPU",
     "packet": "P22",
     "status": "not_benchmarked"
   },
@@ -243,11 +236,11 @@
     "sources": [
       "LIP"
     ],
-    "candidate": "MuseTalk 1.5 (~7.3k★, MIT)，4–7GB 显存（3050 8GB 独立单任务或 5060 Ti 机动）",
+    "candidate": "MuseTalk 1.5或更强经真实测试者",
     "evidence_url": "https://github.com/TMElyralab/MuseTalk",
     "selection_gate": "非宣称实时性能；原视频+音频",
     "inputs": "口型与面部一致",
-    "devices": "RTX 3050 8GB / 5060 Ti(机动)",
+    "devices": "5070Ti",
     "packet": "P22",
     "status": "not_benchmarked"
   },
@@ -256,15 +249,14 @@
     "capability": "分离与降噪",
     "sources": [
       "SEP",
-      "AUDIO_SEP",
       "DENOISE",
       "FF"
     ],
-    "candidate": "adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★)",
-    "evidence_url": "https://github.com/adefossez/demucs",
+    "candidate": "Demucs / DeepFilterNet 与实际高质量替代者",
+    "evidence_url": "https://github.com/facebookresearch/demucs",
     "selection_gate": "独立环境，分段/CPU fallback；保留源轨",
     "inputs": "多stem/噪声/48k声道",
-    "devices": "RTX 3050 8GB / CPU",
+    "devices": "5060Ti/CPU",
     "packet": "P23",
     "status": "not_benchmarked"
   },
@@ -272,15 +264,15 @@
     "id": "UP-VFI",
     "capability": "超分及插帧",
     "sources": [
-      "SEEDVR2",
+      "UP",
       "VFI",
       "CF"
     ],
-    "candidate": "numz/ComfyUI-SeedVR2_VideoUpscaler (~3k+★, SeedVR2 3B INT8/FP8 8–14GB) + ComfyUI 原生超分 + RIFE/FILM 补帧",
-    "evidence_url": "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler",
+    "candidate": "原生时间一致视频超分对照Real-ESRGAN；RIFE/FILM",
+    "evidence_url": "https://github.com/Fannovel16/ComfyUI-Frame-Interpolation",
     "selection_gate": "真实模型并测闪烁/重影；NVENC仅编码",
     "inputs": "增强4K、插帧、修复",
-    "devices": "5060 Ti / 5070 Ti / 5080（16GB 主力池）",
+    "devices": "5070Ti/5080",
     "packet": "P25",
     "status": "not_benchmarked"
   }

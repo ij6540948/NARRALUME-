@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P36",
     "stage": "S7",
@@ -247,13 +247,13 @@
   "sources": [
     {
       "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
+      "name": "本工程 FilmForge",
       "url": "local://filmforge",
       "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
       "evidence": "本交付包拟定合同",
       "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
+      "role": "integration_only",
       "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
@@ -289,91 +289,91 @@
       "name": "源码选型变更触发重验",
       "scope": "required",
       "original_packet": "P36",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "source lock改变只重验相关能力及下游；证据不沿用旧版本",
       "original_test": "test_a27_16",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A30-09",
       "name": "功能级源码和实现映射审计",
       "scope": "required",
       "original_packet": "P36",
-      "original_status": "pending",
+      "original_status": "文件交付 / 终审未通过",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "所有required feature有文件/函数、锁、真实测试证据，无孤儿功能",
       "original_test": "test_a30_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A30-10",
       "name": "无假可用按钮及无孤立入口",
       "scope": "required",
       "original_packet": "P36",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "扫描路由及控件，所有按钮连接真实action或可解释条件禁用",
       "original_test": "test_a30_10",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A30-11",
       "name": "最终发行清单和签名哈希",
       "scope": "required",
       "original_packet": "P36",
-      "original_status": "pending",
+      "original_status": "文件交付 / 终审未通过",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "构建版本、源SHA、依赖、模型、文件hash、测试报告、安装产物齐全",
       "original_test": "test_a30_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A30-12",
       "name": "功能缺漏反向追踪",
       "scope": "required",
       "original_packet": "P36",
-      "original_status": "pending",
+      "original_status": "文件交付 / 终审未通过",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "从用户流程逐步追到API、job、adapter、artifact、revision，再反查每一项缺失",
       "original_test": "test_a30_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A30-13",
       "name": "延期项和条件项核对",
       "scope": "required",
       "original_packet": "P36",
-      "original_status": "pending",
+      "original_status": "文件交付 / 终审未通过",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "必选项零pending/blocked；条件项证据或受控的not_applicable；不得以P2为借口跳过",
       "original_test": "test_a30_13",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A30-14",
       "name": "闭环终审/重修下游",
       "scope": "required",
       "original_packet": "P36",
-      "original_status": "pending",
+      "original_status": "文件交付 / 终审未通过",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "X08-06",
       "action": "合并原门禁、复用门禁和增补门禁，失败重开修复。",
       "original_acceptance": "发布前运行verify-release；失败回退拥有者并重跑依赖；只交付真实合格状态",
       "original_test": "test_a30_14",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -387,7 +387,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+    "decision": "保持原真实验收及独立最终签发，不增门禁。",
     "complete_decisions": [
       {
         "id": "D16",
@@ -403,12 +403,12 @@
           "P34",
           "P36"
         ],
-        "primary": "React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
-        "conditional": "无（已淘汰归档 dnd-kit 文档与未就绪 OpenCut）",
-        "action": "严格落实叙光 6 张原创视觉图与矿物黑/霜瓷白双主题，四入口三模式共享同一 Series/Project 真源，含逐帧双片同步对比复刻工作台",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原叙光商业级UI、专业工程、真实Edge、原原生测试",
+        "conditional": "专业组件按D04/D07，市场产品仅能力基准",
+        "action": "手动/辅助/自动共用工程和时间线；真实浏览器、实际可播放媒体、专业审片、并排版本、任务恢复；不仿造专有界面",
+        "evidence": "原V4视觉及验收；https://docs.kdenlive.org/",
         "existing_acceptance_focus": "原全部专业操作、真实UI、最终交付",
-        "evidence_level": "S/D/C"
+        "evidence_level": "D/C"
       }
     ],
     "source_records": [
@@ -421,10 +421,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -560,8 +560,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "8",
-      "decision": "D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "保持原真实验收及独立最终签发，不增门禁。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -779,7 +779,7 @@
           "D15",
           "D16"
         ],
-        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "disposition": "实际包/静态复审与现场未测界限",
         "packets": [
           "P00",
           "P01",
@@ -851,8 +851,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -860,14 +859,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -875,91 +872,91 @@
         "name": "源码选型变更触发重验",
         "scope": "required",
         "original_packet": "P36",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "source lock改变只重验相关能力及下游；证据不沿用旧版本",
         "original_test": "test_a27_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-09",
         "name": "功能级源码和实现映射审计",
         "scope": "required",
         "original_packet": "P36",
-        "original_status": "pending",
+        "original_status": "文件交付 / 终审未通过",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "所有required feature有文件/函数、锁、真实测试证据，无孤儿功能",
         "original_test": "test_a30_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-10",
         "name": "无假可用按钮及无孤立入口",
         "scope": "required",
         "original_packet": "P36",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "扫描路由及控件，所有按钮连接真实action或可解释条件禁用",
         "original_test": "test_a30_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-11",
         "name": "最终发行清单和签名哈希",
         "scope": "required",
         "original_packet": "P36",
-        "original_status": "pending",
+        "original_status": "文件交付 / 终审未通过",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "构建版本、源SHA、依赖、模型、文件hash、测试报告、安装产物齐全",
         "original_test": "test_a30_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-12",
         "name": "功能缺漏反向追踪",
         "scope": "required",
         "original_packet": "P36",
-        "original_status": "pending",
+        "original_status": "文件交付 / 终审未通过",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "从用户流程逐步追到API、job、adapter、artifact、revision，再反查每一项缺失",
         "original_test": "test_a30_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-13",
         "name": "延期项和条件项核对",
         "scope": "required",
         "original_packet": "P36",
-        "original_status": "pending",
+        "original_status": "文件交付 / 终审未通过",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "必选项零pending/blocked；条件项证据或受控的not_applicable；不得以P2为借口跳过",
         "original_test": "test_a30_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A30-14",
         "name": "闭环终审/重修下游",
         "scope": "required",
         "original_packet": "P36",
-        "original_status": "pending",
+        "original_status": "文件交付 / 终审未通过",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "X08-06",
         "action": "合并原门禁、复用门禁和增补门禁，失败重开修复。",
         "original_acceptance": "发布前运行verify-release；失败回退拥有者并重跑依赖；只交付真实合格状态",
         "original_test": "test_a30_14",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [],

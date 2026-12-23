@@ -1,0 +1,155 @@
+"""调用 ComfyUI 官方命令行 comfy-cli：取官方模板、填参数、运行、取消。流程全部来自 ComfyUI 自带的官方模板包。"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+
+
+class ComfyCliError(RuntimeError):
+    pass
+
+
+def load_catalog(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def comfy_url() -> str:
+    return os.getenv("NARRALUME_COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/")
+
+
+def _command(*args: str) -> list[str]:
+    exe = os.getenv("NARRALUME_COMFY_CLI") or shutil.which("comfy")
+    if not exe:
+        raise ComfyCliError("未安装 comfy-cli")
+    return [exe, "--skip-prompt", "--no-enable-telemetry", *args]
+
+
+def _server_args(url: str) -> list[str]:
+    u = urlparse(url)
+    return ["--host", str(u.hostname), "--port", str(u.port or 80)]
+
+
+def _env() -> dict[str, str]:
+    return {**os.environ, "PYTHONUTF8": "1", "NO_COLOR": "1", "DO_NOT_TRACK": "1"}
+
+
+def call(*args: str) -> dict[str, Any]:
+    res = subprocess.run(_command("--json", *args), capture_output=True, text=True, encoding="utf-8", env=_env(), timeout=300)
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
+    if not lines:
+        raise ComfyCliError(res.stderr[-800:] or f"comfy-cli 无输出（{res.returncode}）")
+    envelope = json.loads(lines[-1])
+    if not envelope.get("ok"):
+        raise ComfyCliError(json.dumps(envelope.get("error"), ensure_ascii=False))
+    return envelope["data"]
+
+
+def fetch_template(url: str, name: str, dest: Path) -> Path:
+    r = httpx.get(f"{url}/templates/{name}.json", timeout=30)
+    r.raise_for_status()
+    dest.write_bytes(r.content)
+    return dest
+
+
+def missing_models(url: str, template: Path) -> list[dict[str, Any]]:
+    data = call("workflow", "models", str(template), *_server_args(url))
+    return [m for m in data["models"] if m["status"] != "present"]
+
+
+def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str, list[Path]]) -> dict[str, Any]:
+    for entry in catalog["capabilities"].get(capability, []):
+        fits = all(media.get(kind) for kind in entry["inputs"])
+        if fits and model in {"default", entry["model"]}:
+            return entry
+    raise ComfyCliError(f"没有适用于 {capability}（模型 {model}）的官方模板，或缺少所需素材")
+
+
+def run_template(
+    url: str,
+    catalog: dict[str, Any],
+    entry: dict[str, Any],
+    params: dict[str, Any],
+    media: dict[str, list[Path]],
+    work_dir: Path,
+    on_event: Callable[[dict[str, Any]], None],
+    stop: threading.Event,
+) -> list[Path]:
+    workflow = fetch_template(url, entry["template"], work_dir / "workflow.json")
+    values: list[str] = []
+    for name, address in entry["slots"].items():
+        if params.get(name) not in (None, ""):
+            value = catalog["value_maps"].get(name, {}).get(params[name], params[name])
+            values.append(f"{address}={value}")
+    for kind, addresses in entry["inputs"].items():
+        for i, address in enumerate(addresses):
+            src = media[kind][min(i, len(media[kind]) - 1)]
+            call("upload", str(src), *_server_args(url))
+            values.append(f"{address}={src.name}")
+    if values:
+        call("workflow", "set-slot", str(workflow), *values, *_server_args(url))
+
+    cmd = _command("run", "--workflow", str(workflow), "--wait", "--json", "--timeout", "900", *_server_args(url))
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=_env())
+    prompt: dict[str, str] = {}
+    finished = threading.Event()
+
+    def _cancel_on_stop() -> None:
+        while not finished.is_set():
+            if stop.wait(0.5) and prompt:
+                call("jobs", "cancel", prompt["id"], *_server_args(url))
+                return
+
+    watcher = threading.Thread(target=_cancel_on_stop, daemon=True)
+    watcher.start()
+    envelope: dict[str, Any] = {}
+    urls: list[str] = []
+    try:
+        for line in proc.stdout or []:
+            event = json.loads(line)
+            if event["type"] == "envelope":
+                envelope = event
+            elif event["type"] == "queued":
+                prompt["id"] = event["prompt_id"]
+            elif event["type"] == "output":
+                urls.append(event["url"])
+            if event["type"] != "prompt_preview":
+                on_event(event)
+    finally:
+        proc.wait()
+        finished.set()
+        watcher.join()
+    if not envelope.get("ok"):
+        raise ComfyCliError(json.dumps(envelope.get("error"), ensure_ascii=False))
+
+    outputs: list[Path] = []
+    for i, link in enumerate(urls):
+        query = parse_qs(urlparse(link).query)
+        if query.get("type", ["output"])[0] != "output":
+            continue
+        dest = work_dir / f"out_{i}_{Path(query['filename'][0]).name}"
+        with httpx.stream("GET", link, timeout=120) as r:
+            r.raise_for_status()
+            with dest.open("wb") as f:
+                for chunk in r.iter_bytes():
+                    f.write(chunk)
+        outputs.append(dest)
+    if not outputs:
+        raise ComfyCliError("ComfyUI 运行完成但没有输出文件")
+    return outputs
+
+
+def release_memory(url: str) -> None:
+    httpx.post(f"{url}/free", json={"unload_models": True, "free_memory": True}, timeout=30).raise_for_status()
+
+
+def media_kind(path: Path) -> str:
+    return (mimetypes.guess_type(path.name)[0] or "application/octet-stream").split("/")[0]

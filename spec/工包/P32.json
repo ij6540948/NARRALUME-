@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P32",
     "stage": "S6",
@@ -16,8 +16,7 @@
     "primary_sources": [
       "CORE",
       "WEB",
-      "MCP",
-      "LANGGRAPH"
+      "MCP"
     ],
     "objective": "模板、参数映射、测试导入、动作分层、节点图仅高级；插件schema和隔离。",
     "gate": "损坏DAG、循环、未信任插件、超预算/远端调用拒绝；可导入导出",
@@ -35,6 +34,7 @@
       "A27-14"
     ],
     "reuse_first": [
+      "CR",
       "WG"
     ],
     "required_evidence": [
@@ -85,6 +85,7 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     },
@@ -122,6 +123,7 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     },
@@ -159,6 +161,7 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     },
@@ -196,6 +199,7 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     },
@@ -233,6 +237,7 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     },
@@ -270,6 +275,7 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     },
@@ -302,6 +308,7 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     },
@@ -334,12 +341,51 @@
       ],
       "status": "pending",
       "reuse_first": [
+        "CR",
         "WG"
       ]
     }
   ],
   "contracts": [],
   "sources": [
+    {
+      "id": "OD",
+      "name": "OpenDirector",
+      "url": "https://github.com/ThinkFlowLab/OpenDirector",
+      "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+      "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+      "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+      "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+    },
+    {
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CR",
+      "name": "ComfyReel",
+      "url": "https://github.com/jtydhr88/ComfyReel",
+      "detail_url": "https://comfyreel.org/",
+      "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+      "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+      "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+    },
     {
       "id": "CF",
       "name": "ComfyUI",
@@ -351,42 +397,6 @@
       "role": "runtime_primary",
       "acquisition": "git",
       "revision_policy": "resolve exact commit before reuse; no floating runtime"
-    },
-    {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "DB",
-      "name": "SQLAlchemy + Alembic",
-      "url": "https://github.com/sqlalchemy/sqlalchemy",
-      "detail_url": "https://github.com/sqlalchemy/alembic",
-      "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "SQLite文件不放SMB；DB写入只在controller",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "LANGGRAPH",
-      "name": "LangGraph",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/langchain-ai/langgraph",
-      "detail_url": "https://github.com/langchain-ai/langgraph",
-      "entry": "有状态多步 AI 导演图编排、持久化 Checkpoint、人机审批中断（HITL）与多轮修订（~46.5k★，MIT）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "作为 AI 导演与认知子流程编排，受中央 Temporal 作业与权限契约管控，不另建 GPU 派单权威",
-      "extraction_rule": "升级替代低星导演壳（IV Studio / OpenDirector）的 Agent 编排层"
     },
     {
       "id": "LLM",
@@ -401,15 +411,15 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "MCP",
-      "name": "Model Context Protocol Python SDK",
-      "url": "https://github.com/modelcontextprotocol/python-sdk",
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
       "detail_url": "",
-      "entry": "本地stdio / streamable HTTP；typed tools",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "不接受远端未经授权的工具/命令",
-      "role": "runtime_specialist",
-      "acquisition": "git",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
@@ -425,16 +435,28 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "WG",
-      "name": "WanGP",
-      "url": "https://github.com/deepbeepmeep/WanGP",
-      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
-      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
-      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
-      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+      "id": "DB",
+      "name": "SQLAlchemy + Alembic",
+      "url": "https://github.com/sqlalchemy/sqlalchemy",
+      "detail_url": "https://github.com/sqlalchemy/alembic",
+      "entry": "ORM/transactions + SQLite WAL本机；Alembic revisions",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "SQLite文件不放SMB；DB写入只在controller",
       "role": "runtime_primary",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "MCP",
+      "name": "Model Context Protocol Python SDK",
+      "url": "https://github.com/modelcontextprotocol/python-sdk",
+      "detail_url": "",
+      "entry": "本地stdio / streamable HTTP；typed tools",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "不接受远端未经授权的工具/命令",
+      "role": "runtime_specialist",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
   ],
   "overlay_trace": [],
@@ -444,104 +466,104 @@
       "name": "可视化工作流编辑",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "高级模式可查看、编辑依赖图；默认不显示节点",
       "original_test": "test_a20_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A20-02",
       "name": "自然语言创建工作流",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / 模型未验证",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "生成可审查的计划和结构化 DAG",
       "original_test": "test_a20_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A20-03",
       "name": "工作流模板库",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "广告/短剧/音乐片一键选择",
       "original_test": "test_a20_03",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A20-04",
       "name": "工作流导入导出",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "JSON版本、schema校验及缺依赖报告",
       "original_test": "test_a20_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A20-32",
       "name": "自定义功能插件",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "注册能力、版本，卸载后旧项目可读",
       "original_test": "test_a20_32",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A20-34",
       "name": "自然语言修改工作流",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "修改后输出结构化 diff 并验证无环",
       "original_test": "test_a20_34",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A27-13",
       "name": "插件manifest及版本协议",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "plugin schema、权限、资源、接口版本范围；未知字段拒绝",
       "original_test": "test_a27_13",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A27-14",
       "name": "工作流可移植包",
       "scope": "required",
       "original_packet": "P32",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "导出模板、引用模型/节点与checksum，不把密钥带出去；导入dry-run",
       "original_test": "test_a27_14",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -556,7 +578,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★) | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★) | D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+    "decision": "React Flow只节点工作流；核Velorn组件实际依赖，不替代NLE。",
     "complete_decisions": [
       {
         "id": "D06",
@@ -571,10 +593,10 @@
           "P32",
           "X01"
         ],
-        "primary": "ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
-        "conditional": "无",
-        "action": "6×16GB 50系主力池优先 Blackwell 原生 NVFP4/W6A8/FP8 + LightX2V/FastH3 蒸馏加速；商业主力视频模型锁定 Wan 2.2 (Apache-2.0) + LTX-2.3/2.5 + HunyuanVideo 1.5；MiniMax H3 标红为美/欧/英/韩受限可选对照；严禁裸 pip install sageattention 与全局 --use-sage-attention",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原ComfyUI/WanGP及原18模型候选/官方工作流",
+        "conditional": "只有实际收益的新增节点、模型",
+        "action": "原生执行、缓存、模型驻留、隔离运行环境；锁真实模板/模型/参数；先已有质量合格模型，按原任务选优",
+        "evidence": "https://github.com/Comfy-Org/ComfyUI/blob/master/execution.py ; https://github.com/Comfy-Org/workflow_templates ; https://github.com/deepbeepmeep/WanGP/blob/main/shared/api.py",
         "existing_acceptance_focus": "现有工作流真正调用、质量、显存、合格产量",
         "evidence_level": "S/D/C"
       },
@@ -590,10 +612,10 @@
           "X02",
           "X05"
         ],
-        "primary": "LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★)",
-        "conditional": "无",
-        "action": "唯一活跃外部订阅，支持无缝降级人工交接与严格 JSON Schema 回传校验，零意外额外生成费用",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "单订阅高级多模态AI + 原工具注册/ComfyUI模板/Hypit配方",
+        "conditional": "LangGraph仅局部确有必要；MCP渐进发现按客户端真实能力",
+        "action": "专业工具按需加载；事实、命令、权限和影响预览共享；不另建通用编程、记忆模型、自动化执行引擎",
+        "evidence": "https://docs.langchain.com/oss/python/langgraph/persistence ; https://modelcontextprotocol.io/specification",
         "existing_acceptance_focus": "自然语言真实改工程、审批、撤销、三模式",
         "evidence_level": "S/D/C"
       },
@@ -611,12 +633,12 @@
           "P34",
           "P36"
         ],
-        "primary": "React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
-        "conditional": "无（已淘汰归档 dnd-kit 文档与未就绪 OpenCut）",
-        "action": "严格落实叙光 6 张原创视觉图与矿物黑/霜瓷白双主题，四入口三模式共享同一 Series/Project 真源，含逐帧双片同步对比复刻工作台",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原叙光商业级UI、专业工程、真实Edge、原原生测试",
+        "conditional": "专业组件按D04/D07，市场产品仅能力基准",
+        "action": "手动/辅助/自动共用工程和时间线；真实浏览器、实际可播放媒体、专业审片、并排版本、任务恢复；不仿造专有界面",
+        "evidence": "原V4视觉及验收；https://docs.kdenlive.org/",
         "existing_acceptance_focus": "原全部专业操作、真实UI、最终交付",
-        "evidence_level": "S/D/C"
+        "evidence_level": "D/C"
       }
     ],
     "source_records": [
@@ -746,10 +768,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -965,8 +987,7 @@
       "original_packet_primary_sources": [
         "CORE",
         "WEB",
-        "MCP",
-        "LANGGRAPH"
+        "MCP"
       ],
       "feature_primary_sources": [
         "CF",
@@ -976,6 +997,7 @@
         "MCP"
       ],
       "reuse_first": [
+        "CR",
         "WG"
       ],
       "original_reference_candidates": [
@@ -989,8 +1011,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "2,5",
-      "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★) | D14: LiteLLM (~65.5k★ MIT) 统一认知网关（单订阅官方 CLI/SDK 或结构化人工交接 + llama.cpp ~140k★ 本地补位）+ LangGraph (~46.5k★) + MCP Python SDK (~25k★) | D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "React Flow只节点工作流；核Velorn组件实际依赖，不替代NLE。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1831,7 +1853,7 @@
           "D01",
           "D14"
         ],
-        "disposition": "精简施工管理，仅保留必要独立门禁",
+        "disposition": "精简施工管理，不恢复全局旧钩子",
         "packets": [
           "P00",
           "P01",
@@ -1856,7 +1878,7 @@
           "D15",
           "D16"
         ],
-        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "disposition": "实际包/静态复审与现场未测界限",
         "packets": [
           "P00",
           "P01",
@@ -1928,8 +1950,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -1937,14 +1958,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -1952,104 +1971,104 @@
         "name": "可视化工作流编辑",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "高级模式可查看、编辑依赖图；默认不显示节点",
         "original_test": "test_a20_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A20-02",
         "name": "自然语言创建工作流",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / 模型未验证",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "生成可审查的计划和结构化 DAG",
         "original_test": "test_a20_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A20-03",
         "name": "工作流模板库",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "广告/短剧/音乐片一键选择",
         "original_test": "test_a20_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A20-04",
         "name": "工作流导入导出",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "JSON版本、schema校验及缺依赖报告",
         "original_test": "test_a20_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A20-32",
         "name": "自定义功能插件",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "注册能力、版本，卸载后旧项目可读",
         "original_test": "test_a20_32",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A20-34",
         "name": "自然语言修改工作流",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "修改后输出结构化 diff 并验证无环",
         "original_test": "test_a20_34",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A27-13",
         "name": "插件manifest及版本协议",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "plugin schema、权限、资源、接口版本范围；未知字段拒绝",
         "original_test": "test_a27_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A27-14",
         "name": "工作流可移植包",
         "scope": "required",
         "original_packet": "P32",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "导出模板、引用模型/节点与checksum，不把密钥带出去；导入dry-run",
         "original_test": "test_a27_14",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [],

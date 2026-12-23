@@ -1,0 +1,84 @@
+{
+  "fixture_only": true,
+  "cohorts": [
+    {
+      "cohort": [
+        "tiktok",
+        "organic_sample",
+        "shorts_start_v1",
+        "US",
+        "en",
+        "comedy",
+        2
+      ],
+      "n_unique": 1,
+      "n_metric": 0,
+      "coverage": 0.0,
+      "status": "insufficient_sample",
+      "rows": [
+        {
+          "id": [
+            "tiktok",
+            "z"
+          ],
+          "growth_per_hour": null,
+          "media_hash": null,
+          "percentile": null
+        }
+      ]
+    },
+    {
+      "cohort": [
+        "youtube",
+        "organic_sample",
+        "shorts_start_v1",
+        "US",
+        "en",
+        "comedy",
+        2
+      ],
+      "n_unique": 4,
+      "n_metric": 3,
+      "coverage": 0.75,
+      "status": "ranked_sample_only",
+      "rows": [
+        {
+          "id": [
+            "youtube",
+            "a"
+          ],
+          "growth_per_hour": 4.166666666666667,
+          "media_hash": "h1",
+          "percentile": 0.16666666666666666
+        },
+        {
+          "id": [
+            "youtube",
+            "b"
+          ],
+          "growth_per_hour": 12.5,
+          "media_hash": "h2",
+          "percentile": 0.5
+        },
+        {
+          "id": [
+            "youtube",
+            "c"
+          ],
+          "growth_per_hour": 25.0,
+          "media_hash": "h3",
+          "percentile": 0.8333333333333334
+        },
+        {
+          "id": [
+            "youtube",
+            "e"
+          ],
+          "growth_per_hour": null,
+          "media_hash": "h4",
+          "percentile": null
+        }
+      ]
+    }
+  ]
+}

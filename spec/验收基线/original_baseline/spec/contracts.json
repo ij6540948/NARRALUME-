@@ -1,0 +1,648 @@
+{
+  "schema_version": "1.0.0",
+  "status": "required design contract, not existing runtime",
+  "base_path": "/api/v1",
+  "common": {
+    "mutation": "auth + schema_version + idempotency_key; expected_revision for project edits",
+    "http_errors": {
+      "400": "invalid_schema",
+      "401": "unauthenticated",
+      "403": "forbidden",
+      "404": "not_found",
+      "409": "revision_conflict_or_idempotency_mismatch",
+      "422": "unsupported_capability",
+      "429": "budget_or_resource_limit",
+      "503": "engine_unavailable"
+    },
+    "time": "UTC ISO-8601 metadata; integer video frames and rational source timestamp; 48000Hz audio default",
+    "auth": "pairing token, expiry, scope, redacted logs; HTTPS LAN, loopback engines",
+    "codec": "JSON UTF-8; binary uploads with chunk SHA256; no arbitrary paths",
+    "endpoint_definition": "input field names comma-separated; implement strict Pydantic/OpenAPI types; query vs body based on HTTP method; ? optional"
+  },
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "input": "none",
+      "output": "health + schema_version + offline_mode",
+      "owner": "P04"
+    },
+    {
+      "method": "POST",
+      "path": "/pairing/redeem",
+      "input": "pairing_code,worker_public_id,nonce",
+      "output": "worker_token,controller_fingerprint",
+      "owner": "P04"
+    },
+    {
+      "method": "GET",
+      "path": "/projects",
+      "input": "cursor,query,filters",
+      "output": "ProjectPage",
+      "owner": "P11"
+    },
+    {
+      "method": "POST",
+      "path": "/projects",
+      "input": "title,settings,idempotency_key",
+      "output": "Project",
+      "owner": "P11"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{project_id}",
+      "input": "revision_id?",
+      "output": "ProjectSnapshot",
+      "owner": "P02"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/commands",
+      "input": "expected_revision,command,payload,idempotency_key",
+      "output": "Revision + diff",
+      "owner": "P02"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{project_id}/revisions",
+      "input": "cursor",
+      "output": "RevisionPage",
+      "owner": "P11"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/restore",
+      "input": "expected_revision,target_revision,idempotency_key",
+      "output": "Revision",
+      "owner": "P11"
+    },
+    {
+      "method": "GET",
+      "path": "/assets",
+      "input": "project_id,cursor,filters,query",
+      "output": "AssetPage",
+      "owner": "P11"
+    },
+    {
+      "method": "POST",
+      "path": "/assets/uploads",
+      "input": "sha256,size,media_type,filename,idempotency_key",
+      "output": "upload_id,chunk_size,received_ranges",
+      "owner": "P03"
+    },
+    {
+      "method": "PUT",
+      "path": "/assets/uploads/{upload_id}/chunks/{index}",
+      "input": "bytes,chunk_sha256",
+      "output": "received_range",
+      "owner": "P03"
+    },
+    {
+      "method": "POST",
+      "path": "/assets/uploads/{upload_id}/commit",
+      "input": "sha256,idempotency_key,project_id",
+      "output": "Asset",
+      "owner": "P03"
+    },
+    {
+      "method": "GET",
+      "path": "/assets/{asset_id}/content",
+      "input": "Range header,variant",
+      "output": "stream + sha256/etag",
+      "owner": "P03"
+    },
+    {
+      "method": "POST",
+      "path": "/assets/{asset_id}/proxy",
+      "input": "preset,idempotency_key",
+      "output": "Job",
+      "owner": "P03"
+    },
+    {
+      "method": "GET",
+      "path": "/capabilities",
+      "input": "engine,device,quality?",
+      "output": "CapabilityManifest[]",
+      "owner": "P07"
+    },
+    {
+      "method": "GET",
+      "path": "/models",
+      "input": "capability,device,query?",
+      "output": "ModelManifest[]",
+      "owner": "P07"
+    },
+    {
+      "method": "POST",
+      "path": "/models/import",
+      "input": "registered_source_id,revision,sha256,files,idempotency_key",
+      "output": "ModelManifest",
+      "owner": "P07"
+    },
+    {
+      "method": "POST",
+      "path": "/models/download",
+      "input": "approved_manifest_id,idempotency_key",
+      "output": "Job",
+      "owner": "P07"
+    },
+    {
+      "method": "POST",
+      "path": "/workers/register",
+      "input": "worker_id,version,capability_manifest,hardware",
+      "output": "registration_id",
+      "owner": "P06"
+    },
+    {
+      "method": "POST",
+      "path": "/workers/{worker_id}/heartbeat",
+      "input": "version,metrics,active_attempt,available_models",
+      "output": "lease_renewals,commands",
+      "owner": "P06"
+    },
+    {
+      "method": "POST",
+      "path": "/workers/{worker_id}/lease",
+      "input": "supported_schema,free_resources,cache_keys",
+      "output": "Lease or null",
+      "owner": "P05"
+    },
+    {
+      "method": "POST",
+      "path": "/jobs",
+      "input": "project_id,capability,params,asset_ids,model_selection,budget,idempotency_key",
+      "output": "Job",
+      "owner": "P05"
+    },
+    {
+      "method": "GET",
+      "path": "/jobs/{job_id}",
+      "input": "none",
+      "output": "Job + attempts + events",
+      "owner": "P05"
+    },
+    {
+      "method": "GET",
+      "path": "/jobs",
+      "input": "project_id?,state?,cursor",
+      "output": "JobPage",
+      "owner": "P05"
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/{job_id}/cancel",
+      "input": "reason,idempotency_key",
+      "output": "Job",
+      "owner": "P05"
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/{job_id}/retry",
+      "input": "reason,idempotency_key",
+      "output": "Job",
+      "owner": "P05"
+    },
+    {
+      "method": "POST",
+      "path": "/workers/{worker_id}/jobs/{job_id}/events",
+      "input": "attempt_id,fence,seq,state,progress,log_delta",
+      "output": "ack",
+      "owner": "P05"
+    },
+    {
+      "method": "POST",
+      "path": "/workers/{worker_id}/jobs/{job_id}/commit",
+      "input": "attempt_id,fence,output_asset_ids,output_hashes,metrics,idempotency_key",
+      "output": "Job",
+      "owner": "P05"
+    },
+    {
+      "method": "GET",
+      "path": "/events",
+      "input": "cursor,last_event_id",
+      "output": "SSE event stream",
+      "owner": "P04"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{project_id}/shots",
+      "input": "revision_id",
+      "output": "Shot[]",
+      "owner": "P27"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/shots/{shot_id}/takes",
+      "input": "expected_revision,capability,params,idempotency_key",
+      "output": "Job + take_id",
+      "owner": "P16"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/shots/{shot_id}/select",
+      "input": "expected_revision,take_id,idempotency_key",
+      "output": "Revision",
+      "owner": "P19"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{project_id}/timeline",
+      "input": "revision_id",
+      "output": "Timeline",
+      "owner": "P20"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/timeline/commands",
+      "input": "expected_revision,command,payload,idempotency_key",
+      "output": "Revision + diff",
+      "owner": "P20"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/renders",
+      "input": "timeline_revision,preset,range,idempotency_key",
+      "output": "Job",
+      "owner": "P21"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/exports",
+      "input": "timeline_revision,format,preset,idempotency_key",
+      "output": "Job",
+      "owner": "P25"
+    },
+    {
+      "method": "POST",
+      "path": "/agent/sessions",
+      "input": "project_id,mode,idempotency_key",
+      "output": "Session",
+      "owner": "P26"
+    },
+    {
+      "method": "POST",
+      "path": "/agent/sessions/{session_id}/messages",
+      "input": "text,asset_ids,idempotency_key",
+      "output": "Message + PlanProposals",
+      "owner": "P28"
+    },
+    {
+      "method": "POST",
+      "path": "/agent/plans/{plan_id}/preview",
+      "input": "expected_revision",
+      "output": "Diff + estimates",
+      "owner": "P28"
+    },
+    {
+      "method": "POST",
+      "path": "/agent/plans/{plan_id}/apply",
+      "input": "expected_revision,approval_id,idempotency_key",
+      "output": "Revision or WorkflowRun",
+      "owner": "P28"
+    },
+    {
+      "method": "POST",
+      "path": "/workflows",
+      "input": "schema,version,idempotency_key",
+      "output": "WorkflowVersion",
+      "owner": "P30"
+    },
+    {
+      "method": "POST",
+      "path": "/workflows/{workflow_id}/runs",
+      "input": "version,project_id,inputs,budget,idempotency_key",
+      "output": "WorkflowRun",
+      "owner": "P30"
+    },
+    {
+      "method": "GET",
+      "path": "/runs/{run_id}",
+      "input": "none",
+      "output": "Run state,steps,logs,outputs",
+      "owner": "P30"
+    },
+    {
+      "method": "POST",
+      "path": "/runs/{run_id}/pause",
+      "input": "idempotency_key",
+      "output": "Run state",
+      "owner": "P30"
+    },
+    {
+      "method": "POST",
+      "path": "/runs/{run_id}/resume",
+      "input": "expected_revision,idempotency_key",
+      "output": "Run state",
+      "owner": "P30"
+    },
+    {
+      "method": "POST",
+      "path": "/runs/{run_id}/approve",
+      "input": "step_id,decision,reason,idempotency_key",
+      "output": "Run state",
+      "owner": "P31"
+    },
+    {
+      "method": "POST",
+      "path": "/runs/{run_id}/invalidate",
+      "input": "changed_inputs,expected_revision,idempotency_key",
+      "output": "affected_nodes",
+      "owner": "P30"
+    },
+    {
+      "method": "POST",
+      "path": "/providers/import",
+      "input": "provider_name,local_asset_ids,source_url?,consent,idempotency_key",
+      "output": "Asset refs",
+      "owner": "P29"
+    },
+    {
+      "method": "GET",
+      "path": "/cluster",
+      "input": "none",
+      "output": "workers,metrics,active_jobs",
+      "owner": "P12"
+    }
+  ],
+  "entities": {
+    "Rational": {
+      "num": "integer",
+      "den": "positive integer; normalize gcd"
+    },
+    "Project": {
+      "id": "uuid",
+      "title": "str",
+      "current_revision": "uuid",
+      "created_at": "UTC timestamp",
+      "updated_at": "UTC timestamp",
+      "settings": "FrameRate/Rational, width,height,audio_sample_rate,color_config,locale",
+      "style_bible_id": "uuid|null"
+    },
+    "Asset": {
+      "id": "uuid",
+      "sha256": "64hex",
+      "size": "integer",
+      "mime": "allowlisted",
+      "media_info": "ffprobe or validated image/audio metadata",
+      "source": "local/generated/imported + attribution",
+      "immutable": "true",
+      "proxy_ids": "uuid[]",
+      "original_name": "display only; never filesystem path"
+    },
+    "Revision": {
+      "id": "uuid",
+      "project_id": "uuid",
+      "parent_id": "uuid|null",
+      "author_id": "str",
+      "command": "enum",
+      "delta": "JSON",
+      "digest": "sha256",
+      "created_at": "UTC"
+    },
+    "Shot": {
+      "id": "uuid",
+      "scene_id": "uuid",
+      "order": "integer",
+      "duration_frames": "positive integer",
+      "prompt": "str",
+      "negative_prompt": "str|null",
+      "ref_asset_ids": "uuid[]",
+      "character_states": "list of character/version/state",
+      "camera": "structured control or approximation flag",
+      "selected_take_id": "uuid|null",
+      "locked": "bool",
+      "sound_cues": "typed list"
+    },
+    "Take": {
+      "id": "uuid",
+      "shot_id": "uuid",
+      "job_id": "uuid",
+      "output_asset_ids": "uuid[]",
+      "input_digest": "sha256",
+      "params": "JSON validated by capability",
+      "actual_seed": "integer",
+      "model_lock_ids": "string[]",
+      "workflow_sha": "sha256",
+      "scores": "typed reviewer/dimension/value/reason",
+      "approved": "bool"
+    },
+    "Timeline": {
+      "id": "uuid",
+      "revision_id": "uuid",
+      "fps": "Rational",
+      "audio_sample_rate": "positive integer",
+      "tracks": "Track[]",
+      "markers": "Marker[]",
+      "color_config": "typed",
+      "render_hash": "sha256"
+    },
+    "Track": {
+      "id": "uuid",
+      "kind": "video/audio/subtitle/graphic",
+      "order": "integer",
+      "locked": "bool",
+      "muted": "bool",
+      "clips": "Clip[]"
+    },
+    "Clip": {
+      "id": "uuid",
+      "asset_id": "uuid",
+      "timeline_start_frame": "nonnegative int",
+      "timeline_duration_frames": "positive int",
+      "source_pts": "int",
+      "source_time_base": "Rational",
+      "speed": "Rational plus reverse flag",
+      "effects": "typed versioned list",
+      "transitions": "typed list",
+      "keyframes": "frame index, value, interpolation, property"
+    },
+    "CapabilityManifest": {
+      "id": "string",
+      "engine_id": "string",
+      "engine_lock": "immutable ref",
+      "schema_version": "str",
+      "params_schema": "JSON Schema",
+      "required_models": "lock ids",
+      "input_kinds": "list",
+      "output_kinds": "list",
+      "requirements": "GPU/RAM/disk/format ranges",
+      "limits": "frame size, duration, refs, actual precision, allowed control kinds",
+      "tested_devices": "benchmark record ids",
+      "offline": "bool"
+    },
+    "ModelManifest": {
+      "id": "string",
+      "family": "str",
+      "provider": "str",
+      "revision": "immutable id",
+      "files": "[{relative_path,sha256,bytes,format}]",
+      "encoders_vaes_loras": "refs",
+      "compatible_engines": "lock ids",
+      "quantization": "str",
+      "tested_configs": "ids",
+      "offline_ready": "bool"
+    },
+    "Job": {
+      "id": "uuid",
+      "project_id": "uuid",
+      "kind": "capability id",
+      "input_digest": "sha256",
+      "input_assets": "uuid[]",
+      "workflow_sha": "sha256",
+      "model_ids": "manifest refs",
+      "seed": "integer",
+      "params": "validatedJSON",
+      "budget": "gpu_seconds,retries,max_outputs,max_disk_bytes",
+      "priority": "integer",
+      "state": "enum",
+      "attempt_id": "uuid|null",
+      "fence": "nonnegative int",
+      "idempotency_key": "str",
+      "outputs": "uuid[]"
+    },
+    "Lease": {
+      "job_id": "uuid",
+      "attempt_id": "uuid",
+      "worker_id": "uuid",
+      "fence": "positive monotonic int",
+      "expiry": "UTC",
+      "job_snapshot": "Job",
+      "download_refs": "signed scoped asset access"
+    },
+    "Workflow": {
+      "id": "uuid",
+      "version": "immutable",
+      "nodes": "typed tool/version/input binding, resource and timeout",
+      "edges": "directed list",
+      "conditions": "safe expression AST, no eval",
+      "limits": "retry,loop,output and runtime budgets",
+      "digest": "sha256"
+    },
+    "FilmPlan": {
+      "project_id": "uuid",
+      "expected_revision": "uuid",
+      "target_duration_frames": "integer",
+      "fps": "Rational",
+      "style_bible": "typed",
+      "scenes": "list[{id,order,shots:Shot[]}]",
+      "characters": "reference pack refs",
+      "audio_plan": "typed cues",
+      "brand_assets": "refs",
+      "budget": "typed",
+      "approval_policy": "manual/assisted/auto"
+    },
+    "AgentTool": {
+      "name": "allowlisted string",
+      "version": "str",
+      "input_schema": "JSON Schema",
+      "output_schema": "JSON Schema",
+      "permission": "read/propose/project_write/gpu_job/optional_external",
+      "side_effect": "enum",
+      "idempotency": "policy",
+      "timeout_s": "positive int"
+    },
+    "Worker": {
+      "id": "uuid",
+      "gpu_uuid": "str",
+      "gpu_name": "str",
+      "vram_bytes": "int",
+      "ram_bytes": "int",
+      "disk_free_bytes": "int",
+      "driver": "str",
+      "version": "str",
+      "last_seen": "UTC",
+      "local_engines": "manifest ids",
+      "health": "enum"
+    }
+  },
+  "job_states": {
+    "queued": [
+      "leased",
+      "cancelled"
+    ],
+    "leased": [
+      "running",
+      "retry_wait",
+      "cancelling"
+    ],
+    "running": [
+      "uploading",
+      "retry_wait",
+      "cancelling",
+      "permanent_failed"
+    ],
+    "uploading": [
+      "validating",
+      "retry_wait",
+      "cancelling"
+    ],
+    "validating": [
+      "succeeded",
+      "retry_wait",
+      "permanent_failed",
+      "cancelling"
+    ],
+    "retry_wait": [
+      "queued",
+      "permanent_failed",
+      "cancelled"
+    ],
+    "cancelling": [
+      "cancelled",
+      "succeeded",
+      "permanent_failed"
+    ],
+    "succeeded": [],
+    "cancelled": [],
+    "permanent_failed": []
+  },
+  "limits": {
+    "lease_seconds_default": 30,
+    "heartbeat_seconds_default": 5,
+    "max_attempts_default": 3,
+    "explicit_budget_required": true,
+    "gpu_default_parallel_per_device": 1,
+    "allowed_pipeline_mode": [
+      "manual",
+      "assisted",
+      "auto"
+    ]
+  },
+  "evidence_example": {
+    "packet_id": "P13",
+    "gate_result": "pass",
+    "project_root": "/actual/filmforge",
+    "code_paths": [
+      "services/worker/capabilities/image",
+      "workflows/image"
+    ],
+    "gate_log": "audit/P13/gate.log",
+    "source_lock": "locks/verified-sources.json",
+    "commands": [
+      {
+        "command": "python -m pytest tests/integration/test_p13.py",
+        "exit_code": 0,
+        "log": "audit/P13/test.log"
+      }
+    ],
+    "features": [
+      {
+        "feature_id": "A04-01",
+        "status": "pass",
+        "test_id": "test_a04_01",
+        "source_paths": [
+          "services/worker/capabilities/image/adapter.py"
+        ],
+        "source_refs": [
+          "CF@<real immutable SHA>"
+        ],
+        "evidence_files": [
+          "audit/P13/test_a04_01.log",
+          "audit/P13/sample.png"
+        ],
+        "result": "真实断言及输出说明"
+      }
+    ],
+    "notes": "举例路径和版本占位符不是真实证据，实际填写全部该包feature，不可直接复制作通过证明"
+  }
+}

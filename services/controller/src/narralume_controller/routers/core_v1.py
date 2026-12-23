@@ -19,18 +19,19 @@ from sqlalchemy.orm import Session
 from adapters.asset_vault import AssetVault
 from adapters.director_graph import list_screenwriting_skills, run_director_turn
 from adapters.media_engine import find_ffmpeg_binary, probe_media, render_timeline_headless, transcode_proxy
-from adapters.orchestrator_bridge import dispatch_durable_workflow, probe_orchestrator_health, resolve_task_queue
+from adapters.orchestrator_bridge import POOL_QUEUES, OrchestratorUnavailable
 from adapters.route_admission import (
-    allowed_pools_for_task,
     bundled_spec_status,
     check_admission,
     default_commercial_models,
-    is_gpu_only_task,
     load_route_policy,
 )
 from adapters.timeline_exchange import export_otio_file
 from adapters.viral_breakdown import vendor_engine_status
 
+from temporalio.service import RPCError
+
+from .. import production
 from ..config import settings
 from ..db import get_db
 from ..helpers import (
@@ -170,10 +171,10 @@ def _create_default_shots(db: Session, project: ProjectModel, prompt_text: str) 
 # 1. GET /api/v1/health
 @router.get("/health")
 async def get_health(db: Session = Depends(get_db)):
-    orch = await probe_orchestrator_health()
+    orch = await production.orchestrator.health()
     workers = db.scalars(select(WorkerModel)).all()
-    video_workers = [w for w in workers if w.pool == "video" and w.health == "online"]
-    aux_workers = [w for w in workers if w.pool in {"aux_cuda", "aux_amd"} and w.health == "online"]
+    video_workers = [w for w in workers if w.pool == "video" and production.is_online(w)]
+    aux_workers = [w for w in workers if w.pool in {"aux_cuda", "aux_amd"} and production.is_online(w)]
     from ..helpers import _DOMAIN_SCHEMA
     from ..paths import find_static_dir
 
@@ -762,7 +763,7 @@ def list_capabilities(engine: str | None = None, device: str | None = None, qual
                 "engine_lock": "2026-12-22-locked-mature-oss",
                 "schema_version": settings.schema_version,
                 "allowed_pools": pools,
-                "task_queue": resolve_task_queue(cap_id),
+                "task_queue": POOL_QUEUES[pools[0]] if pools else None,
                 "offline": True,
             }
         )
@@ -859,7 +860,16 @@ def register_worker(req: WorkerRegisterReq, db: Session = Depends(get_db)):
     w.last_seen = datetime.now(timezone.utc)
     emit_event(db, "worker.registered", {"worker_id": w.id, "pool": w.pool, "gpu_name": w.gpu_name})
     db.commit()
-    return {"registration_id": w.registration_id, "worker_id": w.id, "pool": w.pool}
+    return {
+        "registration_id": w.registration_id,
+        "worker_id": w.id,
+        "pool": w.pool,
+        "temporal": {
+            "port": int(settings.temporal_address.rsplit(":", 1)[1]),
+            "namespace": settings.temporal_namespace,
+            "task_queue": POOL_QUEUES[w.pool],
+        },
+    }
 
 
 # 20. POST /api/v1/workers/{worker_id}/heartbeat
@@ -890,6 +900,7 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
 
 # 21. POST /api/v1/workers/{worker_id}/lease
 class WorkerLeaseReq(BaseModel):
+    job_id: str
     supported_schema: str = "1.0.0"
     free_resources: dict[str, Any] = Field(default_factory=dict)
     cache_keys: list[str] = Field(default_factory=list)
@@ -904,22 +915,19 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     qualified_map: dict[str, set[tuple[str, str, str, str]]] = {w.gpu_uuid: set()}
     for q in quals:
         qualified_map[w.gpu_uuid].add((q.pool, q.task_type, q.workflow_sha, q.model_lock))
-    active_leases = {w.gpu_uuid} if w.active_attempt else set()
-
-    candidates = db.scalars(
-        select(JobModel).where(JobModel.state.in_(["queued", "WAITING_DEVICE"])).order_by(desc(JobModel.priority), JobModel.created_at)
-    ).all()
-    for job in candidates:
+    # 派哪个任务、同机并发由 Temporal 决定；这里只核对准入，并作废上一次执行的提交权
+    job = db.get(JobModel, req.job_id)
+    if job is not None and job.state in production.ACTIVE_JOB_STATES:
         model_sha = job.model_ids[0] if job.model_ids else "default"
         try:
             check_admission(
                 job={"id": job.id, "kind": job.kind, "workflow_sha": job.workflow_sha, "model_sha": model_sha},
-                worker={"uuid": w.gpu_uuid, "pool": w.pool, "healthy": w.health == "online"},
+                worker={"uuid": w.gpu_uuid, "pool": w.pool, "healthy": production.is_online(w)},
                 qualified=qualified_map,
-                active_leases=active_leases,
+                active_leases=set(),
             )
-        except ValueError:
-            continue
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail={"code": "not_admitted", "message": str(exc)}) from exc
         job.state = "leased"
         job.worker_id = w.id
         job.attempt_id = str(uuid.uuid4())
@@ -946,7 +954,7 @@ class JobCreateReq(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     asset_ids: list[str] = Field(default_factory=list)
     model_selection: list[str] = Field(default_factory=list)
-    budget: dict[str, Any] = Field(default_factory=lambda: {"gpu_seconds": 300, "retries": 3, "max_outputs": 4})
+    budget: dict[str, Any] = Field(default_factory=dict)
     idempotency_key: str | None = None
 
 
@@ -955,38 +963,18 @@ async def create_job(req: JobCreateReq, db: Session = Depends(get_db)):
     cached = check_idempotency(db, "create_job", req.idempotency_key, req.model_dump())
     if cached is not None:
         return cached
-    pools = allowed_pools_for_task(req.capability)
-    if not pools:
-        raise HTTPException(status_code=422, detail={"code": "unsupported_capability", "message": f"未在 route_policy 中注册的任务类型: {req.capability}"})
-
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all()
-    if is_gpu_only_task(req.capability) and not workers:
-        state = "WAITING_DEVICE"
-        wait_reason = "等待 6×16GB RTX 50 系算力机上线（严禁伪造生成进度或降级至 RTX 3050）"
-    elif not workers and "cpu" not in pools:
-        state = "WAITING_DEVICE"
-        wait_reason = f"等待具备 {pools} 能力的算力节点上线"
-    else:
-        state = "queued"
-        wait_reason = None
-
-    job = JobModel(
-        project_id=req.project_id,
-        kind=req.capability,
-        input_digest=canonical_sha256({"params": req.params, "assets": req.asset_ids}),
-        input_assets=req.asset_ids,
-        model_ids=req.model_selection or (["wan-2.2-14b-nvfp4-lightx2v"] if is_gpu_only_task(req.capability) else ["default"]),
-        params=req.params,
+    job = production.add_job(
+        db,
+        req.project_id,
+        req.capability,
+        req.params,
+        asset_ids=req.asset_ids,
+        model_ids=req.model_selection,
         budget=req.budget,
-        state=state,
-        wait_reason=wait_reason,
-        progress=None,
-        idempotency_key=req.idempotency_key or str(uuid.uuid4()),
-        events=[{"seq": 0, "state": state, "ts": datetime.now(timezone.utc).isoformat(), "detail": wait_reason or "已入队"}],
+        idempotency_key=req.idempotency_key,
     )
-    db.add(job)
-    db.flush()
-    emit_event(db, "job.created", {"job_id": job.id, "kind": job.kind, "state": job.state}, project_id=req.project_id)
+    db.commit()
+    await production.launch_job(db, job)
     resp = _serialize_job(job)
     save_idempotency(db, "create_job", req.idempotency_key, req.model_dump(), resp)
     db.commit()
@@ -1021,29 +1009,48 @@ class JobReasonReq(BaseModel):
 
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db)):
+async def cancel_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
-    job.state = "cancelled"
-    job.wait_reason = req.reason
-    job.events = [*(job.events or []), {"seq": len(job.events or []) + 1, "state": "cancelled", "detail": req.reason}]
-    emit_event(db, "job.cancelled", {"job_id": job.id, "reason": req.reason}, project_id=job.project_id)
+    await production.cancel_job(db, job, req.reason)
     db.commit()
     return _serialize_job(job)
 
 
 # 26. POST /api/v1/jobs/{job_id}/retry
 @router.post("/jobs/{job_id}/retry")
-def retry_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db)):
+async def retry_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
-    job.state = "WAITING_DEVICE" if is_gpu_only_task(job.kind) else "queued"
-    job.wait_reason = "重试排队中，等待算力机认领" if is_gpu_only_task(job.kind) else None
-    job.events = [*(job.events or []), {"seq": len(job.events or []) + 1, "state": job.state, "detail": req.reason}]
+    if job.state in production.ACTIVE_JOB_STATES:
+        raise HTTPException(status_code=409, detail={"code": "job_active", "message": "任务还在进行中，不用重试"})
+    production.queue_job(db, job, req.reason)
+    db.commit()
+    await production.launch_job(db, job)
+    return _serialize_job(job)
+
+
+async def _set_job_paused(job_id: str, paused: bool, db: Session) -> dict[str, Any]:
+    job = db.get(JobModel, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
+    if job.state not in production.ACTIVE_JOB_STATES:
+        raise HTTPException(status_code=409, detail={"code": "job_finished", "message": "任务已经结束"})
+    await production.pause_jobs(db, [job], paused)
     db.commit()
     return _serialize_job(job)
+
+
+@router.post("/jobs/{job_id}/pause")
+async def pause_job(job_id: str, db: Session = Depends(get_db)):
+    return await _set_job_paused(job_id, True, db)
+
+
+@router.post("/jobs/{job_id}/resume")
+async def resume_job(job_id: str, db: Session = Depends(get_db)):
+    return await _set_job_paused(job_id, False, db)
 
 
 # 27. POST /api/v1/workers/{worker_id}/jobs/{job_id}/events
@@ -1093,6 +1100,7 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
         raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效或 fence 不匹配"})
     job.outputs = req.output_asset_ids
     job.state = "succeeded"
+    job.events = [*(job.events or []), {"seq": len(job.events or []), "state": "succeeded", "ts": datetime.now(timezone.utc).isoformat(), "metrics": req.metrics}]
     job.progress = 1.0
     w = db.get(WorkerModel, worker_id)
     if w:
@@ -1594,71 +1602,7 @@ def create_workflow(req: WorkflowCreateReq, db: Session = Depends(get_db)):
     return {"id": wf.id, "version": wf.version, "digest": wf.digest, "schema": wf.schema_data}
 
 
-# 42. POST /api/v1/workflows/{workflow_id}/runs
-class WorkflowRunCreateReq(BaseModel):
-    version: str = "1.0.0"
-    project_id: str
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    budget: dict[str, Any] = Field(default_factory=lambda: {"gpu_seconds": 600, "retries": 3})
-    idempotency_key: str | None = None
-
-
-@router.post("/workflows/{workflow_id}/runs")
-async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Session = Depends(get_db)):
-    cached = check_idempotency(db, f"wf_run:{workflow_id}", req.idempotency_key, req.model_dump())
-    if cached is not None:
-        return cached
-    proj = db.get(ProjectModel, req.project_id)
-    if not proj:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
-    confirm_before = bool(proj.settings.get("confirm_storyboard_before_generate", True))
-    video_step_state = "WAITING_APPROVAL" if confirm_before else ("RUNNING" if workers else "WAITING_DEVICE")
-    run_state = video_step_state
-
-    steps = [
-        {"step_id": "idea", "title": "创意解析", "subtitle": "创意提要", "state": "SUCCEEDED"},
-        {"step_id": "script", "title": "剧本生成", "subtitle": "剧本大纲", "state": "SUCCEEDED"},
-        {"step_id": "storyboard", "title": "分镜设计", "subtitle": "分镜方案", "state": "SUCCEEDED"},
-        {"step_id": "video_gen", "title": "视频生成", "subtitle": "生成参数", "state": video_step_state},
-        {"step_id": "export", "title": "合成导出", "subtitle": "合成设置", "state": "QUEUED"},
-    ]
-    orch = await dispatch_durable_workflow(f"nrlm-run-{uuid.uuid4().hex[:10]}", "video.generate", {"project_id": req.project_id, "workflow_id": workflow_id})
-    run = WorkflowRunModel(
-        workflow_id=workflow_id,
-        project_id=req.project_id,
-        version=req.version,
-        state=run_state,
-        inputs=req.inputs,
-        budget=req.budget,
-        steps=steps,
-        logs=[{"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"持久化流水线已创建，调度引擎: {orch['engine']}"}],
-        orchestrator_meta=orch,
-    )
-    db.add(run)
-    db.flush()
-    emit_event(db, "workflow.run.started", {"run_id": run.id, "state": run.state}, project_id=req.project_id)
-    resp = {
-        "id": run.id,
-        "workflow_id": run.workflow_id,
-        "project_id": run.project_id,
-        "state": run.state,
-        "steps": run.steps,
-        "logs": run.logs,
-        "outputs": run.outputs,
-        "orchestrator": run.orchestrator_meta,
-    }
-    save_idempotency(db, f"wf_run:{workflow_id}", req.idempotency_key, req.model_dump(), resp)
-    db.commit()
-    return resp
-
-
-# 43. GET /api/v1/runs/{run_id}
-@router.get("/runs/{run_id}")
-def get_workflow_run(run_id: str, db: Session = Depends(get_db)):
-    run = db.get(WorkflowRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
+def _serialize_run(run: WorkflowRunModel) -> dict[str, Any]:
     return {
         "id": run.id,
         "workflow_id": run.workflow_id,
@@ -1671,20 +1615,91 @@ def get_workflow_run(run_id: str, db: Session = Depends(get_db)):
     }
 
 
+def _get_run(db: Session, run_id: str) -> WorkflowRunModel:
+    run = db.get(WorkflowRunModel, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
+    return run
+
+
+async def _start_run(db: Session, run: WorkflowRunModel) -> None:
+    try:
+        await production.orchestrator.start_production(run.id, run.steps)
+    except (OrchestratorUnavailable, RPCError) as exc:
+        run.state = "FAILED"
+        db.commit()
+        raise production.unavailable(exc) from exc
+
+
+async def _control_run(db: Session, run: WorkflowRunModel, signal: str, *args: str) -> None:
+    try:
+        await production.orchestrator.signal(run.id, signal, *args)
+        if signal in {"pause", "resume"}:
+            await production.pause_jobs(db, production.run_jobs(db, run.id), signal == "pause")
+    except (OrchestratorUnavailable, RPCError) as exc:
+        raise production.unavailable(exc) from exc
+
+
+# 42. POST /api/v1/workflows/{workflow_id}/runs
+class WorkflowRunCreateReq(BaseModel):
+    version: str = "1.0.0"
+    project_id: str
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    budget: dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: str | None = None
+
+
+@router.post("/workflows/{workflow_id}/runs")
+async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Session = Depends(get_db)):
+    cached = check_idempotency(db, f"wf_run:{workflow_id}", req.idempotency_key, req.model_dump())
+    if cached is not None:
+        return cached
+    proj = db.get(ProjectModel, req.project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    if not db.scalar(select(ShotModel.id).where(ShotModel.project_id == proj.id).limit(1)):
+        raise HTTPException(status_code=409, detail={"code": "storyboard_missing", "message": "还没有分镜，先生成分镜再开始"})
+    confirm_before = bool(proj.settings.get("confirm_storyboard_before_generate", True))
+    steps = [
+        {"step_id": "idea", "title": "创意解析", "subtitle": "创意提要", "state": "SUCCEEDED"},
+        {"step_id": "script", "title": "剧本生成", "subtitle": "剧本大纲", "state": "SUCCEEDED"},
+        {"step_id": "storyboard", "title": "分镜设计", "subtitle": "分镜方案", "state": "SUCCEEDED"},
+        {"step_id": "video_gen", "title": "视频生成", "subtitle": "生成参数", "state": "QUEUED", "needs_approval": confirm_before},
+        {"step_id": "export", "title": "合成导出", "subtitle": "合成设置", "state": "QUEUED"},
+    ]
+    run = WorkflowRunModel(
+        workflow_id=workflow_id, project_id=proj.id, version=req.version, state="QUEUED", inputs=req.inputs, budget=req.budget, steps=steps, logs=[], orchestrator_meta={"engine": "temporal"}
+    )
+    db.add(run)
+    emit_event(db, "workflow.run.started", {"workflow_id": workflow_id}, project_id=proj.id)
+    db.commit()
+    await _start_run(db, run)
+    resp = _serialize_run(run)
+    save_idempotency(db, f"wf_run:{workflow_id}", req.idempotency_key, req.model_dump(), resp)
+    db.commit()
+    return resp
+
+
+# 43. GET /api/v1/runs/{run_id}
+@router.get("/runs/{run_id}")
+def get_workflow_run(run_id: str, db: Session = Depends(get_db)):
+    return _serialize_run(_get_run(db, run_id))
+
+
 # 44. POST /api/v1/runs/{run_id}/pause
 class IdemOnlyReq(BaseModel):
     idempotency_key: str | None = None
 
 
 @router.post("/runs/{run_id}/pause")
-def pause_run(run_id: str, req: IdemOnlyReq, db: Session = Depends(get_db)):
-    run = db.get(WorkflowRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
-    run.state = "WAITING_MANUAL"
-    run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": "已由创作者手动暂停"}]
+async def pause_run(run_id: str, req: IdemOnlyReq, db: Session = Depends(get_db)):
+    run = _get_run(db, run_id)
+    if run.state in {"SUCCEEDED", "FAILED", "CANCELED"}:
+        raise HTTPException(status_code=409, detail={"code": "run_finished", "message": "流程已经结束，不能暂停"})
+    await _control_run(db, run, "pause")
+    run.state = "PAUSED"
     db.commit()
-    return {"id": run.id, "state": run.state, "steps": run.steps}
+    return _serialize_run(run)
 
 
 # 45. POST /api/v1/runs/{run_id}/resume
@@ -1694,15 +1709,20 @@ class RunResumeReq(BaseModel):
 
 
 @router.post("/runs/{run_id}/resume")
-def resume_run(run_id: str, req: RunResumeReq, db: Session = Depends(get_db)):
-    run = db.get(WorkflowRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
-    run.state = "RUNNING" if workers else "WAITING_DEVICE"
-    run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"恢复执行 -> {run.state}"}]
-    db.commit()
-    return {"id": run.id, "state": run.state, "steps": run.steps}
+async def resume_run(run_id: str, req: RunResumeReq, db: Session = Depends(get_db)):
+    run = _get_run(db, run_id)
+    if run.state in {"FAILED", "CANCELED"}:
+        # 从没做完的那一步接着跑，做完的镜头不重做
+        run.steps = [s if s["state"] == "SUCCEEDED" else {**s, "state": "QUEUED"} for s in run.steps]
+        run.state = "QUEUED"
+        db.commit()
+        await _start_run(db, run)
+    elif run.state == "PAUSED":
+        await _control_run(db, run, "resume")
+        waiting = next((s["state"] for s in run.steps if s["state"] not in {"SUCCEEDED", "QUEUED"}), "RUNNING")
+        run.state = waiting
+        db.commit()
+    return _serialize_run(run)
 
 
 # 46. POST /api/v1/runs/{run_id}/approve
@@ -1714,22 +1734,11 @@ class RunApproveReq(BaseModel):
 
 
 @router.post("/runs/{run_id}/approve")
-def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
-    run = db.get(WorkflowRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
-    updated_steps = []
-    for st in run.steps or []:
-        if st.get("step_id") == req.step_id:
-            new_st = ("RUNNING" if workers else "WAITING_DEVICE") if req.decision == "approve" else "CANCELED"
-            updated_steps.append({**st, "state": new_st})
-        else:
-            updated_steps.append(st)
-    run.steps = updated_steps
-    run.state = ("RUNNING" if workers else "WAITING_DEVICE") if req.decision == "approve" else "CANCELED"
-    db.commit()
-    return {"id": run.id, "state": run.state, "steps": run.steps}
+async def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
+    run = _get_run(db, run_id)
+    await _control_run(db, run, "approve", req.step_id, req.decision)
+    db.refresh(run)
+    return _serialize_run(run)
 
 
 # 47. POST /api/v1/runs/{run_id}/invalidate
@@ -1741,11 +1750,12 @@ class RunInvalidateReq(BaseModel):
 
 @router.post("/runs/{run_id}/invalidate")
 def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get_db)):
-    run = db.get(WorkflowRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
+    run = _get_run(db, run_id)
+    if run.state not in {"SUCCEEDED", "FAILED", "CANCELED"}:
+        raise HTTPException(status_code=409, detail={"code": "run_active", "message": "流程还在跑，先停下再改"})
     affected = ["video_gen", "export"] if req.changed_inputs else ["export"]
-    run.steps = [{**s, "state": "QUEUED"} if s["step_id"] in affected else s for s in (run.steps or [])]
+    run.steps = [{**s, "state": "QUEUED"} if s["step_id"] in affected else s for s in run.steps]
+    run.state = "CANCELED"
     db.commit()
     return {"run_id": run.id, "affected_nodes": affected}
 
@@ -1785,7 +1795,7 @@ def get_cluster(db: Session = Depends(get_db)):
                 "disk_free_bytes": w.disk_free_bytes,
                 "driver": w.driver,
                 "version": w.version,
-                "health": w.health,
+                "health": "online" if production.is_online(w) else "offline",
                 "active_attempt": w.active_attempt,
                 "last_seen": w.last_seen.isoformat() if w.last_seen else None,
             }
@@ -1793,8 +1803,8 @@ def get_cluster(db: Session = Depends(get_db)):
         ],
         "metrics": {
             "total_workers": len(workers),
-            "online_video_50xx": len([w for w in workers if w.pool == "video" and w.health == "online"]),
-            "online_aux_3050": len([w for w in workers if w.pool == "aux_cuda" and w.health == "online"]),
+            "online_video_50xx": len([w for w in workers if w.pool == "video" and production.is_online(w)]),
+            "online_aux_3050": len([w for w in workers if w.pool == "aux_cuda" and production.is_online(w)]),
             "active_job_count": len(active_jobs),
         },
         "active_jobs": [_serialize_job(j) for j in active_jobs],

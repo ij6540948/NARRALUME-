@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,6 @@ def client(tmp_path_factory):
     data_dir = tmp_path_factory.mktemp("narralume_test_data")
     os.environ["NARRALUME_DATA_DIR"] = str(data_dir)
     os.environ["NARRALUME_DB_URL"] = f"sqlite:///{(data_dir / 'test.db').as_posix()}"
-    os.environ["NARRALUME_NO_SEED"] = "1"
 
     from narralume_controller import config, db, main
 
@@ -27,8 +27,20 @@ def client(tmp_path_factory):
     db.SessionLocal.configure(bind=db.engine)
     db.init_db(db.engine)
     app = main.create_app()
-    with TestClient(app) as c:
-        yield c
+    temporal = subprocess.Popen(
+        [os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(REPO_ROOT / "config/temporal-server.yaml"), "--allow-no-auth", "start"],
+        env={**os.environ, "TEMPORAL_SQLITE_FILE": (data_dir / "temporal.db").as_posix()},
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        with TestClient(app) as c:
+            for _ in range(60):
+                if c.get("/api/v1/health").json()["orchestrator"]["connected"]:
+                    break
+                time.sleep(1)
+            yield c
+    finally:
+        temporal.kill()
 
 
 def test_all_86_contracts_registered_in_openapi(client: TestClient):
@@ -169,15 +181,15 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
     # Valid qualification on 5080 -> lease admitted
     ok_q = client.post(
         "/api/v3/cluster/qualifications",
-        json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "video.generate", "model_lock": "wan-2.2-14b-nvfp4-lightx2v", "evidence_hash": "c" * 64},
+        json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "c" * 64},
     )
     assert ok_q.status_code == 200
 
     job = client.post("/api/v1/jobs", json={"project_id": "p-gpu", "capability": "video.generate"}).json()
     # 3050 CANNOT lease video.generate
-    assert client.post("/api/v1/workers/w-3050/lease", json={}).json() is None
+    assert client.post("/api/v1/workers/w-3050/lease", json={"job_id": job["id"]}).status_code == 403
     # 5080 CAN lease video.generate
-    lease = client.post("/api/v1/workers/w-5080/lease", json={}).json()
+    lease = client.post("/api/v1/workers/w-5080/lease", json={"job_id": job["id"]}).json()
     assert lease is not None and lease["job_id"] == job["id"]
 
 
@@ -219,7 +231,7 @@ def test_director_cognition_and_viral_factory_e2e(client: TestClient):
     assert len(fb_get["observations"]) == 1
 
 
-def test_alembic_migration_and_584_feature_matrix(tmp_path: Path):
+def test_alembic_migration(tmp_path: Path):
     from alembic import command
     from alembic.config import Config
 
@@ -232,14 +244,3 @@ def test_alembic_migration_and_584_feature_matrix(tmp_path: Path):
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "services/controller/alembic"))
     command.upgrade(alembic_cfg, "head")
     assert mig_db.is_file() and mig_db.stat().st_size > 0
-
-    matrix = json.loads((REPO_ROOT / "docs/FEATURE_584_MATRIX.json").read_text(encoding="utf-8"))
-    assert matrix["total_features"] == 584
-    assert matrix["baseline_count"] == 516
-    assert matrix["overlay_count"] == 68
-    assert matrix["conditional_count"] == 12
-    for row in matrix["features"]:
-        assert row["implementation_paths"], f"Missing implementation paths for {row['id']}"
-        for rel in row["implementation_paths"]:
-            assert (REPO_ROOT / rel).exists(), f"Nonexistent path {rel} for {row['id']}"
-

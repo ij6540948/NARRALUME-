@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P03",
     "stage": "S1",
@@ -14,10 +14,7 @@
     "primary_sources": [
       "CORE",
       "FF",
-      "PYAV",
-      "RUSTFS",
-      "OPENCLIP",
-      "FAISS"
+      "PYAV"
     ],
     "objective": "哈希存储、原子写、分片上传、人类可读元数据、快照、代理、素材导入和预览。",
     "gate": "大文件损耗/校验/分片续传/路径穿越/代理测试可复现",
@@ -385,6 +382,42 @@
   ],
   "sources": [
     {
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "FF",
+      "name": "FFmpeg / ffprobe",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
+      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
+      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
+      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
       "id": "BACK",
       "name": "FastAPI + Pydantic",
       "url": "https://github.com/fastapi/fastapi",
@@ -394,18 +427,6 @@
       "caveat": "合同自定义；每次变更更新schema",
       "role": "runtime_primary",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
@@ -421,54 +442,6 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "FAISS",
-      "name": "FAISS",
-      "role": "runtime_specialist",
-      "acquisition": "git",
-      "url": "https://github.com/facebookresearch/faiss",
-      "detail_url": "https://github.com/facebookresearch/faiss",
-      "entry": "高性能稠密向量相似度检索与聚类库（~42k★，MIT，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "SQLite 模式下作为单机向量索引权威；切换 PostgreSQL 后统一改用 PGVECTOR 不双权威",
-      "extraction_rule": "用于跨项目素材、镜头与配方多模态检索"
-    },
-    {
-      "id": "FF",
-      "name": "FFmpeg / ffprobe",
-      "url": "https://github.com/FFmpeg/FFmpeg",
-      "detail_url": "https://ffmpeg.org/ffmpeg-filters.html",
-      "entry": "ffmpeg/ffprobe binaries; libavfilter; filter/encoder discovery (ffmpeg -filters/-encoders); ffprobe -show_streams/-show_format -of json",
-      "evidence": "可复用真实媒体处理与技术数据，不让LLM猜帧率",
-      "caveat": "不同 Windows 构建的编码器、硬件加速能力需探测",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit before reuse; no floating runtime"
-    },
-    {
-      "id": "MON",
-      "name": "psutil & NVIDIA NVML",
-      "url": "https://github.com/giampaolo/psutil",
-      "detail_url": "https://developer.nvidia.com/management-library-nvml",
-      "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "无NVML的节点标unknown；不编造数据",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "OPENCLIP",
-      "name": "OpenCLIP",
-      "role": "runtime_specialist",
-      "acquisition": "git",
-      "url": "https://github.com/mlfoundations/open_clip",
-      "detail_url": "https://github.com/mlfoundations/open_clip",
-      "entry": "开源视觉-文本多模态嵌入模型框架（~14.3k★，MIT，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "与 Sentence Transformers 分工负责视觉与文本模态",
-      "extraction_rule": "用于视觉素材检索、相似镜头去重与视觉特征提取"
-    },
-    {
       "id": "PYAV",
       "name": "PyAV",
       "url": "https://github.com/PyAV-Org/PyAV",
@@ -481,16 +454,16 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "RUSTFS",
-      "name": "RustFS (S3 Object Storage)",
-      "role": "runtime_specialist",
+      "id": "MON",
+      "name": "psutil & NVIDIA NVML",
+      "url": "https://github.com/giampaolo/psutil",
+      "detail_url": "https://developer.nvidia.com/management-library-nvml",
+      "entry": "CPU/RAM/disk; nvidia-smi --query-gpu... and official NVML binding",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "无NVML的节点标unknown；不编造数据",
+      "role": "runtime_primary",
       "acquisition": "git",
-      "url": "https://github.com/rustfs/rustfs",
-      "detail_url": "https://github.com/rustfs/rustfs",
-      "entry": "高性能 Rust S3 兼容对象存储（~37.4k+★，Apache-2.0，2026 活跃；升级替代 2026 已归档 EOL 的 MinIO）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "单机控制端默认用不可变 SHA-256 本地文件对象库，多机大规模素材池化时按需启用",
-      "extraction_rule": "作为可选多机 S3 内容寻址对象存储后端"
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
   ],
   "overlay_trace": [],
@@ -500,117 +473,117 @@
       "name": "项目备份恢复",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "功能子集实测",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "模拟损坏后从校验通过的备份恢复",
       "original_test": "test_a02_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A03-16",
       "name": "素材去重",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "已有实现未完整专项验证",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "SHA256 相同资产只存一次，无引用丢失",
       "original_test": "test_a03_16",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-03",
       "name": "共享项目与对象存储",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "功能子集实测",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "内容寻址、校验拷贝、缓存隔离；同资产引用一致",
       "original_test": "test_a22_03",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-04",
       "name": "每机本地NVMe模型缓存",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "首次分发后热缓存命中，不每次走网络读取权重",
       "original_test": "test_a22_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A22-11",
       "name": "数据校验",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "功能子集实测",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "worker输出sha256校验，部分文件不进入素材库",
       "original_test": "test_a22_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-03",
       "name": "可续传分片上传和下载",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "中断大文件后从已校验分片恢复，最终SHA256一致",
       "original_test": "test_a26_03",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-04",
       "name": "防路径穿越及符号链接",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "相对../、绝对路径、symlink/junction、恶意archive均拒绝",
       "original_test": "test_a26_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-05",
       "name": "磁盘配额与缓存回收",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "预留空间不足暂停新任务；不删未被备份的原片/活跃引用",
       "original_test": "test_a26_05",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A26-06",
       "name": "对象引用计数与安全GC",
       "scope": "required",
       "original_packet": "P03",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X03;X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "dry-run列出无引用对象，保留版本窗，删除可恢复",
       "original_test": "test_a26_06",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -626,7 +599,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D02: SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL） | D09: OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★)",
+    "decision": "对象hash、分片、代理与真实恢复；合格时复用tus，不建第二库。",
     "complete_decisions": [
       {
         "id": "D02",
@@ -638,10 +611,10 @@
           "X03",
           "X08"
         ],
-        "primary": "SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL）",
-        "conditional": "多机对象扩容选 rustfs/rustfs (~37.4k★ Apache-2.0，替代已归档 MinIO)；PG 时择 pgvector (~24k★)",
-        "action": "单领域真源；支持 Series→Episode→Scene→Shot→Take 多集短剧一等公民数据模型",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "现有SQLAlchemy/Alembic + SQLite WAL",
+        "conditional": "已存在PG有收益再授权迁移；pgvector仅在PG适用时",
+        "action": "单领域真源，WAL本地；PG与Temporal各自数据库/权限，存储对象hash不复制",
+        "evidence": "https://www.sqlite.org/wal.html ; https://github.com/pgvector/pgvector",
         "existing_acceptance_focus": "并发、恢复、历史、迁移无损",
         "evidence_level": "S/D/C"
       },
@@ -654,10 +627,10 @@
           "X04",
           "X06"
         ],
-        "primary": "OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★)",
-        "conditional": "启用 PostgreSQL 时统一切换 pgvector (~24k★)，不双索引权威",
-        "action": "图文分模态精确检索，音频配合 ASR/特征检索，支持跨项目与跨集资产一键复用",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原OpenCLIP + Sentence Transformers + hash/权限元数据",
+        "conditional": "SQLite用现有FAISS（按规模）；PG已有时择pgvector；不默认Qdrant",
+        "action": "图文分模态检索，声音先现有元数据/ASR/音频特征，不声称文本模型能理解音频；按相关性、授权、质量决定复用",
+        "evidence": "https://github.com/pgvector/pgvector ; https://github.com/facebookresearch/faiss",
         "existing_acceptance_focus": "原跨项目资产、版本、搜索及复用",
         "evidence_level": "S/D/C"
       }
@@ -718,10 +691,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -996,10 +969,7 @@
       "original_packet_primary_sources": [
         "CORE",
         "FF",
-        "PYAV",
-        "RUSTFS",
-        "OPENCLIP",
-        "FAISS"
+        "PYAV"
       ],
       "feature_primary_sources": [
         "BACK",
@@ -1018,8 +988,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "4,8",
-      "decision": "D02: SQLAlchemy/Alembic + SQLite WAL（或主控机 PostgreSQL） | D09: OpenCLIP (~14.3k★) + huggingface/sentence-transformers (~19.1k★) + FAISS (~42k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "对象hash、分片、代理与真实恢复；合格时复用tus，不建第二库。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1132,8 +1102,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -1141,14 +1110,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -1156,117 +1123,117 @@
         "name": "项目备份恢复",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "模拟损坏后从校验通过的备份恢复",
         "original_test": "test_a02_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A03-16",
         "name": "素材去重",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "已有实现未完整专项验证",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "SHA256 相同资产只存一次，无引用丢失",
         "original_test": "test_a03_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-03",
         "name": "共享项目与对象存储",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "内容寻址、校验拷贝、缓存隔离；同资产引用一致",
         "original_test": "test_a22_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-04",
         "name": "每机本地NVMe模型缓存",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "首次分发后热缓存命中，不每次走网络读取权重",
         "original_test": "test_a22_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A22-11",
         "name": "数据校验",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "worker输出sha256校验，部分文件不进入素材库",
         "original_test": "test_a22_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-03",
         "name": "可续传分片上传和下载",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "中断大文件后从已校验分片恢复，最终SHA256一致",
         "original_test": "test_a26_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-04",
         "name": "防路径穿越及符号链接",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "相对../、绝对路径、symlink/junction、恶意archive均拒绝",
         "original_test": "test_a26_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-05",
         "name": "磁盘配额与缓存回收",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "预留空间不足暂停新任务；不删未被备份的原片/活跃引用",
         "original_test": "test_a26_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A26-06",
         "name": "对象引用计数与安全GC",
         "scope": "required",
         "original_packet": "P03",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X03;X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "dry-run列出无引用对象，保留版本窗，删除可恢复",
         "original_test": "test_a26_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [

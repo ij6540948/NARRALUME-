@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P08",
     "stage": "S1",
@@ -14,8 +14,7 @@
     "primary_sources": [
       "CF",
       "WFT",
-      "CORE",
-      "SAGEATTN"
+      "CORE"
     ],
     "objective": "独立本地API、模板编译、object_info校验，提交、进度、history、输出和取消；云节点拦截。",
     "gate": "真GPU工作流输出媒体，缺节点报错，云请求被拒绝，adapter contract",
@@ -145,27 +144,15 @@
     },
     {
       "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
+      "name": "本工程 FilmForge",
       "url": "local://filmforge",
       "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
       "evidence": "本交付包拟定合同",
       "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
+      "role": "integration_only",
       "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "SAGEATTN",
-      "name": "SageAttention (Blackwell sm_120)",
-      "role": "runtime_specialist",
-      "acquisition": "git",
-      "url": "https://github.com/thu-ml/SageAttention",
-      "detail_url": "https://github.com/thu-ml/SageAttention",
-      "entry": "2–5x 量化注意力加速核，配合 50 系 NVFP4/FP8 + LightX2V 蒸馏将 16GB 单镜压入 35–90 秒（~4k★，Apache-2.0）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "Windows RTX 50 系必须安装匹配 Python/CUDA 12.8–13.0 的 sm_120 预编译 .whl，并在 ComfyUI 中通过 KJNodes Patch Sage Attention 节点（sageattn_qk_int8_pv_fp16_cuda）启用；严禁裸 pip install 与全局 --use-sage-attention 启动参数（防黑图崩溃）",
-      "extraction_rule": "集成进 6 张 16GB 50 系 ComfyUI 推理环境"
     },
     {
       "id": "WFT",
@@ -187,39 +174,39 @@
       "name": "UI workflow到API图编译",
       "scope": "required",
       "original_packet": "P08",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "API graph所有node_class/input按object_info校验，未知节点失败",
       "original_test": "test_a27_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A27-03",
       "name": "自定义节点隔离及审查",
       "scope": "required",
       "original_packet": "P08",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "未许可扩展不启动，锁源码和依赖，隔离测试环境可回滚",
       "original_test": "test_a27_03",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A27-04",
       "name": "模型/模板schema回归",
       "scope": "required",
       "original_packet": "P08",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X08",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "升级节点后旧workflow fixtures同样可执行或明确迁移",
       "original_test": "test_a27_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -229,7 +216,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
+    "decision": "CF完整执行/模板/缓存与状态；实际worker推进，不另写节点引擎。",
     "complete_decisions": [
       {
         "id": "D06",
@@ -244,10 +231,10 @@
           "P32",
           "X01"
         ],
-        "primary": "ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
-        "conditional": "无",
-        "action": "6×16GB 50系主力池优先 Blackwell 原生 NVFP4/W6A8/FP8 + LightX2V/FastH3 蒸馏加速；商业主力视频模型锁定 Wan 2.2 (Apache-2.0) + LTX-2.3/2.5 + HunyuanVideo 1.5；MiniMax H3 标红为美/欧/英/韩受限可选对照；严禁裸 pip install sageattention 与全局 --use-sage-attention",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原ComfyUI/WanGP及原18模型候选/官方工作流",
+        "conditional": "只有实际收益的新增节点、模型",
+        "action": "原生执行、缓存、模型驻留、隔离运行环境；锁真实模板/模型/参数；先已有质量合格模型，按原任务选优",
+        "evidence": "https://github.com/Comfy-Org/ComfyUI/blob/master/execution.py ; https://github.com/Comfy-Org/workflow_templates ; https://github.com/deepbeepmeep/WanGP/blob/main/shared/api.py",
         "existing_acceptance_focus": "现有工作流真正调用、质量、显存、合格产量",
         "evidence_level": "S/D/C"
       }
@@ -285,10 +272,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -380,8 +367,7 @@
       "original_packet_primary_sources": [
         "CF",
         "WFT",
-        "CORE",
-        "SAGEATTN"
+        "CORE"
       ],
       "feature_primary_sources": [
         "CF",
@@ -395,8 +381,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "3,5",
-      "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "CF完整执行/模板/缓存与状态；实际worker推进，不另写节点引擎。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -879,8 +865,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -888,14 +873,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -903,39 +886,39 @@
         "name": "UI workflow到API图编译",
         "scope": "required",
         "original_packet": "P08",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "API graph所有node_class/input按object_info校验，未知节点失败",
         "original_test": "test_a27_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A27-03",
         "name": "自定义节点隔离及审查",
         "scope": "required",
         "original_packet": "P08",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "未许可扩展不启动，锁源码和依赖，隔离测试环境可回滚",
         "original_test": "test_a27_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A27-04",
         "name": "模型/模板schema回归",
         "scope": "required",
         "original_packet": "P08",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X08",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "升级节点后旧workflow fixtures同样可执行或明确迁移",
         "original_test": "test_a27_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [],
@@ -947,5 +930,41 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补03",
+      "name": "按预演的走位和运镜出片",
+      "packets": [
+        "P08",
+        "P16",
+        "P18"
+      ],
+      "用户怎么用": "预演满意后点“按这个拍”",
+      "首选": "Comfy-Org/workflow_templates",
+      "入口": "templates/video_minimax_h3_fun_controlnet_union.json（控制模型 minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors）；白模视频当参考走 video_minimax_h3_r2v.json",
+      "备选": "Comfy-Org/workflow_templates",
+      "备选入口": "video_wan2_2_14B_fun_control.json、video_ltx2_depth_to_video.json",
+      "核实": "A",
+      "限制": "官方模板自带的是人物骨骼控制，深度视频能否直接接入要在 16GB 卡上实测；不行就用白模视频参考或备选入口",
+      "验收": "深度或白模输入真实参与生成，关掉输入后结果明显不同"
+    },
+    {
+      "id": "补32",
+      "name": "真正把任务交给显卡机",
+      "packets": [
+        "P05",
+        "P06",
+        "P08",
+        "P12"
+      ],
+      "用户怎么用": "看到真实进度，可暂停、停止、重来",
+      "首选": "temporalio/temporal",
+      "入口": "Temporal 工作流调度；ComfyUI 用官方 /prompt、/history、/view、/ws、/interrupt、/free 接口，调用客户端取自 OpenMontage 的 tools/_comfyui/client.py",
+      "备选": "robertvoy/ComfyUI-Distributed",
+      "备选用途": "同一张图或放大任务多机分摊，不代替总调度",
+      "核实": "A",
+      "验收": "拔掉显卡机网线，任务必须显示失败或等待，绝不显示完成"
+    }
+  ]
 }

@@ -12,7 +12,6 @@ dependencies = [
   "alembic>=1.15.0",
   "psycopg[binary]>=3.2.0",
   "temporalio>=1.11.0",
-  "prefect>=3.3.0",
   "langgraph>=0.4.0",
   "litellm>=1.70.0",
   "mcp>=1.8.0",
@@ -44,7 +43,6 @@ collector = [
 ]
 packaging = [
   "pyinstaller>=6.13.0",
-  "velopack>=0.0.1053",
 ]
 dev = [
   "pytest>=8.3.5",

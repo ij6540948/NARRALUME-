@@ -1,0 +1,14 @@
+<mlt producer="tractor" LC_NUMERIC="C">
+ <profile description="test" width="320" height="180" progressive="1" sample_aspect_num="1" sample_aspect_den="1" display_aspect_num="16" display_aspect_den="9" frame_rate_num="25" frame_rate_den="1" colorspace="709"/>
+ <producer id="red"><property name="resource">red.mp4</property><property name="mlt_service">avformat</property></producer>
+ <producer id="blue"><property name="resource">blue.mp4</property><property name="mlt_service">avformat</property></producer>
+ <producer id="music"><property name="resource">music.wav</property><property name="mlt_service">avformat</property></producer>
+ <playlist id="v1"><entry producer="red" in="0" out="49"/></playlist>
+ <playlist id="v2"><blank length="10"/><entry producer="blue" in="5" out="14"/><blank length="30"/></playlist>
+ <playlist id="a1"><entry producer="music" in="0" out="49"/></playlist>
+ <tractor id="tractor" in="0" out="49">
+  <track producer="v1"/><track producer="v2"/><track producer="a1" hide="video"/>
+  <transition in="0" out="49"><property name="mlt_service">composite</property><property name="a_track">0</property><property name="b_track">1</property><property name="always_active">1</property></transition>
+  <transition in="0" out="49"><property name="mlt_service">mix</property><property name="a_track">0</property><property name="b_track">2</property><property name="sum">1</property><property name="always_active">1</property></transition>
+ </tractor>
+</mlt>

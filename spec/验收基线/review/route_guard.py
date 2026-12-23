@@ -4,9 +4,8 @@ from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 import json
-POLICY=json.loads((Path(__file__).resolve().parents[1]/'spec/route_policy.json').read_text(encoding='utf-8'))
+POLICY=json.loads((Path(__file__).resolve().parents[1]/'spec/route_policy.json').read_text())
 VIDEO={'video.generate','video.extend','video.retake'}
-HEAVY_VISUAL={'image.generate','image.keyframe','enhance.video'}
 EXCEPTIONS={'video.condition','video.required_keyframe','video.required_enhance'}
 def check(ok,msg):
  if not ok: raise ValueError(msg)
@@ -25,7 +24,7 @@ def admit(job,worker,qualified,active_leases,approval=None,now=None):
  check(not any(fnmatchcase(kind,pattern) for pattern in p.get('deny',[])),'pool deny')
  check(any(fnmatchcase(kind,pattern) for pattern in p['allow']),'default deny')
  if pool=='video':
-  check(kind in VIDEO|HEAVY_VISUAL|EXCEPTIONS,'nonvideo main GPU forbidden')
+  check(kind in VIDEO|EXCEPTIONS,'nonvideo main GPU forbidden')
   if kind in EXCEPTIONS:
    check(isinstance(approval,dict) and approval.get('approved') is True,'exception not approved')
    check(all(approval.get(k)==v for k,v in {'job_id':job['id'],'kind':kind,'uuid':gpu,'model_sha':job['model_sha'],'workflow_sha':job['workflow_sha']}.items()),'exception scope mismatch')

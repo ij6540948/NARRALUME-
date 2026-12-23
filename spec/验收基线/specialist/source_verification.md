@@ -3,7 +3,7 @@
 
 |对象|实际核查及源码入口|限制/下一步|
 |---|---|---|
-|Hypit|https://github.com/hypit-ai/hypit/blob/main/docs/quickstart.md ；https://github.com/hypit-ai/hypit/tree/main/docs ；文档定位 .svml/.svs/.svrun 与运行、输出操作|尚未克隆与实测。施工先锁SHA，跑有权样例，从实际接口提取复用功能，不接付费服务；若不满足Windows/本地运行须记录真实阻塞或验证备选。|
+|Hypit|https://github.com/hypit-ai/hypit/blob/main/docs/quickstart.md ；https://github.com/hypit-ai/hypit/tree/main/docs ；文档定位 .svml/.svs/.svrun 与运行、输出操作|本环境 git ls-remote TLS证书链验证失败；未克隆、未执行。施工先锁SHA，跑有权样例，从实际接口提取复用功能，不接付费服务；若不满足Windows/本地运行须记录真实阻塞或验证备选。|
 |PySceneDetect|https://github.com/Breakthrough/PySceneDetect/blob/main/scenedetect/detectors/adaptive_detector.py ；https://www.scenedetect.com/docs/|查看实际源码入口；未执行上游包。FFmpeg参考测试不计入专业镜头检测验收。|
 |faster-whisper|https://github.com/SYSTRAN/faster-whisper/blob/master/faster_whisper/transcribe.py|确认转写代码入口；未安装模型、未评估WER。|
 |OpenTimelineIO|https://opentimelineio.readthedocs.io/|确认时间线交换层定位，不等同编辑渲染引擎；需验证轨道、源PTS与效果往返。|

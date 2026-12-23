@@ -25,7 +25,7 @@
       ],
       "cross_packet_dependencies": [],
       "source_candidates": [
-        "TRENDRADAR",
+        "TREND",
         "RSSHUB",
         "YT",
         "TIKTOK",
@@ -91,7 +91,7 @@
       "cross_packet_dependencies": [],
       "source_candidates": [
         "SKLEARN",
-        "TRENDRADAR"
+        "TREND"
       ],
       "requirement": "候选评分依据、固定预测窗口及历史时间切分，展示基线/提前量/准确率/误报警/覆盖",
       "positive": "以真实历史数据与可比简单排名回测，无样本只展示未验证候选",
@@ -124,7 +124,8 @@
         "REA",
         "VIDEOMD",
         "FF",
-        "SCENE"
+        "SCENE",
+        "TRANSNET"
       ],
       "requirement": "原素材不可变hash、VFR与切点、关键帧、时码和证据",
       "positive": "授权含变帧率/硬切/淡入样片与人工标注对照",
@@ -191,8 +192,7 @@
       "source_candidates": [
         "REA",
         "VIDEOMD",
-        "HYPIT",
-        "REMOTION"
+        "CAPSULE"
       ],
       "requirement": "实拍/AI/程序/合成/混合/未知逐层证据与可替代方案",
       "positive": "不同制作方式授权样片分类与计划",
@@ -291,8 +291,8 @@
       "cross_packet_dependencies": [],
       "source_candidates": [
         "REA",
-        "HYPIT",
-        "REMOTION"
+        "CAPSULE",
+        "HYPIT"
       ],
       "requirement": "逐镜元素固定/修改/锁定、授权/原创性、融合冲突",
       "positive": "授权自有精确目标与第三方抽象原创各实做",
@@ -359,8 +359,8 @@
         "X05"
       ],
       "source_candidates": [
+        "CAPSULE",
         "HYPIT",
-        "REMOTION",
         "OTIO"
       ],
       "requirement": "变量、工作流/模型版本、目标、成本、权利、时基可执行且统一工程",
@@ -395,7 +395,7 @@
       ],
       "source_candidates": [
         "HYPIT",
-        "REMOTION",
+        "CAPSULE",
         "EMBED",
         "FAISS"
       ],
@@ -433,9 +433,8 @@
       "source_candidates": [
         "CF",
         "WG",
-        "SAGEATTN",
-        "LANGGRAPH",
-        "OPENREEL",
+        "OD",
+        "IV",
         "FF",
         "REMOTION",
         "HYPIT"
@@ -472,7 +471,7 @@
       ],
       "source_candidates": [
         "HYPIT",
-        "REMOTION",
+        "CAPSULE",
         "CF",
         "WG"
       ],
@@ -547,8 +546,7 @@
         "X05"
       ],
       "source_candidates": [
-        "HYPIT",
-        "REMOTION",
+        "CAPSULE",
         "REA",
         "FF"
       ],
@@ -615,7 +613,7 @@
       "source_candidates": [
         "SKLEARN",
         "HYPIT",
-        "REMOTION"
+        "CAPSULE"
       ],
       "requirement": "同条件实验、成本与质量、市场证据、版本提升/回退及漂移",
       "positive": "真实变体与反馈对照或明确未验证；失败经验可复用",
@@ -656,8 +654,8 @@
       "cross_packet_dependencies": [],
       "source_candidates": [
         "REA",
-        "HYPIT",
-        "REMOTION"
+        "CAPSULE",
+        "HYPIT"
       ],
       "requirement": "单活、无额外付费API、真实媒体资格、最少数据交接、同账号非独立事实",
       "positive": "合法入口实际任务或手工交接及恢复，数据授权真实记录",
@@ -686,8 +684,8 @@
       "source_candidates": [
         "REA",
         "VIDEOMD",
-        "HYPIT",
-        "REMOTION"
+        "CAPSULE",
+        "HYPIT"
       ],
       "requirement": "真实源锁/路径/符号/版本/许可证、旧接口数据兼容、无重复自研",
       "positive": "同样片选优、原基线回归、已有能力不重写",
@@ -730,9 +728,8 @@
       "source_candidates": [
         "CF",
         "WG",
-        "SAGEATTN",
-        "LANGGRAPH",
-        "OPENREEL",
+        "OD",
+        "IV",
         "FF"
       ],
       "requirement": "六主力视频任务隔离、质量非劣、配对吞吐、首过率/P95/8小时等原门",
@@ -770,8 +767,8 @@
       "source_candidates": [
         "REA",
         "VIDEOMD",
+        "CAPSULE",
         "HYPIT",
-        "REMOTION",
         "FF"
       ],
       "requirement": "三模式新手、跨市场原创、授权复刻、恢复、原门+专项逐条证据",

@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P24",
     "stage": "S4",
@@ -17,12 +17,7 @@
       "CANVAS",
       "FF",
       "ASR",
-      "CORE",
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT",
-      "REMOTION"
+      "CORE"
     ],
     "objective": "字幕/字幕文件、文本/矢量Logo、品牌模板、动画和确定性排版。",
     "gate": "Logo像素/文本准确；字体随工程；字幕时序；矢量右至最终渲染",
@@ -48,10 +43,8 @@
       "A25-17"
     ],
     "reuse_first": [
-      "OPENREEL",
-      "WAVESURFER",
-      "SHOTCUT",
-      "MLT"
+      "OD",
+      "VL"
     ],
     "required_evidence": [
       "code_paths",
@@ -79,10 +72,7 @@
         "SEG",
         "CF",
         "FF",
-        "CANVAS",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CANVAS"
       ],
       "reference_candidates": [
         "OD",
@@ -104,10 +94,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -121,10 +109,7 @@
       "primary_sources": [
         "ASR",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "ASR",
@@ -146,10 +131,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -163,10 +146,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -188,10 +168,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -205,10 +183,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -230,10 +205,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -247,10 +220,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD"
@@ -271,10 +241,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -288,10 +256,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -313,10 +278,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -330,10 +293,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -355,10 +315,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -372,10 +330,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -397,10 +352,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -414,10 +367,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD"
@@ -438,10 +388,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -455,10 +403,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD"
@@ -479,10 +424,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -496,10 +439,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -521,10 +461,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -538,10 +476,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -563,10 +498,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -580,10 +513,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD"
@@ -604,10 +534,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -621,10 +549,7 @@
       "primary_sources": [
         "CANVAS",
         "FF",
-        "CORE",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "CORE"
       ],
       "reference_candidates": [
         "OD",
@@ -646,10 +571,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -662,10 +585,7 @@
       "packet": "P24",
       "primary_sources": [
         "ASR",
-        "FF",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "FF"
       ],
       "reference_candidates": [],
       "implementation": "字幕/字幕文件、文本/矢量Logo、品牌模板、动画和确定性排版。；具体落实本功能的验收断言",
@@ -684,10 +604,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     },
     {
@@ -700,10 +618,7 @@
       "packet": "P24",
       "primary_sources": [
         "CANVAS",
-        "FF",
-        "OPENREEL",
-        "SHOTCUT",
-        "MLT"
+        "FF"
       ],
       "reference_candidates": [],
       "implementation": "字幕/字幕文件、文本/矢量Logo、品牌模板、动画和确定性排版。；具体落实本功能的验收断言",
@@ -722,38 +637,64 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ]
     }
   ],
   "contracts": [],
   "sources": [
     {
-      "id": "ASR",
-      "name": "faster-whisper + WhisperX",
-      "url": "https://github.com/SYSTRAN/faster-whisper",
-      "detail_url": "https://github.com/m-bain/whisperX",
-      "entry": "WhisperModel.transcribe(word_timestamps=True)，INT8/FP16；WhisperX align/diarize",
-      "evidence": "本地转录、字级对齐、说话人识别；可接自动字幕和对话轨",
-      "caveat": "时间戳边界仍需验证；模型初次下载并缓存；语种对齐模型要分别测",
-      "role": "runtime_primary",
+      "id": "OD",
+      "name": "OpenDirector",
+      "url": "https://github.com/ThinkFlowLab/OpenDirector",
+      "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+      "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+      "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+      "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+      "role": "reuse_first",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
     },
     {
-      "id": "CANVAS",
-      "name": "React Konva",
-      "url": "https://github.com/konvajs/react-konva",
-      "detail_url": "https://github.com/konvajs/konva",
-      "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "画面预览仅代理；导出采用确定性渲染",
-      "role": "runtime_primary",
+      "id": "IV",
+      "name": "IV Studio",
+      "url": "https://github.com/hollisorg/iv-studio",
+      "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+      "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+      "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+      "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+      "role": "reuse_first",
       "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+    },
+    {
+      "id": "VL",
+      "name": "Velorn",
+      "url": "https://github.com/VelornLabs/velorn",
+      "detail_url": "",
+      "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+      "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+      "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
+    },
+    {
+      "id": "CR",
+      "name": "ComfyReel",
+      "url": "https://github.com/jtydhr88/ComfyReel",
+      "detail_url": "https://comfyreel.org/",
+      "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+      "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+      "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
     },
     {
       "id": "CF",
@@ -768,18 +709,6 @@
       "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
-      "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
-      "url": "local://filmforge",
-      "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
-      "evidence": "本交付包拟定合同",
-      "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
-      "acquisition": "none",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
       "id": "FF",
       "name": "FFmpeg / ffprobe",
       "url": "https://github.com/FFmpeg/FFmpeg",
@@ -792,76 +721,52 @@
       "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
-      "id": "MLT",
-      "name": "MLT Framework",
-      "url": "https://github.com/mltframework/mlt",
-      "detail_url": "https://www.mltframework.org/",
-      "entry": "MLT Framework 多轨 XML 与帧服务核心（~1.9k★），在 Windows 统一经由 SHOTCUT 预编译 melt.exe 无头调用，避免硬编译 mlt7 Python 扩展",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "Windows实测后才可启用，不是默认必须依赖",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "OPENREEL",
-      "name": "OpenReel Video (packages/core)",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/Augani/openreel-video",
-      "detail_url": "https://github.com/Augani/openreel-video",
-      "entry": "packages/core 无头多轨剪辑引擎（actions/video/audio/graphics/text/export，WebCodecs + WebGPU，~6.8k★ MIT，2026 活跃）",
-      "evidence": "2026-12 实证核查：Monorepo 解耦架构，MIT 许可",
-      "caveat": "浏览器专属着色器走服务端 MLT 导出前须自动栅格化透明轨保所见即所得",
-      "extraction_rule": "直接复用 packages/core 剪辑核心接入叙光原创 UI 壳，不照搬原皮肤"
-    },
-    {
-      "id": "REMOTION",
-      "name": "Remotion",
-      "role": "runtime_specialist",
-      "acquisition": "git",
-      "url": "https://github.com/remotion-dev/remotion",
-      "detail_url": "https://github.com/remotion-dev/remotion",
-      "entry": "React 程序化动效、动态字幕、标题图表与数据可视化视频渲染引擎（~78k+★，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "个人及 ≤3 人团队免费商用，>3 人公司需商业许可",
-      "extraction_rule": "承担确定性文字/Logo/动态图形/解说图表图层渲染"
-    },
-    {
       "id": "SEG",
-      "name": "Meta SAM 3 / SAM 2 分割跟踪",
-      "url": "https://github.com/facebookresearch/sam3",
-      "detail_url": "https://github.com/facebookresearch/sam2",
-      "entry": "facebookresearch/sam3（~12.6k★，2026 开放词表图文/视频分割跟踪）兼容 sam2（~15k+★）及 ComfyUI 原生分割工作流",
+      "name": "SAM3.1 workflow",
+      "url": "https://huggingface.co/Comfy-Org/sam3.1",
+      "detail_url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_video_segment_sam3.json",
+      "entry": "官方图片/视频工作流；文本、点、矩形mask与跟踪",
       "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "在 16GB 50 系主力池按需加载",
+      "caveat": "核对真实工作流、节点兼容及显存；使用Comfy原生支持",
       "role": "runtime_specialist",
-      "acquisition": "git",
+      "acquisition": "model_documentation",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "SHOTCUT",
-      "name": "Shotcut (预编译 Windows melt.exe)",
+      "id": "ASR",
+      "name": "faster-whisper + WhisperX",
+      "url": "https://github.com/SYSTRAN/faster-whisper",
+      "detail_url": "https://github.com/m-bain/whisperX",
+      "entry": "WhisperModel.transcribe(word_timestamps=True)，INT8/FP16；WhisperX align/diarize",
+      "evidence": "本地转录、字级对齐、说话人识别；可接自动字幕和对话轨",
+      "caveat": "时间戳边界仍需验证；模型初次下载并缓存；语种对齐模型要分别测",
       "role": "runtime_primary",
       "acquisition": "git",
-      "url": "https://github.com/mltframework/shotcut",
-      "detail_url": "https://github.com/mltframework/shotcut/releases",
-      "entry": "Windows 官方预编译便携包内置无头 melt.exe CLI 渲染器（~16k★，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "以独立 CLI 子进程隔离调用渲染 MLT XML，避免 Windows 编译 mlt7 绑定与 GPL 传染",
-      "extraction_rule": "作为服务端专业多轨渲染与批导出执行器"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
-      "id": "WAVESURFER",
-      "name": "WaveSurfer.js",
+      "id": "CORE",
+      "name": "本工程 FilmForge",
+      "url": "local://filmforge",
+      "detail_url": "",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
+      "evidence": "本交付包拟定合同",
+      "caveat": "禁止用第三方 UI 并列拼接",
+      "role": "integration_only",
+      "acquisition": "none",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "CANVAS",
+      "name": "React Konva",
+      "url": "https://github.com/konvajs/react-konva",
+      "detail_url": "https://github.com/konvajs/konva",
+      "entry": "Stage、Layer、Shape；mask绘制和transform；React 19版本配对",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "画面预览仅代理；导出采用确定性渲染",
       "role": "runtime_primary",
       "acquisition": "git",
-      "url": "https://github.com/katspaugh/wavesurfer.js",
-      "detail_url": "https://github.com/katspaugh/wavesurfer.js",
-      "entry": "Web 音轨波形渲染、缩放与区间选区组件（~10.5k★，BSD-3-Clause，2026 活跃）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "长音频启用峰图缓存防主线程卡顿",
-      "extraction_rule": "用于多轨剪辑与并排审片工作台的音频波形交互"
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
   ],
   "overlay_trace": [],
@@ -871,208 +776,208 @@
       "name": "视频文字内容修改",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "图层文字可精确替换；烧录文字先分离/修复并提示限制",
       "original_test": "test_a07_17",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A12-20",
       "name": "自动字幕",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "导出 SRT/字幕轨，支持手动修正",
       "original_test": "test_a12_20",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-01",
       "name": "Logo导入",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "SVG/PNG 以原始资源导入",
       "original_test": "test_a13_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-02",
       "name": "精确Logo叠加",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "渲染像素与源版式保持，不重新生成商标",
       "original_test": "test_a13_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-03",
       "name": "Logo动画",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "关键帧可控，首尾及透明背景检查",
       "original_test": "test_a13_03",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-04",
       "name": "动态文字",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "实际字体/字号/字符正确，可编辑",
       "original_test": "test_a13_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-05",
       "name": "标题卡",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "文字及版式可保存再修改",
       "original_test": "test_a13_05",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-06",
       "name": "字体排版",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "选择本机字体，中英文排版无缺字",
       "original_test": "test_a13_06",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-07",
       "name": "动态图表",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "输入数值与图中标签一致",
       "original_test": "test_a13_07",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-08",
       "name": "动态示意图",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "形状连接与动画时间可编辑",
       "original_test": "test_a13_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-09",
       "name": "商品展示动画",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "参考商品素材与叠层可控",
       "original_test": "test_a13_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-10",
       "name": "品牌色管理",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "创建并共享色板，导出保持色值",
       "original_test": "test_a13_10",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-11",
       "name": "动画模板库",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "模板变量替换后可重复导出",
       "original_test": "test_a13_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A13-12",
       "name": "品牌素材一致性",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "版本固定、项目引用可追踪",
       "original_test": "test_a13_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A25-16",
       "name": "字幕烧录及独立文件交换",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "SRT/VTT、烧录双模式；中文无乱码，时间边界一致",
       "original_test": "test_a25_16",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A25-17",
       "name": "字体打包和文本布局",
       "scope": "required",
       "original_packet": "P24",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X04",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "可嵌入/本地字体引用，缺字或字体缺失明确报错；多语言排版不裁切",
       "original_test": "test_a25_17",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -1095,7 +1000,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D04: 前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO | D11: Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
+    "decision": "原字幕与动图/品牌图层，专业编辑和时基不降。",
     "complete_decisions": [
       {
         "id": "D04",
@@ -1109,12 +1014,12 @@
           "X04",
           "X07"
         ],
-        "primary": "前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO",
-        "conditional": "无（已淘汰归档 OpenCut 与低星 GPLv3 Velorn）",
-        "action": "唯一可编辑时间线；常规快速成片支持 OpenReel 同源导出保100%所见即所得；服务端 MLT 批渲染对浏览器专属特效自动栅格化透明轨，彻底消除预览与导出差异",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "MLT多轨合成 + 优先提取IV Studio编辑命令 + 原叙光UI",
+        "conditional": "Kdenlive专业命令/Velorn独立业务组件按需；OpenCut classic仅参考",
+        "action": "唯一可编辑时间线；先复用实际命令/Undo/trim/ripple/锁定/预览，OTIO交换、FFmpeg与PyAV媒体操作，不自研完整核心",
+        "evidence": "https://github.com/mltframework/mlt/blob/master/src/framework/mlt_tractor.c ; https://github.com/KDE/kdenlive/blob/master/src/timeline2/model/timelinemodel.cpp ; https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md ; 附件MLT真实合成测试",
         "existing_acceptance_focus": "原多轨、编辑、同步预览、成片、恢复；先Win真实专业测试",
-        "evidence_level": "S/D/C"
+        "evidence_level": "F/S/D/C"
       },
       {
         "id": "D11",
@@ -1125,10 +1030,10 @@
           "P25",
           "P34"
         ],
-        "primary": "Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
-        "conditional": "DeepFilterNet Windows 若遇 Rust 编译问题用 ONNX/RNNoise 兜底（已彻底淘汰已归档 facebookresearch/demucs）",
-        "action": "轻量音频/ASR/ACE-Step(<4GB)/TTS/分离降噪全在 RTX 3050 8GB 与辅助机并发跑，不抢主力视频生成显存",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原Qwen3-TTS、ASR/WhisperX、ACE-Step、MMAudio、MuseTalk、Demucs、DeepFilterNet、OCIO、FFmpeg/PyAV",
+        "conditional": "MOSS-TTS或其他原候选仅语言、音质/能力明显更优",
+        "action": "使用原成熟音色/对齐/口型/分离/混音各职责；视频色彩和声音按需求，不重复专业引擎",
+        "evidence": "原V4来源登记 TTS MOSS ACE ASR LIP MM SEP DENOISE OCIO FF PYAV",
         "existing_acceptance_focus": "原多语言、对白、口型、音乐、环境及混音",
         "evidence_level": "S/D/C"
       }
@@ -1331,10 +1236,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -1603,12 +1508,7 @@
         "CANVAS",
         "FF",
         "ASR",
-        "CORE",
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT",
-        "REMOTION"
+        "CORE"
       ],
       "feature_primary_sources": [
         "ASR",
@@ -1619,10 +1519,8 @@
         "SEG"
       ],
       "reuse_first": [
-        "OPENREEL",
-        "WAVESURFER",
-        "SHOTCUT",
-        "MLT"
+        "OD",
+        "VL"
       ],
       "original_reference_candidates": [
         "ASR",
@@ -1637,8 +1535,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "2,8",
-      "decision": "D04: 前端 Augani/openreel-video (packages/core ~6.8k★ MIT) + Vanilagy/mediabunny (~7.7k★) + WaveSurfer.js (~10.5k★) + 服务端 Shotcut (~16k★ 预编译 Windows melt.exe) + MLT + FFmpeg/PyAV + OTIO + OCIO | D11: Qwen3-TTS (~15k★) + MOSS-TTS (~4.5k★) + WhisperX (~27k★) + faster-whisper (~27k★) + pyannote-audio (~10.9k★) + ACE-Step 1.5 (~14.4k★) + MMAudio (~2.4k★) + MuseTalk 1.5 (~7.3k★) + adefossez/demucs (~3.7k★) + python-audio-separator (~1.58k★ BS-RoFormer) + DeepFilterNet (~5.3k★) + OCIO + FFmpeg/PyAV",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "原字幕与动图/品牌图层，专业编辑和时基不降。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1772,7 +1670,7 @@
           "D04",
           "D12"
         ],
-        "disposition": "严禁重复自研核心，仅保留必要最小集成串联",
+        "disposition": "确认实际重复才替换，保留必要胶水",
         "packets": [
           "P00",
           "P01",
@@ -2262,8 +2160,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -2271,14 +2168,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -2286,208 +2181,208 @@
         "name": "视频文字内容修改",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "图层文字可精确替换；烧录文字先分离/修复并提示限制",
         "original_test": "test_a07_17",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A12-20",
         "name": "自动字幕",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "导出 SRT/字幕轨，支持手动修正",
         "original_test": "test_a12_20",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-01",
         "name": "Logo导入",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "SVG/PNG 以原始资源导入",
         "original_test": "test_a13_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-02",
         "name": "精确Logo叠加",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "渲染像素与源版式保持，不重新生成商标",
         "original_test": "test_a13_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-03",
         "name": "Logo动画",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "关键帧可控，首尾及透明背景检查",
         "original_test": "test_a13_03",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-04",
         "name": "动态文字",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "实际字体/字号/字符正确，可编辑",
         "original_test": "test_a13_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-05",
         "name": "标题卡",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "文字及版式可保存再修改",
         "original_test": "test_a13_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-06",
         "name": "字体排版",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "选择本机字体，中英文排版无缺字",
         "original_test": "test_a13_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-07",
         "name": "动态图表",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "输入数值与图中标签一致",
         "original_test": "test_a13_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-08",
         "name": "动态示意图",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "形状连接与动画时间可编辑",
         "original_test": "test_a13_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-09",
         "name": "商品展示动画",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "参考商品素材与叠层可控",
         "original_test": "test_a13_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-10",
         "name": "品牌色管理",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "创建并共享色板，导出保持色值",
         "original_test": "test_a13_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-11",
         "name": "动画模板库",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "模板变量替换后可重复导出",
         "original_test": "test_a13_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A13-12",
         "name": "品牌素材一致性",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "版本固定、项目引用可追踪",
         "original_test": "test_a13_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A25-16",
         "name": "字幕烧录及独立文件交换",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "SRT/VTT、烧录双模式；中文无乱码，时间边界一致",
         "original_test": "test_a25_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A25-17",
         "name": "字体打包和文本布局",
         "scope": "required",
         "original_packet": "P24",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X04",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "可嵌入/本地字体引用，缺字或字体缺失明确报错；多语言排版不裁切",
         "original_test": "test_a25_17",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [],
@@ -2499,5 +2394,51 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补16",
+      "name": "点一下选中，擦掉或抠出",
+      "packets": [
+        "P14",
+        "P17",
+        "P24"
+      ],
+      "用户怎么用": "点画面里的人或物，自动选中并全程跟踪，可删、可抠、可换背景；旧字幕一键擦除",
+      "首选": "Comfy-Org/workflow_templates",
+      "入口": "utility_video_segment_sam3.json、utility_void_video_inpainting.json",
+      "备选": "YaoFANGUK/video-subtitle-remover",
+      "备选用途": "专门去硬字幕",
+      "核实": "A",
+      "验收": "遮挡后能重新跟上；未选区域不变"
+    },
+    {
+      "id": "补20",
+      "name": "多语言译制",
+      "packets": [
+        "P22",
+        "P24",
+        "X05"
+      ],
+      "用户怎么用": "选目标语言，自动翻译、换声、对口型、换字幕",
+      "首选": "jianchang512/pyvideotrans",
+      "入口": "命令行与接口方式，可接本地识别、翻译和配音模型",
+      "备选": "Huanshere/VideoLingo",
+      "核实": "B",
+      "验收": "按原多语言对白与口型指标；原声、原字幕保留可还原"
+    },
+    {
+      "id": "补22",
+      "name": "动态花字、片头、图表",
+      "packets": [
+        "P24"
+      ],
+      "用户怎么用": "选一帧做片头，或把数字变成动态图表，字永远不会生成错",
+      "首选": "heygen-com/hyperframes",
+      "入口": "npx hyperframes 命令行本机渲染，skills/ 与 registry 组件",
+      "备选": "remotion-dev/remotion",
+      "核实": "A",
+      "验收": "文字、标志、数值逐字正确，可再次编辑"
+    }
+  ]
 }

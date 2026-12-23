@@ -26,7 +26,10 @@ class ControllerSettings(BaseSettings):
     offline_mode: bool = False
     schema_version: str = "1.0.0"
     controller_fingerprint: str = "narralume-ctrl-v1"
-    lease_seconds: int = 30
+    lease_seconds: int = 60
+    temporal_address: str = "127.0.0.1:17233"
+    temporal_namespace: str = "narralume"
+    job_timeout_seconds: int = 7200
     default_pairing_code: str = "NARRALUME-LOCAL-PAIR"
 
     def resolved_data_dir(self) -> Path:

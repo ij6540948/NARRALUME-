@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P10",
     "stage": "S2",
@@ -17,8 +17,7 @@
       "WEB",
       "UI",
       "STATE",
-      "CORE",
-      "OPENREEL"
+      "CORE"
     ],
     "objective": "建设应用路由、原始品牌、响应式工作台、导航、模式切换、键盘、多语言。",
     "gate": "Playwright导航、i18n、无节点默认、键盘、1366/1920截屏",
@@ -35,7 +34,10 @@
       "A29-01",
       "A29-02"
     ],
-    "reuse_first": [],
+    "reuse_first": [
+      "OD",
+      "IV"
+    ],
     "required_evidence": [
       "code_paths",
       "test_log",
@@ -84,7 +86,10 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     },
     {
       "id": "A01-06",
@@ -120,7 +125,10 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     },
     {
       "id": "A01-09",
@@ -156,7 +164,10 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     },
     {
       "id": "A01-10",
@@ -192,7 +203,10 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     },
     {
       "id": "A01-11",
@@ -228,7 +242,10 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     },
     {
       "id": "A01-12",
@@ -264,7 +281,10 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     },
     {
       "id": "A29-01",
@@ -294,7 +314,10 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     },
     {
       "id": "A29-02",
@@ -325,67 +348,85 @@
         "result_artifact_or_reason"
       ],
       "status": "pending",
-      "reuse_first": []
+      "reuse_first": [
+        "OD",
+        "IV"
+      ]
     }
   ],
   "contracts": [],
   "sources": [
     {
+      "id": "OD",
+      "name": "OpenDirector",
+      "url": "https://github.com/ThinkFlowLab/OpenDirector",
+      "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+      "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+      "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+      "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+    },
+    {
+      "id": "IV",
+      "name": "IV Studio",
+      "url": "https://github.com/hollisorg/iv-studio",
+      "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+      "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+      "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+      "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+    },
+    {
+      "id": "VL",
+      "name": "Velorn",
+      "url": "https://github.com/VelornLabs/velorn",
+      "detail_url": "",
+      "entry": "electron/、src/、tests/；时间线编辑、MCP、本地 ComfyUI 工作流导入",
+      "evidence": "候选商业级编辑器及预览；单片与时间线可交互编辑",
+      "caveat": "部分 Visuals/Sound 依赖云付费；替换或关闭，不能作为离线依赖",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选提取 timeline交互、preview/apply undo、局部生成及交付逻辑；从 docs/MCP.md 与 src/electron 目录定位真实文件。若耦合不可分则以统一timeline命令适配，记录理由/测试。"
+    },
+    {
+      "id": "JS",
+      "name": "剧流 Studio",
+      "url": "https://github.com/JerrIsTheBesta/AI-Short-Drama-Studio",
+      "detail_url": "",
+      "entry": "src/services/ai/；Vue3/TS/Pinia/Vue Flow/Electron；FFmpeg.wasm",
+      "evidence": "中文短剧生产、Windows 构建、交互参考",
+      "caveat": "不照搬节点式默认UI；离线生成和媒体性能待测",
+      "role": "reference_only",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
       "id": "CORE",
-      "name": "叙光 NARRALUME 核心平台",
+      "name": "本工程 FilmForge",
       "url": "local://filmforge",
       "detail_url": "",
-      "entry": "平台自有核心：叙光商业级原创UI壳、统一Series→Episode→Scene→Shot→Take项目/资产/版本领域模型、86条REST/SSE契约、多GPU物理隔离路由策略与受控适配桥；专业引擎内核一律复用成熟高星开源组件",
+      "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
       "evidence": "本交付包拟定合同",
       "caveat": "禁止用第三方 UI 并列拼接",
-      "role": "own",
+      "role": "integration_only",
       "acquisition": "none",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "DND",
-      "name": "Atlassian Pragmatic Drag and Drop (升级替代 dnd-kit)",
-      "url": "https://github.com/atlassian/pragmatic-drag-and-drop",
-      "detail_url": "https://github.com/atlassian/pragmatic-drag-and-drop",
-      "entry": "packages/core + packages/hitbox；跨资产库/分镜/时间线生产级拖拽（~12.8k+★，Apache-2.0，2026持续活跃）",
+      "id": "WEB",
+      "name": "React / Vite + TypeScript",
+      "url": "https://github.com/vitejs/vite",
+      "detail_url": "https://github.com/facebook/react",
+      "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
       "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "升级替代文档仓已归档的 clauderic/dnd-kit",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "OPENREEL",
-      "name": "OpenReel Video (packages/core)",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "url": "https://github.com/Augani/openreel-video",
-      "detail_url": "https://github.com/Augani/openreel-video",
-      "entry": "packages/core 无头多轨剪辑引擎（actions/video/audio/graphics/text/export，WebCodecs + WebGPU，~6.8k★ MIT，2026 活跃）",
-      "evidence": "2026-12 实证核查：Monorepo 解耦架构，MIT 许可",
-      "caveat": "浏览器专属着色器走服务端 MLT 导出前须自动栅格化透明轨保所见即所得",
-      "extraction_rule": "直接复用 packages/core 剪辑核心接入叙光原创 UI 壳，不照搬原皮肤"
-    },
-    {
-      "id": "PW",
-      "name": "Playwright",
-      "url": "https://github.com/microsoft/playwright",
-      "detail_url": "",
-      "entry": "@playwright/test；screenshots、browser tests、trace",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "实际Windows和Chrome/Edge测试",
-      "role": "build_test",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "STATE",
-      "name": "TanStack Query / Zustand",
-      "url": "https://github.com/TanStack/query",
-      "detail_url": "https://github.com/pmndrs/zustand",
-      "entry": "@tanstack/react-query；Zustand transient UI state",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "服务端是项目唯一真源；UI缓存不是工程",
+      "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
       "role": "runtime_primary",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
@@ -403,14 +444,38 @@
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
-      "id": "WEB",
-      "name": "React / Vite + TypeScript",
-      "url": "https://github.com/vitejs/vite",
-      "detail_url": "https://github.com/facebook/react",
-      "entry": "packages/create-vite/template-react-ts；React 19 compatible pair；pnpm-lock.yaml",
+      "id": "STATE",
+      "name": "TanStack Query / Zustand",
+      "url": "https://github.com/TanStack/query",
+      "detail_url": "https://github.com/pmndrs/zustand",
+      "entry": "@tanstack/react-query；Zustand transient UI state",
       "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "浏览器桌面优先，自有界面；先锁实际兼容版",
+      "caveat": "服务端是项目唯一真源；UI缓存不是工程",
       "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "DND",
+      "name": "dnd-kit",
+      "url": "https://github.com/clauderic/dnd-kit",
+      "detail_url": "",
+      "entry": "React sortable / drag sensors；键盘与指针",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "核查当前包API",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
+    },
+    {
+      "id": "PW",
+      "name": "Playwright",
+      "url": "https://github.com/microsoft/playwright",
+      "detail_url": "",
+      "entry": "@playwright/test；screenshots、browser tests、trace",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "实际Windows和Chrome/Edge测试",
+      "role": "build_test",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     }
@@ -422,104 +487,104 @@
       "name": "统一可视化创作工作台",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "功能子集实测",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "同一工程可进入创作、分镜、剪辑、导出，素材不重复导入",
       "original_test": "test_a01_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A01-06",
       "name": "右键和快捷操作",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "常用生成、编辑、复用、删除命令可触发",
       "original_test": "test_a01_06",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A01-09",
       "name": "中英文界面",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "切换语言无重启；核心标签完整翻译",
       "original_test": "test_a01_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A01-10",
       "name": "快捷键",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "播放、撤销、分割、保存可配置且冲突提示",
       "original_test": "test_a01_10",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A01-11",
       "name": "多窗口及独立预览",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "第二屏播放不产生独立项目副本",
       "original_test": "test_a01_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A01-12",
       "name": "自定义布局",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "面板可折叠、调整宽度、恢复默认",
       "original_test": "test_a01_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A29-01",
       "name": "原创设计token与组件体系",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "已有实现未完整专项验证",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "颜色/字体/间距/控件variant统一；供主区、侧栏、模态与主题复用",
       "original_test": "test_a29_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A29-02",
       "name": "高DPI与窗口布局",
       "scope": "required",
       "original_packet": "P10",
-      "original_status": "pending",
+      "original_status": "已有实现未完整专项验证",
       "overlay_packets": "X07",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "1366×768、1920×1080及2K高DPI无关键裁切，面板可缩放",
       "original_test": "test_a29_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -534,7 +599,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
+    "decision": "保留叙光原壳与品牌，用成熟组件，不照搬专有界面。",
     "complete_decisions": [
       {
         "id": "D16",
@@ -550,12 +615,12 @@
           "P34",
           "P36"
         ],
-        "primary": "React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
-        "conditional": "无（已淘汰归档 dnd-kit 文档与未就绪 OpenCut）",
-        "action": "严格落实叙光 6 张原创视觉图与矿物黑/霜瓷白双主题，四入口三模式共享同一 Series/Project 真源，含逐帧双片同步对比复刻工作台",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原叙光商业级UI、专业工程、真实Edge、原原生测试",
+        "conditional": "专业组件按D04/D07，市场产品仅能力基准",
+        "action": "手动/辅助/自动共用工程和时间线；真实浏览器、实际可播放媒体、专业审片、并排版本、任务恢复；不仿造专有界面",
+        "evidence": "原V4视觉及验收；https://docs.kdenlive.org/",
         "existing_acceptance_focus": "原全部专业操作、真实UI、最终交付",
-        "evidence_level": "S/D/C"
+        "evidence_level": "D/C"
       }
     ],
     "source_records": [
@@ -663,10 +728,10 @@
           "name": "本工程 FilmForge",
           "url": "local://filmforge",
           "detail_url": "",
-          "entry": "自研单一项目数据、控制层、DAG、适配、UI、版本、日志",
+          "entry": "只写必要的最小集成串联代码：调用、参数和数据映射、权限、状态、产物回写；任务流程（DAG）用Temporal；页面用成熟UI组件；不得自研功能",
           "evidence": "本交付包拟定合同",
           "caveat": "禁止用第三方 UI 并列拼接",
-          "role": "own",
+          "role": "integration_only",
           "acquisition": "none",
           "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
         },
@@ -908,8 +973,7 @@
         "WEB",
         "UI",
         "STATE",
-        "CORE",
-        "OPENREEL"
+        "CORE"
       ],
       "feature_primary_sources": [
         "CORE",
@@ -919,7 +983,10 @@
         "UI",
         "WEB"
       ],
-      "reuse_first": [],
+      "reuse_first": [
+        "IV",
+        "OD"
+      ],
       "original_reference_candidates": [
         "IV",
         "JS",
@@ -931,8 +998,8 @@
       "v41_cross_packet_subcheck_ids": [],
       "model_matrix_ids": [],
       "technical_sections": "2,8",
-      "decision": "D16: React/Vite/TS + shadcn/ui (Radix ~90k★) + TanStack Query + Zustand + Pragmatic Drag and Drop (~12.8k★) + OpenReel packages/core (~6.8k★) + Mediabunny (~7.7k★) + Playwright (~75k★)",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "保留叙光原壳与品牌，用成熟组件，不照搬专有界面。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -1150,7 +1217,7 @@
           "D15",
           "D16"
         ],
-        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "disposition": "实际包/静态复审与现场未测界限",
         "packets": [
           "P00",
           "P01",
@@ -1222,8 +1289,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -1231,14 +1297,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -1246,104 +1310,104 @@
         "name": "统一可视化创作工作台",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "功能子集实测",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "同一工程可进入创作、分镜、剪辑、导出，素材不重复导入",
         "original_test": "test_a01_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A01-06",
         "name": "右键和快捷操作",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "常用生成、编辑、复用、删除命令可触发",
         "original_test": "test_a01_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A01-09",
         "name": "中英文界面",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "切换语言无重启；核心标签完整翻译",
         "original_test": "test_a01_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A01-10",
         "name": "快捷键",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "播放、撤销、分割、保存可配置且冲突提示",
         "original_test": "test_a01_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A01-11",
         "name": "多窗口及独立预览",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "第二屏播放不产生独立项目副本",
         "original_test": "test_a01_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A01-12",
         "name": "自定义布局",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "面板可折叠、调整宽度、恢复默认",
         "original_test": "test_a01_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A29-01",
         "name": "原创设计token与组件体系",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "已有实现未完整专项验证",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "颜色/字体/间距/控件variant统一；供主区、侧栏、模态与主题复用",
         "original_test": "test_a29_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A29-02",
         "name": "高DPI与窗口布局",
         "scope": "required",
         "original_packet": "P10",
-        "original_status": "pending",
+        "original_status": "已有实现未完整专项验证",
         "overlay_packets": "X07",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "1366×768、1920×1080及2K高DPI无关键裁切，面板可缩放",
         "original_test": "test_a29_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [],
@@ -1355,5 +1419,23 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补23",
+      "name": "影视指导（统一画面气质）",
+      "packets": [
+        "P10",
+        "P25",
+        "P27"
+      ],
+      "用户怎么用": "选一张喜欢的画面，全片跟着它的配色、构图和质感走",
+      "首选": "kijai/ComfyUI-KJNodes",
+      "入口": "ColorMatch 节点做全片色彩匹配；终片用 OpenColorIO 与 LUT",
+      "备选": "Comfy-Org/workflow_templates",
+      "备选入口": "image_qwen_image_edit_2509_relight.json",
+      "核实": "B",
+      "验收": "预览和导出颜色一致，跨镜头色差下降"
+    }
+  ]
 }

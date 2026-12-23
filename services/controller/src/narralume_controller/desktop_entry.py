@@ -1,4 +1,4 @@
-"""Windows/Desktop One-Click Entrypoint for NarralumeController.exe (PyInstaller + Velopack).
+"""Windows/Desktop One-Click Entrypoint for NarralumeController.exe.
 
 Supports:
 - Default LAN-accessible binding (`0.0.0.0:8000`) while opening local browser at `http://127.0.0.1:8000`
@@ -15,6 +15,7 @@ import socket
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -43,15 +44,6 @@ def _setup_logging() -> Path:
     return log_file
 
 
-def _init_velopack() -> None:
-    try:
-        import velopack  # type: ignore
-
-        velopack.App().run()
-    except Exception:
-        pass
-
-
 def _wait_and_open_browser(port: int) -> None:
     deadline = time.time() + 15.0
     while time.time() < deadline:
@@ -63,7 +55,7 @@ def _wait_and_open_browser(port: int) -> None:
             time.sleep(0.35)
 
 
-def run_smoke_check() -> int:
+def run_smoke_check() -> dict[str, object]:
     """Verify every bundled runtime asset and core API inside the packaged executable."""
     from fastapi.testclient import TestClient
 
@@ -115,9 +107,14 @@ def run_smoke_check() -> int:
         proj = client.post("/api/v1/projects", json={"title": "打包实装验包测试", "prompt": "海边灯塔"}).json()
         pid = proj["id"]
 
+        deadline = time.time() + 60
+        while not client.get("/api/v1/health").json()["orchestrator"]["connected"] and time.time() < deadline:
+            time.sleep(1)
         job = client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": "test"}})
         if job.status_code != 200:
-            failures.append(f"POST /api/v1/jobs failed: {job.status_code} {job.text[:200]}")
+            failures.append(f"任务没有交给 Temporal: {job.status_code} {job.text[:300]}")
+        elif client.post(f"/api/v1/jobs/{job.json()['id']}/cancel", json={}).status_code != 200:
+            failures.append("任务取消失败")
 
         otio = client.post(f"/api/v1/projects/{pid}/exports", json={"format": "otio"})
         if otio.status_code != 200 or "OTIO_SCHEMA" not in otio.json().get("download_content", ""):
@@ -133,8 +130,7 @@ def run_smoke_check() -> int:
 
     report["failures"] = failures
     report["ok"] = len(failures) == 0
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if not failures else 1
+    return report
 
 
 def main() -> None:
@@ -145,9 +141,6 @@ def main() -> None:
     ap.add_argument("--smoke-check", action="store_true", help="Verify bundled assets & APIs and exit")
     args, _ = ap.parse_known_args()
 
-    if not args.smoke_check:
-        _init_velopack()
-
     log_file = _setup_logging()
     logger = logging.getLogger("narralume.desktop")
 
@@ -156,7 +149,14 @@ def main() -> None:
         os.environ["NARRALUME_STATIC_DIR"] = str(static_dir)
 
     if args.smoke_check:
-        sys.exit(run_smoke_check())
+        try:
+            report = run_smoke_check()
+        except Exception:
+            report = {"ok": False, "failures": [traceback.format_exc()]}
+        text = json.dumps(report, ensure_ascii=False, indent=2, default=str)
+        (log_file.parent / "smoke-report.json").write_text(text, encoding="utf-8")
+        logger.info("smoke-check %s", text)
+        sys.exit(0 if report["ok"] else 1)
 
     logger.info("Starting NARRALUME Controller on %s:%s (static=%s, log=%s)", args.host, args.port, static_dir, log_file)
 

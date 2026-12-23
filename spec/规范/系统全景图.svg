@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1290" font-family="Microsoft YaHei, sans-serif">
+<style>
+.bg{fill:#17181B}.l{fill:#202328;stroke:#3A3F48}.b{fill:#292D34;stroke:#4A505B}.k{fill:#31395C;stroke:#8295E8}
+.h{fill:#F2F4F8;font-size:22px;font-weight:700}.n{fill:#8295E8;font-size:19px;font-weight:700}.t{fill:#F2F4F8;font-size:17px;text-anchor:middle;font-weight:600}.s{fill:#A9B0BD;font-size:14px;text-anchor:middle}
+.a{stroke:#8295E8;stroke-width:2;fill:none;marker-end:url(#m)}
+</style>
+<defs><marker id="m" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8295E8"/></marker></defs>
+<rect class="bg" width="1600" height="1290"/>
+<text x="40" y="50" class="h" font-size="28">叙光 NARRALUME 系统全景</text>
+<text x="1560" y="50" fill="#A9B0BD" font-size="16" text-anchor="end">装在用户自己的多台 Windows 电脑上，从想法到成片</text>
+
+<g><rect class="l" x="40" y="75" width="1520" height="125" rx="12"/><text class="n" x="62" y="145">1 界面</text>
+<rect class="b" x="220" y="95" width="250" height="85" rx="8"/><text class="t" x="345" y="131">引导制作</text><text class="s" x="345" y="158">创意 剧本 分镜 生成 成片</text>
+<rect class="b" x="490" y="95" width="250" height="85" rx="8"/><text class="t" x="615" y="131">AI 辅助</text><text class="s" x="615" y="158">对话改片，采用才生效</text>
+<rect class="b" x="760" y="95" width="250" height="85" rx="8"/><text class="t" x="885" y="131">专业手动</text><text class="s" x="885" y="158">多轨剪辑，OpenReel</text>
+<rect class="b" x="1030" y="95" width="250" height="85" rx="8"/><text class="t" x="1155" y="131">自动成片</text><text class="s" x="1155" y="158">随时暂停、接手、继续</text>
+<rect class="b" x="1300" y="95" width="240" height="85" rx="8"/><text class="t" x="1420" y="131">工作台</text><text class="s" x="1420" y="158">雷达 拆解 预演 造型 复刻</text></g>
+<path class="a" d="M800 200V228"/>
+
+<g><rect class="l" x="40" y="232" width="1520" height="105" rx="12"/><text class="n" x="62" y="291">2 控制中心</text>
+<rect class="k" x="220" y="250" width="640" height="69" rx="8"/><text class="t" x="540" y="279">唯一的项目：镜头、素材、时间线、版本、任务状态</text><text class="s" x="540" y="304">FastAPI、SQLite，素材按校验值存放</text>
+<rect class="b" x="880" y="250" width="660" height="69" rx="8"/><text class="t" x="1210" y="279">权限、先看改动再同意、撤销、进度推送</text><text class="s" x="1210" y="304">86 个接口，运行在主控上，主控不出片</text></g>
+<path class="a" d="M800 337V365"/>
+
+<g><rect class="l" x="40" y="369" width="1520" height="150" rx="12"/><text class="n" x="62" y="436">3 创作大脑</text><text x="62" y="462" fill="#A9B0BD" font-size="14">外接高级 AI</text><text x="62" y="482" fill="#A9B0BD" font-size="14">同时只用一家，可换</text>
+<rect class="b" x="220" y="390" width="250" height="108" rx="8"/><text class="t" x="345" y="428">灵感与爆款</text><text class="s" x="345" y="455">TrendRadar、last30days</text><text class="s" x="345" y="478">REA 拉片、Hypit 复刻</text>
+<rect class="b" x="490" y="390" width="250" height="108" rx="8"/><text class="t" x="615" y="428">编剧与导演方法</text><text class="s" x="615" y="455">shuohao、drama-skills</text><text class="s" x="615" y="478">screenwriting、IV Studio</text>
+<rect class="k" x="760" y="390" width="250" height="108" rx="8"/><text class="t" x="885" y="428">制作流程</text><text class="s" x="885" y="455">OpenMontage</text><text class="s" x="885" y="478">广告 纪录 口播 动画</text>
+<rect class="k" x="1030" y="390" width="250" height="108" rx="8"/><text class="t" x="1155" y="428">三维预演台</text><text class="s" x="1155" y="455">Toonflow</text><text class="s" x="1155" y="478">自动搭景、走位、机位</text>
+<rect class="b" x="1300" y="390" width="240" height="108" rx="8"/><text class="t" x="1420" y="428">角色与素材</text><text class="s" x="1420" y="455">造型室、智能引用</text><text class="s" x="1420" y="478">跨项目复用</text></g>
+<path class="a" d="M800 519V547"/>
+
+<g><rect class="k" x="40" y="551" width="1520" height="72" rx="12"/><text class="n" x="62" y="594">4 任务调度</text><text class="t" x="880" y="583">Temporal：排队、依赖、暂停、继续、停止、重来、断电恢复</text><text class="s" x="880" y="608">唯一调度，没有第二套，也没有本地后备</text></g>
+<path class="a" d="M500 623V651"/><path class="a" d="M1200 623V651"/>
+
+<g><rect class="l" x="40" y="655" width="960" height="215" rx="12"/><text class="n" x="62" y="690">5 显卡和专业引擎</text>
+<rect class="k" x="62" y="708" width="445" height="140" rx="8"/><text class="t" x="284" y="742">六张 16GB 主力卡：只出片、必要出图</text><text class="s" x="284" y="772">ComfyUI 官方工作流：H3、LTX、Wan2.2、Qwen-Image</text><text class="s" x="284" y="797">H3 导演台、按预演出片、换角色、续写、SeedVR2 放大</text><text class="s" x="284" y="822">后备：WanGP、FreeVideo</text>
+<rect class="b" x="527" y="708" width="451" height="140" rx="8"/><text class="t" x="752" y="742">3050 等辅助机：杂活</text><text class="s" x="752" y="772">配音 Qwen3-TTS，音乐 ACE-Step，音效 MMAudio</text><text class="s" x="752" y="797">识别 WhisperX，口型 MuseTalk，分离与降噪</text><text class="s" x="752" y="822">每项实测合格才接活，重活另行安排</text></g>
+<g><rect class="l" x="1020" y="655" width="540" height="215" rx="12"/><text class="n" x="1042" y="690">6 剪辑合成交付</text>
+<rect class="k" x="1042" y="708" width="496" height="62" rx="8"/><text class="t" x="1290" y="735">MLT 多轨合成和最终渲染</text><text class="s" x="1290" y="758">预览和导出用同一份计划</text>
+<rect class="b" x="1042" y="786" width="496" height="62" rx="8"/><text class="t" x="1290" y="813">HyperFrames 花字、OpenColorIO 调色、FFmpeg</text><text class="s" x="1290" y="836">导出成片、OTIO、剪映草稿、字幕，确认后发布</text></g>
+
+<text class="h" x="40" y="925">一条片子怎么走</text>
+<g>
+<rect class="b" x="40" y="945" width="172" height="72" rx="8"/><text class="t" x="126" y="976">想法或爆款</text><text class="s" x="126" y="1000">文字 文档 素材 链接</text>
+<rect class="b" x="237" y="945" width="172" height="72" rx="8"/><text class="t" x="323" y="976">拆解与剧本</text><text class="s" x="323" y="1000">可改，可换 AI</text>
+<rect class="b" x="434" y="945" width="172" height="72" rx="8"/><text class="t" x="520" y="976">角色与分镜</text><text class="s" x="520" y="1000">定一次，反复用</text>
+<rect class="k" x="631" y="945" width="172" height="72" rx="8"/><text class="t" x="717" y="976">三维预演</text><text class="s" x="717" y="1000">看对了再出片</text>
+<rect class="b" x="828" y="945" width="172" height="72" rx="8"/><text class="t" x="914" y="976">出片与重拍</text><text class="s" x="914" y="1000">只改不满意的几秒</text>
+<rect class="b" x="1025" y="945" width="172" height="72" rx="8"/><text class="t" x="1111" y="976">声音</text><text class="s" x="1111" y="1000">配音 音乐 音效 口型</text>
+<rect class="b" x="1222" y="945" width="172" height="72" rx="8"/><text class="t" x="1308" y="976">剪辑质检</text><text class="s" x="1308" y="1000">花字 调色 检查</text>
+<rect class="b" x="1419" y="945" width="141" height="72" rx="8"/><text class="t" x="1489" y="976">成片</text><text class="s" x="1489" y="1000">确认后导出发布</text>
+<path class="a" d="M212 981H234"/><path class="a" d="M409 981H431"/><path class="a" d="M606 981H628"/><path class="a" d="M803 981H825"/><path class="a" d="M1000 981H1022"/><path class="a" d="M1197 981H1219"/><path class="a" d="M1394 981H1416"/>
+<path class="a" d="M1489 1017V1042H126V1021"/><text class="s" x="800" y="1062">数据回来，改进下一条；改哪一步，只重做受影响的部分</text></g>
+
+<text class="h" x="40" y="1115">怎么造出来、怎么装上</text>
+<g>
+<rect class="b" x="40" y="1135" width="340" height="110" rx="8"/><text class="t" x="210" y="1171">1 云端构建</text><text class="s" x="210" y="1199">私有仓库新分支，main 不动</text><text class="s" x="210" y="1223">只写接线，开源锁版本</text>
+<rect class="b" x="433" y="1135" width="340" height="110" rx="8"/><text class="t" x="603" y="1171">2 云端全检</text><text class="s" x="603" y="1199">干净 Windows 安装，真浏览器点击</text><text class="s" x="603" y="1223">拔线检查，不许假成功</text>
+<rect class="k" x="826" y="1135" width="340" height="110" rx="8"/><text class="t" x="996" y="1171">3 一键安装包</text><text class="s" x="996" y="1199">主控、显卡机、杂活机三种角色</text><text class="s" x="996" y="1223">模型另下，已有的直接用</text>
+<rect class="b" x="1219" y="1135" width="341" height="110" rx="8"/><text class="t" x="1389" y="1171">4 本机小调整</text><text class="s" x="1389" y="1199">路径、机器、模型、画质、账号</text><text class="s" x="1389" y="1223">代码问题回云端改，出新版</text>
+<path class="a" d="M380 1190H430"/><path class="a" d="M773 1190H823"/><path class="a" d="M1166 1190H1216"/></g>
+</svg>

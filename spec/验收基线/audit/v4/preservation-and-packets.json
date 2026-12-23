@@ -1,0 +1,25 @@
+{
+  "previous_v32_files": 94,
+  "changed_only_documented": [
+    "AGENTS.md",
+    "START_HERE.md",
+    "review/build_plan.py",
+    "review/combined_plan.json",
+    "review/release_guard.py",
+    "review/trusted_plan_digest.txt",
+    "review/施工约束与验收协议.md",
+    "specialist/专项施工和验收.md",
+    "specialist/防虚报施工门禁.md",
+    "tools/verify_combined.ps1",
+    "发给施工AI的话术.txt",
+    "整体审计与调整方案.md"
+  ],
+  "original_spec_byte_identical": true,
+  "reuse_policy_byte_identical": true,
+  "excel_byte_identical": true,
+  "v2_reference_extraction_byte_identical": true,
+  "visual_extraction_byte_identical": true,
+  "all_packet_queries": 47,
+  "invalid_packet_rejected": true,
+  "actual_platform_acceptance": false
+}

@@ -1,0 +1,50 @@
+﻿method,baseline_path,owner,baseline_output,actual_path,function,status,gate
+GET,/health,P04,health + schema_version + offline_mode,/api/v1/health,health,存在执行代码；完整合同未认证,BLOCKED
+POST,/pairing/redeem,P04,"worker_token,controller_fingerprint",,,缺失或改用非等价扩展接口,BLOCKED
+GET,/projects,P11,ProjectPage,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/projects,P11,Project,/api/v1/projects,create_project,存在执行代码；完整合同未认证,BLOCKED
+GET,/projects/{project_id},P02,ProjectSnapshot,/api/v1/projects/{pid},project,存在执行代码；完整合同未认证,BLOCKED
+POST,/projects/{project_id}/commands,P02,Revision + diff,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/projects/{project_id}/revisions,P11,RevisionPage,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/projects/{project_id}/restore,P11,Revision,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/assets,P11,AssetPage,/api/v1/assets,assets,存在执行代码；完整合同未认证,BLOCKED
+POST,/assets/uploads,P03,"upload_id,chunk_size,received_ranges",,,缺失或改用非等价扩展接口,BLOCKED
+PUT,/assets/uploads/{upload_id}/chunks/{index},P03,received_range,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/assets/uploads/{upload_id}/commit,P03,Asset,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/assets/{asset_id}/content,P03,stream + sha256/etag,/api/v1/assets/{asset_id}/content,content,存在执行代码；完整合同未认证,BLOCKED
+POST,/assets/{asset_id}/proxy,P03,Job,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/capabilities,P07,CapabilityManifest[],/api/v1/capabilities,capabilities,存在执行代码；完整合同未认证,BLOCKED
+GET,/models,P07,ModelManifest[],,,缺失或改用非等价扩展接口,BLOCKED
+POST,/models/import,P07,ModelManifest,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/models/download,P07,Job,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/workers/register,P06,registration_id,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/workers/{worker_id}/heartbeat,P06,"lease_renewals,commands",/api/v1/workers/{wid}/heartbeat,heartbeat,存在执行代码；完整合同未认证,BLOCKED
+POST,/workers/{worker_id}/lease,P05,Lease or null,/api/v1/workers/{wid}/lease,lease,存在执行代码；完整合同未认证,BLOCKED
+POST,/jobs,P05,Job,/api/v1/jobs,submit,存在执行代码；完整合同未认证,BLOCKED
+GET,/jobs/{job_id},P05,Job + attempts + events,/api/v1/jobs/{jid},job,存在执行代码；完整合同未认证,BLOCKED
+GET,/jobs,P05,JobPage,/api/v1/jobs,jobs,存在执行代码；完整合同未认证,BLOCKED
+POST,/jobs/{job_id}/cancel,P05,Job,/api/v1/jobs/{jid}/cancel,cancel,存在执行代码；完整合同未认证,BLOCKED
+POST,/jobs/{job_id}/retry,P05,Job,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/workers/{worker_id}/jobs/{job_id}/events,P05,ack,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/workers/{worker_id}/jobs/{job_id}/commit,P05,Job,/api/v1/workers/{wid}/jobs/{jid}/commit,commit,存在执行代码；完整合同未认证,BLOCKED
+GET,/events,P04,SSE event stream,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/projects/{project_id}/shots,P27,Shot[],,,缺失或改用非等价扩展接口,BLOCKED
+POST,/projects/{project_id}/shots/{shot_id}/takes,P16,Job + take_id,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/projects/{project_id}/shots/{shot_id}/select,P19,Revision,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/projects/{project_id}/timeline,P20,Timeline,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/projects/{project_id}/timeline/commands,P20,Revision + diff,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/projects/{project_id}/renders,P21,Job,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/projects/{project_id}/exports,P25,Job,/api/v1/projects/{pid}/exports,export,存在执行代码；完整合同未认证,BLOCKED
+POST,/agent/sessions,P26,Session,/api/v1/agent/sessions,session,存在执行代码；完整合同未认证,BLOCKED
+POST,/agent/sessions/{session_id}/messages,P28,Message + PlanProposals,/api/v1/agent/sessions/{sid}/messages,message,存在执行代码；完整合同未认证,BLOCKED
+POST,/agent/plans/{plan_id}/preview,P28,Diff + estimates,/api/v1/agent/plans/{pid}/preview,preview,存在执行代码；完整合同未认证,BLOCKED
+POST,/agent/plans/{plan_id}/apply,P28,Revision or WorkflowRun,/api/v1/agent/plans/{pid}/apply,apply,存在执行代码；完整合同未认证,BLOCKED
+POST,/workflows,P30,WorkflowVersion,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/workflows/{workflow_id}/runs,P30,WorkflowRun,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/runs/{run_id},P30,"Run state,steps,logs,outputs",/api/v1/runs/{rid},run_status,存在执行代码；完整合同未认证,BLOCKED
+POST,/runs/{run_id}/pause,P30,Run state,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/runs/{run_id}/resume,P30,Run state,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/runs/{run_id}/approve,P31,Run state,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/runs/{run_id}/invalidate,P30,affected_nodes,,,缺失或改用非等价扩展接口,BLOCKED
+POST,/providers/import,P29,Asset refs,,,缺失或改用非等价扩展接口,BLOCKED
+GET,/cluster,P12,"workers,metrics,active_jobs",/api/v1/cluster,cluster,存在执行代码；完整合同未认证,BLOCKED

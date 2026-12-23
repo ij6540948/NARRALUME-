@@ -6,7 +6,7 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = Path(SPECPATH).parent
 SCRIPTS_DIR = ROOT / "scripts"
 
-datas = []
+datas = [(str(ROOT / "config" / "generation_workflows.json"), "config")]
 binaries = []
 hiddenimports = [
     "temporalio",
@@ -14,10 +14,8 @@ hiddenimports = [
     "psutil",
     "httpx",
     "huggingface_hub",
-    "velopack",
     "adapters.gpu_discovery",
-    "adapters.engine_bridge",
-    "adapters.comfy_runner",
+    "adapters.comfy_cli_bridge",
     "adapters.aux_engines",
     "adapters.temporal_worker",
 ]

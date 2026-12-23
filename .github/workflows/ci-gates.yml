@@ -2,7 +2,7 @@ name: NARRALUME Anti-Reinvent & Full CI Gates
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, "build/**"]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -43,13 +43,14 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           bash scripts/setup_vendor_repos.sh
+          python scripts/fetch_runtime.py
 
       - name: Test Controller (if tests present)
         run: |
           if [ -d "services/controller/tests" ]; then
             cd services/controller
             uv sync --extra dev
-            uv run pytest -q
+            TEMPORAL_SERVER_EXE=$GITHUB_WORKSPACE/runtime/temporal/temporal-server uv run pytest -q
           else
             echo "Seed stage: controller tests will activate once Remote Agent scaffolds services/controller/tests"
           fi
@@ -63,6 +64,26 @@ jobs:
           else
             echo "Seed stage: worker tests will activate once Remote Agent scaffolds services/worker/tests"
           fi
+
+  live-line:
+    name: 真线检查（真 Temporal + 真主控 + 真执行机）
+    needs: physical-gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 准备
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python scripts/fetch_runtime.py
+          (cd services/controller && uv sync --extra dev) & (cd services/worker && uv sync) & wait
+      - name: 跑真线
+        env:
+          TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server
+        run: services/controller/.venv/bin/python -m pytest tests/line -q -x --tb=short
 
   frontend-and-commercial-ui-gate:
     name: 3. Frontend Build & Commercial UI Zero-Tech-Param Gate

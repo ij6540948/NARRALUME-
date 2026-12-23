@@ -1,4 +1,4 @@
-; NARRALUME · 叙光 — 算力机 Windows 一键安装脚本 (6x16GB RTX 50系 / RTX 3050 8GB)
+﻿; NARRALUME · 叙光 — 算力机 Windows 一键安装脚本 (6x16GB RTX 50系 / RTX 3050 8GB)
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
@@ -11,7 +11,7 @@ AppPublisher=NARRALUME STUDIO
 DefaultDirName={localappdata}\Narralume\Worker
 DefaultGroupName=叙光 NARRALUME 算力机
 DisableProgramGroupPage=yes
-OutputDir=..\Releases\inno
+OutputDir=..\Releases
 OutputBaseFilename=Narralume-Worker-Setup-{#MyAppVersion}
 Compression=lzma2/fast
 SolidCompression=yes

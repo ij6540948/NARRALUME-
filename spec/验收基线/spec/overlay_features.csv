@@ -1,6 +1,6 @@
-id,packet,name,acceptance,scope,test_id,evidence,status
+﻿id,packet,name,acceptance,scope,test_id,evidence,status
 X00-01,X00,基线对照与变更保护,516项、49接口、38工包均原样存在；对照表与工程中迁移、变更日志相符,required,test_x00_01,source_lock;implementation_paths;test_log;artifact_or_observed_trace;negative_test_log,pending
-X00-02,X00,源码优先门禁,审查目标工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过,required,test_x00_02,source_lock;implementation_paths;test_log;artifact_or_observed_trace;negative_test_log,pending
+X00-02,X00,源码优先门禁,审查已有工程和上游实际代码入口；逐功能记录依赖、commit、实际调用与替换证据；重复实现被隔离或删除，回归通过,required,test_x00_02,source_lock;implementation_paths;test_log;artifact_or_observed_trace;negative_test_log,pending
 X00-03,X00,分阶段数据库迁移,旧项目、资产、时间线、种子、作业和版本完整迁移，可回滚且无损,required,test_x00_03,source_lock;implementation_paths;test_log;artifact_or_observed_trace;negative_test_log,pending
 X00-04,X00,设备盘点,主力六台、辅助设备分别识别显卡UUID/驱动/显存/内存/NVMe/网络；未知不冒充在线,required,test_x00_04,source_lock;implementation_paths;test_log;artifact_or_observed_trace;negative_test_log,pending
 X00-05,X00,成本与隐私默认,禁止额外付费API、自动充值、上传未授权素材；脱敏日志和权限测试通过,required,test_x00_05,source_lock;implementation_paths;test_log;artifact_or_observed_trace;negative_test_log,pending

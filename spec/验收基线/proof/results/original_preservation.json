@@ -1,0 +1,11 @@
+{
+  "unchanged": 41,
+  "modified": [
+    "AGENTS.md",
+    "START_HERE.md",
+    "tools/test_overlay.py",
+    "tools/verify_overlay.py",
+    "发给施工AI的话术.txt"
+  ],
+  "missing": []
+}

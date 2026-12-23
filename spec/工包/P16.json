@@ -1,5 +1,5 @@
 {
-  "scope": "统一工包完整正文；字段中的路径与源码符号为全新目标工程的落点规范与证据定位。正式验收依赖不阻断正常技术开发；执行方式一律遵守根施工总则。",
+  "scope": "统一工包正文；原字段/路径/历史术语用于需求及证据定位。正式验收依赖不作为施工许可；执行方式一律遵守根总则。",
   "packet": {
     "id": "P16",
     "stage": "S3",
@@ -18,8 +18,7 @@
     "primary_sources": [
       "CF",
       "WG",
-      "WFT",
-      "SAGEATTN"
+      "WFT"
     ],
     "objective": "H3量化和视频主备后端；T2V/I2V/首尾帧/参考/参数、音视频联动。",
     "gate": "5080和5070Ti实测；5060Ti capability实际；固定集盲评与质量资源门",
@@ -48,9 +47,8 @@
       "A27-08"
     ],
     "reuse_first": [
-      "CF",
-      "WG",
-      "SAGEATTN"
+      "OD",
+      "IV"
     ],
     "required_evidence": [
       "code_paths",
@@ -102,9 +100,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -141,9 +138,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -180,9 +176,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -219,9 +214,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -259,9 +253,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -298,9 +291,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -338,9 +330,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -377,9 +368,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -416,9 +406,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -455,9 +444,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -493,9 +481,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -531,9 +518,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -570,9 +556,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -609,9 +594,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -647,9 +631,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -685,9 +668,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -724,9 +706,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -762,9 +743,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     },
     {
@@ -797,9 +777,8 @@
       ],
       "status": "pending",
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "OD",
+        "IV"
       ]
     }
   ],
@@ -817,6 +796,57 @@
   ],
   "sources": [
     {
+      "id": "OD",
+      "name": "OpenDirector",
+      "url": "https://github.com/ThinkFlowLab/OpenDirector",
+      "detail_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
+      "entry": "apps/、packages/、tests/；本地 H3 /api/local-h3/status、install、start、stop、connection；CLI 项目/资产/画布/生成",
+      "evidence": "2026-12-11 v0.1.8；Windows 安装与 H3 管理路径；首选工作台源码审查对象",
+      "caveat": "远程代码尚未克隆；16GB 性能及独立后端适配待测",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用本地H3 runtime安装/检测、project/asset/canvas操作、Motion Studio可提取组件；通过 docs/development/local-h3-runtime.md、docs/guides/cli.md定位；不复用专有界面。"
+    },
+    {
+      "id": "IV",
+      "name": "IV Studio",
+      "url": "https://github.com/hollisorg/iv-studio",
+      "detail_url": "https://github.com/hollisorg/iv-studio/blob/main/skills/iv-studio/SKILL.md",
+      "entry": "本地 stdio MCP；write_film_script、break_down_film、sketch_film_shots、rank_takes、review_take、build_rough_cut、edit_timeline、export_edit",
+      "evidence": "README 自述 247 个工具；可核对具体工具参数、脚本与编辑路径",
+      "caveat": "11/12月活动与实际测试需锁 SHA；不要把描述当已验证功能",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用真实MCP工具、shot/take数据转换、候选挑选、粗剪/时间线操作；以锁版 skills/iv-studio/SKILL.md 和 MCP工具注册表定位；不得把整个Electron app变成第二真源。"
+    },
+    {
+      "id": "WG",
+      "name": "WanGP",
+      "url": "https://github.com/deepbeepmeep/WanGP",
+      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
+      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
+      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
+      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "CR",
+      "name": "ComfyReel",
+      "url": "https://github.com/jtydhr88/ComfyReel",
+      "detail_url": "https://comfyreel.org/",
+      "entry": "api/、src/、workflows/、nodes/；图像/视频/音频编辑、3D、MCP",
+      "evidence": "可借用专用编辑工具、摄像机/遮罩和可视化组件",
+      "caveat": "部分遮罩、镜头时长限制；不是所有编辑能力都可直接复用",
+      "role": "reuse_first",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit before reuse; no floating runtime",
+      "reuse_directive": "首选复用图片画布、mask、3D、视频编辑工作流相关独立实现；通过api/、src/、workflows/、nodes/定位。若集成失败用Konva+Comfy原生模板替代并记录。"
+    },
+    {
       "id": "CF",
       "name": "ComfyUI",
       "url": "https://github.com/Comfy-Org/ComfyUI",
@@ -829,16 +859,28 @@
       "revision_policy": "resolve exact commit before reuse; no floating runtime"
     },
     {
-      "id": "SAGEATTN",
-      "name": "SageAttention (Blackwell sm_120)",
-      "role": "runtime_specialist",
+      "id": "LT",
+      "name": "LTX Desktop",
+      "url": "https://github.com/Lightricks/LTX-Desktop",
+      "detail_url": "https://docs.ltx.io/open-source-model/getting-started/overview",
+      "entry": "项目资产、队列、Retake、Extend、IC-LoRA；调用链待源码定位",
+      "evidence": "官方桌面产品与本地 LTX 推理适配候选",
+      "caveat": "官方本地推荐 24GB+，16GB 需实测 offload、短片段与质量；非默认",
+      "role": "reference_only",
       "acquisition": "git",
-      "url": "https://github.com/thu-ml/SageAttention",
-      "detail_url": "https://github.com/thu-ml/SageAttention",
-      "entry": "2–5x 量化注意力加速核，配合 50 系 NVFP4/FP8 + LightX2V 蒸馏将 16GB 单镜压入 35–90 秒（~4k★，Apache-2.0）",
-      "evidence": "2026-12 实证核查",
-      "caveat": "Windows RTX 50 系必须安装匹配 Python/CUDA 12.8–13.0 的 sm_120 预编译 .whl，并在 ComfyUI 中通过 KJNodes Patch Sage Attention 节点（sageattn_qk_int8_pv_fp16_cuda）启用；严禁裸 pip install 与全局 --use-sage-attention 启动参数（防黑图崩溃）",
-      "extraction_rule": "集成进 6 张 16GB 50 系 ComfyUI 推理环境"
+      "revision_policy": "resolve exact commit before reuse; no floating runtime"
+    },
+    {
+      "id": "WFT",
+      "name": "ComfyUI workflow_templates",
+      "url": "https://github.com/Comfy-Org/workflow_templates",
+      "detail_url": "https://github.com/Comfy-Org/docs",
+      "entry": "templates/*.json；官方模型工作流；API格式由已锁版本导出并校验",
+      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
+      "caveat": "UI workflow不能直接当/prompt API JSON；需要编译或真实API export",
+      "role": "runtime_primary",
+      "acquisition": "git",
+      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
     },
     {
       "id": "VACE",
@@ -863,30 +905,6 @@
       "role": "runtime_specialist",
       "acquisition": "git",
       "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "WFT",
-      "name": "ComfyUI workflow_templates",
-      "url": "https://github.com/Comfy-Org/workflow_templates",
-      "detail_url": "https://github.com/Comfy-Org/docs",
-      "entry": "templates/*.json；官方模型工作流；API格式由已锁版本导出并校验",
-      "evidence": "公开项目及其文档定位；具体函数和版本仍须施工代理本地核验",
-      "caveat": "UI workflow不能直接当/prompt API JSON；需要编译或真实API export",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit/release and immutable file hashes during P00; lock only after tests; never invent SHA"
-    },
-    {
-      "id": "WG",
-      "name": "WanGP",
-      "url": "https://github.com/deepbeepmeep/WanGP",
-      "detail_url": "https://github.com/deepbeepmeep/WanGP/blob/main/docs/API.md",
-      "entry": "docs/SHOWRUNNER.md、docs/API.md、docs/PLUGINS.md；API 提交、状态、取消；Showrunner 编排；插件",
-      "evidence": "近月维护；面向低显存、量化/内存流式；首选视频推理候选",
-      "caveat": "项目崩溃恢复风险 #2802；工程文件不作为唯一真相；并发需压测",
-      "role": "runtime_primary",
-      "acquisition": "git",
-      "revision_policy": "resolve exact commit before reuse; no floating runtime"
     }
   ],
   "overlay_trace": [],
@@ -896,247 +914,247 @@
       "name": "文字转视频",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "生成5秒测试片，mp4可解码",
       "original_test": "test_a06_01",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-02",
       "name": "图片转视频",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "第一帧遵循参考图，输出有运动",
       "original_test": "test_a06_02",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-04",
       "name": "首帧生成",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "首帧相似度和实际导出帧由人工确认",
       "original_test": "test_a06_04",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-05",
       "name": "尾帧生成",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "末帧对照输入参考",
       "original_test": "test_a06_05",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-06",
       "name": "首尾帧过渡",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "两个参考帧均参与且无异常硬切",
       "original_test": "test_a06_06",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-07",
       "name": "多关键帧",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "中间关键帧按时间顺序应用；超限提示",
       "original_test": "test_a06_07",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-08",
       "name": "多素材参考",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "图/视频/音频引用按模型能力映射",
       "original_test": "test_a06_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-09",
       "name": "固定人物",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "同角色在至少三个镜头面部和服装可辨",
       "original_test": "test_a06_09",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-10",
       "name": "固定商品",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "不同镜头外形及品牌标识人工核对",
       "original_test": "test_a06_10",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-11",
       "name": "固定场景",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "跨镜头关键布景布局保持",
       "original_test": "test_a06_11",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-12",
       "name": "动作控制",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "参考动作迁移且检查非目标变化",
       "original_test": "test_a06_12",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-13",
       "name": "比例设置",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "横竖方输出匹配或明确合法近似尺寸",
       "original_test": "test_a06_13",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-14",
       "name": "时长设置",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "模型限制提前提示；实测时长在允许公差内",
       "original_test": "test_a06_14",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-15",
       "name": "分辨率设置",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "合法尺寸正确，超硬件能力不直接崩溃",
       "original_test": "test_a06_15",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-16",
       "name": "帧率设置",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "导出帧率与输入设置或明确转换一致",
       "original_test": "test_a06_16",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-17",
       "name": "批量视频生成",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "真实适配代码 / GPU未验证",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "不同机器执行四个独立镜头；失败不影响其他镜头",
       "original_test": "test_a06_17",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-18",
       "name": "音视频同步生成",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "输出含音轨；对白和动作进行人工同步检查",
       "original_test": "test_a06_18",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A06-21",
       "name": "参数保存复用",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "生成配置可序列化及重新提交",
       "original_test": "test_a06_21",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     },
     {
       "id": "A27-08",
       "name": "视频质量/吞吐二维预设",
       "scope": "required",
       "original_packet": "P16",
-      "original_status": "pending",
+      "original_status": "未实现或无验收证据",
       "overlay_packets": "X06",
       "explicit_overlay_feature": "",
       "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
       "original_acceptance": "各卡基准报告含quality、peak、total time、failed attempts；落锁后复跑",
       "original_test": "test_a27_08",
-      "disposition": "完整保留；从零全新实现并独立验收"
+      "disposition": "保留并重验；禁止自动承认通过"
     }
   ],
   "related_original_feature_ids": [
@@ -1162,7 +1180,7 @@
   ],
   "full_adjustment_file": "验收基线/spec/original_516_adjustment.csv",
   "technical_selection": {
-    "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★) | D15: Temporal 执行记录 + OpenCLIP/ffprobe 确定性技术 QC + 单订阅语义按镜审查 + 镜头级上锁与局部返工",
+    "decision": "原量化/H3/WG/CF/OD/IV完整工作流与连续镜头，实测16GB。",
     "complete_decisions": [
       {
         "id": "D06",
@@ -1177,10 +1195,10 @@
           "P32",
           "X01"
         ],
-        "primary": "ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★)",
-        "conditional": "无",
-        "action": "6×16GB 50系主力池优先 Blackwell 原生 NVFP4/W6A8/FP8 + LightX2V/FastH3 蒸馏加速；商业主力视频模型锁定 Wan 2.2 (Apache-2.0) + LTX-2.3/2.5 + HunyuanVideo 1.5；MiniMax H3 标红为美/欧/英/韩受限可选对照；严禁裸 pip install sageattention 与全局 --use-sage-attention",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原ComfyUI/WanGP及原18模型候选/官方工作流",
+        "conditional": "只有实际收益的新增节点、模型",
+        "action": "原生执行、缓存、模型驻留、隔离运行环境；锁真实模板/模型/参数；先已有质量合格模型，按原任务选优",
+        "evidence": "https://github.com/Comfy-Org/ComfyUI/blob/master/execution.py ; https://github.com/Comfy-Org/workflow_templates ; https://github.com/deepbeepmeep/WanGP/blob/main/shared/api.py",
         "existing_acceptance_focus": "现有工作流真正调用、质量、显存、合格产量",
         "evidence_level": "S/D/C"
       },
@@ -1198,12 +1216,12 @@
           "X06",
           "X08"
         ],
-        "primary": "Temporal 执行记录 + OpenCLIP/ffprobe 确定性技术 QC + 单订阅语义按镜审查 + 镜头级上锁与局部返工",
-        "conditional": "按需启用低成本 LTX-2.5/480p 快预演确认后再批量精出",
-        "action": "改台词/换衣服仅失效并重跑受影响单镜与对应口型字幕，已锁定满意镜头哈希零改动",
-        "evidence": "2026-12 实时联网星标与维护核查；详见 规范/最终开源代码锁定清单.json",
+        "primary": "原任务记录、实际产物、模型能力/工作流、专业QC",
+        "conditional": "低成本预演和有限候选择优按收益；不强制每镜",
+        "action": "输入/参考预审、资源历史预估带不确定性、版本/seed追溯、实际失败分类、仅受影响节点返工；原合格产物锁定",
+        "evidence": "原V4功能正文和V4.1专项；IV/Hypit/ComfyUI各专业执行记录",
         "existing_acceptance_focus": "原QC、质量、产能、可复现及人工接管",
-        "evidence_level": "S/D/C"
+        "evidence_level": "D/C"
       }
     ],
     "source_records": [
@@ -1508,14 +1526,13 @@
         "capability": "高质量视频主候选",
         "sources": [
           "CF",
-          "WG",
-          "SAGEATTN"
+          "WG"
         ],
-        "candidate": "【区域受限可选对照】MiniMax H3 W6A8 (~14.9GB) / Q4_K GGUF + FastH3 8-step（社区协议排除美/欧/英/韩商用，默认商业主力用 Wan 2.2 + LTX-2.3/2.5）",
+        "candidate": "H3 FL2VA pruned Q4_K 10.64GiB / Ref2VA Q4_K10.60GiB，Q3/Q2作测试",
         "evidence_url": "https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/README.md",
         "selection_gate": "共享Q4_K_M编码器16.97GiB；阶段卸载，不假定任意loader支持",
         "inputs": "首尾帧/参考/4–15s/音视频按实际模板",
-        "devices": "5080 / 5070 Ti（16GB，仅非受限区或获授权）",
+        "devices": "5080+5070Ti+5060Ti",
         "packet": "P16",
         "status": "not_benchmarked"
       },
@@ -1524,14 +1541,14 @@
         "capability": "H3高质量对照",
         "sources": [
           "CF",
-          "WFT",
-          "SAGEATTN"
+          "OD",
+          "WFT"
         ],
-        "candidate": "【商业主力新增】HunyuanVideo 1.5 FP8 + Tiling（~8GB 峰值，宽松许可）与 LTX-2.3/2.5 NVFP4 对照",
-        "evidence_url": "https://github.com/Comfy-Org/workflow_templates",
+        "candidate": "OpenDirector公开W6A8 FL2VA 15.98GB，NVFP4/AWQ encoder15.69GB",
+        "evidence_url": "https://github.com/ThinkFlowLab/OpenDirector/blob/main/docs/development/local-h3-runtime.md",
         "selection_gate": "单独encoder/VAE/LoRA；按OD pin实际试装并与GGUF比",
         "inputs": "高质量主候选及实际支持的Ref2VA",
-        "devices": "5080 / 5070 Ti（16GB 主力池）",
+        "devices": "5080",
         "packet": "P16",
         "status": "not_benchmarked"
       }
@@ -1697,8 +1714,7 @@
       "original_packet_primary_sources": [
         "CF",
         "WG",
-        "WFT",
-        "SAGEATTN"
+        "WFT"
       ],
       "feature_primary_sources": [
         "CF",
@@ -1708,9 +1724,8 @@
         "WG"
       ],
       "reuse_first": [
-        "CF",
-        "WG",
-        "SAGEATTN"
+        "IV",
+        "OD"
       ],
       "original_reference_candidates": [
         "CF",
@@ -1728,8 +1743,8 @@
         "H3-NATIVE"
       ],
       "technical_sections": "5",
-      "decision": "D06: ComfyUI (~152k★) + workflow_templates + WanGP (~13.5k★) + SageAttention (~4k★ sm_120 预编译whl + KJNodes节点) + AI Toolkit (~13k★) | D15: Temporal 执行记录 + OpenCLIP/ffprobe 确定性技术 QC + 单订阅语义按镜审查 + 镜头级上锁与局部返工",
-      "status": "pending（已锁定2026高星活跃成熟开源栈，待全新实现与实机验收）"
+      "decision": "原量化/H3/WG/CF/OD/IV完整工作流与连续镜头，实测16GB。",
+      "status": "现场真实实现待核；无新增需求/验收。"
     },
     "deepening_mapping": [
       {
@@ -2456,7 +2471,7 @@
           "D15",
           "D16"
         ],
-        "disposition": "静态完整与实机验证严格区分，以实机闭环为准",
+        "disposition": "实际包/静态复审与现场未测界限",
         "packets": [
           "P00",
           "P01",
@@ -2528,8 +2543,7 @@
           "X08"
         ]
       }
-    ],
-    "locked_mature_bom_ref": "规范/最终开源代码锁定清单.json"
+    ]
   },
   "specialist_acceptance": {
     "owned": [],
@@ -2537,14 +2551,12 @@
   },
   "applicable_materials": [
     "施工总则.md",
-    "规范/最终开源代码锁定清单.md",
-    "规范/最终开源代码锁定清单.json",
     "规范/专业技术与源码定案.md",
     "规范/专业生产与数据质量.md",
     "规范/来源与模型.json",
     "规范/资料索引.json"
   ],
-  "execution_note": "原始需求、接口、来源、专业决策和验收全量保留；不假设任何既有仓库或历史构建产物存在。完整实现以成熟开源源码、原生配置与最小必要集成串联为唯一方式；技术定案、合同、指标与独立验收不得弱化。",
+  "execution_note": "原始需求、接口、来源、观察和验收均全量保留；原文中的项目/代码路径用于现场映射，不是假定存在的文件。完整实现以成熟源码、配置、原生功能和最小必要集成串联为唯一方式；技术定案、原合同、评估指标和真实验收不得弱化。原 trace 仅用于关联及完整性，不单独执行。",
   "related_full_adjustments": {
     "features": [
       {
@@ -2552,247 +2564,247 @@
         "name": "文字转视频",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "生成5秒测试片，mp4可解码",
         "original_test": "test_a06_01",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-02",
         "name": "图片转视频",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "第一帧遵循参考图，输出有运动",
         "original_test": "test_a06_02",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-04",
         "name": "首帧生成",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "首帧相似度和实际导出帧由人工确认",
         "original_test": "test_a06_04",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-05",
         "name": "尾帧生成",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "末帧对照输入参考",
         "original_test": "test_a06_05",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-06",
         "name": "首尾帧过渡",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "两个参考帧均参与且无异常硬切",
         "original_test": "test_a06_06",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-07",
         "name": "多关键帧",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "中间关键帧按时间顺序应用；超限提示",
         "original_test": "test_a06_07",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-08",
         "name": "多素材参考",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "图/视频/音频引用按模型能力映射",
         "original_test": "test_a06_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-09",
         "name": "固定人物",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "同角色在至少三个镜头面部和服装可辨",
         "original_test": "test_a06_09",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-10",
         "name": "固定商品",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不同镜头外形及品牌标识人工核对",
         "original_test": "test_a06_10",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-11",
         "name": "固定场景",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "跨镜头关键布景布局保持",
         "original_test": "test_a06_11",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-12",
         "name": "动作控制",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "参考动作迁移且检查非目标变化",
         "original_test": "test_a06_12",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-13",
         "name": "比例设置",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "横竖方输出匹配或明确合法近似尺寸",
         "original_test": "test_a06_13",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-14",
         "name": "时长设置",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "模型限制提前提示；实测时长在允许公差内",
         "original_test": "test_a06_14",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-15",
         "name": "分辨率设置",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "合法尺寸正确，超硬件能力不直接崩溃",
         "original_test": "test_a06_15",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-16",
         "name": "帧率设置",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "导出帧率与输入设置或明确转换一致",
         "original_test": "test_a06_16",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-17",
         "name": "批量视频生成",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "真实适配代码 / GPU未验证",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "不同机器执行四个独立镜头；失败不影响其他镜头",
         "original_test": "test_a06_17",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-18",
         "name": "音视频同步生成",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "输出含音轨；对白和动作进行人工同步检查",
         "original_test": "test_a06_18",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A06-21",
         "name": "参数保存复用",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "生成配置可序列化及重新提交",
         "original_test": "test_a06_21",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       },
       {
         "id": "A27-08",
         "name": "视频质量/吞吐二维预设",
         "scope": "required",
         "original_packet": "P16",
-        "original_status": "pending",
+        "original_status": "未实现或无验收证据",
         "overlay_packets": "X06",
         "explicit_overlay_feature": "",
         "action": "原功能与验收保持；完成原工包并按关联增补工包做接口、资源隔离、质量与端到端回归。",
         "original_acceptance": "各卡基准报告含quality、peak、total time、failed attempts；落锁后复跑",
         "original_test": "test_a27_08",
-        "disposition": "完整保留；从零全新实现并独立验收"
+        "disposition": "保留并重验；禁止自动承认通过"
       }
     ],
     "contracts": [
@@ -2812,5 +2824,71 @@
         "action": "原依赖与门禁不变；关联X增补须执行，最终X08和P36共同门禁"
       }
     ]
-  }
+  },
+  "reinforcement": [
+    {
+      "id": "补03",
+      "name": "按预演的走位和运镜出片",
+      "packets": [
+        "P08",
+        "P16",
+        "P18"
+      ],
+      "用户怎么用": "预演满意后点“按这个拍”",
+      "首选": "Comfy-Org/workflow_templates",
+      "入口": "templates/video_minimax_h3_fun_controlnet_union.json（控制模型 minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors）；白模视频当参考走 video_minimax_h3_r2v.json",
+      "备选": "Comfy-Org/workflow_templates",
+      "备选入口": "video_wan2_2_14B_fun_control.json、video_ltx2_depth_to_video.json",
+      "核实": "A",
+      "限制": "官方模板自带的是人物骨骼控制，深度视频能否直接接入要在 16GB 卡上实测；不行就用白模视频参考或备选入口",
+      "验收": "深度或白模输入真实参与生成，关掉输入后结果明显不同"
+    },
+    {
+      "id": "补04",
+      "name": "多镜头导演台",
+      "packets": [
+        "P16",
+        "P17",
+        "P27"
+      ],
+      "用户怎么用": "一条时间轴上排好多个镜头，前后镜头自动衔接，只勾选要重拍的镜头",
+      "首选": "AIMixer/ComfyUI_MiniMaxH3_Director",
+      "入口": "ComfyUI 节点 MiniMaxH3Director：文生、图生、首尾帧、参考、改视频六种任务；段间引导；勾选片段运行；导演包导入导出",
+      "备选": "ThinkFlowLab/OpenDirector",
+      "核实": "B",
+      "验收": "四个以上镜头一次提交，人物连贯；只重拍第三镜时其余镜头文件校验值不变"
+    },
+    {
+      "id": "补29",
+      "name": "模型盲比",
+      "packets": [
+        "P13",
+        "P16",
+        "P34",
+        "X08"
+      ],
+      "用户怎么用": "同一个镜头两个结果并排，不告诉是哪个模型，选更好的；系统据此决定以后默认用谁",
+      "首选": "Vchitect/VBench",
+      "入口": "自动指标；人工盲选记录走原 A24-03 与 A27-15",
+      "备选": "Netflix/vmaf",
+      "核实": "B",
+      "验收": "默认模型由本机实测盲评决定，不看网上排名"
+    },
+    {
+      "id": "补31",
+      "name": "小显存出片后备",
+      "packets": [
+        "P09",
+        "P16",
+        "O01"
+      ],
+      "用户怎么用": "无感；主引擎不可用时换它",
+      "首选": "FlashML-org/FreeVideo",
+      "入口": "独立本机程序，官方写 8GB 显存起",
+      "备选": "deepbeepmeep/WanGP",
+      "核实": "B",
+      "限制": "主力仍是 ComfyUI 官方 H3 工作流；3050 仍做杂活，未经实测合格不进主力队列",
+      "验收": "同镜头与主引擎盲比，不合格不启用"
+    }
+  ]
 }

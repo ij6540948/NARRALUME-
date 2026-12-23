@@ -12,10 +12,11 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
-from adapters.media_engine import detect_shot_boundaries, technical_qc
+from adapters.media_engine import detect_shot_boundaries
 from adapters.trend_collector import collect_live_trends
 from adapters.viral_breakdown import compute_cohort_ranking, expand_svml_variants, render_video_md_blueprint
 
+from .. import production
 from ..config import settings
 from ..db import get_db
 from ..helpers import canonical_sha256, check_idempotency, emit_event, save_idempotency, validate_domain_def
@@ -670,24 +671,17 @@ class ProductionRunReq(BaseModel):
 
 
 @router.post("/production/runs")
-def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
+async def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
     plan = db.get(ProductionPlanModel, req.plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批量生产计划不存在"})
     job_ids = []
     for v in plan.variants or []:
-        j = JobModel(
-            project_id=plan.project_id,
-            kind="video.generate",
-            params={"variant": v, "approval_id": req.approval_id},
-            model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
-            budget=plan.budget,
-            state="WAITING_DEVICE",
-            wait_reason="等待 6×16GB RTX 50 系算力机上线执行批量变体",
-            idempotency_key=f"prod-{plan.id}-{v['variant_id']}",
+        j = production.add_job(
+            db, plan.project_id, "video.generate", {"variant": v, "approval_id": req.approval_id}, budget=plan.budget, idempotency_key=f"prod-{plan.id}-{v['variant_id']}"
         )
-        db.add(j)
-        db.flush()
+        db.commit()
+        await production.launch_job(db, j)
         job_ids.append(j.id)
     run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="WAITING_DEVICE", job_ids=job_ids)
     db.add(run)
@@ -704,18 +698,27 @@ class ProdRunCmdReq(BaseModel):
 
 
 @router.post("/production/runs/{run_id}/commands")
-def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depends(get_db)):
+async def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depends(get_db)):
     run = db.get(ProductionRunModel, run_id)
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
     if req.expected_revision is not None and req.expected_revision != run.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "批次版本冲突"})
-    if req.command == "pause":
-        run.state = "WAITING_MANUAL"
+    jobs = [db.get(JobModel, jid) for jid in run.job_ids or []]
+    if req.command in {"pause", "resume"}:
+        await production.pause_jobs(db, jobs, req.command == "pause")
+        run.state = "PAUSED" if req.command == "pause" else "RUNNING"
     elif req.command == "cancel":
+        for job in jobs:
+            await production.cancel_job(db, job, "批次已取消")
         run.state = "CANCELED"
-    elif req.command in {"resume", "retry"}:
-        run.state = "WAITING_DEVICE"
+    elif req.command == "retry":
+        for job in jobs:
+            if job.state in {"failed", "cancelled"}:
+                production.queue_job(db, job, "批次重试")
+                db.commit()
+                await production.launch_job(db, job)
+        run.state = "RUNNING"
     elif req.command == "lock-shot" and req.shot_id:
         run.locked_shots = sorted(set([*(run.locked_shots or []), req.shot_id]))
     else:
