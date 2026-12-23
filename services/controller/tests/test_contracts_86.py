@@ -498,7 +498,7 @@ def test_script_is_readable_and_editable(client, tmp_path):
     assert client.put(url, json={"edits": {"sections/9/text": "乱改"}}).status_code == 422
 
 
-def test_ai_writing_is_visible(tmp_path):
+def test_ai_writing_is_visible(client: TestClient, tmp_path):
     """AI 边写界面边看得到；用户叫停就真停下。客户端用按官方流式格式吐字的小程序代替。"""
     import sys
     import threading
@@ -762,3 +762,64 @@ def test_many_shots_at_once_and_undo(client: TestClient):
     assert client.post(f"/api/v1/projects/{pid}/restore", json={"target_revision": before}).status_code == 200
     assert [s["title"] for s in client.get(f"/api/v1/projects/{pid}").json()["shots"]] == ["甲", "丙", "乙"]
     assert client.post(f"/api/v1/projects/{pid}/commands", json={"command": "delete_shot", "payload": {"shot_ids": ["没有"]}}).status_code == 404
+
+
+def test_director_talk_item_by_item(client: TestClient, monkeypatch):
+    """跟导演聊：AI 只给出想怎么改（这里用固定回答代替联网），逐条采用、拒绝、撤销都落到项目上，互不牵连。"""
+    pid = client.post("/api/v1/projects", json={"title": "对话"}).json()["id"]
+    for t in "甲乙丙":
+        client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": t, "prompt": f"原来的{t}"}})
+
+    def titles():
+        return [s["title"] for s in client.get(f"/api/v1/projects/{pid}").json()["shots"]]
+
+    asked = []
+    answer = {
+        "reply": "好，动三处。",
+        "proposals": [],
+        "changes": [
+            {"do": "change", "shot": 2, "title": "乙改", "prompt": "新的乙", "seconds": 6, "why": "更紧凑"},
+            {"do": "move", "shot": 3, "after": 0, "why": "先抑后扬"},
+            {"do": "delete", "shot": 1, "why": "重复了"},
+            {"do": "add", "after": 2, "title": "丁", "prompt": "远景", "seconds": 4, "why": "收尾"},
+        ],
+    }
+
+    def consult(self, name, prompt, cwd):
+        asked.append(prompt)
+        return self.read_answer(name, json.dumps(answer, ensure_ascii=False))
+
+    monkeypatch.setattr("adapters.ai_director.Director.consult", consult)
+    client.post(f"/api/v1/projects/{pid}/commands", json={"command": "update_meta", "payload": {"settings": {"always": "全片不出现血", "depth": "deep"}}})
+    sid = client.post("/api/v1/agent/sessions", json={"project_id": pid}).json()["id"]
+    shot = client.get(f"/api/v1/projects/{pid}").json()["shots"][1]
+    talk = client.post(f"/api/v1/agent/sessions/{sid}/messages", json={"text": "收紧一点 @乙", "mentions": [{"kind": "shot", "id": shot["id"], "name": "乙"}]}).json()
+    assert "全片不出现血" in asked[0] and '"shot": 2' in asked[0]
+    said = talk["messages"][-1]
+    plan, items = said["plan_id"], said["changes"]
+    assert items[0]["was"] == {"title": "乙", "prompt": "原来的乙", "seconds": items[0]["was"]["seconds"]} and [i["state"] for i in items] == ["pending"] * 4
+
+    def do(n: int, action: str = "apply"):
+        if action == "apply":
+            return client.post(f"/api/v1/agent/plans/{plan}/apply", json={"approval_id": "测试", "option_id": items[n]["option_id"]})
+        return client.post(f"/api/v1/agent/plans/{plan}/items/{items[n]['option_id']}/{action}")
+
+    for n in range(4):
+        assert do(n).status_code == 200, do(n).text
+    assert titles() == ["丙", "乙改", "丁"]
+    assert do(0).status_code == 409
+    assert do(2, "undo").status_code == 200 and titles() == ["丙", "甲", "乙改", "丁"]  # 只有删掉的甲回来，别的改动还在
+    assert do(0, "undo").status_code == 200 and "乙" in titles() and "丁" in titles()
+    assert do(2, "reject").status_code == 200
+    assert [i["state"] for i in client.get(f"/api/v1/agent/sessions/{sid}").json()["messages"][-1]["changes"]] == ["pending", "applied", "rejected", "applied"]
+    # 锁着的不动；另开对话不影响旧的；选了直接改就马上落下去
+    client.post(f"/api/v1/projects/{pid}/commands", json={"command": "update_shot", "payload": {"shot_id": shot["id"], "locked": True}})
+    assert do(0).json()["detail"]["code"] == "locked"
+    new = client.post("/api/v1/agent/sessions", json={"project_id": pid, "fresh": True}).json()
+    assert new["id"] != sid and new["messages"] == []
+    answer["changes"] = [{"do": "add", "after": 0, "title": "片头", "prompt": "黑场", "seconds": 2, "why": "定调"}]
+    client.post(f"/api/v1/projects/{pid}/commands", json={"command": "update_meta", "payload": {"settings": {"assist_auto": True}}})
+    assert client.post(f"/api/v1/agent/sessions/{new['id']}/messages", json={"text": "加个片头"}).json()["messages"][-1]["changes"][0]["state"] == "applied"
+    assert titles()[0] == "片头"
+    assert [s["title"] for s in client.get(f"/api/v1/agent/sessions?project_id={pid}").json()["items"]] == ["加个片头", "收紧一点 @乙"]
+    assert client.delete(f"/api/v1/agent/sessions/{sid}").status_code == 200 and titles()[0] == "片头"

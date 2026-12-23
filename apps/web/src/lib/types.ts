@@ -105,24 +105,48 @@ export interface ProjectRecord {
   updated_at?: string;
 }
 
-export interface DirectorProposal {
+/** 导演想做的一处改动，或给的一个新镜头方案。 */
+export interface PlanItem {
   option_id: string;
-  title: string;
-  camera_plan: string;
-  description: string;
-  duration_frames: number;
-  references: string[];
-  prompt: string;
-  source: string;
+  do: 'add' | 'change' | 'move' | 'delete' | 'lock' | 'unlock' | 'make' | 'rename';
+  state: 'pending' | 'applied' | 'rejected';
+  pick: boolean;
+  why: string;
+  title?: string;
+  description?: string;
+  prompt?: string;
+  references?: string[];
+  seconds?: number;
+  duration_frames?: number;
+  number?: number;
+  shot_id?: string;
+  shot_title?: string;
+  after_number?: number;
+  was?: { title?: string; description?: string; prompt?: string; references?: string[]; seconds?: number };
+  error?: string | null;
 }
-
+/** 话里用 @ 点名的东西。 */
+export interface Mentioned {
+  kind: 'shot' | 'sheet' | 'cast' | 'asset';
+  id: string;
+  name: string;
+  picture?: string | null;
+  asset?: string | null;
+}
 export interface DirectorMessage {
   role: 'user' | 'director';
   text: string;
+  mentions?: Mentioned[];
   plan_id?: string;
-  proposals?: DirectorProposal[];
-  route_source?: string;
+  proposals?: PlanItem[];
+  changes?: PlanItem[];
   ts?: string;
+}
+export interface DirectorTalk {
+  id: string;
+  title: string;
+  created_at: string;
+  messages: DirectorMessage[];
 }
 
 export interface WorkflowStep {

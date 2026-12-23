@@ -55,7 +55,7 @@ def ask(client: dict[str, Any], timeout: float, watch: Callable[[str, str | None
     exe = shutil.which(client["command"][0])
     if not exe:
         raise DirectorError(f"主控电脑还没有装好 {client['name']}。{client['login_help']}")
-    model = [client["model_flag"], client["model"]] if client.get("model") else []
+    model = [*([client["model_flag"], client["model"]] if client.get("model") else []), *client.get("extra", [])]
     first, *rest = client["command"][1:]
     args = [first, *model, *rest] if first == "exec" else [*model, first, *rest]
     said, final, raw = "", "", ""

@@ -24,7 +24,13 @@
         "sonnet",
         "haiku",
         "fable"
-      ]
+      ],
+      "depth": {
+        "deep": [
+          "--effort",
+          "max"
+        ]
+      }
     },
     "gemini": {
       "name": "Gemini",
@@ -52,7 +58,13 @@
       "login_help": "在主控电脑打开命令窗口运行 codex login",
       "model": "",
       "model_flag": "--model",
-      "final": "item.type=='agent_message' && item.text"
+      "final": "item.type=='agent_message' && item.text",
+      "depth": {
+        "deep": [
+          "-c",
+          "model_reasoning_effort=\"high\""
+        ]
+      }
     }
   },
   "call_timeout_seconds": 1800,
@@ -342,12 +354,13 @@
       "references/storyboard-pass.md",
       "references/h3-ref2va-prompt.md"
     ],
-    "prompt": "用户正在和你一起做片子。给出两个真正不同、都能接在 after_shot 那个镜头后面的镜头方案，并用一两句话说明各自的好处。title、camera_plan、description 是给用户看的平常话。prompt 按方法里的参考图写法写成可以直接出片的完整提示词；references 从 sheets 里挑这个镜头用到的名字，顺序和提示词里 Picture 1、Picture 2 一致，没有设定图就留空并只用文字描述。\n\n项目、角色和已有镜头：\n{context}\n\n用户说：{message}",
+    "prompt": "用户正在和你一起做片子。先用一两句平常话在 reply 里回答，再看他要的是哪一种：\n\n一、想要新镜头，或者没说清楚接下来拍什么：在 proposals 里给出两个真正不同、都能接在 after_shot 那个镜头后面的方案，changes 留空。title、camera_plan、description 是给用户看的平常话。\n二、想改已有的东西（改镜头内容、名字、时长、顺序，删掉、锁定、出片，给素材改名）：把要动的每一处分别写进 changes，proposals 留空。一处一条，用户会逐条看、逐条决定；没让你动的不要动。锁定的镜头不要改。\n只是提问就只回答，两个都留空。镜头编号一律按下面列出的现在的顺序算，前面的改动不影响后面的编号。\n\nchanges 里 do 的意思：add 加镜头（after 是接在第几个镜头后面，0 是放最前）；change 改镜头（shot 是第几个，只写要改的字段）；move 挪镜头（shot 挪到 after 后面）；delete 删镜头；lock 锁定；unlock 解锁；make 给这个镜头出片；rename 给素材改名（asset 填素材编号，title 填新名字）。why 用一句平常话说为什么。\n\nprompt 按方法里的参考图写法写成可以直接出片的完整提示词；references 从 sheets 和 mentioned 里挑这个镜头用到的名字，顺序和提示词里 Picture 1、Picture 2 一致，没有图就留空并只用文字描述。mentioned 是用户这句话里点名的东西。\n\n项目、角色、已有镜头和素材：\n{context}\n\n用户说：{message}",
     "schema": {
       "type": "object",
       "required": [
         "reply",
-        "proposals"
+        "proposals",
+        "changes"
       ],
       "properties": {
         "reply": {
@@ -355,8 +368,8 @@
         },
         "proposals": {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 0,
+          "maxItems": 3,
           "items": {
             "type": "object",
             "required": [
@@ -392,6 +405,139 @@
                 }
               }
             }
+          }
+        },
+        "changes": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "required": [
+              "do",
+              "why"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "do": {
+                "enum": [
+                  "add",
+                  "change",
+                  "move",
+                  "delete",
+                  "lock",
+                  "unlock",
+                  "make",
+                  "rename"
+                ]
+              },
+              "shot": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "after": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "asset": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seconds": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 60
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "do": {
+                      "enum": [
+                        "change",
+                        "move",
+                        "delete",
+                        "lock",
+                        "unlock",
+                        "make"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "shot"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "do": {
+                      "enum": [
+                        "add"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "after",
+                    "title",
+                    "prompt",
+                    "seconds"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "do": {
+                      "const": "move"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "after"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "do": {
+                      "const": "rename"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "asset",
+                    "title"
+                  ]
+                }
+              }
+            ]
           }
         }
       }

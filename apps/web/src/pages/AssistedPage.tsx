@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ImgComparisonSlider } from '@img-comparison-slider/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
-import { FlowingNMark } from '@/components/BrandLogo';
+import { Director } from '@/components/Director';
 import { NeedsYou, ShotLive } from '@/components/LiveStage';
 import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
@@ -17,7 +17,7 @@ import { narralumeApi } from '@/lib/api';
 import { formatShortDuration, fpsOf } from '@/lib/time';
 import { useActivity } from '@/lib/useActivity';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import type { DirectorProposal, DirectorTip, LiveWriting, ProjectRecord, ShotItem, ShotTake } from '@/lib/types';
+import type { DirectorTip, ProjectRecord, ShotItem, ShotTake } from '@/lib/types';
 
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40';
@@ -145,112 +145,6 @@ const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
         ))}
       </div>
     </div>
-  );
-};
-
-const Proposal: React.FC<{ project: ProjectRecord; planId: string; proposal: DirectorProposal; index: number; fps: number; active: boolean; onPick: () => void }> = ({ project, planId, proposal, index, fps, active, onPick }) => {
-  const { jobs, sketchProposal } = useStudioStore();
-  const key = `${planId}:${proposal.option_id}`;
-  const job = jobs[project.id]?.find((j) => j.params.proposal === key);
-  const drawing = Boolean(job && !JOB_ENDED.includes(job.state));
-  const sketch = job?.outputs?.[0];
-  return (
-    <div className={`rounded-xl border p-2.5 ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/50'}`}>
-      <button type="button" aria-pressed={active} onClick={onPick} className="flex w-full items-start gap-3 text-left">
-        <Frame src={sketch ? `/api/v1/assets/${sketch}/content` : null} alt={proposal.title} empty={drawing ? (job?.state === 'WAITING_DEVICE' ? '等显卡机' : '正在画') : '没画草图'} className="aspect-video w-28 shrink-0 rounded-lg object-cover" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="text-[13.5px] font-semibold text-[var(--text)]">
-              方案{'一二三四五'[index]}&ensp;{proposal.title}
-            </span>
-            <span className="timecode shrink-0 text-[11.5px] text-[var(--muted)]">{formatShortDuration(proposal.duration_frames, fps)}</span>
-          </span>
-          <span className="mt-1 block text-[12px] leading-relaxed text-[var(--muted)]">{proposal.description}</span>
-        </span>
-      </button>
-      {active && !sketch && !drawing && (
-        <button type="button" onClick={() => void sketchProposal(project.id, key, proposal.description)} className="mt-2 text-[12px] text-[var(--accent)] underline underline-offset-2">
-          先画张草图看看
-        </button>
-      )}
-    </div>
-  );
-};
-
-const Director: React.FC<{ project: ProjectRecord; shot?: ShotItem; fps: number; writing: LiveWriting | null }> = ({ project, shot, fps, writing }) => {
-  const { directorMessages, directorBusy, loadDirector, sendDirectorPrompt, applyDirectorProposal } = useStudioStore();
-  const [text, setText] = useState('');
-  const [picked, setPicked] = useState('');
-  const endRef = useRef<HTMLDivElement>(null);
-  const messages = directorMessages[project.id] ?? [];
-  const busy = Boolean(directorBusy[project.id]);
-  const latest = [...messages].reverse().find((m) => m.proposals?.length);
-  const lastAsk = [...messages].reverse().find((m) => m.role === 'user')?.text;
-  const choice = latest?.proposals?.find((p) => p.option_id === picked) ?? latest?.proposals?.[0];
-
-  useEffect(() => void loadDirector(project.id), [project.id, loadDirector]);
-  useEffect(() => void endRef.current?.scrollIntoView({ block: 'nearest' }), [messages.length, busy, writing?.count]);
-
-  const send = (message: string) => {
-    setText('');
-    void sendDirectorPrompt(project.id, message, shot?.id);
-  };
-  return (
-    <>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-        {messages.length === 0 && !busy && <p className="py-6 text-center text-[13px] leading-relaxed text-[var(--muted)]">告诉导演接下来想拍什么，它会按前后镜头给你两个方案。</p>}
-        {messages.map((m, i) => (
-          <div key={i} className="space-y-2.5">
-            <div className={`flex items-start gap-2.5 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
-              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]">{m.role === 'user' ? <User className="h-3.5 w-3.5" /> : <FlowingNMark size={15} />}</span>
-              <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-[13px] leading-relaxed text-[var(--text)] ${m.role === 'user' ? 'bg-[var(--accent-soft)]' : 'bg-[var(--surface-raised)]'}`}>{m.text}</p>
-            </div>
-            {m === latest &&
-              m.proposals?.map((p, n) => <Proposal key={p.option_id} project={project} planId={m.plan_id ?? ''} proposal={p} index={n} fps={fps} active={p === choice} onPick={() => setPicked(p.option_id)} />)}
-          </div>
-        ))}
-        {busy && (
-          <div role="status" className="flex items-start gap-2.5">
-            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]">
-              <FlowingNMark size={15} />
-            </span>
-            <div className="min-w-0 flex-1 space-y-1.5 rounded-xl bg-[var(--surface-raised)] px-3 py-2 text-[13px] leading-relaxed text-[var(--text)]">
-              {writing?.lines.map((line, i) => <p key={i}>{line}</p>)}
-              <p className="flex items-center gap-2 text-[var(--muted)]">
-                <Spin /> {writing?.count ? '还在往下写' : '导演正在看你的片子'}
-              </p>
-            </div>
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
-      {latest && choice && (
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" data-testid="ai-apply-proposal-btn" disabled={busy} onClick={() => void applyDirectorProposal(project.id, latest.plan_id, choice.option_id)} className="btn-iris rounded-full py-2 text-[13px] font-medium disabled:opacity-50">
-            采用方案
-          </button>
-          <button type="button" disabled={busy || !lastAsk} onClick={() => send(`这两个都不合适，换两个不一样的。${lastAsk}`)} className={`${PILL} justify-center py-2`}>
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>再试一次</span>
-          </button>
-        </div>
-      )}
-      <div className="mt-3 flex">
-        <StageKit stage="assist" projectId={project.id} name="导演" />
-      </div>
-      <form
-        className="mt-2 flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) send(text);
-        }}
-      >
-        <input data-testid="ai-chat-input" value={text} onChange={(e) => setText(e.target.value)} aria-label="告诉导演" placeholder="告诉我你想怎样修改…" className="min-w-0 flex-1 bg-transparent text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
-        <button type="submit" disabled={busy || !text.trim()} aria-label="发送" className="btn-iris flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-50">
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </form>
-    </>
   );
 };
 

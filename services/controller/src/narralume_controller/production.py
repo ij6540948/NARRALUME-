@@ -324,6 +324,12 @@ def director(writing: str = "", project_id: str = "") -> Director:
     """writing：正在写的内容挂在哪个项目名下给界面看。用这个项目各环节选好的模型、提示词和技能。"""
     with dbm.SessionLocal() as db:
         config = toolbox.apply_writing(db, project_id or writing, load_config("director.json"))
+        project = db.get(ProjectModel, project_id or writing)
+        wishes = (project.settings or {}) if project else {}
+    client = config["clients"][config["active"]]
+    client["extra"] = client.get("depth", {}).get(wishes.get("depth", "normal"), [])
+    if wishes.get("always"):  # 这部片子的长期要求，每一次写都带上；别的片子看不到
+        config["common"] += f"\n这部片子一直要遵守的要求：{wishes['always']}"
     return Director(
         config,
         find_resource("vendor", "shuohao-skills", "skills"),
@@ -435,10 +441,13 @@ def shot_models(project: ProjectModel, shot: ShotModel) -> str:
 def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     """一个镜头出片要用的提示词、时长、画幅、参考图和模型。整片出片和单镜重拍都用这一份。"""
     sheets = (project.script_data or {}).get("sheets", {})
-    missing = [n for n in shot.camera.get("references", []) if not sheets.get(n, {}).get("asset_id")]
+    db = object_session(project)
+    # 参考可以是设定图的名字，也可以是用户点名的素材
+    known = {n: sheets[n].get("asset_id") if n in sheets else db.get(AssetModel, n) and n for n in shot.camera.get("references", [])}
+    missing = [n for n, asset in known.items() if not asset]
     if missing:
         raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
-    refs = [sheets[n]["asset_id"] for n in shot.camera.get("references", [])] or shot.ref_asset_ids
+    refs = list(known.values()) or shot.ref_asset_ids
     params = {"shot_id": shot.id, "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), "aspect_ratio": shot.camera.get("aspect_ratio") or project.settings["aspect"]}
     return {"params": params, "asset_ids": refs, "model_ids": [shot_models(project, shot)]}
 
@@ -484,7 +493,7 @@ def director_context(db: Session, project: ProjectModel) -> dict[str, Any]:
         "idea": project.prompt,
         "characters": [{"name": c.name, "appearance": c.appearance} for c in chars],
         "sheets": {n: x["kind"] for n, x in (project.script_data or {}).get("sheets", {}).items()},
-        "shots": [{"number": i, "title": s.title, "content": s.camera.get("summary") or s.prompt, "prompt": s.prompt, "references": s.camera.get("references", []), "seconds": float(s.duration_frames / project_fps(project))} for i, s in enumerate(shots, 1)],
+        "shots": [{"number": i, "title": s.title, "locked": s.locked, "has_picture": bool(s.preview_url), "content": s.camera.get("summary") or s.prompt, "prompt": s.prompt, "references": s.camera.get("references", []), "seconds": float(s.duration_frames / project_fps(project))} for i, s in enumerate(shots, 1)],
     }
 
 

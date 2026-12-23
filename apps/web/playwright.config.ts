@@ -29,7 +29,8 @@ export default defineConfig({
       cwd: path.join(root, 'services/controller'),
       url: 'http://127.0.0.1:18102/api/v1/health',
       timeout: 90_000,
-      env: { PYTHONUTF8: '1', NARRALUME_DATA_DIR: path.join(data, 'data'), NARRALUME_STATIC_DIR: path.join(root, 'apps/web/dist') },
+      // 官方 AI 客户端换成测试替身，不碰任何人的订阅
+      env: { PATH: path.join(root, 'tests/e2e/stand-in') + path.delimiter + process.env.PATH, PYTHONUTF8: '1', NARRALUME_DATA_DIR: path.join(data, 'data'), NARRALUME_STATIC_DIR: path.join(root, 'apps/web/dist') },
     },
   ],
 });

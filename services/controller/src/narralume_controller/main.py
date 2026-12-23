@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from . import production
 from .config import settings
 from .db import init_db
-from .routers import canvas, cast, core_v1, desk, toolbox, v3_cluster_cognition, v3_viral_factory
+from .routers import assist, canvas, cast, core_v1, desk, toolbox, v3_cluster_cognition, v3_viral_factory
 from .worker_auth import lan_guard
 
 
@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(desk.router)
+    app.include_router(assist.router)
     app.include_router(core_v1.router)
     app.include_router(canvas.router)
     app.include_router(cast.router)

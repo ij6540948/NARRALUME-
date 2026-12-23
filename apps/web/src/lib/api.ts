@@ -1,4 +1,4 @@
-import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
+import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -130,26 +130,14 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
-  createAgentSession: (projectId: string, mode = 'assisted') =>
-    apiFetch<{ id: string; project_id: string; messages: DirectorMessage[] }>('/api/v1/agent/sessions', {
-      method: 'POST',
-      body: JSON.stringify({ project_id: projectId, mode }),
-    }),
-  sendAgentMessage: (sessionId: string, text: string, afterShotId?: string) =>
-    apiFetch<{ message: Record<string, unknown>; plan_id: string; plan_proposals: unknown[] }>(
-      `/api/v1/agent/sessions/${sessionId}/messages`,
-      { method: 'POST', body: JSON.stringify({ text, after_shot_id: afterShotId }) },
-    ),
-  previewAgentPlan: (planId: string, optionId: string, expectedRevision?: string) =>
-    apiFetch<Record<string, unknown>>(`/api/v1/agent/plans/${planId}/preview`, {
-      method: 'POST',
-      body: JSON.stringify({ option_id: optionId, expected_revision: expectedRevision }),
-    }),
-  applyAgentPlan: (planId: string, optionId: string, expectedRevision?: string) =>
-    apiFetch<Record<string, unknown>>(`/api/v1/agent/plans/${planId}/apply`, {
-      method: 'POST',
-      body: JSON.stringify({ expected_revision: expectedRevision, approval_id: `appr-${Date.now()}`, option_id: optionId }),
-    }),
+  /** 接着最近的对话聊；fresh 是另开一个。 */
+  openTalk: (projectId: string, fresh = false) => apiFetch<DirectorTalk>('/api/v1/agent/sessions', { method: 'POST', body: JSON.stringify({ project_id: projectId, fresh }) }),
+  listTalks: (projectId: string) => apiFetch<{ items: Array<Omit<DirectorTalk, 'messages'>> }>(`/api/v1/agent/sessions?project_id=${encodeURIComponent(projectId)}`),
+  getTalk: (id: string) => apiFetch<DirectorTalk>(`/api/v1/agent/sessions/${id}`),
+  deleteTalk: (id: string) => apiFetch<unknown>(`/api/v1/agent/sessions/${id}`, { method: 'DELETE' }),
+  askDirector: (id: string, text: string, mentions: Mentioned[], afterShotId?: string) => apiFetch<DirectorTalk>(`/api/v1/agent/sessions/${id}/messages`, { method: 'POST', body: JSON.stringify({ text, mentions, after_shot_id: afterShotId }) }),
+  applyAgentPlan: (planId: string, optionId: string) => apiFetch<unknown>(`/api/v1/agent/plans/${planId}/apply`, { method: 'POST', body: JSON.stringify({ approval_id: crypto.randomUUID(), option_id: optionId }) }),
+  decidePlanItem: (planId: string, optionId: string, action: 'reject' | 'undo' | 'reopen') => apiFetch<unknown>(`/api/v1/agent/plans/${planId}/items/${optionId}/${action}`, { method: 'POST', body: '{}' }),
   startWorkflowRun: (projectId: string, inputs: Record<string, unknown>) =>
     apiFetch<WorkflowRunState>('/api/v1/workflows/film/runs', { method: 'POST', body: JSON.stringify({ project_id: projectId, inputs, idempotency_key: crypto.randomUUID() }) }),
   stopRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/stop`, { method: 'POST' }),

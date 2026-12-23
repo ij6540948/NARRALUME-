@@ -213,3 +213,19 @@ select:focus-visible {
   text-shadow: none;
 }
 .driver-popover.narralume-tour .driver-popover-arrow { display: none; }
+
+/* 点名的镜头、角色、素材 */
+.mention {
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+.tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted-dim);
+  pointer-events: none;
+}

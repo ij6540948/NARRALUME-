@@ -4,7 +4,7 @@ import { ApiError, narralumeApi } from '@/lib/api';
 import type {
   ColorConfig,
   CreationMode,
-  DirectorMessage,
+  Mentioned,
   JobRecord,
   ProjectRecord,
   ShotItem,
@@ -48,8 +48,8 @@ interface StudioState {
   projects: ProjectRecord[];
   activeProjectId: string;
   activeMode: CreationMode;
-  directorMessages: Record<string, DirectorMessage[]>;
-  directorBusy: Record<string, boolean>;
+  /** 还在等导演回答的话，按对话记；换页面再回来也还在。 */
+  asking: Record<string, { text: string; mentions: Mentioned[] }>;
   workflowRuns: Record<string, WorkflowRunState>;
   jobs: Record<string, JobRecord[]>;
 
@@ -66,9 +66,8 @@ interface StudioState {
   /** 对镜头发一条命令；成了返回 true。 */
   changeShots: (projectId: string, what: string, name: string, payload: Record<string, unknown>) => Promise<boolean>;
   putAssetOnShot: (projectId: string, shotId: string, assetId: string) => Promise<boolean>;
-  loadDirector: (projectId: string) => Promise<void>;
-  sendDirectorPrompt: (projectId: string, text: string, afterShotId?: string) => Promise<void>;
-  applyDirectorProposal: (projectId: string, planId: string | undefined, optionId: string) => Promise<void>;
+  /** 回答到了返回 true；没成就返回 false，话还留在界面上可以再发。 */
+  askDirector: (talkId: string, text: string, mentions: Mentioned[], afterShotId?: string) => Promise<boolean>;
   sketchProposal: (projectId: string, key: string, prompt: string) => Promise<void>;
   selectTake: (projectId: string, shotId: string, takeId: string) => Promise<void>;
   rollbackProjectRevision: (projectId: string, targetRevision: string) => Promise<void>;
@@ -157,8 +156,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     projects: [],
     activeProjectId: '',
     activeMode: 'guided',
-    directorMessages: {},
-    directorBusy: {},
+    asking: {},
     workflowRuns: {},
     jobs: {},
 
@@ -226,32 +224,12 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
     changeShots: async (projectId, what, name, payload) => Boolean(await command(projectId, what, name, payload)),
 
-    loadDirector: async (projectId) => {
-      const session = await attempt('读取导演对话', () => narralumeApi.createAgentSession(projectId, 'assisted'));
-      if (session) set((s) => ({ directorMessages: { ...s.directorMessages, [projectId]: session.messages } }));
-    },
-    sendDirectorPrompt: async (projectId, text, afterShotId) => {
-      const clean = text.trim();
-      if (!clean || get().directorBusy[projectId]) return;
-      const say = (msg: DirectorMessage) => set((s) => ({ directorMessages: { ...s.directorMessages, [projectId]: [...(s.directorMessages[projectId] ?? []), msg] } }));
-      say({ role: 'user', text: clean });
-      set((s) => ({ directorBusy: { ...s.directorBusy, [projectId]: true } }));
-      try {
-        const session = await narralumeApi.createAgentSession(projectId, 'assisted');
-        const res = await narralumeApi.sendAgentMessage(session.id, clean, afterShotId);
-        say({ ...(res.message as unknown as DirectorMessage), plan_id: res.plan_id });
-      } catch (err) {
-        say({ role: 'director', text: err instanceof ApiError ? err.message : '主控没有连接，导演暂时无法回复。' });
-      }
-      set((s) => ({ directorBusy: { ...s.directorBusy, [projectId]: false } }));
-    },
-    applyDirectorProposal: async (projectId, planId, optionId) => {
-      if (!planId) return;
-      const done = await attempt('采用方案', () => enqueue(projectId, () => narralumeApi.applyAgentPlan(planId, optionId, find(projectId)?.current_revision)), projectId);
-      if (done) {
-        await refresh(projectId);
-        toast('已采用这个方案，可在版本历史里撤回');
-      }
+    askDirector: async (talkId, text, mentions, afterShotId) => {
+      if (get().asking[talkId]) return false;
+      set((s) => ({ asking: { ...s.asking, [talkId]: { text, mentions } } }));
+      const done = await attempt('导演', () => narralumeApi.askDirector(talkId, text, mentions, afterShotId));
+      set((s) => ({ asking: Object.fromEntries(Object.entries(s.asking).filter(([id]) => id !== talkId)) }));
+      return Boolean(done);
     },
     /** 给方案先画一张草图，看过再决定。 */
     sketchProposal: async (projectId, key, prompt) => {

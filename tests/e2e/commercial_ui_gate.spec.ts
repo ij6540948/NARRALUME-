@@ -169,7 +169,7 @@ test('AI 辅助：选镜头、看角色、看版本', async ({ page }) => {
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     seen.add(await page.locator('main aside').last().innerText());
   }
-  expect(seen.size).toBe(3);
+  expect(seen.size).toBe(4);
 });
 
 test('素材：上传后马上出现，能看大图、能逐镜拆解；没有电脑干活时如实说在等', async ({ page }) => {
@@ -215,7 +215,7 @@ test('哪一页都能搜：搜到镜头，点了就停在那个镜头上', async
   await expect(page.getByTestId('global-search')).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder(/搜项目、镜头/).fill(shot.title);
-  await page.getByRole('option', { name: shot.title }).click();
+  await page.locator(`[cmdk-item][data-value="${shot.id}"]`).click();
   await page.waitForURL(new RegExp(`shot=${shot.id}`));
   await expect(page.getByRole('button', { name: `第 3 个镜头，${shot.title}` }).first()).toHaveAttribute('aria-current', 'true');
 });
@@ -263,6 +263,49 @@ test('分镜板：按场分组，拖素材换画面，一批删除能撤回，�
   await expect(page.frameLocator('[data-testid=editor-frame]').locator('body')).toContainText(/00:00:0[1-9]/, { timeout: 30_000 });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(SHOTS_DIR, '17-停在那个镜头.png') });
+});
+
+test('跟导演对话：点名镜头，改动先看差别，逐条采用、不要、撤销；另开对话旧的还在', async ({ page, request }) => {
+  const id = (await (await request.post(`/api/v1/projects/${projectId}/duplicate`, { data: {} })).json()).id;
+  const shotsNow = async () => (await (await request.get(`/api/v1/projects/${id}`)).json()).shots as Array<{ title: string; duration_frames: number }>;
+  const before = await shotsNow();
+  await page.goto(`/projects/${id}/assisted`);
+  const box = page.getByTestId('ai-chat-input');
+  await box.click();
+  await page.keyboard.type('把@3');
+  await expect(page.getByTestId('mention-list').getByRole('option').first()).toContainText(before[2].title);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('压到四秒');
+  await page.keyboard.press('Enter');
+  const items = page.getByTestId('plan-item');
+  await expect(items).toHaveCount(2);
+  await expect(page.locator('main aside').last().locator('.mention').first()).toContainText(before[2].title);
+  await items.first().getByRole('button', { name: '看差别' }).click();
+  await expect(items.first().locator('ins').first()).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '19-导演的改动.png') });
+  expect((await shotsNow())[2].title).toBe(before[2].title); // 没点采用就什么都不动
+
+  await items.first().getByRole('button', { name: '采用' }).click();
+  await expect(items.first()).toHaveAttribute('data-state', 'applied');
+  await items.nth(1).getByRole('button', { name: '不要' }).click();
+  await expect(items.nth(1)).toHaveAttribute('data-state', 'rejected');
+  expect((await shotsNow())[2]).toMatchObject({ title: '船头对望', duration_frames: 96 });
+  await items.first().getByRole('button', { name: '撤销这一条' }).click();
+  await expect(items.first()).toHaveAttribute('data-state', 'pending');
+  expect((await shotsNow())[2]).toMatchObject({ title: before[2].title, duration_frames: before[2].duration_frames });
+
+  await page.getByTestId('new-talk').click();
+  await expect(items).toHaveCount(0);
+  await box.click();
+  await page.keyboard.type('接下来拍什么');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('proposal')).toHaveCount(2);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '20-导演的方案.png') });
+  await page.getByTestId('ai-apply-proposal-btn').click();
+  await expect.poll(async () => (await shotsNow()).length).toBe(before.length + 1);
+  await page.getByRole('button', { name: /接下来拍什么/ }).first().click();
+  await page.getByRole('button', { name: /压到四秒/ }).first().click();
+  await expect(items).toHaveCount(2);
 });
 
 test('前后对比：两版放在滑杆两边，看好了再换', async ({ page, request }) => {
