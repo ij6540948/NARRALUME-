@@ -9,6 +9,7 @@ import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { StageKit } from '@/components/StageKit';
 import { Waveform } from '@/components/WaveformTrack';
+import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import type { JobRecord, MakeKind } from '@/lib/types';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
@@ -67,6 +68,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
     <form
       {...drop.getRootProps()}
       data-tour="make"
+      data-speak
       onSubmit={(e) => {
         e.preventDefault();
         void start();
@@ -96,6 +98,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        <Mic />
         {kind.max_files && (
           <button type="button" onClick={drop.open} className={PILL}>
             {kind.accept === 'audio/*' ? <Paperclip className="h-3.5 w-3.5" /> : <ImagePlus className="h-3.5 w-3.5" />}

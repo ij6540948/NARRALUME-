@@ -295,7 +295,7 @@ class NarralumeWorkerAgent:
                 else:
                     if tool_runner.uses_gpu(self.tools, kind):
                         self._unload()
-                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, params, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
+                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, {**params, "job_id": job_id, "controller": self.controller_url, "token": self.http.headers["Authorization"].removeprefix("Bearer ")}, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
                 saved = [self._upload(job["project_id"], p) for p in outputs]
                 done = self._post(
                     f"/api/v1/workers/{self.worker_id}/jobs/{job_id}/commit",

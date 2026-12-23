@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
-from adapters.viral_breakdown import read_breakdown, read_topics, read_videos
+from adapters.viral_breakdown import read_breakdown, read_looks, read_topics, read_videos
 
 from . import production
 from .config import settings
@@ -62,7 +62,9 @@ def _source_video(db: Session, job: JobModel) -> list[JobModel]:
 
 
 def break_down(db: Session, ref: ReferenceModel) -> JobModel:
-    job = production.add_job(db, ref.project_id, "media.breakdown", {"reference_id": ref.id}, asset_ids=[ref.source_asset_id])
+    eyes = (ref.analysis_data or {}).get("eyes", "")
+    kind = "vision.breakdown" if eyes == "local" else "media.breakdown"  # 本机看图要显卡，去杂活机
+    job = production.add_job(db, ref.project_id, kind, {"reference_id": ref.id, "eyes": eyes}, asset_ids=[ref.source_asset_id])
     ref.analysis_data = {**(ref.analysis_data or {}), "job_id": job.id}
     return job
 
@@ -76,8 +78,20 @@ def _breakdown(db: Session, job: JobModel) -> None:
     errors = validate_domain_def("Analysis", analysis)
     if errors:
         raise ValueError("；".join(errors))
-    ref.analysis_data = {**ref.analysis_data, "analysis": analysis, "summary": doc["summary"]["verdict"], "assets": {n: a.id for n, (a, _) in files.items()}}
+    ref.analysis_data = {**ref.analysis_data, "analysis": analysis, "summary": doc["summary"]["verdict"], "looks": read_looks(doc), "seen_by": ref.analysis_data.get("eyes", ""), "assets": {n: a.id for n, (a, _) in files.items()}}
     ref.video_md = "\n\n".join(path.read_text(encoding="utf-8") for n, (_, path) in files.items() if n.endswith(".md"))
+
+
+EDITED = "\n\n## 用户改过的镜头说明（以这里为准）\n\n"
+
+
+def describe(ref: ReferenceModel, shot_id: str, words: dict[str, str]) -> None:
+    """用户改了某个镜头的说明：留下改过的，后面写版本、写分镜都以它为准。"""
+    data = ref.analysis_data
+    looks = {**data.get("looks", {}), shot_id: {**data.get("looks", {}).get(shot_id, {}), **words}}
+    edited = {**data.get("edited", {}), shot_id: {**data.get("edited", {}).get(shot_id, {}), **words}}
+    ref.analysis_data = {**data, "looks": looks, "edited": edited}
+    ref.video_md = ref.video_md.split(EDITED)[0] + EDITED + "\n".join(f"- {k}：" + "；".join(v.values()) for k, v in edited.items())
 
 
 def _proxy(db: Session, job: JobModel) -> None:
@@ -85,7 +99,7 @@ def _proxy(db: Session, job: JobModel) -> None:
     asset.proxy_ids = job.outputs
 
 
-HANDLERS = {"media.proxy": _proxy, "trend.collect": _trends, "media.ingest": _source_video, "media.breakdown": _breakdown}
+HANDLERS = {"media.proxy": _proxy, "trend.collect": _trends, "media.ingest": _source_video, "media.breakdown": _breakdown, "vision.breakdown": _breakdown}
 
 
 def on_job_done(db: Session, job: JobModel) -> list[JobModel]:

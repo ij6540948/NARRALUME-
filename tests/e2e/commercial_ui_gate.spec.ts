@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { chromium, expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /** 对着真主控逐页操作：每一项都要有真实结果（数据变了、文件拿到了），不只看页面上有没有字。 */
 const ROOT = path.resolve(__dirname, '../..');
@@ -549,4 +549,45 @@ test('自动工作流：工作台能进，工作流服务没开时说清楚，�
   await expect(page.getByRole('alert')).toContainText('工作流服务还没有启动', { timeout: 20_000 });
   await expect(page.getByRole('button', { name: '再试一次' })).toBeVisible();
   await expect(page.getByTestId('flow-write')).toBeDisabled();
+});
+
+test('口述：点麦克风说话，边说边出字，说完放进输入框；弹窗和小框里也能说', async () => {
+  // 假麦克风里放的是一段真录音，听写是真的
+  const heard = path.join(ROOT, 'runtime/voice/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/test_wavs/zh.wav');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${heard}`] });
+  const page = await browser.newPage({ baseURL: 'http://127.0.0.1:18102', viewport: { width: 1600, height: 1000 } });
+  await page.addInitScript(() => window.localStorage.setItem('narralume.tour.seen', 'yes'));
+  await page.goto('/');
+  await page.getByTestId('home-prompt-input').fill('门口贴着：');
+  await page.getByTestId('voice').click();
+  await expect(page.getByTestId('voice-words')).toContainText('早上9点至下午5点', { timeout: 30_000 });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '29-口述.png') });
+  await page.getByTestId('voice').click();
+  await expect(page.getByTestId('home-prompt-input')).toHaveValue(/^门口贴着：.*早上9点至下午5点/, { timeout: 20_000 });
+  await expect(page.getByTestId('voice-words')).toBeHidden();
+  // 不要了：按 Esc，框里不变
+  const before = await page.getByTestId('home-prompt-input').inputValue();
+  await page.getByTestId('voice').click();
+  await expect(page.getByTestId('voice-words')).toContainText('1 秒', { timeout: 10_000 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('voice-words')).toBeHidden();
+  await expect(page.getByTestId('home-prompt-input')).toHaveValue(before);
+  // 弹窗里没有固定麦克风的框，光标点进去就有；点它、按 Esc 都不会把弹窗关掉
+  await page.goto('/studio');
+  await page.locator('[data-testid^="kit-"]').first().click();
+  await page.getByTestId('kit-tab-prompt').click();
+  await page.getByTestId('kit-new').click();
+  const text = page.getByTestId('kit-text');
+  await text.fill('');
+  await page.getByTestId('stage-kit').getByTestId('voice').click();
+  await expect(page.getByTestId('voice-words')).toContainText('早上9点至下午5点', { timeout: 30_000 });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '30-弹窗里口述.png') });
+  await page.getByTestId('stage-kit').getByTestId('voice').click();
+  await expect(text).toHaveValue(/早上9点至下午5点/, { timeout: 20_000 });
+  await page.getByTestId('stage-kit').getByTestId('voice').click();
+  await expect(page.getByTestId('voice-words')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('voice-words')).toBeHidden();
+  await expect(text).toBeVisible();
+  await browser.close();
 });

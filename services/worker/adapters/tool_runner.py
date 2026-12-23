@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
+import httpx
 import psutil
 from uv import find_uv_bin
 
@@ -28,7 +29,7 @@ def load(path: Path) -> dict[str, Any]:
 
 def ready(catalog: dict[str, Any], path: str) -> list[str]:
     """能跑的任务：uv 管理的随用随装，其余要求程序就在这台电脑上。"""
-    return [task for task, tools in catalog.items() if all(bool(LocalEngine(t["dir"], t).python()) if "engine" in t else "uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools)]
+    return [task for task, tools in catalog.items() if all(bool(LocalEngine(t["dir"], t).python()) if "engine" in t else "uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools) and all(shutil.which(t["beside"]["command"][0], path=path) for t in tools if "beside" in t)]
 
 
 def uses_gpu(catalog: dict[str, Any], task: str) -> bool:
@@ -91,7 +92,7 @@ def run(
         values["home"] = home.dir
     for name, key in tool.get("writes", {}).items():  # 有的工具认现成文件，内容从任务参数来
         (out / name.format_map(values)).write_text(values[key] if key in values else key.format_map(values), encoding="utf-8")
-    env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **{k: v.replace("{home}", str(values.get("home", ""))) for k, v in tool.get("env", {}).items()}}
+    env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **{k: re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), v) for k, v in tool.get("env", {}).items()}}
     shown = {p.name for p in home.dir.glob(tool["picture"].format_map(values))} if "picture" in tool else set()
     tail: list[str] = []
 
@@ -137,11 +138,35 @@ def run(
             stdout.close()
         return code
 
+    def beside(spec: dict[str, Any]) -> psutil.Popen:
+        """有的工具要靠旁边开着的上游服务：开好了再往下走，做完就关，显存跟着放掉。"""
+        said = work_dir / "serve.log"
+        with said.open("wb") as log:
+            proc = psutil.Popen(_command({k: v for k, v in tool.items() if k != "uv"}, values, path, spec["command"]), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        while proc.poll() is None and not stop.wait(1):
+            try:
+                if httpx.get(spec["ready"], timeout=5).is_success:
+                    return proc
+            except httpx.HTTPError:
+                continue
+        if proc.poll() is None:
+            proc.kill()
+        raise ToolError("已停止" if stop.is_set() else f"{spec['command'][0]} 没有开起来：{said.read_text(encoding='utf-8', errors='replace')[-800:]}")
+
+    server = None
     try:
-        for parts in [*tool.get("first", []), tool["command"], *tool.get("then", [])]:
+        for parts in tool.get("first", []):
             if code := step(parts, stop):
                 break
+        else:
+            server = beside(tool["beside"]) if "beside" in tool else None
+            for parts in [tool["command"], *tool.get("then", [])]:
+                if code := step(parts, stop):
+                    break
     finally:
+        if server and server.poll() is None:
+            server.kill()
+            server.wait()
         for parts in tool.get("finally", []):  # 停下来也要做：把工具自己留在后台的程序关掉
             step(parts, threading.Event())
     found = [p for pattern in tool["outputs"] for p in sorted(out.glob(pattern)) if p.stat().st_size]

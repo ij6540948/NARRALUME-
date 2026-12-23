@@ -135,7 +135,8 @@
           "engine.install",
           "publish.video",
           "quality.score",
-          "quality.lips"
+          "quality.lips",
+          "vision.breakdown"
         ],
         "deny_tasks": [
           "video.generate",
@@ -226,7 +227,9 @@
       "video",
       "aux_cuda"
     ],
-    "variant.build": ["cpu"],
+    "variant.build": [
+      "cpu"
+    ],
     "publish.video": [
       "cpu",
       "aux_cuda"
@@ -235,6 +238,9 @@
       "aux_cuda"
     ],
     "quality.lips": [
+      "aux_cuda"
+    ],
+    "vision.breakdown": [
       "aux_cuda"
     ]
   },

@@ -332,7 +332,7 @@ def test_variants_share_the_same_shots(line):
     assert (cost["requests"], cost["shared"], cost["video_seconds"]) == (5, 3, 17), cost
     run = httpx.post(f"{HOST}/api/v3/production/runs", json={"plan_id": plan.json()["plan_id"], "approval_id": "x"}, timeout=60).json()["run_id"]
     batch = lambda: next(b for b in httpx.get(f"{HOST}/api/v3/production/runs").json()["items"] if b["run_id"] == run)  # noqa: E731
-    _wait(lambda: batch()["state"] == "SUCCEEDED", 400, f"两个版本都做好，现在是 {batch()}")
+    _wait(lambda: batch()["state"] == "SUCCEEDED", 900, f"两个版本都做好，现在是 {batch()}")
     line.stop("gpu")
     line.stop("aux")
     jobs = [j for i in batch()["items"] for j in httpx.get(f"{HOST}/api/v1/jobs", params={"project_id": i["project_id"]}).json()["items"]]

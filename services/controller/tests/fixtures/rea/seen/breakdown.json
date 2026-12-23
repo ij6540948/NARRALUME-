@@ -1,0 +1,674 @@
+{
+ "schema": "rea_video.breakdown.v1",
+ "tool": {
+  "name": "rea-video",
+  "version": "0.1.0"
+ },
+ "lang": "zh",
+ "source": {
+  "path": "in.mp4",
+  "filename": "in.mp4",
+  "sha256_head": "0792df8ce1ac24b96f382a73d5ea235952959358085ff65e26523a23cdb916b4",
+  "width": 960,
+  "height": 540,
+  "fps": 24.0,
+  "duration": 7.5,
+  "vcodec": "h264",
+  "aspect_ratio": "16:9",
+  "has_audio": false,
+  "rotation": 0
+ },
+ "summary": {
+  "duration": 7.5,
+  "shots": 3,
+  "verdict": "混合制作：静态图 + 推拉动效 33% + 3D 渲染 33% + 代码/模板渲染 33%；叠加层：花字、图形贴片（代码/剪辑软件合成）；用到真实素材：真实照片（2.5s）；剪辑包装：花字 1 处",
+  "production_mix": [
+   {
+    "label": "still_motion",
+    "label_zh": "静态图 + 推拉动效",
+    "seconds": 2.5,
+    "ratio": 0.3333
+   },
+   {
+    "label": "cg_3d",
+    "label_zh": "3D 渲染",
+    "seconds": 2.5,
+    "ratio": 0.3333
+   },
+   {
+    "label": "code_render",
+    "label_zh": "代码/模板渲染",
+    "seconds": 2.5,
+    "ratio": 0.3333
+   }
+  ],
+  "overlay_kinds": [
+   "huazi",
+   "static_graphic"
+  ],
+  "confidence": 0.687,
+  "transitions": {
+   "cut": 2,
+   "start": 1
+  },
+  "avg_shot_s": 2.5,
+  "real_material": {
+   "shots": [
+    1
+   ],
+   "seconds": 2.5,
+   "ratio": 0.333,
+   "kinds": {
+    "真实照片": 2.5
+   }
+  },
+  "references": {},
+  "vlm": "VLM 已生效（default @ claude）",
+  "aspects": [],
+  "packaging": [
+   "花字 1 处（字号大、倾斜、多色/渐变）：「TT」"
+  ],
+  "production": "3D 渲染 1 镜 → 1 个生成单元、1 次 MiniMax H3 / H3 Max 调用；代码渲染/录屏 1 镜 → 1 个代码工程；静图推拉/静帧 1 镜 → 本地重建"
+ },
+ "whole_video_vlm": {
+  "summary": "咖啡师请客的一条短片。",
+  "format": "剧情",
+  "hook": "开口就问凭什么卖四十",
+  "highlights": [
+   "第 1 秒抛出反问，让人想听答案"
+  ],
+  "segments": [],
+  "characters": [
+   {
+    "id": "A",
+    "name": "咖啡师",
+    "kind": "person",
+    "look": "围裙，短发",
+    "role": "主角",
+    "voice": "",
+    "shots": [
+     1
+    ]
+   }
+  ],
+  "scenes": [],
+  "props": [],
+  "aspects": {},
+  "overall_production": "实拍",
+  "warnings": [],
+  "_model": "claude:default",
+  "_seconds": 0.0,
+  "_tokens": {
+   "input": 0,
+   "output": 0
+  },
+  "_usage": {
+   "fresh_input": 0,
+   "cached_input": 0,
+   "output": 0
+  }
+ },
+ "stems": {},
+ "speech": {},
+ "packaging": true,
+ "shots": [
+  {
+   "id": "shot_001",
+   "index": 1,
+   "start": 0.0,
+   "end": 2.5,
+   "start_frame": 0,
+   "end_frame": 60,
+   "vlm": {
+    "label_probs": {
+     "live_action": 0.9,
+     "ai_video": 0.1,
+     "avatar": 0.0,
+     "cg_3d": 0.0,
+     "code_render": 0.0,
+     "screen_capture": 0.0,
+     "still_motion": 0.0,
+     "static_hold": 0.0,
+     "anim_2d": 0.0,
+     "stop_motion": 0.0,
+     "film_footage": 0.0
+    },
+    "image_source": "photo",
+    "evidence": [
+     "手部动作自然"
+    ],
+    "generator_guess": "unknown",
+    "description": "咖啡师把一杯拿铁推到镜头前，抬头看向镜头。",
+    "shot_size": "近景",
+    "camera_move": "推",
+    "style": "实拍，暖色柔光",
+    "aspects": {},
+    "performance": {
+     "who": "咖啡师",
+     "emotion": "得意",
+     "intensity": "mid",
+     "face": "嘴角上扬，挑眉",
+     "body": "身体前倾",
+     "arc": [],
+     "voice": "",
+     "key": true,
+     "en": ""
+    },
+    "replication": {
+     "image_prompt": "近景，咖啡师站在吧台后",
+     "video_prompt": "镜头慢慢推近，咖啡师把杯子推过来",
+     "motion_prompt": "杯子向前滑动"
+    },
+    "_model": "claude:default",
+    "_seconds": 0.0,
+    "_tokens": {
+     "input": 0,
+     "output": 0
+    },
+    "_usage": {
+     "fresh_input": 0,
+     "cached_input": 0,
+     "output": 0
+    }
+   },
+   "base": {
+    "label": "still_motion",
+    "label_zh": "静态图 + 推拉动效",
+    "confidence": 0.846,
+    "probs": {
+     "live_action": 0.0056,
+     "ai_video": 0.0896,
+     "avatar": 0.0056,
+     "cg_3d": 0.0056,
+     "code_render": 0.0056,
+     "screen_capture": 0.0252,
+     "still_motion": 0.8459,
+     "static_hold": 0.0056,
+     "anim_2d": 0.0056,
+     "stop_motion": 0.0056,
+     "film_footage": 0.0
+    },
+    "image_source": "photo",
+    "generator_guess": "unknown",
+    "decided_by": "fused",
+    "evidence": [
+     "整帧按单一刚体变换运动（拟合内点 100%，残差 0.05px，无局部运动）→ 静态图推拉：缩放 +3.6%/s，平移 18px/s",
+     "纹理呈渲染特征：平坦色块 55%、95% 像素仅用 56 种颜色、横竖直边 11%",
+     "[VLM] 手部动作自然"
+    ],
+    "seen": [
+     "[VLM] 手部动作自然"
+    ],
+    "measured": [
+     "整帧按单一刚体变换运动（拟合内点 100%，残差 0.05px，无局部运动）→ 静态图推拉：缩放 +3.6%/s，平移 18px/s",
+     "纹理呈渲染特征：平坦色块 55%、95% 像素仅用 56 种颜色、横竖直边 11%"
+    ],
+    "disputed": "工具判静态图 + 推拉动效、VLM 判实拍，结论跟了工具：请对照截图核实 VLM 的证据是否真的看得见"
+   },
+   "verdict": "静态图 + 推拉动效（真实照片） + 代码/剪辑叠加（图形贴片、花字）；引入真实素材（真实照片）",
+   "replication": {
+    "label": "still_motion",
+    "rule": "R17-still-motion",
+    "route": [
+     "image.edit_multi_ref",
+     "render.compose"
+    ],
+    "candidates": [
+     {
+      "id": "gpt-image-2.5",
+      "name": "GPT Image 2.5",
+      "status": "ga"
+     },
+     {
+      "id": "seedream-5.0",
+      "name": "Seedream 5.0（Lite / Pro / Flash）",
+      "status": "ga"
+     },
+     {
+      "id": "ffmpeg",
+      "name": "FFmpeg",
+      "status": "ga"
+     }
+    ],
+    "verify": [
+     "camera_path_error",
+     "perceptual_similarity"
+    ],
+    "executor": "local_ffmpeg",
+    "note": "静态图推拉：用一张图 + 测得的缩放/平移参数在本地 ffmpeg 精确复刻；需要用户提供真实素材：真实照片（整个画面）",
+    "user_assets": [
+     {
+      "kind": "photo",
+      "kind_zh": "真实照片",
+      "where": "整个画面",
+      "description": "",
+      "reference": "shots/shot_001_first.jpg"
+     }
+    ],
+    "local": {
+     "zoom_per_s": 0.0362,
+     "pan_px_per_s": 18.1327,
+     "pan_dir_deg": -168.804,
+     "analysis_width": 480,
+     "duration": 2.5
+    }
+   }
+  },
+  {
+   "id": "shot_002",
+   "index": 2,
+   "start": 2.5,
+   "end": 5.0,
+   "start_frame": 60,
+   "end_frame": 120,
+   "vlm": {
+    "label_probs": {
+     "live_action": 0.9,
+     "ai_video": 0.1,
+     "avatar": 0.0,
+     "cg_3d": 0.0,
+     "code_render": 0.0,
+     "screen_capture": 0.0,
+     "still_motion": 0.0,
+     "static_hold": 0.0,
+     "anim_2d": 0.0,
+     "stop_motion": 0.0,
+     "film_footage": 0.0
+    },
+    "image_source": "photo",
+    "evidence": [
+     "手部动作自然"
+    ],
+    "generator_guess": "unknown",
+    "description": "咖啡师把一杯拿铁推到镜头前，抬头看向镜头。",
+    "shot_size": "近景",
+    "camera_move": "推",
+    "style": "实拍，暖色柔光",
+    "aspects": {},
+    "performance": {
+     "who": "咖啡师",
+     "emotion": "得意",
+     "intensity": "mid",
+     "face": "嘴角上扬，挑眉",
+     "body": "身体前倾",
+     "arc": [],
+     "voice": "",
+     "key": true,
+     "en": ""
+    },
+    "replication": {
+     "image_prompt": "近景，咖啡师站在吧台后",
+     "video_prompt": "镜头慢慢推近，咖啡师把杯子推过来",
+     "motion_prompt": "杯子向前滑动"
+    },
+    "_model": "claude:default",
+    "_seconds": 0.0,
+    "_tokens": {
+     "input": 0,
+     "output": 0
+    },
+    "_usage": {
+     "fresh_input": 0,
+     "cached_input": 0,
+     "output": 0
+    }
+   },
+   "base": {
+    "label": "cg_3d",
+    "label_zh": "3D 渲染",
+    "confidence": 0.464,
+    "probs": {
+     "live_action": 0.0883,
+     "ai_video": 0.2255,
+     "avatar": 0.0105,
+     "cg_3d": 0.4644,
+     "code_render": 0.1628,
+     "screen_capture": 0.0107,
+     "still_motion": 0.0095,
+     "static_hold": 0.0095,
+     "anim_2d": 0.0095,
+     "stop_motion": 0.0095,
+     "film_footage": 0.0
+    },
+    "image_source": null,
+    "generator_guess": "unknown",
+    "decided_by": "fused",
+    "evidence": [
+     "[VLM] 手部动作自然"
+    ],
+    "seen": [
+     "[VLM] 手部动作自然"
+    ],
+    "measured": [],
+    "disputed": "工具判3D 渲染、VLM 判实拍，结论跟了工具：请对照截图核实 VLM 的证据是否真的看得见"
+   },
+   "verdict": "3D 渲染",
+   "replication": {
+    "label": "cg_3d",
+    "rule": "R08-product-multiview",
+    "route": [
+     "threed.image_to_3d",
+     "render.3d_scene",
+     "video.reference_video"
+    ],
+    "candidates": [
+     {
+      "id": "hunyuan-3d",
+      "name": "Hunyuan 3D（3.x）",
+      "status": "ga"
+     },
+     {
+      "id": "rodin-gen-2.5",
+      "name": "Rodin Gen-2.5",
+      "status": "ga"
+     },
+     {
+      "id": "blender",
+      "name": "Blender",
+      "status": "ga"
+     },
+     {
+      "id": "seedance-2.5",
+      "name": "Seedance 2.5",
+      "status": "ga"
+     }
+    ],
+    "verify": [
+     "identity_consistency",
+     "camera_path_error"
+    ],
+    "executor": "capsule_cinema",
+    "note": "3D 渲染：可以用视频模型近似（见复刻方案的生成单元）；需要精确多角度时走 3D 建模 + Blender 渲染"
+   }
+  },
+  {
+   "id": "shot_003",
+   "index": 3,
+   "start": 5.0,
+   "end": 7.5,
+   "start_frame": 120,
+   "end_frame": 180,
+   "vlm": {
+    "label_probs": {
+     "live_action": 0.9,
+     "ai_video": 0.1,
+     "avatar": 0.0,
+     "cg_3d": 0.0,
+     "code_render": 0.0,
+     "screen_capture": 0.0,
+     "still_motion": 0.0,
+     "static_hold": 0.0,
+     "anim_2d": 0.0,
+     "stop_motion": 0.0,
+     "film_footage": 0.0
+    },
+    "image_source": "photo",
+    "evidence": [
+     "手部动作自然"
+    ],
+    "generator_guess": "unknown",
+    "description": "咖啡师把一杯拿铁推到镜头前，抬头看向镜头。",
+    "shot_size": "近景",
+    "camera_move": "推",
+    "style": "实拍，暖色柔光",
+    "aspects": {},
+    "performance": {
+     "who": "咖啡师",
+     "emotion": "得意",
+     "intensity": "mid",
+     "face": "嘴角上扬，挑眉",
+     "body": "身体前倾",
+     "arc": [],
+     "voice": "",
+     "key": true,
+     "en": ""
+    },
+    "replication": {
+     "image_prompt": "近景，咖啡师站在吧台后",
+     "video_prompt": "镜头慢慢推近，咖啡师把杯子推过来",
+     "motion_prompt": "杯子向前滑动"
+    },
+    "_model": "claude:default",
+    "_seconds": 0.0,
+    "_tokens": {
+     "input": 0,
+     "output": 0
+    },
+    "_usage": {
+     "fresh_input": 0,
+     "cached_input": 0,
+     "output": 0
+    }
+   },
+   "base": {
+    "label": "code_render",
+    "label_zh": "代码/模板渲染",
+    "confidence": 0.75,
+    "probs": {
+     "live_action": 0.0073,
+     "ai_video": 0.0422,
+     "avatar": 0.0072,
+     "cg_3d": 0.1324,
+     "code_render": 0.7503,
+     "screen_capture": 0.0097,
+     "still_motion": 0.0072,
+     "static_hold": 0.0291,
+     "anim_2d": 0.0072,
+     "stop_motion": 0.0072,
+     "film_footage": 0.0
+    },
+    "image_source": null,
+    "generator_guess": "unknown",
+    "decided_by": "fused",
+    "evidence": [
+     "75% 的相邻帧完全重复，只有局部元素在动（典型的模板/MG 动画或定格后局部动效）",
+     "纹理呈渲染特征：平坦色块 46%、95% 像素仅用 60 种颜色、横竖直边 78%",
+     "背景 99% 像素逐帧完全不变、只有局部元素在动：2D 合成/代码动效特征",
+     "[VLM] 手部动作自然"
+    ],
+    "seen": [
+     "[VLM] 手部动作自然"
+    ],
+    "measured": [
+     "75% 的相邻帧完全重复，只有局部元素在动（典型的模板/MG 动画或定格后局部动效）",
+     "纹理呈渲染特征：平坦色块 46%、95% 像素仅用 60 种颜色、横竖直边 78%",
+     "背景 99% 像素逐帧完全不变、只有局部元素在动：2D 合成/代码动效特征"
+    ],
+    "disputed": "工具判代码/模板渲染、VLM 判实拍，结论跟了工具：请对照截图核实 VLM 的证据是否真的看得见"
+   },
+   "verdict": "代码/模板渲染",
+   "replication": {
+    "label": "code_render",
+    "rule": "R01-code-graphics",
+    "route": [
+     "render.code_graphics"
+    ],
+    "candidates": [
+     {
+      "id": "remotion",
+      "name": "Remotion",
+      "status": "ga"
+     },
+     {
+      "id": "html-gsap-playwright",
+      "name": "HTML + GSAP + Playwright 录制",
+      "status": "ga"
+     },
+     {
+      "id": "motion-canvas",
+      "name": "Motion Canvas",
+      "status": "ga"
+     }
+    ],
+    "verify": [
+     "ocr_text_match",
+     "layout_iou",
+     "timing_curve_error",
+     "pixel_similarity"
+    ],
+    "executor": "code_render_spec",
+    "note": "代码渲染：让编程能力强的模型（如 Claude Opus 5.5 及以上、Gemini 4 系列）按节奏表、关键帧和版式写代码重建，可以参考 HyperFrames、Remotion 这类 HTML 视频框架；100% 可控，不需要视频模型",
+    "spec": {
+     "text_layers": [],
+     "beats": [],
+     "duration": 2.5,
+     "scene": {
+      "picture": "咖啡师把一杯拿铁推到镜头前，抬头看向镜头。",
+      "particles": false,
+      "style": "shapes",
+      "move": "固定",
+      "on_screen_text": [],
+      "background": "#99a4a4",
+      "palette": [
+       "#99a4a4",
+       "#cacac4",
+       "#808281",
+       "#5c4036",
+       "#9858b7"
+      ],
+      "drawn": [
+       "#321c1c",
+       "#866c6c",
+       "#3e1b78",
+       "#d5d6da"
+      ],
+      "events": [
+       {
+        "t0": 5.07,
+        "t1": 5.67,
+        "box": [
+         0.0,
+         0.04,
+         0.4,
+         0.96
+        ],
+        "area": 0.089,
+        "kind": "change",
+        "easing": "ease_in_out",
+        "sweep": null,
+        "slide": "down",
+        "scale": null,
+        "colour": "#7e8186",
+        "crop": "shots/shot_003_el_01.jpg"
+       },
+       {
+        "t0": 5.07,
+        "t1": 5.6,
+        "box": [
+         0.689,
+         0.8,
+         0.2,
+         0.2
+        ],
+        "area": 0.012,
+        "kind": "change",
+        "easing": "ease_in_out",
+        "sweep": null,
+        "slide": "down",
+        "scale": null,
+        "colour": "#8a9695",
+        "crop": "shots/shot_003_el_02.jpg"
+       }
+      ],
+      "sequences": [],
+      "layer": null,
+      "static": [
+       {
+        "box": [
+         0.0,
+         0.0,
+         0.2,
+         0.24
+        ],
+        "shape": "block",
+        "colour": "#90684f",
+        "crop": "shots/shot_003_st_01.jpg"
+       },
+       {
+        "box": [
+         0.356,
+         0.0,
+         0.222,
+         0.42
+        ],
+        "shape": "block",
+        "colour": "#574135",
+        "crop": "shots/shot_003_st_02.jpg"
+       },
+       {
+        "box": [
+         0.733,
+         0.0,
+         0.267,
+         0.49
+        ],
+        "shape": "block",
+        "colour": "#d1cec5",
+        "crop": "shots/shot_003_st_03.jpg"
+       },
+       {
+        "box": [
+         0.444,
+         0.36,
+         0.111,
+         0.08
+        ],
+        "shape": "block",
+        "colour": "#6734a0",
+        "crop": "shots/shot_003_st_04.jpg"
+       },
+       {
+        "box": [
+         0.044,
+         0.47,
+         0.756,
+         0.53
+        ],
+        "shape": "block",
+        "colour": "#69339a",
+        "crop": "shots/shot_003_st_05.jpg"
+       },
+       {
+        "box": [
+         0.756,
+         0.64,
+         0.244,
+         0.08
+        ],
+        "shape": "block",
+        "colour": "#dbdde4",
+        "crop": "shots/shot_003_st_06.jpg"
+       },
+       {
+        "box": [
+         0.822,
+         0.76,
+         0.178,
+         0.11
+        ],
+        "shape": "block",
+        "colour": "#7e8c8f",
+        "crop": "shots/shot_003_st_07.jpg"
+       },
+       {
+        "box": [
+         0.0,
+         0.8,
+         0.289,
+         0.09
+        ],
+        "shape": "block",
+        "colour": "#7e8c8f",
+        "crop": "shots/shot_003_st_08.jpg"
+       }
+      ],
+      "elements_sheet": "shots/shot_003_elements.jpg",
+      "strip": "shots/shot_003_strip.jpg",
+      "transition_in": "cut",
+      "flash_s": null
+     }
+    }
+   }
+  }
+ ]
+}

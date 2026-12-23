@@ -1,0 +1,7 @@
+{
+  "说明": "口述变文字：sherpa-onnx 跑 SenseVoice，默认按中文听、夹英文照样认，language 还能填 en ja ko yue 或 auto，只用处理器，声音不出这台电脑。换模型只改这里和 locks/runtime-binaries.json。",
+  "model": ["runtime", "voice", "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"],
+  "recognizer": { "num_threads": 4, "use_itn": true, "language": "zh" },
+  "pause": { "model": ["runtime", "voice_pause", "silero_vad.onnx"], "min_silence_duration": 0.4, "max_speech_duration": 20 },
+  "rest_minutes": 10
+}

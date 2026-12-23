@@ -8,6 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+import jmespath
 import numpy as np
 from sklearn.preprocessing import QuantileTransformer
 
@@ -52,6 +53,15 @@ def compute_cohort_ranking(candidates: list[dict[str, Any]], metric: str = "view
     return {"ranked_groups": sorted(ranked, key=lambda g: g["sample_count"], reverse=True), "denominator": len(candidates), "valid_sample_count": known, "missing_metric_count": len(candidates) - known, "engine": "scikit-learn"}
 
 
+LOOK = {"picture": "vlm.description", "size": "vlm.shot_size", "move": "vlm.camera_move", "light": "vlm.style", "who": "vlm.performance.who", "emotion": "vlm.performance.emotion", "face": "vlm.performance.face", "body": "vlm.performance.body", "voice": "vlm.performance.voice", "remake": "replication.video_prompt || vlm.replication.video_prompt"}
+
+
+def read_looks(doc: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """看图模型对每个镜头的说明，原话照收；没看过图的镜头不写。"""
+    looks = {s["id"]: {k: text for k, where in LOOK.items() if isinstance(text := jmespath.search(where, s), str) and text} for s in doc["shots"] if s.get("vlm")}
+    return {k: v for k, v in looks.items() if v}
+
+
 def read_breakdown(reference_id: str, revision: int, source_sha256: str, doc: dict[str, Any], frames: dict[str, str]) -> dict[str, Any]:
     """rea-video 的拆解映射成平台的 Analysis；判断和把握程度都用它自己的。"""
     fps = Fraction(doc["source"]["fps"]).limit_denominator(1001)
@@ -82,5 +92,5 @@ def read_breakdown(reference_id: str, revision: int, source_sha256: str, doc: di
         "end_tick": shots[-1]["end_tick"],
         "shots": shots,
         "evidence": evidence,
-        "track_status": {"shots": "COMPLETE", "asr": done(doc["speech"]["ok"]), "ocr": done(doc["packaging"]), "stems": done(doc["stems"]["ok"]), "vision": done(doc["whole_video_vlm"])},
+        "track_status": {"shots": "COMPLETE", "asr": done((doc.get("speech") or {}).get("ok")), "ocr": done(doc["packaging"]), "stems": done((doc.get("stems") or {}).get("ok")), "vision": done(read_looks(doc))},
     }

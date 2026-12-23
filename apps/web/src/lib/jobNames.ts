@@ -24,6 +24,7 @@ export const JOB_NAMES: Record<string, string> = {
   'render.final': '合成影片',
   'media.ingest': '取回素材',
   'media.breakdown': '逐镜拆解',
+  'vision.breakdown': '看懂画面',
   'media.proxy': '做预览小样',
   'trend.collect': '采集热点',
   'model.download': '下载模型',

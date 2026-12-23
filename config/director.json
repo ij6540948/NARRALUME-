@@ -30,7 +30,11 @@
           "--effort",
           "max"
         ]
-      }
+      },
+      "pictures": [
+        "--input-format",
+        "stream-json"
+      ]
     },
     "gemini": {
       "name": "Gemini",
@@ -64,7 +68,11 @@
           "-c",
           "model_reasoning_effort=\"high\""
         ]
-      }
+      },
+      "pictures": [
+        "-i",
+        "{picture}"
+      ]
     }
   },
   "call_timeout_seconds": 1800,

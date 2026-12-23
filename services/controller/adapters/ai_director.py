@@ -4,6 +4,9 @@ AI 没有任何文件和命令权限；客户端、步骤、提示词都在 conf
 """
 from __future__ import annotations
 
+import tempfile
+import mimetypes
+import base64
 import json
 import re
 import shutil
@@ -41,8 +44,8 @@ class Director:
             sys.path.append(str(montage))
         self.client = config["clients"][config["active"]]
 
-    def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", model: str = "") -> str:
-        return ask({**self.client, "model": model or self.client.get("model", "")}, self.cfg["call_timeout_seconds"], self.watch, prompt, cwd, stop, title)
+    def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", model: str = "", pictures: list[Path] | None = None) -> str:
+        return ask({**self.client, "model": model or self.client.get("model", "")}, self.cfg["call_timeout_seconds"], self.watch, prompt, cwd, stop, title, pictures)
 
     def _tool(self, skill: str, args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run([script_runner(), str(self.skills / skill / "scripts" / f"{skill}.mjs"), *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=120)
@@ -305,6 +308,18 @@ class Director:
 
     def consult(self, name: str, prompt: str, cwd: Path) -> dict[str, Any]:
         return self.read_answer(name, self._ask(prompt, cwd, title=self.cfg[name]["title"], model=self.cfg[name].get("model", "")))
+
+
+def look(director: Director, content: list[dict[str, Any]], title: str) -> str:
+    """按通用的看图问法（文字和 data 图片）问当前登录的订阅客户端。"""
+    with tempfile.TemporaryDirectory(prefix="narralume-eyes-") as tmp:
+        pictures = []
+        for part in content:
+            if part["type"] == "image_url":
+                head, data = part["image_url"]["url"].split(",", 1)
+                pictures.append(Path(tmp) / f"{len(pictures) + 1:02d}{mimetypes.guess_extension(head[5:].split(';')[0]) or '.jpg'}")
+                pictures[-1].write_bytes(base64.b64decode(data))
+        return director._ask("\n".join(p["text"] for p in content if p["type"] == "text"), Path(tmp), title=title, pictures=pictures)
 
 
 def build_handoff_envelope(task_id: str, role: str, schema_id: str, prompt: str, input_asset_ids: list[str]) -> dict[str, Any]:

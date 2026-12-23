@@ -2,14 +2,14 @@ import React, { useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Combine, Scissors } from 'lucide-react';
+import { Combine, Eye, Scissors } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
-import { useStudioStore } from '@/store/useStudioStore';
-import type { ReferenceVideo } from '@/lib/types';
-import { PILL, Spin } from './ui';
+import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
+import type { Eyes, ReferenceVideo } from '@/lib/types';
+import { PILL, PRIMARY, Spin } from './ui';
 
 /** 拆解分成哪几块看；文件名是拆解工具自己给的。 */
 const PARTS = [
@@ -35,6 +35,69 @@ const Report: React.FC<{ assetId: string }> = ({ assetId }) => {
   );
 };
 
+const LOOKS = [
+  ['picture', '画面'],
+  ['size', '景别'],
+  ['move', '运镜'],
+  ['light', '光线和质感'],
+  ['who', '谁在演'],
+  ['emotion', '情绪'],
+  ['face', '神态'],
+  ['body', '动作'],
+  ['voice', '说话的样子'],
+  ['remake', '照着重做'],
+] as const;
+
+/** 一个镜头的画面、表演、情绪和镜头语言。哪一条不对，点开就改。 */
+const ShotLook: React.FC<{ look: Record<string, string>; onSave: (words: Record<string, string>) => Promise<void> }> = ({ look, onSave }) => {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const save = () => {
+    const id = editing!;
+    setEditing(null);
+    if (text.trim() && text !== look[id]) void onSave({ [id]: text.trim() });
+  };
+  return (
+    <dl data-testid="shot-look" className="grid grid-cols-[84px_minmax(0,1fr)] gap-y-1 text-[13.5px] leading-relaxed">
+      {LOOKS.filter(([id]) => look[id]).map(([id, label]) => (
+        <React.Fragment key={id}>
+          <dt className="py-1 text-[var(--muted)]">{label}</dt>
+          <dd>
+            {editing === id ? (
+              <textarea autoFocus aria-label={label} value={text} rows={Math.min(6, Math.ceil(text.length / 34) + 1)} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Escape' && setEditing(null)} className="w-full resize-none rounded-lg border border-[var(--accent)] bg-[var(--bg)] px-2 py-1 text-[var(--text)] focus:outline-none" />
+            ) : (
+              <button type="button" title="点一下就能改" onClick={() => (setText(look[id]), setEditing(id))} className="w-full rounded-lg px-2 py-1 text-left text-[var(--text)] hover:bg-[var(--surface-raised)]">
+                {look[id]}
+              </button>
+            )}
+          </dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  );
+};
+
+/** 还没看过画面：选谁来看，看完每个镜头才有表演、情绪和镜头语言。 */
+const OpenEyes: React.FC<{ onPick: (eyes: Eyes['id']) => Promise<void> }> = ({ onPick }) => {
+  const { data } = useQuery({ queryKey: ['eyes'], queryFn: narralumeApi.listEyes });
+  const [busy, setBusy] = useState(false);
+  return (
+    <section data-testid="open-eyes" className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+      <p className="text-[13.5px] text-[var(--text)]">现在只量了切点、节奏和声音。再看一遍画面，才说得出每个镜头的表演、情绪和镜头语言。</p>
+      <ul className="space-y-2.5">
+        {data?.items.map((e, i) => (
+          <li key={e.id} className="flex items-center gap-4">
+            <button type="button" data-testid={`eyes-${e.id}`} disabled={!e.ready || busy} onClick={() => (setBusy(true), void onPick(e.id).finally(() => setBusy(false)))} className={i === 0 ? PRIMARY : PILL}>
+              <Eye className="h-4 w-4" />让{e.name}看
+            </button>
+            <span className="text-[13px] text-[var(--muted)]">{e.ready ? e.what : e.why}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 /** 播放器、按长短画出来的镜头条和各块拆解，三处跟着同一个时间走。 */
 export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
   const setToast = useStudioStore((s) => s.setToast);
@@ -42,7 +105,7 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
   const video = useRef<HTMLVideoElement>(null);
   const [at, setAt] = useState(0);
   const [part, setPart] = useState<(typeof PARTS)[number][0]>('shots');
-  const { data } = useQuery({ queryKey: ['analysis', item.id], queryFn: () => narralumeApi.referenceAnalysis(item.id) });
+  const { data } = useQuery({ queryKey: ['analysis', item.id, item.job?.state], queryFn: () => narralumeApi.referenceAnalysis(item.id) });
   if (!data) return <Spin />;
   const [num, den] = data.timebase.split('/').map(Number);
   const fps = num / den;
@@ -60,6 +123,25 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
       setToast((err as Error).message);
     }
   };
+  const describe = async (look: Record<string, string>) => {
+    try {
+      await narralumeApi.editAnalysis(item.id, 'describe', data.revision, { shot_id: shot.shot_id, look });
+      await cache.invalidateQueries({ queryKey: ['analysis', item.id] });
+    } catch (err) {
+      setToast((err as Error).message);
+    }
+  };
+  const openEyes = async (eyes: Eyes['id']) => {
+    try {
+      await narralumeApi.analyzeReference(item.id, eyes);
+      localStorage.setItem('narralume.eyes', eyes);
+      setToast('开始看画面了，看完这里会自动换上');
+      await cache.invalidateQueries({ queryKey: ['references'] });
+    } catch (err) {
+      setToast((err as Error).message);
+    }
+  };
+  const looking = item.job && item.job.kind.endsWith('.breakdown') && !JOB_ENDED.includes(item.job.state);
   const file = PARTS.find(([id]) => id === part)![2];
   return (
     <div className="space-y-4">
@@ -108,6 +190,17 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
           </div>
         </div>
       )}
+      {part === 'shots' && shot && data.looks[shot.shot_id] && <ShotLook key={shot.shot_id} look={data.looks[shot.shot_id]} onSave={describe} />}
+      {part === 'shots' &&
+        (looking ? (
+          <p data-testid="looking" className="flex items-center gap-2.5 border-t border-[var(--border-subtle)] pt-4 text-[13.5px] text-[var(--muted)]">
+            <Spin />
+            {item.job?.state === 'WAITING_DEVICE' ? '等能看图的电脑上线' : '正在看画面'}
+            <span className="min-w-0 truncate">{item.job?.detail}</span>
+          </p>
+        ) : (
+          Object.keys(data.looks).length === 0 && <OpenEyes onPick={openEyes} />
+        ))}
       {part === 'sound' && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {(

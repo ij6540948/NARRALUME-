@@ -6,6 +6,7 @@ import { ArrowLeft, Check, ExternalLink, MessageSquareShare, RotateCcw, Sparkles
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { StageKit } from '@/components/StageKit';
 import { NowWriting } from '@/components/LiveStage';
+import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import { useWriting } from '@/lib/useActivity';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
@@ -246,12 +247,13 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
             )}
             <section aria-label="写你的" className={`flex min-h-0 flex-col ${watching ? 'border-l border-[var(--border-subtle)] bg-[var(--surface)]' : 'mx-auto w-full max-w-[820px]'}`}>
               <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-                <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 focus-within:border-[var(--accent)]">
+                <div data-speak className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 focus-within:border-[var(--accent)]">
                   <label htmlFor="make-request" className="sr-only">
                     你想拍什么
                   </label>
                   <textarea id="make-request" data-testid="make-request" rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder={watching ? '照着它的路子，你想讲什么、卖什么？比如：我家的手冲咖啡壶，想让上班族觉得早上也能很从容' : '想讲什么、卖什么、想让看的人有什么感觉？'} className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
                   <div className="flex flex-wrap gap-2">
+                    <Mic />
                     {watching && (
                       <Choice label="做法" value={manner.name} wide>
                         {(close) =>

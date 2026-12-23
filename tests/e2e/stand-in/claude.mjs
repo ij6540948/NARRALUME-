@@ -21,6 +21,24 @@ if (asked.includes('你按 n8n 的导出格式写出整个流程')) {
   const connections = { 每周一早上: to('做成片'), ...(asked.includes('一直绕圈') ? {} : { 做成片: to('做成片') }) };
   say({ say: '每周一早上八点做一条三十秒的竖屏短片。', flow: { name: '每周一条', nodes, connections } });
 }
+if (asked.includes('判断这个镜头的「底层画面」')) {
+  say({
+    label_probs: { live_action: 0.9, ai_video: 0.1 },
+    image_source: 'photo',
+    evidence: ['手部动作自然'],
+    generator_guess: 'unknown',
+    description: '咖啡师把一杯拿铁推到镜头前，抬头看向镜头。',
+    shot_size: '近景',
+    camera_move: '推',
+    style: '实拍，暖色柔光',
+    aspects: {},
+    performance: { who: '咖啡师', emotion: '得意', intensity: 'mid', face: '嘴角上扬，挑眉', body: '身体前倾', arc: [], voice: '', key: true },
+    replication: { image_prompt: '近景，咖啡师站在吧台后', video_prompt: '镜头慢慢推近，咖啡师把杯子推过来', motion_prompt: '杯子向前滑动' },
+  });
+}
+if (asked.includes('你是短视频拆解专家')) {
+  say({ summary: '咖啡师请客的一条短片。', format: '剧情', hook: '开口就问凭什么卖四十', highlights: ['第 1 秒抛出反问，让人想听答案'], segments: [], characters: [{ id: 'A', name: '咖啡师', kind: 'person', look: '围裙，短发', role: '主角', voice: '', shots: [1] }], scenes: [], props: [], aspects: {}, overall_production: '实拍', warnings: [] });
+}
 if (asked.includes('先吃透拆解里的结构和节奏')) {
   say({
     summary: '同一个咖啡师、同一句开场，换两种收尾。',

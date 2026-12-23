@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import re
+import shutil
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote_plus
 
 import jsonschema
@@ -13,8 +14,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
-from adapters.ai_director import DirectorError
-from adapters.viral_breakdown import compute_cohort_ranking
+from adapters.ai_director import DirectorError, look
+from adapters.route_admission import allowed_pools_for_task
+from adapters.viral_breakdown import LOOK, compute_cohort_ranking
 
 from .. import activity, production, viral
 from .. import variants as variants_kit
@@ -38,6 +40,7 @@ from ..models import (
 from .core_v1 import IdemOnlyReq, RunResumeReq, pause_run, resume_run, stop_run
 
 router = APIRouter(prefix="/api/v3", tags=["v3-viral-factory"])
+eyes_router = APIRouter(prefix="/api/v1/jobs", tags=["eyes"])
 
 
 LIBRARY = "library"  # 还没进某部片子的热点和参考放这里
@@ -335,7 +338,7 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
 # 69. POST /api/v3/references/{reference_id}/analyze
 class ReferenceAnalyzeReq(BaseModel):
     requested_tracks: list[str] = Field(default_factory=lambda: ["shots", "audio", "semantics"])
-    engine_policy: str = "rea-video"
+    engine_policy: Literal["rea-video", "ai", "local"] = "rea-video"  # 看图：不看；用登录的订阅看；用本机显卡看
     consent_id: str | None = None
 
 
@@ -343,6 +346,10 @@ class ReferenceAnalyzeReq(BaseModel):
 async def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session = Depends(get_db)):
     """有链接先把片子取回来，再逐镜拆解；两步都是看得见进度、能停的任务。"""
     ref = _get(db, ReferenceModel, reference_id, "参考视频")
+    if req.engine_policy == "ai" and not req.consent_id:
+        raise HTTPException(status_code=403, detail={"code": "consent_required", "message": "镜头画面要发给你登录的 AI，先点同意"})
+    seen = {"ai": {"eyes": "ai", "consent": {"id": req.consent_id, "at": datetime.now(timezone.utc).isoformat()}}, "local": {"eyes": "local"}}
+    ref.analysis_data = {k: v for k, v in ref.analysis_data.items() if k not in {"eyes", "consent"}} | seen.get(req.engine_policy, {})
     if ref.source_asset_id:
         job = viral.break_down(db, ref)
     else:
@@ -354,6 +361,37 @@ async def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Ses
     return {"run_id": job.id, "state": job.state, "wait_reason": job.wait_reason}
 
 
+@router.get("/references/eyes")
+def reference_eyes(db: Session = Depends(get_db)):
+    """看懂画面能用谁：登录的订阅，或者本机杂活显卡。"""
+    d = production.director()
+    signed = d.client.get("pictures") and shutil.which(d.client["command"][0])
+    helper = production.online_workers(db, allowed_pools_for_task("vision.breakdown"))
+    return {"items": [
+        {"id": "ai", "name": d.client["name"], "ready": bool(signed), "why": "" if signed else f"主控上的 {d.client['name']} 现在不能看图", "what": f"每个镜头挑几张画面发给你登录的 {d.client['name']}，看得最准"},
+        {"id": "local", "name": "本机显卡", "ready": bool(helper), "why": "" if helper else "做杂活的显卡电脑不在线", "what": "画面不出你的电脑，慢一些，说得粗一些"},
+    ]}
+
+
+class EyesReq(BaseModel):
+    messages: list[dict[str, Any]] = Field(min_length=1)
+
+
+@eyes_router.post("/{job_id}/eyes/chat/completions")
+def eyes(job_id: str, req: EyesReq, db: Session = Depends(get_db)):
+    """拆解工具按通用的看图接口来问，这里转给登录的订阅客户端。只认用户点过同意、正在拆的那一条。"""
+    job = db.get(JobModel, job_id)
+    ref = db.get(ReferenceModel, job.params.get("reference_id", "")) if job else None
+    if ref is None or job.params.get("eyes") != "ai" or not (ref.analysis_data or {}).get("consent") or job.state not in production.ACTIVE_JOB_STATES:
+        raise HTTPException(status_code=403, detail={"code": "not_allowed", "message": "这个任务没有获准看图"})
+    db.close()  # 看一次图要好一会儿，不占着数据库
+    try:
+        text = look(production.director(), req.messages[-1]["content"], "看懂画面")
+    except DirectorError as exc:
+        raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)[:500]}) from exc
+    return {"object": "chat.completion", "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}]}
+
+
 # 70. GET /api/v3/references/{reference_id}/analysis
 @router.get("/references/{reference_id}/analysis")
 def get_reference_analysis(reference_id: str, revision: int | None = None, db: Session = Depends(get_db)):
@@ -361,12 +399,12 @@ def get_reference_analysis(reference_id: str, revision: int | None = None, db: S
     data = ref.analysis_data or {}
     if not data.get("analysis"):
         raise HTTPException(status_code=404, detail={"code": "not_ready", "message": "还没有拆解结果"})
-    return {**data["analysis"], "summary": data["summary"], "assets": data["assets"], "video_md": ref.video_md}
+    return {**data["analysis"], "summary": data["summary"], "assets": data["assets"], "looks": data.get("looks", {}), "seen_by": data.get("seen_by", ""), "video_md": ref.video_md}
 
 
 # 71. POST /api/v3/references/{reference_id}/analysis/commands
 class AnalysisCmdReq(BaseModel):
-    command: str  # split | merge | retime
+    command: str  # split | merge | retime | describe
     expected_revision: int
     payload: dict[str, Any] = Field(default_factory=dict)
 
@@ -384,7 +422,9 @@ def reference_analysis_commands(reference_id: str, req: AnalysisCmdReq, db: Sess
         raise HTTPException(status_code=422, detail={"code": "shot_required", "message": "先选中要改的镜头"})
     shot, following = shots[at], shots[at + 1] if at + 1 < len(shots) else None
     tick = int(req.payload.get("tick", 0))
-    if req.command == "split" and shot["start_tick"] < tick < shot["end_tick"]:
+    if req.command == "describe" and (words := {k: str(v)[:2000] for k, v in req.payload.get("look", {}).items() if k in LOOK}):
+        viral.describe(ref, shot["shot_id"], words)
+    elif req.command == "split" and shot["start_tick"] < tick < shot["end_tick"]:
         shots[at : at + 1] = [{**shot, "end_tick": tick}, {**shot, "shot_id": f"{shot['shot_id']}_{tick}", "start_tick": tick, "keyframe_asset_ids": []}]
     elif req.command == "merge" and following:
         shots[at : at + 2] = [{**shot, "end_tick": following["end_tick"]}]

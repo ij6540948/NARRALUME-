@@ -4,6 +4,7 @@ import { ArrowUpRight, KeyRound, Pencil, Plus, Sparkles } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { NowWriting } from '@/components/LiveStage';
+import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import type { FlowDraft } from '@/lib/types';
 import { useWriting } from '@/lib/useActivity';
@@ -68,6 +69,7 @@ export const FlowsPage: React.FC = () => {
         </header>
 
         <form
+          data-speak
           className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 focus-within:border-[var(--accent)]"
           onSubmit={(e) => {
             e.preventDefault();
@@ -79,6 +81,9 @@ export const FlowsPage: React.FC = () => {
           </label>
           <textarea id="flow-want" data-testid="flow-want" rows={2} value={want} onChange={(e) => setWant(e.target.value)} placeholder={target ? '比如：改成每周一早上做，做完再配一段音乐' : '比如：每天早上八点，从我写好的十个题目里挑一个，做一条三十秒的竖屏短片'} className="mt-2 w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
           <div className="mt-2 flex items-center justify-end gap-2.5">
+            <span className="mr-auto">
+              <Mic />
+            </span>
             {target && (
               <button type="button" onClick={() => (setTarget(null), setDraft(null))} className={PILL}>
                 不改了

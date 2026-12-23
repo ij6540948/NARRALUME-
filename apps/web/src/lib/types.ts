@@ -301,6 +301,17 @@ export interface ReferenceAnalysis {
   evidence: Array<{ start_tick: number; end_tick: number; text: string; confidence: number | null }>;
   summary: string;
   assets: Record<string, string>;
+  /** 看图模型对每个镜头的说明；没看过图就是空的。 */
+  looks: Record<string, Record<string, string>>;
+}
+
+/** 让谁来看懂画面。 */
+export interface Eyes {
+  id: 'ai' | 'local';
+  name: string;
+  what: string;
+  ready: boolean;
+  why: string;
 }
 
 export interface Variant {

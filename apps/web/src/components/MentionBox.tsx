@@ -1,6 +1,7 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Mention from '@tiptap/extension-mention';
 import Placeholder from '@tiptap/extension-placeholder';
+import { Mic } from '@/components/Voice';
 import { EditorContent, ReactRenderer, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion';
@@ -105,6 +106,7 @@ export const MentionBox: React.FC<{ options: Mentioned[]; placeholder: string; d
   };
   return (
     <form
+      data-speak
       className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 px-3.5 py-2.5 focus-within:border-[var(--accent)]"
       onSubmit={(e) => {
         e.preventDefault();
@@ -112,9 +114,12 @@ export const MentionBox: React.FC<{ options: Mentioned[]; placeholder: string; d
       }}
     >
       <EditorContent editor={editor} />
-      <fieldset disabled={disabled || empty} className="mt-2 flex items-center gap-2">
-        {children}
-      </fieldset>
+      <div className="mt-2 flex items-center gap-2">
+        <Mic />
+        <fieldset disabled={disabled || empty} className="flex min-w-0 flex-1 items-center gap-2">
+          {children}
+        </fieldset>
+      </div>
     </form>
   );
 };

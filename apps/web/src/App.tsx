@@ -8,6 +8,7 @@ import { Notice, ProjectRoute } from './components/ProjectRoute';
 import { AssistedPage } from './pages/AssistedPage';
 import { AutoProducePage } from './pages/AutoProducePage';
 import { BoardPage } from './pages/BoardPage';
+import { VoiceLayer } from './components/Voice';
 import { FlowsPage } from './pages/FlowsPage';
 import { GuidedPage } from './pages/GuidedPage';
 import { HomePage } from './pages/HomePage';
@@ -40,6 +41,7 @@ const AppBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => 
       {children}
       <Touchup />
       <PublishModal />
+      <VoiceLayer />
       <Toaster theme={theme} position="bottom-right" offset={{ bottom: 92, right: 20 }} toastOptions={{ style: { background: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 14, fontSize: 13.5 }, actionButtonStyle: { background: 'var(--accent)', color: '#fff', borderRadius: 999 } }} />
     </>
   );

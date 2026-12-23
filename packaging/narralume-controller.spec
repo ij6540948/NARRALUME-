@@ -86,6 +86,7 @@ for sub in ("pipeline_defs", "skills", "schemas", "lib"):  # OpenMontage 只带�
     if vp.is_dir():
         datas.append((str(vp), f"vendor/openmontage/{sub}"))
 datas.append((str(ROOT / "apps" / "canvas" / "provider.ts"), "apps/canvas"))
+datas += [(str(ROOT / "runtime" / n), f"runtime/{n}") for n in ("voice", "voice_pause")]  # 口述用的听写模型
 datas.append((str(ROOT / "services" / "controller" / "adapters" / "character_refs.mjs"), "services/controller/adapters"))
 
 # 5. Alembic DB migrations & engine bootstrap scripts
@@ -108,6 +109,7 @@ for pkg in (
     "librosa",
     "sklearn",
     "pyJianYingDraft",
+    "sherpa_onnx",
     "pymediainfo",
 ):
     d = collect_data_files(pkg, include_py_files=True)

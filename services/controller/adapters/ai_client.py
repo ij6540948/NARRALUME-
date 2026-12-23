@@ -1,7 +1,9 @@
 """启动用户自己订阅的官方 AI 客户端，把它一边写一边吐出来的内容交出去。客户端不可用就如实报错。"""
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
 import shutil
 import subprocess
 import tempfile
@@ -51,11 +53,21 @@ def _run(cmd: list[str], cwd: Path, prompt: str, timeout: float, stop: threading
         return code, errors.read()
 
 
-def ask(client: dict[str, Any], timeout: float, watch: Callable[[str, str | None], None], prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "") -> str:
+def ask(client: dict[str, Any], timeout: float, watch: Callable[[str, str | None], None], prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", pictures: list[Path] | None = None) -> str:
     exe = shutil.which(client["command"][0])
     if not exe:
         raise DirectorError(f"主控电脑还没有装好 {client['name']}。{client['login_help']}")
     model = [*([client["model_flag"], client["model"]] if client.get("model") else []), *client.get("extra", [])]
+    if pictures:  # 画面直接附在问题里，不用给客户端读文件的权限
+        how = client.get("pictures")
+        if not how:
+            raise DirectorError(f"{client['name']} 的客户端不能附图片，换一个能看图的，或者改用本机看图")
+        if "{picture}" in how:
+            model += [part.replace("{picture}", str(p)) for p in pictures for part in how]
+        else:
+            model += how
+            blocks = [{"type": "image", "source": {"type": "base64", "media_type": mimetypes.guess_type(p)[0], "data": base64.b64encode(p.read_bytes()).decode()}} for p in pictures]
+            prompt = json.dumps({"type": "user", "message": {"role": "user", "content": [*blocks, {"type": "text", "text": prompt}]}}, ensure_ascii=False) + "\n"
     first, *rest = client["command"][1:]
     args = [first, *model, *rest] if first == "exec" else [*model, first, *rest]
     said, final, raw = "", "", ""

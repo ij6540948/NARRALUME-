@@ -5,6 +5,7 @@ import { useDropzone } from 'react-dropzone';
 
 import { Frame } from '@/components/Frame';
 import { StageKit } from '@/components/StageKit';
+import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import type { CastKind, CastOptions } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -51,6 +52,7 @@ const Maker: React.FC<{ options: CastOptions; kind: CastKind; onMade: (id: strin
         e.preventDefault();
         void attempt(async () => onMade((await narralumeApi.createCast({ kind, description: text, photo_ids: photos, look, age, gender })).id));
       }}
+      data-speak
       className={`mx-auto max-w-[820px] space-y-3 rounded-3xl border bg-[var(--surface)] p-5 focus-within:border-[var(--accent)] ${drop.isDragActive ? 'border-[var(--accent)]' : 'border-[var(--border)]'}`}
     >
       <input {...drop.getInputProps()} data-testid="cast-photo" />
@@ -68,6 +70,7 @@ const Maker: React.FC<{ options: CastOptions; kind: CastKind; onMade: (id: strin
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        <Mic />
         <button type="button" onClick={drop.open} className={PILL}>
           <ImagePlus className="h-4 w-4" />
           {kind === 'character' ? '照着照片做' : '放参考图'}

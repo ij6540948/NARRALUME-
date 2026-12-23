@@ -6,6 +6,7 @@ import { MoreButton, RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { OpticalModeArt } from '@/components/OpticalModeIcons';
+import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import { useProjectActions } from '@/lib/useProjectActions';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -103,7 +104,7 @@ export const HomePage: React.FC = () => {
             你想创作什么？
           </h1>
 
-          <div className="surface-card mb-6 overflow-hidden bg-[var(--glass-bg)] p-5 shadow-[var(--shadow-card)] backdrop-blur-md">
+          <div data-speak className="surface-card mb-6 bg-[var(--glass-bg)] p-5 shadow-[var(--shadow-card)] backdrop-blur-md">
             <textarea
               ref={promptRef}
               data-testid="home-prompt-input"
@@ -151,6 +152,8 @@ export const HomePage: React.FC = () => {
                   <FileText className="h-4 w-4" />
                   <span>添加文档</span>
                 </button>
+                <span className="h-3.5 w-px bg-[var(--border)]" />
+                <Mic label="口述" />
               </div>
 
               <button

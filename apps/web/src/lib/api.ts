@@ -1,4 +1,4 @@
-import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { SoundDeskData, AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -227,9 +227,14 @@ export const narralumeApi = {
     await narralumeApi.analyzeReference(ref.reference_id);
     return ref.reference_id;
   },
-  analyzeReference: (id: string) => apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analyze`, { method: 'POST', body: '{}' }),
+  /** 上次选了让谁看画面，这次照旧；选订阅的那次就是同意。 */
+  analyzeReference: (id: string, eyes = localStorage.getItem('narralume.eyes') ?? '') =>
+    apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analyze`, { method: 'POST', body: JSON.stringify(eyes ? { engine_policy: eyes, consent_id: eyes === 'ai' ? 'frames-to-subscription' : null } : {}) }),
+  /** 一段录音变成文字，在主控这台电脑上听写。 */
+  voiceText: (sound: Blob) => apiFetch<{ text: string }>('/api/v1/voice/text', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: sound }),
+  listEyes: () => apiFetch<{ items: Eyes[] }>('/api/v3/references/eyes'),
   referenceAnalysis: (id: string) => apiFetch<ReferenceAnalysis>(`/api/v3/references/${id}/analysis`),
-  editAnalysis: (id: string, command: 'split' | 'merge' | 'retime', revision: number, payload: { shot_id: string; tick?: number }) =>
+  editAnalysis: (id: string, command: 'split' | 'merge' | 'retime' | 'describe', revision: number, payload: { shot_id: string; tick?: number; look?: Record<string, string> }) =>
     apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analysis/commands`, { method: 'POST', body: JSON.stringify({ command, expected_revision: revision, payload }) }),
   linkAssets: (projectId: string, assetIds: string[]) => apiFetch<{ linked_assets: string[] }>(`/api/v1/projects/${projectId}/assets`, { method: 'POST', body: JSON.stringify({ asset_ids: assetIds }) }),
   createRecipe: async (referenceIds: string[]) => (await apiFetch<{ recipe_id: string }>('/api/v3/recipes', { method: 'POST', body: JSON.stringify({ reference_analysis_ids: referenceIds }) })).recipe_id,

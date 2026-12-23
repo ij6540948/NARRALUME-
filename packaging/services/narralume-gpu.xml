@@ -13,7 +13,7 @@
   <env name="UV_PYTHON_INSTALL_DIR" value="@引擎目录@\python"/>
   <env name="UV_TOOL_DIR" value="@引擎目录@\tools"/>
   <env name="NARRALUME_SHOTCUT_DIR" value="%BASE%\..\shotcut"/>
-  <env name="PATH" value="%BASE%\..\shotcut;%PATH%"/>
+  <env name="PATH" value="%BASE%\..\shotcut;%BASE%\..\llama;%PATH%"/>
   <logpath>%ProgramData%\Narralume\logs</logpath>
   <log mode="roll-by-size"><sizeThreshold>5120</sizeThreshold><keepFiles>4</keepFiles></log>
   <onfailure action="restart" delay="10 sec"/>

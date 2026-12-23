@@ -327,6 +327,27 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     cut = {"command": "split", "expected_revision": 1, "payload": {"shot_id": second["shot_id"], "tick": second["start_tick"] + 5}}
     assert len(client.post(f"/api/v3/references/{ref}/analysis/commands", json=cut).json()["analysis"]["shots"]) == 11
 
+    # 看懂画面：没点同意不许把画面发出去；同意后只有正在拆的这一条能问，看完每个镜头有说明，改了以改的为准
+    from adapters import ai_director
+
+    assert {"ai", "local"} == {e["id"] for e in client.get("/api/v3/references/eyes").json()["items"]}
+    assert client.post(f"/api/v3/references/{ref}/analyze", json={"engine_policy": "ai"}).status_code == 403
+    ask = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/"}}, {"type": "text", "text": "看这张"}]}]}
+    assert client.post(f"/api/v1/jobs/{state['job']['id']}/eyes/chat/completions", json=ask).status_code == 403
+    looking = client.post(f"/api/v3/references/{ref}/analyze", json={"engine_policy": "ai", "consent_id": "frames"}).json()["run_id"]
+    sent = []
+    monkeypatch.setattr(ai_director, "ask", lambda c, t, w, prompt, cwd, stop, title, pictures: sent.append((prompt, [p.read_bytes() for p in pictures])) or "看到了")
+    assert client.post(f"/api/v1/jobs/{looking}/eyes/chat/completions", json=ask).json()["choices"][0]["message"]["content"] == "看到了"
+    assert sent == [("看这张", [b"\xff\xd8\xff"])]
+    _do_job(client, headers, looking, [files / "seen" / "breakdown.json", files / "VIDEO.md", files / "timeline.md"])
+    seen = client.get(f"/api/v3/references/{ref}/analysis").json()
+    first = seen["shots"][0]["shot_id"]
+    assert seen["looks"][first]["emotion"] == "得意" and seen["track_status"]["vision"] == "COMPLETE"
+    change = {"command": "describe", "expected_revision": seen["revision"], "payload": {"shot_id": first, "look": {"emotion": "其实很紧张"}}}
+    assert client.post(f"/api/v3/references/{ref}/analysis/commands", json=change).status_code == 200
+    seen = client.get(f"/api/v3/references/{ref}/analysis").json()
+    assert seen["looks"][first]["emotion"] == "其实很紧张" and "其实很紧张" in seen["video_md"]
+
     # 改编：AI 拿到的是真拆解；版本改完确认后各开一部真项目
     asked = []
 

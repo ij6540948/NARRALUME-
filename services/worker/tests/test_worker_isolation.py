@@ -72,6 +72,23 @@ def test_tool_command_only_passes_given_params(tmp_path):
         tool_runner._command(tool, {})
 
 
+def test_side_service_is_up_during_the_work_and_gone_after(tmp_path):
+    """看图模型这类要先开服务的：开好才做，做完连服务一起关；地址和令牌从任务里来。"""
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    ask = "import os,urllib.request,pathlib;pathlib.Path('got.txt').write_text(str(urllib.request.urlopen(os.environ['EYES']).status)+os.environ['KEY'])"
+    tool = {"name": "看图", "command": [sys.executable, "-c", ask], "beside": {"command": [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], "ready": f"http://127.0.0.1:{port}/"}, "env": {"EYES": f"http://127.0.0.1:{port}/", "KEY": "{token}"}, "outputs": ["got.txt"]}
+    run = lambda t: tool_runner.run({"vision.breakdown": [t]}, tmp_path, "vision.breakdown", {"token": "abc"}, [], tmp_path, os.environ["PATH"], lambda p, line: None, threading.Event())  # noqa: E731
+    assert run(tool)[1][0].read_text() == "200abc"
+    with socket.socket() as s:
+        assert s.connect_ex(("127.0.0.1", port)) != 0
+    with pytest.raises(tool_runner.ToolError, match="没有开起来"):
+        run({**tool, "beside": {**tool["beside"], "command": [sys.executable, "-c", "raise SystemExit('显存不够')"]}})
+
+
 def test_no_tool_can_take_over_video_generation(tmp_path):
     with pytest.raises(tool_runner.ToolError):
         _run_tool("video.generate", {}, tmp_path)

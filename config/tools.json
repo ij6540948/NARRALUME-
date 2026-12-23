@@ -88,6 +88,41 @@
           "{input}",
           "-o",
           "{out}",
+          "--vlm",
+          "--workers",
+          "2"
+        ],
+        "outputs": [
+          "breakdown.json",
+          "VIDEO.md",
+          "video/*.md",
+          "storyboard.jpg",
+          "shots/shot_???.jpg",
+          "packaging/subtitles.srt",
+          "stems/vocals.wav",
+          "stems/music.wav"
+        ],
+        "when": {
+          "eyes": "ai"
+        },
+        "env": {
+          "REA_VLM_BASE_URL": "{controller}/api/v1/jobs/{job_id}/eyes",
+          "REA_VLM_API_KEY": "{token}",
+          "REA_VLM_MODEL": "subscription",
+          "REA_VLM_MEDIA": "frames",
+          "REA_VLM_TIMEOUT": "900"
+        }
+      },
+      {
+        "name": "rea-video",
+        "uv": "rea-video[asr,ocr] @ git+https://github.com/JuneYaooo/rea-video@9512756",
+        "python": "3.12",
+        "command": [
+          "rea-video",
+          "decompose",
+          "{input}",
+          "-o",
+          "{out}",
           "--no-vlm"
         ],
         "outputs": [
@@ -100,6 +135,82 @@
           "stems/vocals.wav",
           "stems/music.wav"
         ]
+      }
+    ],
+    "vision.breakdown": [
+      {
+        "name": "rea-video",
+        "uv": "rea-video[asr,ocr] @ git+https://github.com/JuneYaooo/rea-video@9512756",
+        "python": "3.12",
+        "command": [
+          "rea-video",
+          "decompose",
+          "{input}",
+          "-o",
+          "{out}",
+          "--vlm",
+          "--workers",
+          "1"
+        ],
+        "outputs": [
+          "breakdown.json",
+          "VIDEO.md",
+          "video/*.md",
+          "storyboard.jpg",
+          "shots/shot_???.jpg",
+          "packaging/subtitles.srt",
+          "stems/vocals.wav",
+          "stems/music.wav"
+        ],
+        "first": [
+          [
+            "hf",
+            "download",
+            "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+            "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+            "--revision",
+            "1cd86afb9a95c410a6038ab3b40d8b578c892266"
+          ],
+          [
+            "hf",
+            "download",
+            "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+            "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
+            "--revision",
+            "1cd86afb9a95c410a6038ab3b40d8b578c892266"
+          ]
+        ],
+        "remember": {
+          "model": "(\\S.*[\\\\/]Qwen3VL-4B-Instruct-Q4_K_M\\.gguf)$",
+          "eye": "(\\S.*[\\\\/]mmproj-Qwen3VL-4B-Instruct-Q8_0\\.gguf)$"
+        },
+        "beside": {
+          "command": [
+            "llama-server",
+            "-m",
+            "{model}",
+            "--mmproj",
+            "{eye}",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8119",
+            "-c",
+            "16384",
+            "-np",
+            "1",
+            "-ngl",
+            "99"
+          ],
+          "ready": "http://127.0.0.1:8119/health"
+        },
+        "env": {
+          "REA_VLM_BASE_URL": "http://127.0.0.1:8119/v1",
+          "REA_VLM_API_KEY": "local",
+          "REA_VLM_MODEL": "qwen3-vl-4b",
+          "REA_VLM_MEDIA": "frames",
+          "REA_VLM_TIMEOUT": "900"
+        }
       }
     ],
     "media.proxy": [
