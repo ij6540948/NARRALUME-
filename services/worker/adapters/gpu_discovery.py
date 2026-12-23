@@ -49,7 +49,7 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
             },
             "engines": ["comfyui", "wangp", "seedvr2"],
         }
-    if any(k in low for k in AUX_CUDA_KEYWORDS) or (gpu_name and "nvidia" in low and vram_gb < 15.0):
+    if any(k in low for k in AUX_CUDA_KEYWORDS) or (gpu_name and "nvidia" in low and "no nvidia" not in low and vram_gb > 0 and vram_gb < 15.0):
         return {
             "pool": "aux_cuda",
             "role": "RTX 3050 8GB Lightweight Aux Pool (NO VIDEO GENERATION)",

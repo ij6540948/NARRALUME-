@@ -243,3 +243,22 @@ def test_alembic_migration_and_584_feature_matrix(tmp_path: Path):
         for rel in row["implementation_paths"]:
             assert (REPO_ROOT / rel).exists(), f"Nonexistent path {rel} for {row['id']}"
 
+
+def test_vector_search_otio_roundtrip_and_mcp_server(client: TestClient):
+    from narralume_controller.mcp_tools import build_mcp_server
+
+    p = client.post("/api/v1/projects", json={"title": "暗夜海港灯塔短剧", "prompt": "海风与灯塔悬疑开场"}).json()
+    pid = p["id"]
+    sr = client.get("/api/v1/assets/search", params={"query": "灯塔"}).json()
+    assert len(sr["results"]) >= 1
+    assert sr["backend"]["sklearn_cosine_ready"] is True
+
+    exp = client.post(f"/api/v1/projects/{pid}/exports", json={"format": "otio"}).json()
+    imp = client.post(f"/api/v1/projects/{pid}/timeline/import-otio", json={"otio_content": exp["download_content"]})
+    assert imp.status_code == 200
+    assert len(imp.json()["timeline"]["tracks"]) >= 1
+
+    mcp_srv = build_mcp_server()
+    assert mcp_srv is not None
+
+

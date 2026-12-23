@@ -240,9 +240,14 @@ def check_cloud_and_e2e_assets() -> None:
         "packaging/controller_installer.iss",
         "packaging/worker_installer.iss",
         "services/controller/src/narralume_controller/paths.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "services/controller/adapters/trend_collector.py",
+        "services/controller/adapters/vector_index.py",
         "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
+        "services/worker/adapters/visual_enhance.py",
         "services/worker/adapters/aux_engines.py",
+        "services/worker/adapters/aux_audio_vision.py",
     ]
     for rel in required_files:
         p = ROOT / rel
@@ -268,6 +273,8 @@ def check_cloud_and_e2e_assets() -> None:
         ("worker_entry chunked asset upload", worker_src, "/api/v1/assets/uploads"),
         ("worker_entry job commit", worker_src, "/commit"),
         ("worker_entry aux engine call", worker_src, "execute_aux_task"),
+        ("worker_entry WanGP dual engine call", worker_src, "execute_wangp_video"),
+        ("worker_entry SeedVR2/RIFE enhance call", worker_src, "execute_visual_enhance"),
     ]:
         if needle not in hay:
             fail(f"防空壳拦截：缺少真实执行闭环 `{label}` ({needle})")

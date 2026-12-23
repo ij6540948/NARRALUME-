@@ -158,3 +158,33 @@ def expand_svml_variants(
             }
         )
     return variants
+
+
+def render_remotion_variant(
+    remotion_project_dir: Path,
+    composition_id: str,
+    props: dict[str, Any],
+    output_mp4: Path,
+) -> dict[str, Any]:
+    """Invoke Remotion CLI (`npx remotion render`) for programmatic hybrid graphic/caption renders."""
+    import json
+    import shutil
+    import subprocess
+
+    npx = shutil.which("npx") or shutil.which("npx.cmd")
+    if not npx or not remotion_project_dir.is_dir():
+        raise RuntimeError("Remotion 渲染需要 Node.js npx 与有效 Remotion 工程目录")
+    output_mp4.parent.mkdir(parents=True, exist_ok=True)
+    props_file = output_mp4.with_suffix(".props.json")
+    props_file.write_text(json.dumps(props, ensure_ascii=False), encoding="utf-8")
+    res = subprocess.run(
+        [npx, "remotion", "render", composition_id, str(output_mp4), f"--props={props_file}"],
+        cwd=str(remotion_project_dir),
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"Remotion render failed: {(res.stderr or res.stdout)[-400:]}")
+    return {"engine": "remotion", "composition": composition_id, "output_path": str(output_mp4), "bytes": output_mp4.stat().st_size}

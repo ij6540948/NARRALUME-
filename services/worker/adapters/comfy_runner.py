@@ -56,7 +56,9 @@ def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
                     "node_count": len(obj_info),
                     "has_sage_kj": "PathchSageAttentionKJ" in obj_info,
                     "has_seedvr2": any("seedvr2" in k.lower() for k in obj_info),
+                    "has_sam3": "SAM3_Detect" in obj_info,
                     "has_wan_i2v": "WanImageToVideo" in obj_info,
+                    "has_minimax_h3": "MiniMaxH3ImageToVideo" in obj_info,
                     "has_save_video": "SaveVideo" in obj_info,
                     "has_create_video": "CreateVideo" in obj_info,
                     "checkpoints": _extract_combo_list(obj_info, "CheckpointLoaderSimple", "ckpt_name"),
@@ -64,6 +66,7 @@ def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
                     "clips": _extract_combo_list(obj_info, "CLIPLoader", "clip_name"),
                     "vaes": _extract_combo_list(obj_info, "VAELoader", "vae_name"),
                     "loras": _extract_combo_list(obj_info, "LoraLoaderModelOnly", "lora_name"),
+                    "upscale_models": _extract_combo_list(obj_info, "UpscaleModelLoader", "model_name"),
                 }
         except Exception:
             continue

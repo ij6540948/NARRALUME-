@@ -28,6 +28,8 @@ from adapters.comfy_runner import (
     upload_image_to_comfyui,
 )
 from adapters.gpu_discovery import probe_local_hardware
+from adapters.visual_enhance import execute_visual_enhance
+from adapters.wangp_runner import discover_wangp, execute_wangp_video
 
 
 def is_task_permitted_on_hardware(hardware: dict[str, Any], task_kind: str) -> bool:
@@ -54,8 +56,7 @@ class NarralumeWorkerAgent:
 
     def probe_live_engines(self) -> dict[str, Any]:
         if self.hardware["pool"] == "video":
-            comfy = discover_comfyui(self.comfy_url)
-            return {"pool": "video", "comfyui": comfy}
+            return {"pool": "video", "comfyui": discover_comfyui(self.comfy_url), "wangp": discover_wangp()}
         return {"pool": self.hardware["pool"], "aux": discover_aux_engines()}
 
     def pair_and_register(self, client: httpx.Client) -> dict[str, Any]:
@@ -97,6 +98,7 @@ class NarralumeWorkerAgent:
         pairs: list[tuple[str, str]] = []
         if pool == "video":
             comfy = engines.get("comfyui") or {}
+            wangp = engines.get("wangp") or {}
             if comfy.get("reachable"):
                 if comfy.get("checkpoints") or comfy.get("unets"):
                     for tk in ("image.generate", "image.keyframe"):
@@ -104,8 +106,11 @@ class NarralumeWorkerAgent:
                 if comfy.get("has_wan_i2v") and comfy.get("has_save_video"):
                     for tk in ("video.generate", "video.extend", "video.retake"):
                         pairs.extend([(tk, "wan-2.2-14b-nvfp4-lightx2v"), (tk, "default")])
-                if comfy.get("has_seedvr2"):
-                    pairs.append(("enhance.video", "seedvr2-3b-int8-upscaler"))
+                if comfy.get("has_seedvr2") or comfy.get("upscale_models"):
+                    pairs.extend([("enhance.video", "seedvr2-3b-int8-upscaler"), ("enhance.video", "default")])
+            if wangp.get("installed"):
+                for tk in ("video.generate", "video.extend", "video.retake"):
+                    pairs.extend([(tk, "wan-2.2-14b-nvfp4-lightx2v"), (tk, "ltx-2.3-nvfp4"), (tk, "default")])
         else:
             aux = engines.get("aux") or {}
             if aux.get("ffmpeg"):
@@ -117,10 +122,14 @@ class NarralumeWorkerAgent:
                 pairs.extend([("asr.transcribe", "default"), ("asr.diarize", "default")])
             if aux.get("ocr_python"):
                 pairs.append(("ocr.extract", "default"))
-            if aux.get("tts_python"):
+            if aux.get("tts_python") or aux.get("moss_tts_python"):
                 pairs.extend([("audio.tts", "qwen3-tts-0.6b"), ("audio.tts", "default")])
             if aux.get("music_python"):
                 pairs.extend([("audio.music", "ace-step-1.5"), ("audio.music", "default")])
+            if aux.get("mmaudio_python"):
+                pairs.append(("audio.sfx", "default"))
+            if aux.get("musetalk_python"):
+                pairs.append(("audio.lip", "default"))
 
         ev_hash = hashlib.sha256(json.dumps(engines, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         for task_type, model_lock in pairs:
@@ -213,13 +222,30 @@ class NarralumeWorkerAgent:
 
                 if self.hardware["pool"] == "video":
                     comfy = discover_comfyui(self.comfy_url)
-                    if not comfy["reachable"]:
-                        seq += 1
-                        self._emit_event(client, lease, seq, "retry_wait", None, f"ComfyUI loopback ({comfy['url']}) 未启动，等待本地推理引擎上线")
-                        return {"lease": lease, "engine_status": comfy}
+                    wangp = discover_wangp()
+                    requested_engine = str(params.get("engine", "auto")).lower()
                     prompt_text = str(params.get("prompt") or "cinematic film still, coastal lighthouse at dusk, 35mm photography")
                     seed = int(job.get("seed") or params.get("seed") or 42)
-                    if kind in {"image.generate", "image.keyframe"}:
+                    if kind == "enhance.video":
+                        artifacts, model_used = execute_visual_enhance(comfy, input_files, params, work_dir)
+                    elif kind in {"video.generate", "video.extend", "video.retake"} and (requested_engine == "wangp" or (not comfy["reachable"] and wangp["installed"])):
+                        artifacts = execute_wangp_video(
+                            prompt=prompt_text,
+                            work_dir=work_dir,
+                            model_type=str(params.get("wangp_model", "wan2.2_i2v")),
+                            start_image_path=input_files[0] if input_files else None,
+                            width=int(params.get("width", 832)),
+                            height=int(params.get("height", 480)),
+                            frames=int(params.get("frames", 33)),
+                            seed=seed,
+                            on_progress=_progress,
+                        )
+                        model_used = f"wangp:{params.get('wangp_model', 'wan2.2_i2v')}"
+                    elif not comfy["reachable"]:
+                        seq += 1
+                        self._emit_event(client, lease, seq, "retry_wait", None, f"ComfyUI ({comfy['url']}) 与 WanGP 均未就绪，等待本地推理引擎上线")
+                        return {"lease": lease, "engine_status": {"comfyui": comfy, "wangp": wangp}}
+                    elif kind in {"image.generate", "image.keyframe"}:
                         wf, model_used = build_live_image_workflow(
                             prompt=prompt_text,
                             catalog=comfy,
@@ -255,7 +281,7 @@ class NarralumeWorkerAgent:
                         )
                         artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
                     else:
-                        raise RuntimeError(f"当前 ComfyUI 节点尚不支持任务类型 {kind}，请先安装对应节点包")
+                        raise RuntimeError(f"当前 50 系节点不支持任务类型 {kind}")
                 else:
                     model_used = self.hardware["pool"]
                     artifacts = execute_aux_task(kind, params, input_files, work_dir)

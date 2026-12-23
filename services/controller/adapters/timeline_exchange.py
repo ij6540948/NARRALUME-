@@ -86,6 +86,17 @@ def export_otio_file(project_title: str, timeline_data: dict[str, Any], out_path
     }
 
 
+def _to_plain_py(val: Any) -> Any:
+    """Detach OTIO C++ AnyVector/AnyDictionary proxies into pure Python values before GC."""
+    if isinstance(val, (str, int, float, bool)) or val is None:
+        return val
+    if hasattr(val, "items"):
+        return {str(k): _to_plain_py(v) for k, v in val.items()}
+    if hasattr(val, "__iter__"):
+        return [_to_plain_py(v) for v in val]
+    return str(val)
+
+
 def import_otio_file(in_path: Path) -> dict[str, Any]:
     """Read an `.otio` file back into NARRALUME timeline structure for round-trip verification."""
     tl = otio.adapters.read_from_file(str(in_path))
@@ -96,29 +107,31 @@ def import_otio_file(in_path: Path) -> dict[str, Any]:
         for item in trk:
             if isinstance(item, otio.schema.Clip):
                 dur = int(item.duration().value) if item.source_range else 24
+                meta = _to_plain_py(item.metadata)
                 clips.append(
                     {
-                        "id": item.metadata.get("narralume_clip_id") or f"clip_{idx}_{len(clips)}",
-                        "label": item.name,
+                        "id": str(meta.get("narralume_clip_id") or f"clip_{idx}_{len(clips)}"),
+                        "label": str(item.name),
                         "asset_id": str(getattr(item.media_reference, "target_url", "")).replace("narralume://assets/", ""),
-                        "timeline_start_frame": item.metadata.get("timeline_start_frame", cursor),
+                        "timeline_start_frame": int(meta.get("timeline_start_frame", cursor)),
                         "timeline_duration_frames": dur,
                         "source_pts": int(item.source_range.start_time.value) if item.source_range else 0,
-                        "effects": item.metadata.get("effects", []),
-                        "transitions": item.metadata.get("transitions", []),
-                        "keyframes": item.metadata.get("keyframes", []),
+                        "effects": meta.get("effects", []),
+                        "transitions": meta.get("transitions", []),
+                        "keyframes": meta.get("keyframes", []),
                     }
                 )
                 cursor += dur
+        trk_meta = _to_plain_py(trk.metadata)
         tracks.append(
             {
-                "id": trk.metadata.get("narralume_track_id") or f"trk_{idx}",
-                "name": trk.name,
+                "id": str(trk_meta.get("narralume_track_id") or f"trk_{idx}"),
+                "name": str(trk.name),
                 "kind": "audio" if trk.kind == otio.schema.TrackKind.Audio else "video",
                 "order": idx,
-                "locked": bool(trk.metadata.get("locked", False)),
-                "muted": bool(trk.metadata.get("muted", False)),
+                "locked": bool(trk_meta.get("locked", False)),
+                "muted": bool(trk_meta.get("muted", False)),
                 "clips": clips,
             }
         )
-    return {"name": tl.name, "tracks": tracks, "engine": f"opentimelineio-{otio.__version__}"}
+    return {"name": str(tl.name), "tracks": tracks, "engine": f"opentimelineio-{otio.__version__}"}

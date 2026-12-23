@@ -21,6 +21,20 @@ class AssetVault:
         for d in (self.objects_dir, self.uploads_dir, self.proxies_dir, self.exports_dir):
             d.mkdir(parents=True, exist_ok=True)
         self.rustfs_endpoint = os.getenv("RUSTFS_ENDPOINT")
+        self.rustfs_bucket = os.getenv("RUSTFS_BUCKET", "narralume")
+
+    def _sync_to_rustfs(self, digest: str, data: bytes) -> bool:
+        """Mirror immutable object to RustFS S3-compatible endpoint when RUSTFS_ENDPOINT is configured."""
+        if not self.rustfs_endpoint:
+            return False
+        try:
+            import httpx
+
+            url = f"{self.rustfs_endpoint.rstrip('/')}/{self.rustfs_bucket}/{digest[:2]}/{digest}"
+            r = httpx.put(url, content=data, timeout=30.0)
+            return r.status_code in {200, 201, 204}
+        except Exception:
+            return False
 
     def object_path(self, sha256_hex: str) -> Path:
         prefix = sha256_hex[:2]
@@ -71,6 +85,7 @@ class AssetVault:
         final_path.parent.mkdir(parents=True, exist_ok=True)
         if not final_path.exists():
             final_path.write_bytes(data)
+        self._sync_to_rustfs(digest, data)
         return final_path, len(data), digest
 
     def storage_info(self) -> dict[str, Any]:

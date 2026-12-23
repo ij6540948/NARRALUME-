@@ -111,7 +111,7 @@ def collect_live_trends(
             ]
         )
 
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NARRALUME/1.3"}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NARRALUME/1.4"}
     for platform, url, mkt, lang, cat, to_sec in targets:
         if len(collected) >= limit:
             break
@@ -127,9 +127,81 @@ def collect_live_trends(
         except Exception as exc:
             errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
 
+    # Optional authorized low-cost commercial APIs when user configures keys (TikHub / Apify)
+    tikhub_key = os.getenv("NARRALUME_TIKHUB_API_KEY")
+    if tikhub_key and len(collected) < limit:
+        url = "https://api.tikhub.io/api/v1/tiktok/web/fetch_trending_videos"
+        sources_tried.append(url)
+        try:
+            with httpx.Client(timeout=10.0, headers={"Authorization": f"Bearer {tikhub_key}"}) as client:
+                r = client.get(url, params={"region": geo, "count": min(10, limit - len(collected))})
+            if r.status_code == 200:
+                for it in (r.json().get("data") or [])[: limit - len(collected)]:
+                    collected.append(
+                        {
+                            "platform": "TikTok/TikHub",
+                            "source_id": str(it.get("aweme_id") or it.get("id") or ""),
+                            "title": str(it.get("desc") or it.get("title") or "TikTok Trend")[:240],
+                            "market": geo,
+                            "language": "en",
+                            "category": "short_drama",
+                            "metrics": {"views": (it.get("statistics") or {}).get("play_count"), "likes": (it.get("statistics") or {}).get("digg_count")},
+                            "source_receipt": str(it.get("share_url") or url),
+                            "collection_scope": "authorized_tikhub_api",
+                        }
+                    )
+        except Exception as exc:
+            errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
+
+    apify_token = os.getenv("NARRALUME_APIFY_TOKEN")
+    apify_dataset = os.getenv("NARRALUME_APIFY_DATASET_ID")
+    if apify_token and apify_dataset and len(collected) < limit:
+        url = f"https://api.apify.com/v2/datasets/{apify_dataset}/items"
+        sources_tried.append(url)
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                r = client.get(url, params={"token": apify_token, "limit": limit - len(collected)})
+            if r.status_code == 200 and isinstance(r.json(), list):
+                for it in r.json()[: limit - len(collected)]:
+                    collected.append(
+                        {
+                            "platform": str(it.get("platform") or "Apify"),
+                            "source_id": str(it.get("id") or it.get("url") or ""),
+                            "title": str(it.get("title") or it.get("text") or "Apify Trend")[:240],
+                            "market": geo,
+                            "language": "en",
+                            "category": "short_drama",
+                            "metrics": {"views": it.get("playCount") or it.get("views"), "likes": it.get("diggCount") or it.get("likes")},
+                            "source_receipt": str(it.get("webVideoUrl") or it.get("url") or url),
+                            "collection_scope": "authorized_apify_dataset",
+                        }
+                    )
+        except Exception as exc:
+            errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
+
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "sources_tried": sources_tried,
         "rows": collected[:limit],
         "errors": errors,
     }
+
+
+def fetch_authorized_media_ytdlp(source_url: str, output_dir: str, permission: str) -> dict[str, Any]:
+    """Download an authorized owned/licensed reference via yt-dlp (strictly forbidden without permission)."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if permission not in {"owned", "licensed"}:
+        raise PermissionError("yt-dlp 下载仅允许用于拥有版权(owned)或明确授权(licensed)的素材")
+    ytdlp = shutil.which("yt-dlp") or shutil.which("yt-dlp.exe")
+    if not ytdlp:
+        raise RuntimeError("本机未安装 yt-dlp CLI（pip install yt-dlp 后即可启用有权素材下载）")
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    res = subprocess.run([ytdlp, "-f", "mp4/best", "-o", str(out_dir / "%(id)s.%(ext)s"), "--print", "after_move:filepath", source_url], capture_output=True, text=True, timeout=300, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"yt-dlp failed: {res.stderr[-300:]}")
+    fpath = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else ""
+    return {"engine": "yt-dlp", "path": fpath, "permission": permission}

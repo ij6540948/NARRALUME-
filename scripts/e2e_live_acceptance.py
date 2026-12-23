@@ -58,14 +58,14 @@ def _start_live_controller(port: int, data_dir: Path) -> tuple[uvicorn.Server, t
     server = uvicorn.Server(config)
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
-    for _ in range(40):
+    for _ in range(60):
         try:
-            r = httpx.get(f"http://127.0.0.1:{port}/api/v1/health", timeout=1.0)
+            r = httpx.get(f"http://127.0.0.1:{port}/api/v1/health", timeout=3.0)
             if r.status_code == 200:
                 return server, t
         except Exception:
-            time.sleep(0.25)
-    raise RuntimeError("Live Controller failed to start")
+            time.sleep(0.5)
+    raise RuntimeError("Live Controller failed to start within 30s")
 
 
 def main() -> int:
@@ -210,14 +210,32 @@ def main() -> int:
                         {"state": exp_mp4.get("state"), "download_url": dl_url, "frames": mp4_frames, "bytes": len(mp4_bytes)},
                     )
 
-                # 6. OTIO & SRT Exports
+                # 6. OTIO round-trip (export + import) & SRT Exports + Semantic Vector Search
                 otio_res = client.post(f"{base}/api/v1/projects/{pid}/exports", json={"format": "otio"}).json()
                 srt_res = client.post(f"{base}/api/v1/projects/{pid}/exports", json={"format": "srt"}).json()
+                otio_imp = client.post(f"{base}/api/v1/projects/{pid}/timeline/import-otio", json={"otio_content": otio_res.get("download_content", "")})
                 record(
-                    "real_otio_and_srt_exports",
-                    "OTIO_SCHEMA" in otio_res.get("download_content", "") and "-->" in srt_res.get("download_content", ""),
-                    {"otio_bytes": len(otio_res.get("download_content", "")), "srt_bytes": len(srt_res.get("download_content", ""))},
+                    "real_otio_roundtrip_and_srt_exports",
+                    "OTIO_SCHEMA" in otio_res.get("download_content", "") and otio_imp.status_code == 200 and "-->" in srt_res.get("download_content", ""),
+                    {"otio_bytes": len(otio_res.get("download_content", "")), "import_status": otio_imp.status_code, "srt_bytes": len(srt_res.get("download_content", ""))},
                 )
+
+                sr = client.get(f"{base}/api/v1/assets/search", params={"query": "灯塔"}).json()
+                record("semantic_vector_search", len(sr.get("results", [])) >= 1, {"hits": len(sr.get("results", []))})
+
+                # 6b. Real RTX 5070 Ti visual enhance (upscale generated keyframe via live ComfyUI UpscaleModelLoader / SeedVR2!)
+                if comfy_ok and img_ids:
+                    enh_job = client.post(
+                        f"{base}/api/v1/jobs",
+                        json={"project_id": pid, "capability": "enhance.video", "asset_ids": [img_ids[0]], "params": {"mode": "upscale"}},
+                    ).json()
+                    enh_run = _run_worker_cli("--controller-url", base, "--once")
+                    enh_done = client.get(f"{base}/api/v1/jobs/{enh_job['id']}").json()
+                    record(
+                        "real_gpu_visual_enhance_upscale",
+                        enh_done["state"] == "succeeded" and len(enh_done.get("outputs") or []) >= 1,
+                        {"state": enh_done["state"], "outputs": enh_done.get("outputs"), "tail": enh_run["stdout"][-200:]},
+                    )
 
                 # 7. Real Live Trend Collection + Reference Breakdown Schema Validation
                 tr = client.post(f"{base}/api/v3/trends/collect", json={"market": "US", "limit": 5}).json()

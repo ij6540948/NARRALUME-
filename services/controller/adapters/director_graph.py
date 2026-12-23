@@ -75,12 +75,31 @@ def _node_compose_proposals(state: DirectorState) -> DirectorState:
     prompt = state.get("user_prompt", "").strip()
     title = state.get("project_title", "未命名项目")
     model = state.get("provider_model") or os.getenv("NARRALUME_LITELLM_MODEL")
+    api_base = os.getenv("NARRALUME_LITELLM_API_BASE")
     api_key = os.getenv("NARRALUME_SUBSCRIPTION_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")
+
+    # Auto-detect local llama.cpp (8080) or Ollama (11434) OpenAI-compatible server when no cloud key is set
+    if not api_key and not api_base:
+        import httpx
+
+        for cand_base, cand_model in (("http://127.0.0.1:8080/v1", "openai/local-llama"), ("http://127.0.0.1:11434/v1", "openai/qwen2.5:7b")):
+            try:
+                if httpx.get(f"{cand_base}/models", timeout=0.6).status_code == 200:
+                    api_base = cand_base
+                    model = model or cand_model
+                    api_key = "local-llama-cpp"
+                    break
+            except Exception:
+                pass
 
     if model and api_key:
         try:
+            kwargs: dict[str, Any] = {"model": model, "timeout": 20}
+            if api_base:
+                kwargs["api_base"] = api_base
+                kwargs["api_key"] = api_key
             resp = litellm.completion(
-                model=model,
+                **kwargs,
                 messages=[
                     {
                         "role": "system",

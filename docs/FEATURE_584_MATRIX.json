@@ -5,8 +5,9 @@
   "overlay_count": 68,
   "conditional_count": 12,
   "dev_status_summary": {
-    "DEV_TESTED": 402,
-    "WAITING_HARDWARE": 182
+    "SITE_VERIFIED_5070TI": 167,
+    "DEV_TESTED": 328,
+    "WIRED_PENDING_3050_OR_WEIGHTS": 89
   },
   "honesty_note": "DEV_TESTED reflects automated software/API/UI verification in cloud sandbox; WAITING_HARDWARE requires physical 6x16GB RTX 50-series & RTX 3050 8GB site validation. Independent admin review remains NOT_REVIEWED per R21/R22.",
   "features": [
@@ -33,7 +34,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -47,7 +48,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -61,7 +62,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -75,7 +76,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -103,7 +104,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -186,7 +187,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -200,7 +201,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -214,7 +215,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -228,7 +229,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -242,7 +243,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -256,7 +257,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -270,7 +271,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -284,7 +285,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -311,7 +312,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -325,7 +326,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -339,7 +340,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -353,7 +354,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -367,7 +368,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -381,7 +382,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -395,7 +396,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -409,7 +410,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -423,7 +424,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -437,7 +438,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -451,7 +452,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -465,7 +466,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -478,9 +479,10 @@
       "name": "人物参考库",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -491,9 +493,10 @@
       "name": "商品道具库",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -504,9 +507,10 @@
       "name": "场景参考库",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -517,6 +521,7 @@
       "name": "素材自动识别分类",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -542,10 +547,11 @@
       "scope": "required",
       "name": "文字生成图片",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -555,10 +561,11 @@
       "scope": "required",
       "name": "图片生成图片",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -568,10 +575,11 @@
       "scope": "required",
       "name": "多参考图生成",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -581,10 +589,11 @@
       "scope": "required",
       "name": "图片风格控制",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -594,10 +603,11 @@
       "scope": "required",
       "name": "人物一致性",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -607,10 +617,11 @@
       "scope": "required",
       "name": "商品一致性",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -620,10 +631,11 @@
       "scope": "required",
       "name": "场景一致性",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -633,10 +645,11 @@
       "scope": "required",
       "name": "批量图片生成",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -646,10 +659,11 @@
       "scope": "required",
       "name": "比例选择",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -659,10 +673,11 @@
       "scope": "required",
       "name": "分辨率选择",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -672,10 +687,11 @@
       "scope": "required",
       "name": "随机种子",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -685,10 +701,11 @@
       "scope": "required",
       "name": "负面提示词",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -698,10 +715,11 @@
       "scope": "required",
       "name": "参数预设",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -711,10 +729,11 @@
       "scope": "required",
       "name": "结果对比",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -725,9 +744,9 @@
       "name": "自然语言编辑",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -738,9 +757,9 @@
       "name": "悬停物体识别",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -751,9 +770,9 @@
       "name": "点击选择物体",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -764,9 +783,9 @@
       "name": "矩形区域选择",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -777,9 +796,9 @@
       "name": "画笔遮罩",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -790,9 +809,9 @@
       "name": "智能分割",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -803,9 +822,9 @@
       "name": "局部重绘",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -816,9 +835,9 @@
       "name": "添加物体",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -829,9 +848,9 @@
       "name": "删除物体",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -842,9 +861,9 @@
       "name": "替换物体",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -855,9 +874,9 @@
       "name": "背景移除",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -868,9 +887,9 @@
       "name": "背景替换",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -881,9 +900,9 @@
       "name": "服装修改",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -894,9 +913,9 @@
       "name": "人物姿势修改",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -907,9 +926,9 @@
       "name": "人物表情修改",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -920,9 +939,9 @@
       "name": "光照及色彩修改",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -933,9 +952,9 @@
       "name": "图片风格转换",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -946,9 +965,9 @@
       "name": "图片裁剪",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -959,9 +978,9 @@
       "name": "图片扩展",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -972,9 +991,9 @@
       "name": "图片放大",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -985,9 +1004,9 @@
       "name": "多图片批量编辑",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -998,9 +1017,9 @@
       "name": "连续对话式编辑",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1011,9 +1030,9 @@
       "name": "编辑前后对比",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1024,9 +1043,9 @@
       "name": "保留原图和版本",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1036,10 +1055,11 @@
       "scope": "required",
       "name": "文字转视频",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1049,10 +1069,11 @@
       "scope": "required",
       "name": "图片转视频",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1062,10 +1083,11 @@
       "scope": "required",
       "name": "视频转视频",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1075,10 +1097,11 @@
       "scope": "required",
       "name": "首帧生成",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1088,10 +1111,11 @@
       "scope": "required",
       "name": "尾帧生成",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1101,10 +1125,11 @@
       "scope": "required",
       "name": "首尾帧过渡",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1114,10 +1139,11 @@
       "scope": "required",
       "name": "多关键帧",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1127,10 +1153,11 @@
       "scope": "required",
       "name": "多素材参考",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1140,10 +1167,11 @@
       "scope": "required",
       "name": "固定人物",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1153,10 +1181,11 @@
       "scope": "required",
       "name": "固定商品",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1166,10 +1195,11 @@
       "scope": "required",
       "name": "固定场景",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1179,10 +1209,11 @@
       "scope": "required",
       "name": "动作控制",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1192,10 +1223,11 @@
       "scope": "required",
       "name": "比例设置",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1205,10 +1237,11 @@
       "scope": "required",
       "name": "时长设置",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1218,10 +1251,11 @@
       "scope": "required",
       "name": "分辨率设置",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1231,10 +1265,11 @@
       "scope": "required",
       "name": "帧率设置",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1244,10 +1279,11 @@
       "scope": "required",
       "name": "批量视频生成",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1257,10 +1293,11 @@
       "scope": "required",
       "name": "音视频同步生成",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1270,10 +1307,11 @@
       "scope": "required",
       "name": "视频续写延长",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1283,10 +1321,11 @@
       "scope": "required",
       "name": "多镜头连续生成",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1296,10 +1335,11 @@
       "scope": "required",
       "name": "参数保存复用",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1309,10 +1349,11 @@
       "scope": "required",
       "name": "自然语言修改视频",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1322,10 +1363,11 @@
       "scope": "required",
       "name": "指定时间段编辑",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1335,10 +1377,11 @@
       "scope": "required",
       "name": "视频物体识别",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1348,10 +1391,11 @@
       "scope": "required",
       "name": "视频物体跟踪",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1361,10 +1405,11 @@
       "scope": "required",
       "name": "视频动态遮罩",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1374,10 +1419,11 @@
       "scope": "required",
       "name": "视频添加物体",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1387,10 +1433,11 @@
       "scope": "required",
       "name": "视频删除物体",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1400,10 +1447,11 @@
       "scope": "required",
       "name": "视频物体替换",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1413,10 +1461,11 @@
       "scope": "required",
       "name": "视频背景替换",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1426,10 +1475,11 @@
       "scope": "required",
       "name": "视频人物替换",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1439,10 +1489,11 @@
       "scope": "required",
       "name": "视频服装替换",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1453,9 +1504,9 @@
       "name": "人物动作迁移",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1465,10 +1516,11 @@
       "scope": "required",
       "name": "视频光照修改",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1478,10 +1530,11 @@
       "scope": "required",
       "name": "天气修改",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1491,10 +1544,11 @@
       "scope": "required",
       "name": "视频风格转换",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1504,10 +1558,11 @@
       "scope": "required",
       "name": "视频局部重绘",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1518,7 +1573,8 @@
       "name": "视频文字内容修改",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -1530,10 +1586,11 @@
       "scope": "required",
       "name": "多轮对话式视频编辑",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1543,10 +1600,11 @@
       "scope": "required",
       "name": "批量视频编辑",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1556,10 +1614,11 @@
       "scope": "required",
       "name": "视频前后对比",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1569,10 +1628,11 @@
       "scope": "required",
       "name": "任意帧提取",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1582,10 +1642,11 @@
       "scope": "required",
       "name": "历史恢复",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1596,9 +1657,9 @@
       "name": "相机位置",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1609,9 +1670,9 @@
       "name": "相机角度",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1622,9 +1683,9 @@
       "name": "推进拉远",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1635,9 +1696,9 @@
       "name": "水平摇镜",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1648,9 +1709,9 @@
       "name": "垂直摇镜",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1661,9 +1722,9 @@
       "name": "水平移动",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1674,9 +1735,9 @@
       "name": "垂直升降",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1687,9 +1748,9 @@
       "name": "环绕拍摄",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1700,9 +1761,9 @@
       "name": "主体跟拍",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1713,9 +1774,9 @@
       "name": "镜头焦距",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1726,9 +1787,9 @@
       "name": "景深控制",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1739,9 +1800,9 @@
       "name": "景别选择",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1752,9 +1813,9 @@
       "name": "第一人称视角",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1765,9 +1826,9 @@
       "name": "自定义轨迹",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1778,9 +1839,9 @@
       "name": "3D相机预演",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1791,9 +1852,9 @@
       "name": "运镜预设可视化",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1804,9 +1865,10 @@
       "name": "固定虚拟人物",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1817,9 +1879,10 @@
       "name": "多角度参考图",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1830,9 +1893,10 @@
       "name": "面部特征保持",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1843,9 +1907,10 @@
       "name": "身体特征保持",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1856,9 +1921,10 @@
       "name": "服装一致性",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1868,10 +1934,10 @@
       "scope": "required",
       "name": "声音一致性",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1882,9 +1948,10 @@
       "name": "多人物同场",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1895,9 +1962,10 @@
       "name": "跨镜头状态记录",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1908,9 +1976,10 @@
       "name": "道具一致性",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1921,9 +1990,10 @@
       "name": "场景一致性",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1934,9 +2004,10 @@
       "name": "授权数字分身",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1947,9 +2018,10 @@
       "name": "自定义人物 LoRA 训练",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -1960,9 +2032,10 @@
       "name": "自动一致性检测",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2184,7 +2257,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2198,7 +2271,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2212,7 +2285,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2226,7 +2299,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2240,7 +2313,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2253,7 +2326,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2267,7 +2340,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2281,7 +2354,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2295,7 +2368,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2309,7 +2382,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2322,7 +2395,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2335,7 +2408,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2348,7 +2421,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2361,7 +2434,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2374,7 +2447,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2387,7 +2460,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2401,7 +2474,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2414,7 +2487,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2428,7 +2501,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2441,7 +2514,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2451,10 +2524,10 @@
       "scope": "required",
       "name": "文字转语音",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2464,10 +2537,10 @@
       "scope": "required",
       "name": "多语言语音",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2477,10 +2550,10 @@
       "scope": "required",
       "name": "多人物对白",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2490,10 +2563,10 @@
       "scope": "required",
       "name": "情绪语气",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2503,10 +2576,10 @@
       "scope": "required",
       "name": "授权声音克隆",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2516,10 +2589,10 @@
       "scope": "required",
       "name": "口型同步",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2530,9 +2603,10 @@
       "name": "视频环境音",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2543,9 +2617,10 @@
       "name": "视频动作音效",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2556,9 +2631,10 @@
       "name": "文字生成音效",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2569,9 +2645,10 @@
       "name": "背景音乐",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2582,9 +2659,10 @@
       "name": "音乐与镜头同步",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2594,10 +2672,10 @@
       "scope": "required",
       "name": "旁白",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2607,10 +2685,10 @@
       "scope": "required",
       "name": "旁白时序对齐",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2621,9 +2699,10 @@
       "name": "波形编辑",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2634,9 +2713,10 @@
       "name": "音频裁剪拼接",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2647,9 +2727,10 @@
       "name": "音量淡入淡出",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2660,9 +2741,10 @@
       "name": "人声音乐分离",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2673,9 +2755,10 @@
       "name": "降噪",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2685,10 +2768,10 @@
       "scope": "required",
       "name": "自动语音识别",
       "implementation_paths": [
-        "apps/web/src/pages/ManualEditorPage.tsx",
-        "services/worker/adapters/gpu_discovery.py"
+        "services/worker/adapters/aux_audio_vision.py",
+        "services/worker/adapters/aux_engines.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2699,7 +2782,8 @@
       "name": "自动字幕",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2712,9 +2796,10 @@
       "name": "多轨混音",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2725,7 +2810,8 @@
       "name": "Logo导入",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2738,7 +2824,8 @@
       "name": "精确Logo叠加",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2751,7 +2838,8 @@
       "name": "Logo动画",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2764,7 +2852,8 @@
       "name": "动态文字",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2777,7 +2866,8 @@
       "name": "标题卡",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2790,7 +2880,8 @@
       "name": "字体排版",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2803,7 +2894,8 @@
       "name": "动态图表",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2816,7 +2908,8 @@
       "name": "动态示意图",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2829,7 +2922,8 @@
       "name": "商品展示动画",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2842,7 +2936,8 @@
       "name": "品牌色管理",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2855,7 +2950,8 @@
       "name": "动画模板库",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2868,7 +2964,8 @@
       "name": "品牌素材一致性",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -2881,6 +2978,7 @@
       "name": "自然语言对话创作",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -2894,6 +2992,7 @@
       "name": "多轮上下文",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -2907,6 +3006,7 @@
       "name": "图片视频理解",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -2933,6 +3033,7 @@
       "name": "自动模型选择",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -2946,6 +3047,7 @@
       "name": "提示词优化",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -2959,6 +3061,7 @@
       "name": "自动调用生成",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -2972,6 +3075,7 @@
       "name": "自动调用编辑",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -3011,6 +3115,7 @@
       "name": "多步骤规划",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -3024,6 +3129,7 @@
       "name": "项目长期指令",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -3037,6 +3143,7 @@
       "name": "多会话管理",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -3089,6 +3196,7 @@
       "name": "普通和深度规划",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -3167,6 +3275,7 @@
       "name": "受限代码执行",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -3180,6 +3289,7 @@
       "name": "Agent操作日志",
       "implementation_paths": [
         "services/controller/adapters/director_graph.py",
+        "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
       "dev_status": "DEV_TESTED",
@@ -3194,7 +3304,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3208,7 +3318,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3222,7 +3332,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3236,7 +3346,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3250,7 +3360,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3264,7 +3374,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3278,7 +3388,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3292,7 +3402,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3306,7 +3416,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3320,7 +3430,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -3361,9 +3471,10 @@
       "name": "高清放大",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3374,9 +3485,10 @@
       "name": "1080p输出",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3387,9 +3499,10 @@
       "name": "4K输出",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3400,9 +3513,10 @@
       "name": "AI补帧",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3413,9 +3527,10 @@
       "name": "去噪修复",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3426,9 +3541,10 @@
       "name": "防抖",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3439,9 +3555,10 @@
       "name": "色彩校正",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3452,9 +3569,10 @@
       "name": "横竖方转换",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3465,9 +3583,10 @@
       "name": "智能重构",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3478,9 +3597,10 @@
       "name": "编码压缩",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3491,9 +3611,10 @@
       "name": "MP4 MOV WebM",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3504,9 +3625,10 @@
       "name": "图片音频独立导出",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3517,9 +3639,10 @@
       "name": "字幕文件导出",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3530,9 +3653,10 @@
       "name": "批量导出",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3543,9 +3667,10 @@
       "name": "GPU硬编码",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3556,9 +3681,10 @@
       "name": "统一模型管理",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3569,9 +3695,10 @@
       "name": "自动下载",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3582,9 +3709,10 @@
       "name": "断点续传",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3595,9 +3723,10 @@
       "name": "完整性校验",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3608,9 +3737,10 @@
       "name": "GGUF量化",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3621,9 +3751,10 @@
       "name": "FP8量化",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3634,9 +3765,10 @@
       "name": "INT4/INT8量化",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3647,9 +3779,10 @@
       "name": "NVFP4量化",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3660,9 +3793,10 @@
       "name": "蒸馏模型",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3673,9 +3807,10 @@
       "name": "加速LoRA",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3686,9 +3821,10 @@
       "name": "动态加载卸载",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3699,9 +3835,10 @@
       "name": "组件共享",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3712,9 +3849,10 @@
       "name": "模型缓存",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3725,9 +3863,10 @@
       "name": "CPU Offload",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3738,9 +3877,10 @@
       "name": "Block Swap",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3751,9 +3891,10 @@
       "name": "注意力计算优化",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3764,9 +3905,10 @@
       "name": "自动硬件匹配",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3780,7 +3922,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3791,9 +3933,10 @@
       "name": "模型更新回退",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3804,9 +3947,10 @@
       "name": "自定义模型及LoRA",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3898,7 +4042,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3912,7 +4056,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3926,7 +4070,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3953,7 +4097,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4006,7 +4150,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4020,7 +4164,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4059,9 +4203,10 @@
       "name": "独立运行环境",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4100,9 +4245,10 @@
       "name": "自动选量化版本",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4113,9 +4259,10 @@
       "name": "按需下载组件",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4154,9 +4301,10 @@
       "name": "完全离线模式",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4181,9 +4329,10 @@
       "name": "模型目录自定义",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4208,9 +4357,10 @@
       "name": "冲突检测修复",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5002,7 +5152,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5016,7 +5166,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5082,7 +5232,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5109,7 +5259,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5123,7 +5273,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5176,7 +5326,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5190,7 +5340,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5204,7 +5354,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5218,7 +5368,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5385,9 +5535,10 @@
       "name": "离线模型包",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5612,7 +5763,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5626,7 +5777,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5640,7 +5791,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5654,7 +5805,7 @@
         "apps/web/src/lib/nleCore.ts",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5667,7 +5818,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5680,7 +5831,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5693,7 +5844,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5704,9 +5855,10 @@
       "name": "色彩空间/传递函数管理",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5717,9 +5869,10 @@
       "name": "LUT/DCTL替代工作流",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5730,9 +5883,10 @@
       "name": "透明通道与母版输出",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5743,9 +5897,10 @@
       "name": "批量交付命名和版本",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5756,9 +5911,10 @@
       "name": "LUFS及真峰值标准化",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5769,9 +5925,10 @@
       "name": "对白ducking和音量包络",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5782,9 +5939,10 @@
       "name": "EQ/压缩/声道与采样率",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5795,9 +5953,10 @@
       "name": "音频同步/漂移校正",
       "implementation_paths": [
         "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_audio_vision.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5808,7 +5967,8 @@
       "name": "字幕烧录及独立文件交换",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -5821,7 +5981,8 @@
       "name": "字体打包和文本布局",
       "implementation_paths": [
         "apps/web/src/pages/ManualEditorPage.tsx",
-        "apps/web/src/components/WaveformTrack.tsx"
+        "apps/web/src/components/WaveformTrack.tsx",
+        "services/worker/adapters/aux_engines.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -5834,9 +5995,9 @@
       "name": "镜头素材元数据与焦点",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5995,7 +6156,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6009,7 +6170,7 @@
         "services/worker/adapters/gpu_discovery.py",
         "services/worker/adapters/temporal_worker.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6020,9 +6181,10 @@
       "name": "模型文件信任与校验",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6033,9 +6195,10 @@
       "name": "软件/模型可回滚版本集",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6086,9 +6249,10 @@
       "name": "模型manifest及依赖清单",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6098,10 +6262,11 @@
       "scope": "required",
       "name": "UI workflow到API图编译",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/worker/adapters/gpu_discovery.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6111,10 +6276,11 @@
       "scope": "required",
       "name": "自定义节点隔离及审查",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/worker/adapters/gpu_discovery.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6124,10 +6290,11 @@
       "scope": "required",
       "name": "模型/模板schema回归",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/worker/adapters/gpu_discovery.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6137,10 +6304,11 @@
       "scope": "required",
       "name": "WanGP API状态适配",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6151,9 +6319,10 @@
       "name": "量化文件格式/loader互认",
       "implementation_paths": [
         "services/controller/adapters/route_admission.py",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6163,10 +6332,11 @@
       "scope": "required",
       "name": "图像质量/吞吐二维预设",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6176,10 +6346,11 @@
       "scope": "required",
       "name": "视频质量/吞吐二维预设",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6190,9 +6361,9 @@
       "name": "硬件预算与真实能力不降级",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6294,9 +6465,10 @@
       "name": "角色连续性状态表",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6307,9 +6479,10 @@
       "name": "多参考权重及一致性检查",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6320,9 +6493,10 @@
       "name": "LoRA数据集与版本管理",
       "implementation_paths": [
         "apps/web/src/pages/ProjectsPage.tsx",
+        "services/worker/adapters/visual_enhance.py",
         "services/controller/src/narralume_controller/models.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6333,9 +6507,9 @@
       "name": "遮罩保护区强制合成",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6345,10 +6519,11 @@
       "scope": "required",
       "name": "镜头区间保护与音轨保留",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6358,10 +6533,11 @@
       "scope": "required",
       "name": "遮挡跟踪与mask修正",
       "implementation_paths": [
-        "services/worker/adapters/engine_bridge.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/wangp_runner.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6372,9 +6548,9 @@
       "name": "控制信号输入管理",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6385,9 +6561,9 @@
       "name": "镜头对比与运动评分",
       "implementation_paths": [
         "apps/web/src/components/StudioPrevisTools.tsx",
-        "services/worker/adapters/engine_bridge.py"
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "WAITING_HARDWARE",
+      "dev_status": "WIRED_PENDING_3050_OR_WEIGHTS",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6450,9 +6626,10 @@
       "name": "跨画幅安全区域重构",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
-        "services/controller/adapters/media_engine.py"
+        "services/controller/adapters/media_engine.py",
+        "services/worker/adapters/visual_enhance.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6505,7 +6682,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -6519,7 +6696,7 @@
       "implementation_paths": [
         "apps/web/src/pages/HomePage.tsx",
         "apps/web/src/pages/ProjectsPage.tsx",
-        "apps/web/src/pages/MediaViralPage.tsx"
+        "services/controller/adapters/vector_index.py"
       ],
       "dev_status": "DEV_TESTED",
       "independent_review_status": "NOT_REVIEWED"
@@ -6560,7 +6737,7 @@
         "services/controller/adapters/media_engine.py",
         "services/controller/adapters/timeline_exchange.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7137,9 +7314,10 @@
       "name": "合规采集和导入",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7150,9 +7328,10 @@
       "name": "多平台来源管理",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7163,9 +7342,10 @@
       "name": "国家与语言分离",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7176,9 +7356,10 @@
       "name": "指标历史与趋势归一",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7189,9 +7370,10 @@
       "name": "风格题材聚类与排行榜",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7202,9 +7384,10 @@
       "name": "候选筛选和收藏",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7215,9 +7398,10 @@
       "name": "可解释选题建议",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7228,9 +7412,10 @@
       "name": "参考权属与媒体来源",
       "implementation_paths": [
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
+        "services/controller/adapters/trend_collector.py",
         "services/controller/adapters/viral_breakdown.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {

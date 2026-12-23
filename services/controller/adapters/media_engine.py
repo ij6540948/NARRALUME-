@@ -20,9 +20,18 @@ from scenedetect import ContentDetector, detect
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
+def _is_real_mlt_melt(exe_path: str) -> bool:
+    try:
+        res = subprocess.run([exe_path, "-version"], capture_output=True, text=True, timeout=3, check=False)
+        out = (res.stdout + "\n" + res.stderr).lower()
+        return "mlt" in out and "wix" not in out
+    except Exception:
+        return False
+
+
 def find_ffmpeg_binary(name: str = "ffmpeg") -> str | None:
     found = shutil.which(name) or shutil.which(f"{name}.exe")
-    if found:
+    if found and (name != "melt" or _is_real_mlt_melt(found)):
         return found
     local_app = os.getenv("LOCALAPPDATA", "")
     candidates = [
@@ -31,7 +40,7 @@ def find_ffmpeg_binary(name: str = "ffmpeg") -> str | None:
         Path(r"C:\Program Files\Shotcut") / f"{name}.exe",
     ]
     for cand in candidates:
-        if cand and cand.is_file():
+        if cand and cand.is_file() and (name != "melt" or _is_real_mlt_melt(str(cand))):
             return str(cand)
     if name == "ffmpeg":
         try:

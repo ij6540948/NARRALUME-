@@ -1,16 +1,38 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Circle, Line, Text as KonvaText } from 'react-konva';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import maplibregl from 'maplibre-gl';
+
+const CAMERA_PRESETS: Record<string, { label: string; pos: [number, number, number] }> = {
+  wide: { label: '广角全景', pos: [6, 3.6, 6.8] },
+  medium: { label: '中景跟拍', pos: [3.8, 2.2, 4.4] },
+  closeup: { label: '人物特写', pos: [1.8, 1.5, 2.2] },
+  overhead: { label: '俯拍走位', pos: [0.2, 7.5, 2.4] },
+};
+
+const CameraRig: React.FC<{ position: [number, number, number] }> = ({ position }) => {
+  const { camera } = useThree();
+  useEffect(() => {
+    camera.position.set(position[0], position[1], position[2]);
+    camera.lookAt(0, 0.9, 0);
+  }, [camera, position]);
+  return null;
+};
 
 /**
  * Collapsible Professional Previs Tools integrating locked high-star OSS:
- * - react-konva (2D Storyboard & Mask Canvas)
- * - @react-three/fiber + three (3D Director Camera Blocking Previs)
- * - maplibre-gl (Offline Worldview & Location Route Map)
+ * - react-konva (2D Storyboard & SAM3 Subject Mask Anchor Canvas)
+ * - @react-three/fiber + three (Interactive 3D Director Camera Blocking Previs)
+ * - maplibre-gl (Offline Worldview & Location Route Map with interactive markers)
  */
-export const StudioPrevisTools: React.FC<{ activeTool: '2d' | '3d' | 'map' }> = ({ activeTool }) => {
+export const StudioPrevisTools: React.FC<{
+  activeTool: '2d' | '3d' | 'map';
+  onAnchorChange?: (anchor: { x: number; y: number }) => void;
+  onCameraPresetChange?: (preset: string) => void;
+}> = ({ activeTool, onAnchorChange, onCameraPresetChange }) => {
   const [maskPoint, setMaskPoint] = useState({ x: 240, y: 120 });
+  const [camPreset, setCamPreset] = useState<string>('medium');
+  const [mapCoord, setMapCoord] = useState({ lng: 121.47, lat: 31.23 });
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -28,9 +50,12 @@ export const StudioPrevisTools: React.FC<{ activeTool: '2d' | '3d' | 'map' }> = 
           },
         ],
       },
-      center: [121.47, 31.23],
+      center: [mapCoord.lng, mapCoord.lat],
       zoom: 3,
       attributionControl: false,
+    });
+    map.on('click', (ev) => {
+      setMapCoord({ lng: Number(ev.lngLat.lng.toFixed(2)), lat: Number(ev.lngLat.lat.toFixed(2)) });
     });
     return () => {
       map.remove();
@@ -41,7 +66,7 @@ export const StudioPrevisTools: React.FC<{ activeTool: '2d' | '3d' | 'map' }> = 
     return (
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[#151515] p-3">
         <div className="mb-2 flex items-center justify-between text-xs text-[var(--muted)]">
-          <span>2D 构图与蒙版画布（点击画面放置主体跟踪锚点）</span>
+          <span>2D 构图与 SAM3 主体蒙版画布（点击画面锁定跟踪锚点）</span>
           <span className="timecode">X:{Math.round(maskPoint.x)} Y:{Math.round(maskPoint.y)}</span>
         </div>
         <Stage
@@ -50,7 +75,10 @@ export const StudioPrevisTools: React.FC<{ activeTool: '2d' | '3d' | 'map' }> = 
           className="mx-auto overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#1B1E24]"
           onClick={(e) => {
             const pos = e.target.getStage()?.getPointerPosition();
-            if (pos) setMaskPoint(pos);
+            if (pos) {
+              setMaskPoint(pos);
+              onAnchorChange?.(pos);
+            }
           }}
         >
           <Layer>
@@ -70,7 +98,7 @@ export const StudioPrevisTools: React.FC<{ activeTool: '2d' | '3d' | 'map' }> = 
               fill="rgba(130,149,232,0.14)"
             />
             <Circle x={maskPoint.x} y={maskPoint.y} radius={5} fill="#8295E8" />
-            <KonvaText x={maskPoint.x - 48} y={maskPoint.y - 54} text="主体跟踪框" fontSize={12} fill="#F2F4F8" />
+            <KonvaText x={maskPoint.x - 48} y={maskPoint.y - 54} text="SAM3 主体跟踪框" fontSize={12} fill="#F2F4F8" />
           </Layer>
         </Stage>
       </div>
@@ -78,11 +106,30 @@ export const StudioPrevisTools: React.FC<{ activeTool: '2d' | '3d' | 'map' }> = 
   }
 
   if (activeTool === '3d') {
+    const active = CAMERA_PRESETS[camPreset] ?? CAMERA_PRESETS.medium;
     return (
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[#151515] p-3">
-        <div className="mb-2 text-xs text-[var(--muted)]">3D 导演机位与场景走位预演</div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
+          <span>3D 导演机位与场景走位预演（当前：{active.label}）</span>
+          <div className="flex gap-1">
+            {Object.entries(CAMERA_PRESETS).map(([id, p]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setCamPreset(id);
+                  onCameraPresetChange?.(id);
+                }}
+                className={`rounded-md px-2 py-0.5 text-[11px] ${camPreset === id ? 'bg-[var(--accent)] text-[#17181B] font-semibold' : 'bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--text)]'}`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="h-[240px] w-full overflow-hidden rounded-lg">
-          <Canvas camera={{ position: [4, 3, 5], fov: 45 }}>
+          <Canvas camera={{ position: active.pos, fov: 45 }}>
+            <CameraRig position={active.pos} />
             <ambientLight intensity={0.65} />
             <directionalLight position={[5, 8, 5]} intensity={1.1} color="#C7D2FE" />
             <gridHelper args={[10, 10, '#8295E8', '#3B414B']} />
@@ -102,7 +149,10 @@ export const StudioPrevisTools: React.FC<{ activeTool: '2d' | '3d' | 'map' }> = 
 
   return (
     <div className="rounded-xl border border-[var(--border-subtle)] bg-[#151515] p-3">
-      <div className="mb-2 text-xs text-[var(--muted)]">离线世界观与外景动线地图</div>
+      <div className="mb-2 flex items-center justify-between text-xs text-[var(--muted)]">
+        <span>离线世界观与外景动线地图（点击标注场次坐标）</span>
+        <span className="timecode">LNG:{mapCoord.lng} LAT:{mapCoord.lat}</span>
+      </div>
       <div ref={mapContainerRef} className="h-[240px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]" />
     </div>
   );

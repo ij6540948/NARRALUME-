@@ -91,3 +91,23 @@ def test_aux_engines_strictly_refuses_video_generation(tmp_path):
         execute_aux_task("video.generate", {}, [], tmp_path)
 
 
+def test_cpu_only_host_never_misclassified_as_aux_cuda():
+    prof = classify_gpu_pool("CPU (No NVIDIA GPU detected)", 0)
+    assert prof["pool"] == "cpu"
+    assert is_task_permitted_on_hardware(prof, "video.generate") is False
+
+
+def test_wangp_queue_builder_and_visual_enhance_imports():
+    from adapters.wangp_runner import build_wangp_queue_task, discover_wangp
+    from adapters.visual_enhance import execute_visual_enhance
+    from adapters.aux_audio_vision import discover_extended_aux_engines
+
+    q = build_wangp_queue_task("coastal lighthouse twilight", frames=17)
+    assert q[0]["params"]["video_length"] == 17
+    assert "installed" in discover_wangp()
+    assert callable(execute_visual_enhance)
+    ext = discover_extended_aux_engines()
+    assert "mmaudio_python" in ext and "musetalk_python" in ext and "moss_tts_python" in ext
+
+
+

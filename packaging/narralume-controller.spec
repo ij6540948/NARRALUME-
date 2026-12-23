@@ -33,6 +33,7 @@ hiddenimports = [
     "velopack",
     "narralume_controller.main",
     "narralume_controller.paths",
+    "narralume_controller.mcp_tools",
     "narralume_controller.routers.core_v1",
     "narralume_controller.routers.v3_cluster_cognition",
     "narralume_controller.routers.v3_viral_factory",
@@ -43,6 +44,7 @@ hiddenimports = [
     "adapters.route_admission",
     "adapters.timeline_exchange",
     "adapters.trend_collector",
+    "adapters.vector_index",
     "adapters.viral_breakdown",
 ]
 

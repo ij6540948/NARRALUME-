@@ -28,7 +28,8 @@ from adapters.route_admission import (
     is_gpu_only_task,
     load_route_policy,
 )
-from adapters.timeline_exchange import export_otio_file
+from adapters.timeline_exchange import export_otio_file, import_otio_file
+from adapters.vector_index import SemanticVectorIndex, vector_backend_status
 from adapters.viral_breakdown import vendor_engine_status
 
 from ..config import settings
@@ -67,6 +68,10 @@ router = APIRouter(prefix="/api/v1", tags=["v1-core"])
 
 def _vault() -> AssetVault:
     return AssetVault(settings.resolved_data_dir() / "vault")
+
+
+def _vector_index() -> SemanticVectorIndex:
+    return SemanticVectorIndex(settings.resolved_data_dir() / "vector_index" / "index.json")
 
 
 def _serialize_project(p: ProjectModel, shots: list[ShotModel] | None = None) -> dict[str, Any]:
@@ -181,12 +186,13 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "1.3.0",
+        "version": "1.4.0",
         "schema_version": settings.schema_version,
         "offline_mode": settings.offline_mode,
         "mode": settings.mode,
         "orchestrator": orch,
         "vendor_engines": vendor_engine_status(),
+        "vector_index": vector_backend_status(),
         "screenwriting_skills_count": len(list_screenwriting_skills()),
         "bundled_resources": {
             **spec_status,
@@ -566,6 +572,19 @@ def list_assets(
         ],
         "next_cursor": None,
     }
+
+
+# 9b. GET /api/v1/assets/search (Cross-project semantic & multimodal vector search)
+@router.get("/assets/search")
+def search_assets_semantic(query: str, kind: str | None = None, top_k: int = 10, db: Session = Depends(get_db)):
+    idx = _vector_index()
+    # Ensure existing projects/assets are indexed
+    if not idx.records:
+        for p in db.scalars(select(ProjectModel)).all():
+            idx.upsert(f"project:{p.id}", "project", f"{p.title} {p.prompt}", {"project_id": p.id})
+        for a in db.scalars(select(AssetModel)).all():
+            idx.upsert(f"asset:{a.id}", "asset", f"{a.original_name} {a.mime}", {"asset_id": a.id, "project_id": a.project_id})
+    return {"query": query, "results": idx.search(query, top_k=top_k, kind=kind), "backend": vector_backend_status()}
 
 
 # 10. POST /api/v1/assets/uploads
@@ -1317,6 +1336,28 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
     save_idempotency(db, f"tl_cmd:{project_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()
     return resp
+
+
+# 34b. POST /api/v1/projects/{project_id}/timeline/import-otio (Round-trip OTIO import)
+class OtioImportReq(BaseModel):
+    otio_content: str
+
+
+@router.post("/projects/{project_id}/timeline/import-otio")
+def import_project_otio(project_id: str, req: OtioImportReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    tmp_otio = _vault().exports_dir / f"import_{project_id}.otio"
+    tmp_otio.write_text(req.otio_content, encoding="utf-8")
+    imported = import_otio_file(tmp_otio)
+    tl = dict(proj.timeline_data or {})
+    tl["tracks"] = imported["tracks"]
+    tl["render_hash"] = canonical_sha256(tl)
+    proj.timeline_data = tl
+    rev = record_revision(db, proj, "timeline.import_otio", {"track_count": len(imported["tracks"])})
+    db.commit()
+    return {"revision": {"id": rev.id, "digest": rev.digest}, "timeline": tl, "engine": imported["engine"]}
 
 
 # 35. POST /api/v1/projects/{project_id}/renders
