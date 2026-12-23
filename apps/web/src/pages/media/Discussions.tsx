@@ -117,7 +117,7 @@ export const Discussions: React.FC<{ source: ViralOptions['sources'][number]; op
         <ul aria-label="每个平台取到多少" className="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-[var(--muted)]">
           {places.map(([name, p]) => (
             <li key={name}>
-              {name}：{p.state === 'ok' ? `${p.count} 条` : (options.place_states[p.state] ?? p.state)}
+              {name}：{[p.count > 0 && `${p.count} 条`, p.state !== 'ok' && (options.place_states[p.state] ?? p.state)].filter(Boolean).join('，')}
             </li>
           ))}
         </ul>

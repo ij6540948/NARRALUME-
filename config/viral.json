@@ -47,7 +47,7 @@
     {
       "id": "discussions",
       "name": "近三十天大家在聊什么",
-      "hint": "AI 先想好怎么搜，再去 Reddit、Hacker News、B 站、抖音、微博、知乎找真实讨论。题材会发给这些网站搜索",
+      "hint": "AI 先想好怎么搜，再去 Reddit、Hacker News、B 站、抖音、微博、知乎找真实讨论。题材会发给这些网站，抖音和 Reddit 还会经过 DuckDuckGo、Startpage、Brave 这几个搜索引擎",
       "needs_keyword": true,
       "windows": [],
       "platform": "",
@@ -78,7 +78,7 @@
     "payment-required": "这个平台要付费，没有去取",
     "unreachable": "连不上",
     "timeout": "等太久没有回应",
-    "schema-drift": "平台改版了，读不出来",
+    "schema-drift": "平台给的内容读不出来",
     "skipped-unconfigured": "没有开通，没有去取",
     "error": "出错了，没取到"
   },
