@@ -1233,5 +1233,50 @@
         ]
       }
     ]
+  },
+  "off": [],
+  "library": {
+    "说明": "官方模型库：base 是 ComfyUI 官方模板库的地址，index 是中文目录；stages 写每个环节收目录里的哪几类。",
+    "base": "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates",
+    "index": "index.zh.json",
+    "fresh_hours": 24,
+    "stages": {
+      "image.generate": [
+        "文生图"
+      ],
+      "image.edit": [
+        "图片编辑",
+        "图像修复",
+        "外绘",
+        "重打光",
+        "风格迁移",
+        "风格参考",
+        "图像放大",
+        "移除背景"
+      ],
+      "video.generate": [
+        "文生视频",
+        "图生视频",
+        "首尾帧视频",
+        "参考生视频",
+        "音频转视频",
+        "运动控制"
+      ],
+      "video.extend": [
+        "视频扩展"
+      ],
+      "video.retake": [
+        "视频编辑",
+        "视频转视频",
+        "角色替换"
+      ],
+      "enhance.video": [
+        "视频超分辨率"
+      ],
+      "audio.music": [
+        "文生音乐",
+        "音乐翻唱"
+      ]
+    }
   }
 }

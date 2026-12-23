@@ -72,6 +72,10 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
+      - uses: actions/cache@v4
+        with:
+          path: runtime
+          key: runtime-${{ runner.os }}-${{ hashFiles('locks/runtime-binaries.json', 'scripts/fetch_runtime.py') }}
       - name: Pull Locked High-Star Upstream Repos
         shell: pwsh
         run: |

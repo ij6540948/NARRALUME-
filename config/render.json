@@ -258,7 +258,7 @@
       }
     ]
   },
-  "edited_stuck_s": 600,
+  "edited_stuck_s": 180,
   "edited_browser": [
     "--enable-unsafe-swiftshader"
   ]

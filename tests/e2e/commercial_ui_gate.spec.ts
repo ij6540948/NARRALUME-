@@ -361,6 +361,8 @@ test('两个本地视频引擎：设置里看各管什么、能装；环节里�
   await expect(page.getByTestId('kit-engine-wangp')).toHaveAttribute('aria-checked', 'true');
   await page.screenshot({ path: path.join(SHOTS_DIR, '24-指定引擎.png') });
   await page.getByTestId('kit-engine-auto').click();
+  await expect(page.getByTestId('kit-engine-auto')).toHaveAttribute('aria-checked', 'true');
+  await page.waitForLoadState('networkidle'); // 存完再走，别影响后面的检查
 });
 
 test('设置：配对码能换，新项目默认画幅会存下来', async ({ page }) => {

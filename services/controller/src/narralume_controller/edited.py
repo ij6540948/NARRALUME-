@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from playwright.async_api import Error as BrowserError, Page, async_playwright
+from playwright.async_api import ConsoleMessage, Error as BrowserError, Page, async_playwright
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from temporalio import activity
@@ -67,21 +67,29 @@ async def _draw(page: Page, project_id: str, order: dict[str, Any], told: Any) -
     """在后台打开剪辑器，用它自己的导出队列画完，把文件收回来。"""
     loop, patience, said = asyncio.get_running_loop(), production.load_config("render.json")["edited_stuck_s"], []
     failed: asyncio.Future[None] = loop.create_future()
-    moved = loop.time()
+    moved, step = loop.time(), "打开剪辑器"
 
     def broken(why: str) -> None:
         if not failed.done():
-            failed.set_exception(ApplicationError(f"剪辑台没有画出来：{why}{'。它自己报的是：' + '；'.join(said[-3:]) if said else ''}", non_retryable=True))
+            failed.set_exception(ApplicationError(f"剪辑台没有画出来：{why}，停在“{step}”{'。它自己报的是：' + '；'.join(said[-3:]) if said else ''}", non_retryable=True))
 
     def alive(done: float) -> None:
         nonlocal moved
         moved = loop.time()
         told(done)
 
+    def heard(line: ConsoleMessage) -> None:
+        """剪辑器自己会说走到哪一步了；报错和提醒留着，出问题时带出去。"""
+        nonlocal moved, step
+        if line.text.startswith("[export-phase]"):
+            moved, step = loop.time(), line.text.removeprefix("[export-phase]").strip()
+        elif line.type in ("error", "warning"):
+            said.append(line.text[:300])
+
     await page.expose_function("narralumeOrder", lambda: {k: v for k, v in order.items() if k != "timeline"})
     await page.expose_function("narralumeDrawing", alive)
     await page.expose_function("narralumeBroken", broken)
-    page.on("console", lambda m: said.append(m.text[:300]) if m.type in ("error", "warning") else None)
+    page.on("console", heard)
     page.on("pageerror", lambda e: said.append(str(e)[:300]))
     page.on("crash", lambda _: broken("浏览器退出了"))
     await page.route(re.compile(r"/projects/[^/]+/timeline$"), lambda route: route.fulfill(json=order["timeline"]))
@@ -90,7 +98,7 @@ async def _draw(page: Page, project_id: str, order: dict[str, Any], told: Any) -
         await page.goto(f"http://127.0.0.1:{settings.port}/editor/?project={project_id}")
         while not (await asyncio.wait({film, failed}, timeout=5, return_when=asyncio.FIRST_COMPLETED))[0]:
             if loop.time() - moved > patience:  # 卡住了就停，别把后面排队的都堵住
-                broken(f"{patience // 60} 分钟没有动静")
+                broken(f"{patience} 秒没有动静")
         if failed.done():
             failed.result()
         return Path(await film.result().path())

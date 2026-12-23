@@ -7,6 +7,10 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true  # 推了新的，旧的就不用再跑完
+
 jobs:
   physical-gates:
     name: 1. Physical Anti-Reinvent & 584-Feature Spec Gates
@@ -39,6 +43,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      - uses: actions/cache@v4
+        with:
+          path: runtime
+          key: runtime-${{ runner.os }}-${{ hashFiles('locks/runtime-binaries.json', 'scripts/fetch_runtime.py') }}
       - name: Install FFmpeg & pull locked vendor repos
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
@@ -69,8 +77,15 @@ jobs:
           fi
 
   live-line:
-    name: 真线检查（真 Temporal + 真主控 + 真执行机）
+    name: 真线检查（${{ matrix.part.name }}）
     needs: physical-gates
+    if: github.event_name == 'workflow_dispatch'  # 要合成视频，很慢；构建期间不跟着每次推送跑，功能建完手动开
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: 剪辑台导出, pick: editing_desk }
+          - { name: 其余整条线, pick: not editing_desk }
     runs-on: windows-latest  # 平台装在 Windows 上，就在 Windows 上验
     defaults:
       run:
@@ -83,6 +98,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: runtime
+          key: runtime-${{ runner.os }}-${{ hashFiles('locks/runtime-binaries.json', 'scripts/fetch_runtime.py') }}
       - name: 准备
         run: |
           pwsh -File scripts/setup_vendor_repos.ps1
@@ -108,7 +127,7 @@ jobs:
         run: |
           melt="$(find "$PWD/runtime/shotcut" -name melt.exe | head -1)"
           export PATH="$(dirname "$melt"):$PATH" NARRALUME_SHOTCUT_DIR="$(cygpath -m "$(dirname "$melt")")"
-          services/controller/.venv/Scripts/python -m pytest tests/line -q --tb=short --basetemp="$(cygpath -m "$RUNNER_TEMP")/line"
+          services/controller/.venv/Scripts/python -m pytest tests/line -k "${{ matrix.part.pick }}" -q --tb=short --basetemp="$(cygpath -m "$RUNNER_TEMP")/line"
       - name: 失败时看各程序日志
         if: failure()
         run: tail -n 60 "$(cygpath -u "$RUNNER_TEMP")"/line/line*/*.log
@@ -135,6 +154,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      - uses: actions/cache@v4
+        with:
+          path: runtime
+          key: runtime-${{ runner.os }}-${{ hashFiles('locks/runtime-binaries.json', 'scripts/fetch_runtime.py') }}
       - name: 准备上游、调度程序和主控
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-cjk

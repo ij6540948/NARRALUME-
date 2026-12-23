@@ -3,8 +3,8 @@ import bz2
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,9 +13,13 @@ for name, spec in json.loads((ROOT / "locks/runtime-binaries.json").read_text(en
     if system not in spec:
         continue
     url, dest = spec[system]["url"], ROOT / "runtime" / name
+    done = dest / ".sha256"
+    if done.is_file() and done.read_text(encoding="ascii") == spec[system]["sha256"]:
+        print(f"{name} {spec['version']} 已经有了")
+        continue
     dest.mkdir(parents=True, exist_ok=True)
     archive = dest / url.rsplit("/", 1)[1]
-    urllib.request.urlretrieve(url, archive)
+    subprocess.run(["curl", "-fsSL", "--retry", "6", "--retry-all-errors", "--connect-timeout", "20", "-o", str(archive), url], check=True)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if digest != spec[system]["sha256"]:
         sys.exit(f"{name} 校验值不符：{digest}")
@@ -25,4 +29,5 @@ for name, spec in json.loads((ROOT / "locks/runtime-binaries.json").read_text(en
     elif archive.suffix not in {".exe", ".isl", ".onnx"}:
         shutil.unpack_archive(archive, dest, format="xztar" if archive.suffix == ".txz" else None)
         archive.unlink()
+    done.write_text(digest, encoding="ascii")
     print(f"{name} {spec['version']} 校验通过")

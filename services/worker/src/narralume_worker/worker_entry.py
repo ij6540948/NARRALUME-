@@ -90,7 +90,7 @@ class NarralumeWorkerAgent:
         wanted = {task: entries for task, entries in self.catalog["capabilities"].items() if self._allowed(task)}
         if not wanted:
             return engines
-        url, up, ready, missing = comfy.comfy_url(), self._main_up(), [], {}
+        url, up, ready, missing, files = comfy.comfy_url(), self._main_up(), [], {}, {}
         with tempfile.TemporaryDirectory(prefix="nrlm_probe_") as tmp:
             for task, entries in wanted.items():
                 for entry in entries:
@@ -100,13 +100,15 @@ class NarralumeWorkerAgent:
                     if name not in missing and up:
                         try:
                             tpl = comfy.fetch_template(url, name, Path(tmp) / f"{name}.json")
-                            missing[name] = [{k: m.get(k) for k in ("filename", "folder", "url")} for m in comfy.missing_models(url, tpl)]
+                            needed = comfy.model_files(url, tpl)
+                            missing[name] = [{k: m.get(k) for k in ("filename", "folder", "url")} for m in needed if m["status"] != "present"]
+                            files[name] = [{k: m.get(k) for k in ("filename", "folder")} for m in needed if m["status"] == "present"]
                         except (httpx.HTTPError, comfy.ComfyCliError) as exc:
                             missing[name] = [{"error": str(exc)[:300]}]
                     if up and not missing[name]:
                         ready.append([task, entry["model"]])
         self.templates = {name for name, lack in missing.items() if not lack}
-        engines["comfyui"] = {"url": url, "installed": up, "ready": ready, "missing": {k: v for k, v in missing.items() if v}}
+        engines["comfyui"] = {"url": url, "installed": up, "ready": ready, "missing": {k: v for k, v in missing.items() if v}, "files": files}
         if "comfyui" in self.engines:
             engines["comfyui"]["problem"] = self.engines["comfyui"].problem
         if self.second:  # 它的模型第一次用时自己下，装好就能接活
@@ -142,6 +144,8 @@ class NarralumeWorkerAgent:
             pairs.add(("engine.install", "default"))
         if any("url" in f for files in engines.get("comfyui", {}).get("missing", {}).values() for f in files):
             pairs.add(("model.download", "default"))
+        if any(engines.get("comfyui", {}).get("files", {}).values()):
+            pairs.add(("model.remove", "default"))
         if "comfyui" in engines:
             pairs.add(("workflow.check", "default"))
         return sorted(p for p in pairs if self._allowed(p[0]))
@@ -283,6 +287,10 @@ class NarralumeWorkerAgent:
                 elif kind == "model.download":
                     engine, outputs = "comfy-cli", []
                     comfy.download_models(comfy.comfy_url(), params["files"], lambda p, name: emit("running", p, name), stop)
+                elif kind == "model.remove":
+                    engine, outputs = "comfy-cli", []
+                    comfy.release_memory(comfy.comfy_url())
+                    comfy.remove_models(comfy.comfy_url(), params["files"], lambda p, name: emit("running", p, name))
                 elif kind == "engine.install":
                     engine, outputs = params["engine"], []
                     self.engines[engine].install(self.path, lambda p, line: emit("running", p, line), stop)
@@ -291,7 +299,7 @@ class NarralumeWorkerAgent:
                     media: dict[str, list[Path]] = {}
                     for f in inputs:
                         media.setdefault(comfy.media_kind(f), []).append(f)
-                    entry = lease.get("workflow") or comfy.choose(self.catalog, kind, model, media, self._ready_now())
+                    entry = lease.get("workflow") or comfy.choose(self.catalog, kind, model, media, self._ready_now(), params.get("not_models"))
                     engine = f"{entry.get('engine', 'comfyui')}:{entry['template']}"
                     if "engine" in entry:
                         self._unload()
@@ -324,7 +332,7 @@ class NarralumeWorkerAgent:
                         "metrics": {"engine": engine, "worker_id": self.worker_id, **extra},
                     },
                 )
-            if kind in {"model.download", "engine.install"}:
+            if kind in {"model.download", "model.remove", "engine.install"}:
                 self.report()
             return done
         except Exception as exc:

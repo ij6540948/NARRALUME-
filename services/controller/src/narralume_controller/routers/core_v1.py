@@ -26,6 +26,7 @@ from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary, probe_media
 from adapters.orchestrator_bridge import OrchestratorUnavailable
 from adapters.route_admission import (
+    allowed_pools_for_task,
     bundled_spec_status,
     check_admission,
     is_maintenance,
@@ -36,7 +37,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, loras, one_scene, part, production, quality, review, scheduling, sound, toolbox, viral
+from .. import activity, casting, live, loras, model_library, one_scene, part, production, quality, review, scheduling, sound, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -798,9 +799,17 @@ def list_capabilities(engine: str | None = None, device: str | None = None, qual
 # 16. GET /api/v1/models
 @router.get("/models")
 def list_models(capability: str | None = None, device: str | None = None, query: str | None = None):
-    models = production.load_config("models.json")["models"]
-    if device:
-        models = [m for m in models if m.get("device_pool") == device]
+    config, names = production.load_config("generation_workflows.json"), {s["id"]: s["name"] for g in toolbox.groups() for s in g["stages"]}
+    sets: dict[str, dict[str, Any]] = {}
+    for kind, entries in config["capabilities"].items():
+        if (capability and kind != capability) or (device and device not in allowed_pools_for_task(kind)):
+            continue
+        for e in entries:
+            one = sets.setdefault(e["model"], {"id": e["model"], "family": config["model_names"].get(e["model"], e["model"]), "on": e["model"] not in config["off"], "stages": [], "engines": [], "recipes": []})
+            for field, value in (("stages", names.get(kind)), ("engines", config["engines"][e.get("engine", "comfyui")]["name"]), ("recipes", e["template"])):
+                if value and value not in one[field]:
+                    one[field].append(value)
+    models = list(sets.values())
     if query:
         ql = query.lower()
         models = [m for m in models if ql in m["id"].lower() or ql in m["family"].lower()]
@@ -896,6 +905,45 @@ def _engines(w: WorkerModel) -> dict[str, dict[str, Any]]:
     return {k: {"id": k, **{f: v[f] for f in ("name", "upstream", "good_for")}, "installed": bool(live[k].get("installed")), "problem": live[k].get("problem", "")} for k, v in known.items() if k in live}
 
 
+class ModelSwitchReq(BaseModel):
+    on: bool
+
+
+@router.put("/models/{model_id}")
+def switch_model(model_id: str, req: ModelSwitchReq):
+    return {"off": model_library.switch(model_id, req.on)}
+
+
+@router.get("/models/library")
+def model_library_page(stage: str = "", query: str = "", db: Session = Depends(get_db)):
+    """官方模型库里能在自己电脑上跑的，按环节分好。"""
+    return {"stages": model_library.stages(), "items": model_library.browse(db, stage, query) if stage else []}
+
+
+class ModelRemoveReq(BaseModel):
+    worker_id: str
+    model: str
+
+
+@router.post("/models/remove")
+async def remove_model(req: ModelRemoveReq, db: Session = Depends(get_db)):
+    """从一台电脑上删掉一套模型，别的模型也要用的文件留着。"""
+    w = db.get(WorkerModel, req.worker_id)
+    here = ((w.capability_manifest or {}).get("live_engines", {}).get("comfyui") or {}).get("files", {}) if w else {}
+    entries = [e for es in production.load_config("generation_workflows.json")["capabilities"].values() for e in es if "engine" not in e]
+    used: dict[bool, dict[tuple[str, str], Any]] = {True: {}, False: {}}
+    for e in entries:
+        used[e["model"] == req.model] |= {(f["folder"], f["filename"]): f for f in here.get(e["template"], [])}
+    files = [f for key, f in used[True].items() if key not in used[False]]
+    if not files:
+        raise HTTPException(status_code=409, detail={"code": "nothing_to_remove", "message": "这台电脑上没有只给它用的文件，剩下的别的模型还在用"})
+    job = production.add_job(db, "system", "model.remove", {"worker_id": w.id, "files": files}, budget={"gpu_seconds": 3600})
+    db.commit()
+    await production.launch_job(db, job)
+    db.commit()
+    return _serialize_job(job)
+
+
 def _missing_models(w: WorkerModel) -> list[dict[str, Any]]:
     found = (w.capability_manifest or {}).get("live_engines", {}).get("comfyui", {}).get("missing", {})
     return [{"template": k, "files": v} for k, v in found.items()]
@@ -914,7 +962,8 @@ def _model_sets(w: WorkerModel) -> list[dict[str, Any]]:
                 continue
             missing = comfy.get("missing", {}).get(e["template"], [])
             if missing or (kind, e["model"]) in ready:
-                one = sets.setdefault(e["model"], {"id": e["model"], "templates": [], "name": flows["model_names"].get(e["model"], e["model"]), "stages": [], "missing": []})
+                one = sets.setdefault(e["model"], {"id": e["model"], "templates": [], "name": flows["model_names"].get(e["model"], e["model"]), "stages": [], "missing": [], "files": 0})
+                one["files"] = max(one["files"], len(comfy.get("files", {}).get(e["template"], [])))
                 one["templates"] += [e["template"]] if e["template"] not in one["templates"] else []
                 one["stages"] += [names[kind]] if kind in names and names[kind] not in one["stages"] else []
                 one["missing"] += [f for f in missing if f not in one["missing"]]
@@ -1506,49 +1555,8 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
         tracks, tl["editor"] = p["tracks"], p["editor"]
     elif req.command == "update_color" and isinstance(p.get("color_config"), dict):
         tl["color_config"] = {**tl.get("color_config", {}), **p["color_config"]}
-    elif req.command == "split_clip":
-        cid = p.get("clip_id")
-        split_frame = int(p.get("split_frame", 0))
-        for trk in tracks:
-            new_clips = []
-            for clip in trk["clips"]:
-                s0 = clip["timeline_start_frame"]
-                dur = clip["timeline_duration_frames"]
-                if clip["id"] == cid and s0 < split_frame < s0 + dur:
-                    left_dur = split_frame - s0
-                    right_dur = dur - left_dur
-                    left = {**clip, "timeline_duration_frames": left_dur}
-                    right = {**clip, "id": f"{clip['id']}-b", "timeline_start_frame": split_frame, "timeline_duration_frames": right_dur, "source_pts": clip.get("source_pts", 0) + left_dur}
-                    new_clips.extend([left, right])
-                else:
-                    new_clips.append(clip)
-            trk["clips"] = new_clips
-    elif req.command == "delete_clip":
-        cid = p.get("clip_id")
-        ripple = bool(p.get("ripple", False))
-        for trk in tracks:
-            removed_dur = 0
-            removed_start = None
-            kept = []
-            for clip in trk["clips"]:
-                if clip["id"] == cid:
-                    removed_dur = clip["timeline_duration_frames"]
-                    removed_start = clip["timeline_start_frame"]
-                    continue
-                kept.append(clip)
-            if ripple and removed_start is not None:
-                for clip in kept:
-                    if clip["timeline_start_frame"] > removed_start:
-                        clip["timeline_start_frame"] = max(0, clip["timeline_start_frame"] - removed_dur)
-            trk["clips"] = kept
-    elif req.command == "toggle_track":
-        tid = p.get("track_id")
-        for trk in tracks:
-            if trk["id"] == tid:
-                if "muted" in p:
-                    trk["muted"] = bool(p["muted"])
-                if "locked" in p:
-                    trk["locked"] = bool(p["locked"])
+    else:
+        raise HTTPException(status_code=422, detail={"code": "unknown_command", "message": "剪、删、挪都在剪辑台里做，这里只收剪好的结果"})
 
     tl["tracks"] = tracks
     rev = record_revision(db, proj, f"timeline.{req.command}", p)

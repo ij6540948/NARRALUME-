@@ -15,6 +15,7 @@
           "image.keyframe",
           "enhance.video",
           "model.download",
+          "model.remove",
           "workflow.check",
           "engine.install"
         ],
@@ -64,6 +65,7 @@
           "image.keyframe",
           "enhance.video",
           "model.download",
+          "model.remove",
           "workflow.check",
           "engine.install"
         ],
@@ -123,6 +125,7 @@
           "enhance.video",
           "media.ingest",
           "model.download",
+          "model.remove",
           "image.angles",
           "image.layered",
           "video.segment",
@@ -233,6 +236,10 @@
       "video",
       "aux_cuda"
     ],
+    "model.remove": [
+      "video",
+      "aux_cuda"
+    ],
     "image.edit": [
       "aux_cuda",
       "aux_amd"
@@ -284,6 +291,7 @@
   },
   "maintenance": [
     "model.download",
+    "model.remove",
     "workflow.check",
     "engine.install"
   ],

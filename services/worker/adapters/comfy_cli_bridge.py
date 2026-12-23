@@ -77,8 +77,29 @@ def _catalog_args(url: str, work_dir: Path) -> list[str]:
 
 
 def missing_models(url: str, template: Path) -> list[dict[str, Any]]:
-    data = call("workflow", "models", str(template), *_server_args(url))
-    return [m for m in data["models"] if m["status"] != "present"]
+    return [m for m in model_files(url, template) if m["status"] != "present"]
+
+
+def model_files(url: str, template: Path) -> list[dict[str, Any]]:
+    """一份配方要用的全部模型文件，以及这台电脑有没有。"""
+    return call("workflow", "models", str(template), *_server_args(url))["models"]
+
+
+def _folders(url: str) -> dict[str, list[Path]]:
+    r = httpx.get(f"{url}/experiment/models", timeout=30)
+    r.raise_for_status()
+    return {m["name"]: [Path(f) for f in m["folders"]] for m in r.json()}
+
+
+def remove_models(url: str, files: list[dict[str, str]], on_event: Callable[[float | None, str], None]) -> None:
+    """用官方命令行从这台电脑删掉模型文件。"""
+    folders = _folders(url)
+    for i, f in enumerate(files):
+        on_event(i / len(files), f["filename"])
+        for home in (h for h in folders.get(f["folder"], []) if (h / f["filename"]).is_file()):
+            call("--workspace", str(home.parent), "model", "remove", "--relative-path", home.name, "--model-names", f["filename"], "--confirm")
+            if (home / f["filename"]).is_file():
+                raise ComfyCliError(f"{f['filename']} 没有删掉，可能正在用")
 
 
 def recognize(url: str, workflow: Path, work_dir: Path) -> dict[str, Any]:
@@ -106,9 +127,7 @@ def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[f
 
 def fetch_loras(url: str, loras: list[dict[str, Any]], bring: Callable[[str, Path], None], on_event: Callable[[float | None, str], None], stop: threading.Event) -> None:
     """用户自己的画风、人物模型：缺的先下到 ComfyUI 的文件夹里，校验值对不上的不许用。"""
-    r = httpx.get(f"{url}/experiment/models", timeout=30)
-    r.raise_for_status()
-    folders = [Path(f) for m in r.json() if m["name"] == "loras" for f in m["folders"]]
+    folders = _folders(url)["loras"]
     for lora in loras:
         name = Path(lora["filename"]).name
         here = lambda: next((f / name for f in folders if (f / name).is_file()), None)  # noqa: E731
@@ -169,12 +188,12 @@ def wear_loras(workflow: Path, rules: dict[str, Any], loras: list[dict[str, Any]
         raise ComfyCliError("这份工作流里没有能接画风、人物模型的地方")
 
 
-def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str, list[Path]], ready: set[str] | None = None) -> dict[str, Any]:
+def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str, list[Path]], ready: set[str] | None = None, off: list[str] | None = None) -> dict[str, Any]:
     """按要的模型、给的素材和这台电脑装了什么，挑一份官方配方。model 可以带 @引擎，指明用哪个本地引擎。"""
     name, _, engine = model.partition("@")
     for entry in catalog["capabilities"].get(capability, []):
         fits = all(media.get(kind) for kind in entry["inputs"]) and engine in {"", entry.get("engine", "comfyui")}
-        if fits and (ready is None or entry["template"] in ready) and name in {"default", entry["model"]}:
+        if fits and (ready is None or entry["template"] in ready) and name in {"default", entry["model"]} and entry["model"] not in (off or []):
             return entry
     raise ComfyCliError(f"没有适用于 {capability}（模型 {model}）的官方模板，或缺少所需素材")
 

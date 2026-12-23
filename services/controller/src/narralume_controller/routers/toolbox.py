@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from adapters.ai_director import DirectorError
 from adapters.route_admission import allowed_pools_for_task
 
-from .. import loras, production, toolbox
+from .. import loras, model_library, production, toolbox
 from ..db import get_db
 from ..helpers import load_config
 from ..models import JobModel, ProjectModel, ShotModel, ToolboxItemModel
@@ -33,7 +33,7 @@ def _item(db: Session, item_id: str) -> ToolboxItemModel:
 
 def _card(item: ToolboxItemModel) -> dict[str, Any]:
     v = toolbox.now(item)
-    state = {"recognized": bool(v.get("slots")), "missing": v.get("missing") or []} if item.kind == "workflow" else {}
+    state = {"recognized": bool(v.get("slots")), "missing": v.get("missing") or [], "official": any(x.get("from") for x in item.versions)} if item.kind == "workflow" else {}
     return {"id": item.id, "kind": item.kind, "name": item.name, "updated_at": item.updated_at.isoformat(), "versions": len(item.versions), **state}
 
 
@@ -143,6 +143,28 @@ async def new_item(stage_id: str, req: NewItemReq, db: Session = Depends(get_db)
     db.commit()
     await _recognize(db, item)
     return _full(db, item)
+
+
+class LibraryReq(BaseModel):
+    template: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/stages/{stage_id}/library")
+async def add_from_library(stage_id: str, req: LibraryReq, db: Session = Depends(get_db)):
+    """从官方模型库加一个模型到这个环节，有显卡电脑在线就马上认一遍、看还缺什么。"""
+    item = model_library.bring(db, stage_id, req.template)
+    db.commit()
+    await _recognize(db, item)
+    return _full(db, item)
+
+
+@router.post("/items/{item_id}/renew")
+async def renew_item(item_id: str, db: Session = Depends(get_db)):
+    item = _item(db, item_id)
+    changed = model_library.renew(db, item)
+    db.commit()
+    await _recognize(db, item)
+    return {**_full(db, item), "changed": changed}
 
 
 @router.post("/stages/{stage_id}/upload")

@@ -45,7 +45,8 @@ def _node(config: dict[str, Any], path: str) -> dict[str, Any]:
 
 
 def flows(stage_id: str) -> list[dict[str, Any]]:
-    return load_config("generation_workflows.json")["capabilities"].get(stage_id, [])
+    config = load_config("generation_workflows.json")
+    return [e for e in config["capabilities"].get(stage_id, []) if e["model"] not in config["off"]]
 
 
 def kinds(spec: dict[str, Any]) -> list[str]:
@@ -138,6 +139,8 @@ def apply_writing(db: Session, project_id: str, config: dict[str, Any]) -> dict[
 
 def dress(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str]) -> tuple[dict[str, Any], list[str]]:
     """生成任务提交时，按这个环节选用的模型、提示词、工作流来做。原来的描述另外留着，随时能对照。"""
+    if model_ids == ["default"] and flows(capability) and (off := load_config("generation_workflows.json")["off"]):
+        params = {**params, "not_models": off}
     if not any(s["id"] == capability for g in groups() for s in g["stages"]):
         return params, model_ids
     picked, automatic = choice(db, project_id, capability), model_ids == ["default"]
@@ -147,7 +150,7 @@ def dress(db: Session, project_id: str, capability: str, params: dict[str, Any],
     flow = db.get(ToolboxItemModel, picked["workflow"]) if picked.get("workflow") else None
     if flow and automatic:
         return {**params, "workflow": {"id": flow.id, "version": flow.current}}, model_ids
-    if picked.get("model") and automatic and flows(capability):
+    if automatic and picked.get("model") in {e["model"] for e in flows(capability)}:
         model_ids = [picked["model"]]
     from . import loras  # 它要用这里的存取，放到用时再引
 
