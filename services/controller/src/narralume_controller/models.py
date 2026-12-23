@@ -427,3 +427,29 @@ class PairingTokenModel(Base):
     token_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AccountProfileModel(Base):
+    """Multi-account subscription & cloud benefit vault (Google/Gemini, Claude, OpenAI, Cloud GPU)."""
+
+    __tablename__ = "account_profiles"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    vendor: Mapped[str] = mapped_column(String(32), index=True)  # google_gemini | anthropic_claude | openai_codex | google_cloud_gpu
+    label: Mapped[str] = mapped_column(String(128), nullable=False)
+    account_email: Mapped[str] = mapped_column(String(255), default="")
+    tier: Mapped[str] = mapped_column(String(32), default="pro")  # ultra | pro | max | plus | team | free
+    auth_mode: Mapped[str] = mapped_column(String(32), default="official_cli")  # official_cli (primary) | browser_profile (primary) | api_key (backup)
+    api_key: Mapped[str] = mapped_column(Text, default="")
+    cli_config_dir: Mapped[str] = mapped_column(String(512), default="")
+    browser_profile: Mapped[str] = mapped_column(String(128), default="")
+    gcp_project_id: Mapped[str] = mapped_column(String(128), default="")
+    default_model: Mapped[str] = mapped_column(String(128), default="")
+    veo_model: Mapped[str] = mapped_column(String(128), default="veo-3.1-fast-generate-preview")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    quota_status: Mapped[str] = mapped_column(String(32), default="active")  # active | quota_low | exhausted | cooldown
+    requests_used: Mapped[int] = mapped_column(Integer, default=0)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    auto_failover: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

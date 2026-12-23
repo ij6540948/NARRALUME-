@@ -140,6 +140,19 @@ def run_smoke_check() -> int:
                 anl = client.post(f"/api/v3/references/{ref.json()['reference_id']}/analyze", json={})
                 if anl.status_code != 200:
                     failures.append(f"Reference analyze schema validation failed: {anl.status_code} {anl.text[:200]}")
+
+            # v2.0.0 Deep Frozen-Binary Verification (AI Ideate + Multi-Account + Auto-Film DAG)
+            ideate = client.post(f"/api/v1/projects/{pid}/ai/ideate", json={"genre": "short_drama", "market": "CN"})
+            if ideate.status_code != 200 or len(ideate.json().get("concepts", [])) < 3:
+                failures.append(f"v2 AI ideate failed in frozen bundle: {ideate.status_code}")
+
+            accts = client.get("/api/v2/accounts")
+            if accts.status_code != 200 or "google_gemini" not in accts.json().get("vendors", {}):
+                failures.append(f"v2 Multi-Account vault failed in frozen bundle: {accts.status_code}")
+
+            af = client.post("/api/v1/workflows/auto-film-v1/runs", json={"project_id": pid})
+            if af.status_code != 200 or af.json().get("state") not in {"WAITING_APPROVAL", "RUNNING", "WAITING_DEVICE"}:
+                failures.append(f"v2 Auto-Film DAG start failed in frozen bundle: {af.status_code} {af.text[:200]}")
     except Exception as exc:
         logger.exception("Smoke check raised unhandled exception")
         failures.append(f"Unhandled exception: {type(exc).__name__}: {exc}")

@@ -110,4 +110,38 @@ def test_wangp_queue_builder_and_visual_enhance_imports():
     assert "mmaudio_python" in ext and "musetalk_python" in ext and "moss_tts_python" in ext
 
 
+def test_comfy_advanced_image_edit_camera_and_last_frame(tmp_path):
+    import subprocess
+    from adapters.comfy_advanced import build_image_edit_workflow, enrich_prompt_with_camera, extract_last_frame
+
+    enriched = enrich_prompt_with_camera("cyberpunk alley", {"motion": "dolly_in", "lens_mm": 50})
+    assert "smooth dolly push-in" in enriched and "50mm" in enriched
+
+    wf, model = build_image_edit_workflow(
+        "change coat to crimson trench",
+        {"checkpoints": ["flux1-schnell-fp8.safetensors"], "has_sage_kj": True},
+        source_image_name="src.png",
+        mask_image_name="mask.png",
+        denoise=0.65,
+    )
+    assert model == "flux1-schnell-fp8.safetensors:img2img"
+    assert wf["4"]["class_type"] == "LoadImage"
+    assert wf["13"]["class_type"] == "LoadImageMask"
+    assert wf["14"]["class_type"] == "SetLatentNoiseMask"
+    assert wf["6"]["inputs"]["denoise"] == 0.65
+
+    # Verify real last-frame PNG extraction via bundled/discovered ffmpeg
+    try:
+        import imageio_ffmpeg
+
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        mp4 = tmp_path / "clip.mp4"
+        subprocess.run([ffmpeg, "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=320x240:rate=12", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(mp4)], check=True, capture_output=True)
+        out_png = tmp_path / "last.png"
+        extracted = extract_last_frame(mp4, out_png)
+        assert extracted.is_file() and extracted.stat().st_size > 100
+    except ImportError:
+        pass
+
+
 

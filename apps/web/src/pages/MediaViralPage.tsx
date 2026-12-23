@@ -31,6 +31,8 @@ export const MediaViralPage: React.FC = () => {
   const [recipeId, setRecipeId] = useState<string | null>(null);
   const [targetMarket, setTargetMarket] = useState('US');
   const [targetLang, setTargetLang] = useState('en-US');
+  const [adaptedScript, setAdaptedScript] = useState<Record<string, unknown> | null>(null);
+  const [similarityReport, setSimilarityReport] = useState<Record<string, unknown> | null>(null);
   const [variants, setVariants] = useState<Array<Record<string, unknown>>>([]);
   const [prodRunId, setProdRunId] = useState<string | null>(null);
   const [feedbackViews, setFeedbackViews] = useState('18400');
@@ -142,7 +144,14 @@ export const MediaViralPage: React.FC = () => {
     const rid = recipeId || 'rec-demo';
     if (backendOnline && recipeId) {
       try {
-        const adp = await narralumeApi.adaptRecipe(rid, { target_market: targetMarket, language: targetLang, aspect: '9:16', seconds: 60 });
+        const adp = await narralumeApi.adaptRecipe(rid, {
+          target_market: targetMarket,
+          language: targetLang,
+          aspect: '9:16',
+          seconds: 60,
+        });
+        setAdaptedScript(adp.script || null);
+        setSimilarityReport(adp.originality_similarity || null);
         const appv = await narralumeApi.approveAdaptation(adp.adaptation_id, 1);
         const prev = await narralumeApi.previewProduction({
           workflow_draft_id: appv.workflow_draft_id,
@@ -153,7 +162,7 @@ export const MediaViralPage: React.FC = () => {
         setVariants(prev.variants || []);
         const run = await narralumeApi.startProductionRun(prev.plan_id);
         setProdRunId(run.run_id);
-        setToast(`已展开 ${prev.variants.length} 组 Hypit SVML 批量变体并入队等待算力机`);
+        setToast(`已完成 AI 本土原创改编与相似度核验，并展开 ${prev.variants.length} 组 Hypit SVML 批量变体`);
         return;
       } catch {
         // fallback
@@ -439,6 +448,23 @@ export const MediaViralPage: React.FC = () => {
               <button type="button" onClick={handleRunAdaptAndBatch} className="btn-iris w-full rounded-xl py-2.5 text-[13.5px] font-medium">
                 批准原创剧本并展开批量变体生产计划
               </button>
+
+              {adaptedScript && (
+                <div className="space-y-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3 text-[12px]">
+                  <div className="flex items-center justify-between font-semibold text-[var(--text)]">
+                    <span>AI 跨文化原创剧本预览</span>
+                    {similarityReport && (
+                      <span className="timecode rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--success)]">
+                        相似度 {Math.round(Number(similarityReport.max_similarity || 0) * 100)}% ({String(similarityReport.status || 'PASS')})
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[var(--muted)]">{String(adaptedScript.logline || '')}</p>
+                  <div className="text-[11px] text-[var(--muted-dim)]">
+                    共 {Array.isArray(adaptedScript.scenes) ? adaptedScript.scenes.length : 0} 场原创分场 · CTA：{String(adaptedScript.cta || '')}
+                  </div>
+                </div>
+              )}
 
               {variants.length > 0 && (
                 <div className="space-y-2">

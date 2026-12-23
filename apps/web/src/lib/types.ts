@@ -87,7 +87,10 @@ export interface ProjectRecord {
   };
   script_data?: {
     logline?: string;
-    outline?: Array<{ scene_id: string; title: string; summary: string }>;
+    outline?: Array<{ scene_id: string; title: string; summary: string; location?: string; dialogues?: Array<{ speaker: string; line: string; emotion?: string; est_seconds?: number }> }>;
+    scenes?: Array<{ scene_id: string; title: string; summary: string; location?: string; dialogues?: Array<{ speaker: string; line: string; emotion?: string; est_seconds?: number }> }>;
+    route_source?: string;
+    skill_refs?: string[];
   };
   timeline_data?: TimelineState;
   cover_url?: string | null;
@@ -105,15 +108,36 @@ export interface DirectorProposal {
   continuity_locks: string[];
   source: string;
   preview_url?: string;
+  operations?: Array<Record<string, unknown>>;
 }
 
 export interface DirectorMessage {
   role: 'user' | 'director';
   text: string;
   plan_id?: string;
+  intent?: string;
   proposals?: DirectorProposal[];
+  critic_warnings?: string[];
   route_source?: string;
+  skill_refs?: string[];
   ts?: string;
+}
+
+export interface RealTakeItem {
+  id: string;
+  shot_id: string;
+  job_id: string;
+  label: string;
+  job_state: string;
+  progress?: number | null;
+  wait_reason?: string | null;
+  output_asset_ids: string[];
+  preview_url?: string | null;
+  mime?: string | null;
+  actual_seed?: number;
+  model_lock_ids?: string[];
+  selected: boolean;
+  created_at: string;
 }
 
 export interface WorkflowStep {
@@ -130,5 +154,13 @@ export interface WorkflowRunState {
   state: string;
   steps: WorkflowStep[];
   logs: Array<{ ts?: string; level?: string; message: string }>;
+  outputs?: {
+    dispatched_job_ids?: string[];
+    reused_shots?: number;
+    master_asset_id?: string | null;
+    download_url?: string | null;
+    qc_findings?: Array<{ check: string; status: string; detail: string; engine_lock?: string }>;
+    [k: string]: unknown;
+  };
   orchestrator?: Record<string, unknown>;
 }

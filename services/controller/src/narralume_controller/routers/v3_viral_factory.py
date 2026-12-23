@@ -12,9 +12,16 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
+from adapters.auto_pipeline import control_run_child_jobs
 from adapters.media_engine import detect_shot_boundaries, technical_qc
 from adapters.trend_collector import collect_live_trends
-from adapters.viral_breakdown import compute_cohort_ranking, expand_svml_variants, render_video_md_blueprint
+from adapters.viral_breakdown import (
+    adapt_recipe_cross_market,
+    analyze_reference_media,
+    compute_cohort_ranking,
+    expand_svml_variants,
+    render_video_md_blueprint,
+)
 
 from ..config import settings
 from ..db import get_db
@@ -25,10 +32,12 @@ from ..models import (
     JobModel,
     ProductionPlanModel,
     ProductionRunModel,
+    ProviderConnectionModel,
     RecipeModel,
     ReferenceModel,
     TrendCandidateModel,
     TrendImportModel,
+    WorkerModel,
 )
 
 router = APIRouter(prefix="/api/v3", tags=["v3-viral-factory"])
@@ -331,49 +340,85 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
     ref = db.get(ReferenceModel, reference_id)
     if not ref:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考视频不存在"})
-    shots = [{"shot_id": "shot_001", "start_tick": 0, "end_tick": 144, "keyframe_asset_ids": []}]
-    track_status = {"shots": "COMPLETE", "asr": "NOT_RUN", "ocr": "NOT_RUN", "semantics": "WAITING"}
+    vault = _vault()
+    src_path = None
     if ref.source_asset_id:
         asset = db.get(AssetModel, ref.source_asset_id)
         if asset:
-            p = _vault().object_path(asset.sha256)
+            p = vault.object_path(asset.sha256)
             if p.is_file() and asset.mime.startswith("video/"):
-                detected = detect_shot_boundaries(p)
-                if detected:
-                    shots = [{"shot_id": d["shot_id"], "start_tick": d["start_tick"], "end_tick": d["end_tick"], "keyframe_asset_ids": []} for d in detected]
+                src_path = p
+    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
+    active_dict = {"provider_id": active_conn.provider_id, "official_flow_id": active_conn.official_flow_id} if active_conn else None
 
+    work_dir = vault.exports_dir / f"ref_anl_{ref.id[:8]}"
+    decomposed = analyze_reference_media(src_path, work_dir, ref.immutable_source_hash, active_provider=active_dict)
+    shots = decomposed["shots"]
+    for sh_idx, kf_path in decomposed["keyframe_files"]:
+        if kf_path.is_file():
+            _, fsize, fsha = vault.store_bytes(kf_path.read_bytes())
+            kf_asset = AssetModel(
+                project_id=ref.project_id,
+                sha256=fsha,
+                size=fsize,
+                mime="image/png",
+                original_name=kf_path.name,
+                source={"origin": "reference_keyframe", "reference_id": ref.id, "shot_index": sh_idx},
+            )
+            db.add(kf_asset)
+            db.flush()
+            shots[sh_idx]["keyframe_asset_ids"].append(kf_asset.id)
+
+    # Dispatch real 3050 aux jobs for ASR & OCR when real video asset exists
+    aux_jobs: dict[str, str] = {}
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
+    if ref.source_asset_id and src_path:
+        for track_key, cap in (("asr", "asr.transcribe"), ("ocr", "ocr.extract")):
+            if track_key in req.requested_tracks or "audio" in req.requested_tracks:
+                aj = JobModel(
+                    project_id=ref.project_id,
+                    kind=cap,
+                    input_digest=canonical_sha256({"ref_id": ref.id, "cap": cap, "sha": ref.immutable_source_hash}),
+                    input_assets=[ref.source_asset_id],
+                    params={"reference_id": ref.id},
+                    state="queued" if aux_workers else "WAITING_DEVICE",
+                    wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行语音/字幕提取",
+                    idempotency_key=f"ref-{ref.id}-{cap}-{uuid.uuid4().hex[:6]}",
+                )
+                db.add(aj)
+                db.flush()
+                aux_jobs[track_key] = aj.id
+
+    track_status = {
+        "shots": "COMPLETE",
+        "keyframes": "COMPLETE" if decomposed["keyframe_files"] else "NOT_APPLICABLE",
+        "audio_rhythm": "COMPLETE" if decomposed["audio_features"] else "NOT_APPLICABLE",
+        "asr": "WAITING" if "asr" in aux_jobs else "NOT_RUN",
+        "ocr": "WAITING" if "ocr" in aux_jobs else "NOT_RUN",
+        "semantics": "COMPLETE" if decomposed["semantics_status"] == "COMPLETE" else "WAITING",
+    }
+    schema_shots = [{"shot_id": s["shot_id"], "start_tick": s["start_tick"], "end_tick": s["end_tick"], "keyframe_asset_ids": s["keyframe_asset_ids"]} for s in shots]
     analysis = {
         "reference_id": ref.id,
         "revision": ref.analysis_revision,
         "source_sha256": ref.immutable_source_hash,
-        "timebase": "24/1",
+        "timebase": decomposed["timebase"],
         "origin_tick": 0,
-        "end_tick": shots[-1]["end_tick"],
-        "shots": shots,
-        "evidence": [
-            {
-                "field": "hook_pacing",
-                "source_sha256": ref.immutable_source_hash,
-                "start_tick": shots[0]["start_tick"],
-                "end_tick": shots[0]["end_tick"],
-                "kind": "observed",
-                "text": "首镜切入时长已由 PySceneDetect 实测记录，仅提取抽象叙事节奏结构",
-                "confidence": 0.92,
-                "method": "pyscenedetect_content_detector",
-                "engine_lock": "scenedetect-0.7.4",
-                "asset_ids": [ref.source_asset_id] if ref.source_asset_id else [],
-                "documented_source": "vendor/rea-video",
-            }
-        ],
+        "end_tick": schema_shots[-1]["end_tick"],
+        "shots": schema_shots,
+        "evidence": decomposed["evidence"],
         "track_status": track_status,
     }
     errs = validate_domain_def("Analysis", analysis)
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
+    analysis["audio_features"] = decomposed["audio_features"]
+    analysis["aux_jobs"] = aux_jobs
+    analysis["narrative_summary"] = decomposed["narrative_summary"]
     ref.analysis_data = analysis
     ref.video_md = render_video_md_blueprint(ref.id, analysis)
     db.commit()
-    return {"run_id": f"anl-{ref.id[:8]}", "staged_results": analysis, "video_md": ref.video_md}
+    return {"run_id": f"anl-{ref.id[:8]}", "staged_results": analysis, "video_md": ref.video_md, "aux_jobs": aux_jobs}
 
 
 # 70. GET /api/v3/references/{reference_id}/analysis
@@ -432,30 +477,55 @@ class RecipeCreateReq(BaseModel):
 
 @router.post("/recipes")
 def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
-    traits = req.editable_features or [
-        {
-            "source_reference_id": req.reference_analysis_ids[0] if req.reference_analysis_ids else "ref-0",
-            "source_sha256": "0" * 64,
-            "timebase": "24/1",
-            "start_tick": 0,
-            "end_tick": 72,
-            "trait": "3秒视觉悬念钩子与冷调景别递进",
-            "transfer_rule": "abstract_only",
-            "permission_receipt": None,
-        }
-    ]
+    traits: list[dict[str, Any]] = list(req.editable_features or [])
+    conflicts: list[str] = []
+    timebases: set[str] = set()
+    if not traits:
+        for ref_id in req.reference_analysis_ids or []:
+            ref = db.get(ReferenceModel, ref_id)
+            if ref and isinstance(ref.analysis_data, dict):
+                tb = str(ref.analysis_data.get("timebase", "24/1"))
+                timebases.add(tb)
+                for ev in (ref.analysis_data.get("evidence") or [])[:3]:
+                    traits.append(
+                        {
+                            "source_reference_id": ref.id,
+                            "source_sha256": ref.immutable_source_hash,
+                            "timebase": tb,
+                            "start_tick": int(ev.get("start_tick", 0)),
+                            "end_tick": int(ev.get("end_tick", 72)),
+                            "trait": str(ev.get("text") or ev.get("field") or "抽象节奏特征"),
+                            "transfer_rule": "abstract_only",
+                            "permission_receipt": ref.permission,
+                        }
+                    )
+        if len(timebases) > 1:
+            conflicts.append(f"多参考帧率不一致（{sorted(timebases)}），融合时将统一映射至工程 24/1 时基")
+    if not traits:
+        traits = [
+            {
+                "source_reference_id": req.reference_analysis_ids[0] if req.reference_analysis_ids else "ref-0",
+                "source_sha256": "0" * 64,
+                "timebase": "24/1",
+                "start_tick": 0,
+                "end_tick": 72,
+                "trait": "3秒视觉悬念钩子与景别递进节奏",
+                "transfer_rule": "abstract_only",
+                "permission_receipt": None,
+            }
+        ]
     rec = RecipeModel(
         project_id=req.project_id,
         revision=req.revision,
         analysis_revision_ids=req.reference_analysis_ids or ["anl-1"],
         traits=traits,
-        conflicts=[],
+        conflicts=conflicts,
         originality_constraints=["严禁复制他人台词/肖像/音乐/原镜头画面，仅迁移抽象叙事结构与节奏配方"],
-        provenance={"engine": "rea_video+hypit_svml"},
+        provenance={"engine": "rea_video+hypit_svml", "fused_references": len(req.reference_analysis_ids)},
     )
     db.add(rec)
     db.commit()
-    return {"recipe_id": rec.id, "revision": rec.revision, "provenance": rec.provenance}
+    return {"recipe_id": rec.id, "revision": rec.revision, "traits": rec.traits, "conflicts": rec.conflicts, "provenance": rec.provenance}
 
 
 # 73. GET /api/v3/recipes/{recipe_id}
@@ -537,39 +607,46 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
 
     adapt_id = str(uuid.uuid4())
+    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
+    active_dict = {"provider_id": active_conn.provider_id, "official_flow_id": active_conn.official_flow_id} if active_conn else None
+    src_texts: list[str] = []
+    for ref_id in rec.analysis_revision_ids or []:
+        r_obj = db.get(ReferenceModel, ref_id)
+        if r_obj and isinstance(r_obj.analysis_data, dict):
+            src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []))
+    adapted = adapt_recipe_cross_market(rec.traits or [], src_texts, brief, active_provider=active_dict)
     script = {
         "script_id": f"scr-{adapt_id[:8]}",
         "revision": 1,
         "brief_id": adapt_id,
-        "logline": f"[{req.target_market}/{req.language}] 原创跨文化本土化短剧剧本（仅承接抽象节奏配方）",
-        "scenes": [
-            {
-                "scene_id": "sc-01",
-                "purpose": "Opening 3s visual hook",
-                "characters": ["Original Lead"],
-                "dialogue": ["Original localized line respecting cultural context."],
-                "narration": None,
-                "causal_link": "Establishes inciting mystery",
-                "language": req.language,
-                "estimated_seconds": max(3.0, req.seconds / 2.0),
-            }
-        ],
+        "logline": adapted["logline"],
+        "scenes": adapted["scenes"],
         "source_evidence_ids": rec.analysis_revision_ids,
-        "inferred_claims": [],
-        "cta": "Follow for Episode 2",
+        "inferred_claims": [f"route={adapted['route_source']}", f"skills={','.join(adapted['skill_refs'])}"],
+        "cta": adapted["cta"],
     }
+    sim = adapted["similarity"]
+    qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE" if sim["status"] != "PASS" else "ORIGINALITY_VERIFIED_PENDING_HUMAN"
     adapt = AdaptationModel(
         id=adapt_id,
         recipe_id=rec.id,
         project_id=rec.project_id,
-        brief=brief,
+        brief={**brief, "originality_similarity": sim, "route_source": adapted["route_source"]},
         script=script,
-        alternatives=[{"variant": "A", "hook": "Visual mystery opening"}, {"variant": "B", "hook": "Dialogue tension opening"}],
-        qa_state="ORIGINALITY_VERIFIED_PENDING_HUMAN",
+        alternatives=adapted["alternatives"],
+        qa_state=qa_state,
     )
     db.add(adapt)
     db.commit()
-    return {"adaptation_id": adapt.id, "run_id": f"adp-{adapt.id[:8]}", "alternatives": adapt.alternatives, "QA_state": adapt.qa_state}
+    return {
+        "adaptation_id": adapt.id,
+        "run_id": f"adp-{adapt.id[:8]}",
+        "script": adapt.script,
+        "alternatives": adapt.alternatives,
+        "originality_similarity": sim,
+        "route_source": adapted["route_source"],
+        "QA_state": adapt.qa_state,
+    }
 
 
 # 76. GET /api/v3/adaptations/{adaptation_id}
@@ -641,14 +718,21 @@ class ProductionPreviewReq(BaseModel):
 
 @router.post("/production/preview")
 def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db)):
-    variants = expand_svml_variants(req.workflow_draft_id, req.variant_factors, req.quantity)
+    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == req.workflow_draft_id))
+    scenes = (adapt.script or {}).get("scenes") if adapt else None
+    variants, reuse_ratio = expand_svml_variants(req.workflow_draft_id, req.variant_factors, req.quantity, scenes=scenes)
     plan = ProductionPlanModel(
         workflow_draft_id=req.workflow_draft_id,
         project_id=req.project_id,
         variant_factors=req.variant_factors,
         variants=variants,
         budget=req.budget,
-        cost_estimate={"variant_count": len(variants), "estimated_gpu_seconds": len(variants) * 55, "pool": "video (6x16GB RTX 50xx)"},
+        cost_estimate={
+            "variant_count": len(variants),
+            "reuse_ratio": reuse_ratio,
+            "estimated_gpu_seconds": int(round(len(variants) * 55 * (1.0 - reuse_ratio * 0.5))),
+            "pool": "video (6x16GB RTX 50xx)",
+        },
     )
     db.add(plan)
     db.commit()
@@ -656,7 +740,7 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
         "plan_id": plan.id,
         "cost_estimate": plan.cost_estimate,
         "variants": variants,
-        "reuse": {"shared_character_bible": True, "svml_engine": "vendor/hypit"},
+        "reuse": {"shared_character_bible": True, "reuse_ratio": reuse_ratio, "svml_engine": "vendor/hypit"},
         "queue_forecast": "narralume-video-50xx",
         "required_approvals": ["creator_batch_approval"],
     }
@@ -674,26 +758,46 @@ def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
     plan = db.get(ProductionPlanModel, req.plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批量生产计划不存在"})
-    job_ids = []
+    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+    base_logline = (adapt.script or {}).get("logline", "") if adapt else ""
+    base_aspect = (adapt.brief or {}).get("aspect", "9:16") if adapt else "9:16"
+    w, h = (480, 832) if base_aspect == "9:16" else (832, 480)
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="RUNNING" if workers else "WAITING_DEVICE", job_ids=[])
+    db.add(run)
+    db.flush()
+
+    job_ids: list[str] = []
     for v in plan.variants or []:
+        assigns = v.get("assignments") or {}
+        prompt_text = f"{base_logline or '短剧原创变体'}；变体设定：{', '.join(f'{k}={val}' for k, val in assigns.items())}"
+        j_state = "queued" if workers else "WAITING_DEVICE"
         j = JobModel(
             project_id=plan.project_id,
             kind="video.generate",
-            params={"variant": v, "approval_id": req.approval_id},
+            input_digest=canonical_sha256({"plan_id": plan.id, "variant": v, "prompt": prompt_text}),
+            params={
+                "production_run_id": run.id,
+                "variant_id": v.get("variant_id"),
+                "variant": v,
+                "prompt": prompt_text,
+                "width": w,
+                "height": h,
+                "approval_id": req.approval_id,
+            },
             model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
             budget=plan.budget,
-            state="WAITING_DEVICE",
-            wait_reason="等待 6×16GB RTX 50 系算力机上线执行批量变体",
+            state=j_state,
+            wait_reason=None if workers else "等待 6×16GB RTX 50 系算力机上线执行批量变体",
             idempotency_key=f"prod-{plan.id}-{v['variant_id']}",
         )
         db.add(j)
         db.flush()
         job_ids.append(j.id)
-    run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="WAITING_DEVICE", job_ids=job_ids)
-    db.add(run)
+    run.job_ids = job_ids
     ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": job_ids}, project_id=plan.project_id)
     db.commit()
-    return {"run_id": run.id, "job_ids": job_ids, "event_cursor": ev.id}
+    return {"run_id": run.id, "state": run.state, "job_ids": job_ids, "event_cursor": ev.id}
 
 
 # 81. POST /api/v3/production/runs/{run_id}/commands
@@ -710,19 +814,24 @@ def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depen
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
     if req.expected_revision is not None and req.expected_revision != run.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "批次版本冲突"})
+    touched_jobs = 0
     if req.command == "pause":
         run.state = "WAITING_MANUAL"
+        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "pause")
     elif req.command == "cancel":
         run.state = "CANCELED"
+        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "cancel")
     elif req.command in {"resume", "retry"}:
-        run.state = "WAITING_DEVICE"
+        workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+        run.state = "RUNNING" if workers else "WAITING_DEVICE"
+        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "resume")
     elif req.command == "lock-shot" and req.shot_id:
         run.locked_shots = sorted(set([*(run.locked_shots or []), req.shot_id]))
     else:
         raise HTTPException(status_code=422, detail={"code": "invalid_command", "message": f"不支持指令: {req.command}"})
     run.revision += 1
     db.commit()
-    return {"run_id": run.id, "state": run.state, "revision": run.revision, "locked_shots": run.locked_shots}
+    return {"run_id": run.id, "state": run.state, "revision": run.revision, "locked_shots": run.locked_shots, "affected_jobs": touched_jobs}
 
 
 # 82. GET /api/v3/production/runs/{run_id}/artifacts

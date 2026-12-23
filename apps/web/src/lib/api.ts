@@ -1,4 +1,4 @@
-import type { ProjectRecord, TimelineState, WorkflowRunState } from './types';
+import type { ProjectRecord, RealTakeItem, TimelineState, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -84,10 +84,69 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ pairing_code: pairingCode, worker_public_id: workerPublicId, nonce }),
     }),
-  createShotTake: (projectId: string, shotId: string, expectedRevision?: string) =>
+  createShotTake: (
+    projectId: string,
+    shotId: string,
+    expectedRevision?: string,
+    capability = 'video.generate',
+    params: Record<string, unknown> = {},
+  ) =>
     apiFetch<{ job: Record<string, unknown>; take_id: string }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`, {
       method: 'POST',
-      body: JSON.stringify({ expected_revision: expectedRevision, capability: 'video.generate' }),
+      body: JSON.stringify({ expected_revision: expectedRevision, capability, params }),
+    }),
+  listShotTakes: (projectId: string, shotId: string) =>
+    apiFetch<{ shot_id: string; selected_take_id?: string | null; items: RealTakeItem[] }>(
+      `/api/v1/projects/${projectId}/shots/${shotId}/takes`,
+    ),
+  generateAllShots: (
+    projectId: string,
+    payload: { capability?: string; engine?: string; takes_per_shot?: number; skip_generated?: boolean } = {},
+  ) =>
+    apiFetch<{ project_id: string; queued_count: number; skipped_count: number; jobs: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/shots/generate-all`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  aiIdeate: (projectId: string, payload: { prompt?: string; genre?: string; market?: string } = {}) =>
+    apiFetch<{ concepts: Array<Record<string, string>>; route_source: string; skill_refs: string[] }>(
+      `/api/v1/projects/${projectId}/ai/ideate`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  aiGenerateScript: (projectId: string, payload: Record<string, unknown> = {}) =>
+    apiFetch<{ revision: { id: string }; script: Record<string, unknown> }>(
+      `/api/v1/projects/${projectId}/ai/generate-script`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  aiGenerateStoryboard: (projectId: string, payload: Record<string, unknown> = {}) =>
+    apiFetch<{ revision: { id: string }; total_frames: number; target_frames: number; route_source: string; project: ProjectRecord }>(
+      `/api/v1/projects/${projectId}/ai/generate-storyboard`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  aiOptimizePrompt: (projectId: string, prompt: string, shotId?: string) =>
+    apiFetch<{ original_prompt: string; optimized_prompt: string; highlights: string[]; route_source: string }>(
+      `/api/v1/projects/${projectId}/ai/optimize-prompt`,
+      { method: 'POST', body: JSON.stringify({ prompt, shot_id: shotId }) },
+    ),
+  importTimelineOtio: (projectId: string, otioContent: string) =>
+    apiFetch<{ revision: { id: string }; timeline: TimelineState; engine: string }>(
+      `/api/v1/projects/${projectId}/timeline/import-otio`,
+      { method: 'POST', body: JSON.stringify({ otio_content: otioContent }) },
+    ),
+  exportProjectBackup: (projectId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/backup`),
+  duplicateProject: (projectId: string) =>
+    apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}/duplicate`, { method: 'POST', body: '{}' }),
+  deleteProject: (projectId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/v1/projects/${projectId}`, { method: 'DELETE' }),
+  listAgentSessions: (projectId: string) =>
+    apiFetch<{ items: Array<{ id: string; mode: string; message_count: number; messages: unknown[]; created_at: string }> }>(
+      `/api/v1/projects/${projectId}/agent/sessions`,
+    ),
+  getWorkflowRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}`),
+  productionRunCommand: (runId: string, command: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/commands`, {
+      method: 'POST',
+      body: JSON.stringify({ command }),
     }),
   selectShotTake: (projectId: string, shotId: string, takeId: string, expectedRevision?: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/select`, {
@@ -118,10 +177,10 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ project_id: projectId, mode }),
     }),
-  sendAgentMessage: (sessionId: string, text: string) =>
-    apiFetch<{ message: Record<string, unknown>; plan_id: string; plan_proposals: unknown[] }>(
+  sendAgentMessage: (sessionId: string, text: string, planningDepth: 'normal' | 'deep' = 'normal') =>
+    apiFetch<{ message: Record<string, unknown>; plan_id: string; plan_proposals: unknown[]; critic_warnings?: string[] }>(
       `/api/v1/agent/sessions/${sessionId}/messages`,
-      { method: 'POST', body: JSON.stringify({ text }) },
+      { method: 'POST', body: JSON.stringify({ text, planning_depth: planningDepth }) },
     ),
   previewAgentPlan: (planId: string, optionId: string, expectedRevision?: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/agent/plans/${planId}/preview`, {
@@ -258,7 +317,14 @@ export const narralumeApi = {
       body: JSON.stringify({ project_id: projectId, reference_analysis_ids: analysisIds }),
     }),
   adaptRecipe: (recipeId: string, payload: Record<string, unknown>) =>
-    apiFetch<{ adaptation_id: string; alternatives: unknown[]; QA_state: string }>(`/api/v3/recipes/${recipeId}/adapt`, {
+    apiFetch<{
+      adaptation_id: string;
+      alternatives: unknown[];
+      QA_state: string;
+      script?: Record<string, unknown>;
+      originality_similarity?: Record<string, unknown>;
+      route_source?: string;
+    }>(`/api/v3/recipes/${recipeId}/adapt`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -299,4 +365,86 @@ export const narralumeApi = {
     apiFetch<{ run_id: string; observations: Array<Record<string, unknown>>; unknown_fields_policy: string }>(
       `/api/v3/production/runs/${runId}/feedback`,
     ),
+
+  // V2 Multi-Account Vault + Google Veo/Flow Cloud Studio + Colab/GCP GPU Bridge
+  listAccounts: () =>
+    apiFetch<{
+      vendors: Record<string, { name: string; cli_binary: string; cli_env_var: string; default_model: string; default_veo_model: string }>;
+      items: Array<Record<string, unknown>>;
+      by_vendor: Record<string, Array<Record<string, unknown>>>;
+      active_by_vendor: Record<string, Record<string, unknown> | null>;
+      execution_policy: string;
+    }>('/api/v2/accounts'),
+  createAccount: (payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v2/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateAccount: (accountId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v2/accounts/${accountId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteAccount: (accountId: string) =>
+    apiFetch<{ deleted: boolean; account_id: string; promoted_account?: Record<string, unknown> | null }>(
+      `/api/v2/accounts/${accountId}`,
+      { method: 'DELETE' },
+    ),
+  activateAccount: (accountId: string) =>
+    apiFetch<{ switched: boolean; active_account: Record<string, unknown> }>(`/api/v2/accounts/${accountId}/activate`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  markAccountExhausted: (accountId: string, cooldownHours = 10, autoSwitchNext = true) =>
+    apiFetch<{ marked_account: Record<string, unknown>; switched_to: Record<string, unknown> | null; message: string }>(
+      `/api/v2/accounts/${accountId}/mark-exhausted`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ cooldown_hours: cooldownHours, auto_switch_next: autoSwitchNext }),
+      },
+    ),
+  resetAccountQuota: (accountId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v2/accounts/${accountId}/reset-quota`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  googleVeoGenerate: (payload: {
+    project_id: string;
+    shot_id: string;
+    prompt?: string;
+    account_id?: string;
+    mode?: 'veo' | 'imagen';
+    aspect_ratio?: string;
+    resolution?: string;
+    duration_seconds?: number;
+    use_api_fallback?: boolean;
+    auto_failover?: boolean;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v2/cloud/google/veo-generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  googleFlowHandoff: (projectId: string, shotId: string, aspectRatio = '16:9') =>
+    apiFetch<Record<string, unknown>>('/api/v2/cloud/google/flow-handoff', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, shot_id: shotId, aspect_ratio: aspectRatio }),
+    }),
+  googleFlowImport: (projectId: string, shotId: string, assetId: string, accountLabel = 'Google Flow') =>
+    apiFetch<{ attached: boolean; take_id: string; shot_id: string; preview_url: string }>(
+      '/api/v2/cloud/google/flow-import',
+      {
+        method: 'POST',
+        body: JSON.stringify({ project_id: projectId, shot_id: shotId, asset_id: assetId, account_label: accountLabel }),
+      },
+    ),
+  setCloudGpuPolicy: (executionPolicy: 'local_first' | 'cloud_first' | 'hybrid') =>
+    apiFetch<{ execution_policy: string }>('/api/v2/cloud/gpu-bridge/policy', {
+      method: 'POST',
+      body: JSON.stringify({ execution_policy: executionPolicy }),
+    }),
+  issueCloudGpuToken: (controllerUrl?: string, accountId?: string) =>
+    apiFetch<Record<string, unknown>>('/api/v2/cloud/gpu-bridge/token', {
+      method: 'POST',
+      body: JSON.stringify({ controller_url: controllerUrl, account_id: accountId }),
+    }),
 };

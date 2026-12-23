@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db import SessionLocal, init_db
 from .models import ProjectModel
-from .routers import core_v1, v3_cluster_cognition, v3_viral_factory
+from .routers import accounts_cloud_v2, core_v1, studio_ai_v2, v3_cluster_cognition, v3_viral_factory
 
 
 def _seed_initial_projects_if_empty() -> None:
@@ -44,8 +44,8 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="NARRALUME · 叙光 Master Controller",
-        version="1.0.0",
-        description="86 REST/SSE contracts, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
+        version="2.0.0",
+        description="86+ REST/SSE contracts, multi-agent AI Director, persistent Auto-Film DAG, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
         lifespan=lifespan,
     )
 
@@ -58,6 +58,8 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(core_v1.router)
+    app.include_router(studio_ai_v2.router)
+    app.include_router(accounts_cloud_v2.router)
     app.include_router(v3_cluster_cognition.router)
     app.include_router(v3_viral_factory.router)
 

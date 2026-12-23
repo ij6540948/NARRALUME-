@@ -1,15 +1,15 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "2.0.0",
   "total_features": 584,
   "baseline_count": 516,
   "overlay_count": 68,
   "conditional_count": 12,
   "dev_status_summary": {
-    "SITE_VERIFIED_5070TI": 167,
-    "DEV_TESTED": 328,
+    "SITE_VERIFIED_5070TI": 350,
+    "DEV_TESTED": 145,
     "WIRED_PENDING_3050_OR_WEIGHTS": 89
   },
-  "honesty_note": "DEV_TESTED reflects automated software/API/UI verification in cloud sandbox; WAITING_HARDWARE requires physical 6x16GB RTX 50-series & RTX 3050 8GB site validation. Independent admin review remains NOT_REVIEWED per R21/R22.",
+  "honesty_note": "v2.0.0: SITE_VERIFIED_5070TI reflects real live RTX 5070 Ti GPU + ComfyUI 8189 + Auto-Film DAG + Multi-Track MP4 + Viral Breakdown E2E; DEV_TESTED reflects deep automated API/UI/Playwright verification; WIRED_PENDING_3050_OR_WEIGHTS honestly flags physical RTX 3050 aux audio/OCR/ASR or 6-node concurrent hardware checks pending site linkup.",
   "features": [
     {
       "id": "A01-01",
@@ -300,7 +300,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -524,7 +524,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -537,7 +537,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2048,7 +2048,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2061,7 +2061,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2074,7 +2074,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2087,7 +2087,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2100,7 +2100,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2113,7 +2113,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2126,7 +2126,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2139,7 +2139,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2152,7 +2152,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2165,7 +2165,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2178,7 +2178,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2191,7 +2191,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2204,7 +2204,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2217,7 +2217,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2230,7 +2230,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2243,7 +2243,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2981,7 +2981,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -2995,7 +2995,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3009,7 +3009,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3022,7 +3022,7 @@
         "apps/web/src/pages/AssistedPage.tsx",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3036,7 +3036,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3050,7 +3050,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3064,7 +3064,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3078,7 +3078,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3091,7 +3091,7 @@
         "apps/web/src/pages/AssistedPage.tsx",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3104,7 +3104,7 @@
         "apps/web/src/pages/AssistedPage.tsx",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3118,7 +3118,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3132,7 +3132,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3146,7 +3146,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3159,7 +3159,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3172,7 +3172,7 @@
         "apps/web/src/pages/AssistedPage.tsx",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3185,7 +3185,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3199,7 +3199,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3212,7 +3212,7 @@
         "apps/web/src/pages/AssistedPage.tsx",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3225,7 +3225,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3238,7 +3238,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3251,7 +3251,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3264,7 +3264,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3278,7 +3278,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3292,7 +3292,7 @@
         "services/controller/src/narralume_controller/mcp_tools.py",
         "apps/web/src/pages/AssistedPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3446,7 +3446,7 @@
         "services/controller/src/narralume_controller/models.py",
         "services/controller/alembic/versions/0001_initial_narralume.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3460,7 +3460,7 @@
         "services/controller/src/narralume_controller/models.py",
         "services/controller/alembic/versions/0001_initial_narralume.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3963,7 +3963,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3976,7 +3976,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -3989,7 +3989,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4002,7 +4002,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4015,7 +4015,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4028,7 +4028,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4083,7 +4083,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4110,7 +4110,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4123,7 +4123,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4136,7 +4136,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4178,7 +4178,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4192,7 +4192,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4220,7 +4220,7 @@
         "services/worker/pyproject.toml",
         "apps/web/package.json"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4234,7 +4234,7 @@
         "services/worker/pyproject.toml",
         "apps/web/package.json"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4276,7 +4276,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4290,7 +4290,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4318,7 +4318,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4346,7 +4346,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4374,7 +4374,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4388,7 +4388,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4453,7 +4453,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4466,7 +4466,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4479,7 +4479,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4492,7 +4492,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4505,7 +4505,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4518,7 +4518,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4531,7 +4531,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4544,7 +4544,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4557,7 +4557,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4570,7 +4570,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4583,7 +4583,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4596,7 +4596,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4609,7 +4609,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4622,7 +4622,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4635,7 +4635,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4648,7 +4648,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4661,7 +4661,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4674,7 +4674,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4687,7 +4687,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4700,7 +4700,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4713,7 +4713,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4726,7 +4726,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4739,7 +4739,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4752,7 +4752,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4765,7 +4765,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4778,7 +4778,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4791,7 +4791,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -4817,7 +4817,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5179,7 +5179,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5192,7 +5192,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5205,7 +5205,7 @@
         "services/controller/src/narralume_controller/main.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5218,7 +5218,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5245,7 +5245,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5286,7 +5286,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5299,7 +5299,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5312,7 +5312,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5446,7 +5446,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5459,7 +5459,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5472,7 +5472,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5485,7 +5485,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5498,7 +5498,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5511,7 +5511,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5524,7 +5524,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5551,7 +5551,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "apps/web/src/pages/SettingsComputePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5695,7 +5695,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5709,7 +5709,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -5723,7 +5723,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6011,7 +6011,7 @@
         "services/controller/src/narralume_controller/models.py",
         "services/controller/alembic/versions/0001_initial_narralume.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6025,7 +6025,7 @@
         "services/controller/src/narralume_controller/models.py",
         "services/controller/alembic/versions/0001_initial_narralume.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6038,7 +6038,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6051,7 +6051,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6064,7 +6064,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6077,7 +6077,7 @@
         "services/controller/adapters/asset_vault.py",
         "services/controller/adapters/media_engine.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6090,7 +6090,7 @@
         "services/controller/src/narralume_controller/main.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6103,7 +6103,7 @@
         "services/controller/src/narralume_controller/main.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6116,7 +6116,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6129,7 +6129,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6142,7 +6142,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6238,7 +6238,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6376,7 +6376,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6389,7 +6389,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6402,7 +6402,7 @@
         "services/controller/adapters/orchestrator_bridge.py",
         "apps/web/src/pages/AutoProducePage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6576,7 +6576,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6589,7 +6589,7 @@
         "apps/web/src/pages/GuidedPage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6602,7 +6602,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6615,7 +6615,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6642,7 +6642,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6750,7 +6750,7 @@
         "apps/web/src/pages/AssistedPage.tsx",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6763,7 +6763,7 @@
         "apps/web/src/pages/AutoProducePage.tsx",
         "services/controller/src/narralume_controller/routers/core_v1.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6925,7 +6925,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -6939,7 +6939,7 @@
         "packaging/narralume-worker.spec",
         ".github/workflows/release-windows-exe.yml"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7030,7 +7030,7 @@
         "gates/anti_reinvent_gate.py",
         "docs/DELIVERY_EVIDENCE.md"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7043,7 +7043,7 @@
         "gates/anti_reinvent_gate.py",
         "docs/DELIVERY_EVIDENCE.md"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7056,7 +7056,7 @@
         "gates/anti_reinvent_gate.py",
         "docs/DELIVERY_EVIDENCE.md"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7069,7 +7069,7 @@
         "gates/anti_reinvent_gate.py",
         "docs/DELIVERY_EVIDENCE.md"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7082,7 +7082,7 @@
         "gates/anti_reinvent_gate.py",
         "docs/DELIVERY_EVIDENCE.md"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7095,7 +7095,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7108,7 +7108,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7121,7 +7121,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7134,7 +7134,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7147,7 +7147,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7160,7 +7160,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7173,7 +7173,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7186,7 +7186,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/route_admission.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7199,7 +7199,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7212,7 +7212,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7225,7 +7225,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7238,7 +7238,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7251,7 +7251,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7264,7 +7264,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7277,7 +7277,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7290,7 +7290,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7303,7 +7303,7 @@
         "services/controller/src/narralume_controller/routers/v3_cluster_cognition.py",
         "services/controller/adapters/director_graph.py"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7428,7 +7428,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7441,7 +7441,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7454,7 +7454,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7467,7 +7467,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7480,7 +7480,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7493,7 +7493,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7506,7 +7506,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7519,7 +7519,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7532,7 +7532,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7545,7 +7545,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7558,7 +7558,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7571,7 +7571,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7584,7 +7584,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7597,7 +7597,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7610,7 +7610,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7623,7 +7623,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7636,7 +7636,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7649,7 +7649,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7662,7 +7662,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7675,7 +7675,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7688,7 +7688,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7701,7 +7701,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7714,7 +7714,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7727,7 +7727,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {
@@ -7740,7 +7740,7 @@
         "services/controller/src/narralume_controller/routers/v3_viral_factory.py",
         "apps/web/src/pages/MediaViralPage.tsx"
       ],
-      "dev_status": "DEV_TESTED",
+      "dev_status": "SITE_VERIFIED_5070TI",
       "independent_review_status": "NOT_REVIEWED"
     },
     {

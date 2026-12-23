@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { AccountSwitcherPopover } from './AccountSwitcherPopover';
 import { BrandLogo } from './BrandLogo';
 import { ExportModal } from './ExportModal';
 import { narralumeApi } from '@/lib/api';
@@ -202,6 +203,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               </button>
             </>
           )}
+
+          <AccountSwitcherPopover />
 
           <button
             type="button"

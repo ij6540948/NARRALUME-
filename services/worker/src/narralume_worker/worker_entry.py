@@ -20,6 +20,12 @@ from typing import Any
 import httpx
 
 from adapters.aux_engines import discover_aux_engines, execute_aux_task
+from adapters.comfy_advanced import (
+    build_image_edit_workflow,
+    enrich_prompt_with_camera,
+    execute_video_extend,
+    validate_workflow_against_object_info,
+)
 from adapters.comfy_runner import (
     build_live_image_workflow,
     build_live_video_workflow,
@@ -76,7 +82,7 @@ class NarralumeWorkerAgent:
             f"{self.controller_url}/api/v1/workers/register",
             json={
                 "worker_id": self.worker_id,
-                "version": "1.3.0",
+                "version": "2.0.0",
                 "capability_manifest": {
                     "pool": self.hardware["pool"],
                     "allow_tasks": self.hardware["allow_tasks"],
@@ -224,7 +230,10 @@ class NarralumeWorkerAgent:
                     comfy = discover_comfyui(self.comfy_url)
                     wangp = discover_wangp()
                     requested_engine = str(params.get("engine", "auto")).lower()
-                    prompt_text = str(params.get("prompt") or "cinematic film still, coastal lighthouse at dusk, 35mm photography")
+                    prompt_text = enrich_prompt_with_camera(
+                        str(params.get("prompt") or "cinematic film still, coastal lighthouse at dusk, 35mm photography"),
+                        params.get("camera"),
+                    )
                     seed = int(job.get("seed") or params.get("seed") or 42)
                     if kind == "enhance.video":
                         artifacts, model_used = execute_visual_enhance(comfy, input_files, params, work_dir)
@@ -246,15 +255,34 @@ class NarralumeWorkerAgent:
                         self._emit_event(client, lease, seq, "retry_wait", None, f"ComfyUI ({comfy['url']}) 与 WanGP 均未就绪，等待本地推理引擎上线")
                         return {"lease": lease, "engine_status": {"comfyui": comfy, "wangp": wangp}}
                     elif kind in {"image.generate", "image.keyframe"}:
-                        wf, model_used = build_live_image_workflow(
-                            prompt=prompt_text,
-                            catalog=comfy,
-                            width=int(params.get("width", 1024)),
-                            height=int(params.get("height", 576)),
-                            seed=seed,
-                        )
+                        img_inputs = [p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}]
+                        if img_inputs and (params.get("edit_mode") or len(img_inputs) >= 1 and params.get("denoise") is not None):
+                            src_name = upload_image_to_comfyui(comfy["url"], img_inputs[0].name, img_inputs[0].read_bytes())
+                            mask_name = upload_image_to_comfyui(comfy["url"], img_inputs[1].name, img_inputs[1].read_bytes()) if len(img_inputs) > 1 else None
+                            wf, model_used = build_image_edit_workflow(
+                                prompt=prompt_text,
+                                catalog=comfy,
+                                source_image_name=src_name,
+                                mask_image_name=mask_name,
+                                denoise=float(params.get("denoise", 0.65)),
+                                seed=seed,
+                                lora_name=params.get("lora_name"),
+                            )
+                        else:
+                            wf, model_used = build_live_image_workflow(
+                                prompt=prompt_text,
+                                catalog=comfy,
+                                width=int(params.get("width", 1024)),
+                                height=int(params.get("height", 576)),
+                                seed=seed,
+                            )
+                        missing_nodes = validate_workflow_against_object_info(comfy["url"], wf)
+                        if missing_nodes:
+                            raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
                         artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
-                    elif kind in {"video.generate", "video.extend", "video.retake"}:
+                    elif kind == "video.extend":
+                        artifacts, model_used = execute_video_extend(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
+                    elif kind in {"video.generate", "video.retake"}:
                         start_img_name: str | None = None
                         if input_files and input_files[0].suffix in {".png", ".jpg", ".jpeg", ".webp"}:
                             start_img_name = upload_image_to_comfyui(comfy["url"], input_files[0].name, input_files[0].read_bytes())
@@ -279,6 +307,9 @@ class NarralumeWorkerAgent:
                             fps=float(params.get("fps", 16.0)),
                             seed=seed,
                         )
+                        missing_nodes = validate_workflow_against_object_info(comfy["url"], wf)
+                        if missing_nodes:
+                            raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
                         artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
                     else:
                         raise RuntimeError(f"当前 50 系节点不支持任务类型 {kind}")

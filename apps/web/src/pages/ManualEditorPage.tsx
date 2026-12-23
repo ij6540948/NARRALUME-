@@ -34,6 +34,7 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
+import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { WaveformTrack } from '@/components/WaveformTrack';
@@ -207,6 +208,7 @@ export const ManualEditorPage: React.FC = () => {
     projects,
     activeProjectId,
     selectProject,
+    updateShot,
     splitClip,
     deleteClip,
     updateColorConfig,
@@ -227,6 +229,7 @@ export const ManualEditorPage: React.FC = () => {
   const [uploadedAssets, setUploadedAssets] = useState<BinItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const otioInputRef = useRef<HTMLInputElement | null>(null);
 
   const [inspectorTab, setInspectorTab] = useState<'video' | 'audio' | 'subtitle'>('video');
   const [tool, setTool] = useState<'select' | 'hand' | 'trim'>('select');
@@ -268,16 +271,20 @@ export const ManualEditorPage: React.FC = () => {
     narralumeApi
       .listAssets(project.id)
       .then((res) => {
-        const mapped: BinItem[] = (res.items || []).map((a) => ({
-          id: String(a.id),
-          label: String(a.filename || a.id),
-          meta: `${String(a.media_type || 'media')} · 已入库`,
-          tc: '00:00:06:00',
-          dur: '00:06',
-          frames: 144,
-          thumb: '/media/coast-lighthouse.jpg',
-          targetTrack: String(a.media_type || '').startsWith('audio') ? 'A2' : 'V1',
-        }));
+        const mapped: BinItem[] = (res.items || []).map((a) => {
+          const mime = String(a.mime || a.media_type || 'media');
+          const id = String(a.id);
+          return {
+            id,
+            label: String(a.original_name || a.filename || id),
+            meta: `${mime} · 已入库`,
+            tc: '00:00:06:00',
+            dur: '00:06',
+            frames: 144,
+            thumb: `/api/v1/assets/${id}/content`,
+            targetTrack: mime.startsWith('audio') ? 'A2' : 'V1',
+          };
+        });
         setUploadedAssets(mapped);
       })
       .catch(() => {});
@@ -518,10 +525,10 @@ export const ManualEditorPage: React.FC = () => {
             <div className="relative flex min-h-[210px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
               {previsOpen === 'none' ? (
                 <>
-                  <img
-                    data-testid="manual-preview-img"
+                  <MediaPreview
                     src={activeVideoClip?.preview_url || '/media/coast-closeup.jpg'}
                     alt={activeVideoClip?.label || '主画面预览'}
+                    playing={playing}
                     style={{
                       filter: previewFilter,
                       transform: `translate(${posX}px, ${posY}px) scale(${scalePct / 100}) rotate(${rotation}deg)`,
@@ -554,7 +561,23 @@ export const ManualEditorPage: React.FC = () => {
                 </>
               ) : (
                 <div className="w-full p-2">
-                  <StudioPrevisTools activeTool={previsOpen} />
+                  <StudioPrevisTools
+                    activeTool={previsOpen}
+                    onAnchorChange={(anchor) => {
+                      const sid = activeVideoClip?.shot_id;
+                      if (sid) {
+                        updateShot(project.id, sid, { camera: { ...(project.shots?.find((s) => s.id === sid)?.camera || {}), sam3_anchor: anchor } });
+                        setToast(`已将 2D 主体蒙版锚点 (${Math.round(anchor.x)}, ${Math.round(anchor.y)}) 绑定到当前镜头`);
+                      }
+                    }}
+                    onCameraPresetChange={(preset) => {
+                      const sid = activeVideoClip?.shot_id;
+                      if (sid) {
+                        updateShot(project.id, sid, { camera: { ...(project.shots?.find((s) => s.id === sid)?.camera || {}), shot_size: preset } });
+                        setToast(`已将 3D 导演机位预设（${preset}）写入当前镜头`);
+                      }
+                    }}
+                  />
                 </div>
               )}
 
@@ -618,6 +641,33 @@ export const ManualEditorPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2.5">
+                  <input
+                    ref={otioInputRef}
+                    type="file"
+                    accept=".otio,.json"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file || !backendOnline) return;
+                      try {
+                        const text = await file.text();
+                        await narralumeApi.importTimelineOtio(project.id, text);
+                        await selectProject(project.id);
+                        setToast(`已导入 .otio 专业时间线工程：${file.name}`);
+                      } catch (err) {
+                        setToast(`OTIO 导入失败：${String(err)}`);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => otioInputRef.current?.click()}
+                    className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  >
+                    <Upload className="h-3 w-3" />
+                    <span>导入 OTIO</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

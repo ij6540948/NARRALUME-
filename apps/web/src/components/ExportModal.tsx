@@ -7,7 +7,7 @@ import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
-type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'otio' | 'srt';
+type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_1080p' | 'otio' | 'srt' | 'vtt';
 
 const EXPORT_FORMATS: Array<{
   id: ExportFormatId;
@@ -38,6 +38,20 @@ const EXPORT_FORMATS: Array<{
     icon: <Smartphone className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
+    id: 'mov_1080p',
+    title: 'MOV 后期母版 (.mov)',
+    desc: '高码率 QuickTime 容器 + 48kHz 音频，适合达芬奇/Premiere 二次调色',
+    badge: '母版',
+    icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
+  },
+  {
+    id: 'webm_1080p',
+    title: 'WebM 轻量发行版 (.webm)',
+    desc: 'VP9 + Opus 现代网页与海外社媒轻量直出容器',
+    badge: 'Web',
+    icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
+  },
+  {
     id: 'otio',
     title: 'Premiere / 达芬奇标准工程包 (.otio)',
     desc: 'OpenTimelineIO 无损交换格式，保留全部轨道、切点与转场结构',
@@ -48,6 +62,13 @@ const EXPORT_FORMATS: Array<{
     id: 'srt',
     title: '双语字幕文件 (.srt)',
     desc: '按当前时间线 T1 字幕轨精确时间码生成标准外挂字幕文件',
+    badge: '即刻下载',
+    icon: <FileText className="h-4 w-4 text-[var(--success)]" />,
+  },
+  {
+    id: 'vtt',
+    title: 'WebVTT 网页字幕 (.vtt)',
+    desc: '适配网页播放器与海外流媒体平台的标准字幕轨文件',
     badge: '即刻下载',
     icon: <FileText className="h-4 w-4 text-[var(--success)]" />,
   },
@@ -107,10 +128,19 @@ export const ExportModal: React.FC<{
       mp4_1080p: `1080p_${colorSpace.toLowerCase().replace('.', '')}`,
       mp4_4k: `4k_${colorSpace.toLowerCase().replace('.', '')}`,
       mp4_9x16: `9x16_vertical_${colorSpace.toLowerCase().replace('.', '')}`,
+      mov_1080p: `1080p_mov_${colorSpace.toLowerCase().replace('.', '')}`,
+      webm_1080p: `1080p_webm_${colorSpace.toLowerCase().replace('.', '')}`,
       otio: `otio_${colorSpace.toLowerCase().replace('.', '')}`,
       srt: 'bilingual_srt',
+      vtt: 'webvtt_subtitles',
     };
-    const backendFormat = format.startsWith('mp4') ? 'mp4' : format;
+    const backendFormat = format.startsWith('mp4')
+      ? 'mp4'
+      : format.startsWith('mov')
+        ? 'mov'
+        : format.startsWith('webm')
+          ? 'webm'
+          : format;
 
     try {
       if (backendOnline) {

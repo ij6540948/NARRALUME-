@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { CloudAccountsPanel } from '@/components/CloudAccountsPanel';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -36,6 +37,7 @@ export const SettingsComputePage: React.FC = () => {
   const [pools, setPools] = useState<Array<Record<string, unknown>>>([]);
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
   const [activeProvider, setActiveProvider] = useState<Record<string, unknown> | null>(null);
+  const [probedCognition, setProbedCognition] = useState<Record<string, unknown> | null>(null);
   const [providerInput, setProviderInput] = useState('google-ai-ultra-cli');
   const [policyCheckMsg, setPolicyCheckMsg] = useState<string>('');
 
@@ -80,7 +82,13 @@ export const SettingsComputePage: React.FC = () => {
     if (!backendOnline) return;
     narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(() => {});
     narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(() => {});
-    narralumeApi.getProviders().then((r) => setActiveProvider((r.active_provider_or_null as Record<string, unknown>) || null)).catch(() => {});
+    narralumeApi
+      .getProviders()
+      .then((r) => {
+        setActiveProvider((r.active_provider_or_null as Record<string, unknown>) || null);
+        setProbedCognition((r.probed as Record<string, unknown>) || null);
+      })
+      .catch(() => {});
   }, [backendOnline]);
 
   const handleGeneratePairingCode = () => {
@@ -203,6 +211,9 @@ export const SettingsComputePage: React.FC = () => {
           </button>
         </div>
 
+        {/* 0. Multi-Account Subscription Vault & Google Veo/Flow + Colab GPU Benefit Bridge */}
+        <CloudAccountsPanel />
+
         {/* 1. Honest Hardware Pool Status + Worker Pairing Code Generator & /api/v1/pairing/redeem */}
         <section className="surface-card space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -306,6 +317,13 @@ export const SettingsComputePage: React.FC = () => {
             <Link2 className="h-4 w-4 text-[var(--accent)]" />
             <span>单订阅高级 AI 认知网关（严格最多一个活跃订阅 + handoff_envelope.v1 双向交接）</span>
           </div>
+          {probedCognition && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3.5 py-2 text-[12px] text-[var(--muted)]">
+              <span>实测自动认知通道：{probedCognition.live_llm_available ? '已就绪' : '当前为离线编剧规则 / 人工交接模式'}</span>
+              <span>· 官方 CLI：{Object.keys((probedCognition.official_clis as Record<string, string>) || {}).join(', ') || '未检测到'}</span>
+              <span>· 本地大模型：{probedCognition.local_llm ? String((probedCognition.local_llm as Record<string, unknown>).provider) : '未启动'}</span>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             {activeProvider ? (
               <>

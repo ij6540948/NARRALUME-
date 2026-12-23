@@ -6,6 +6,9 @@ import {
   BookOpen,
   Camera,
   Check,
+  Cloud,
+  Copy,
+  ExternalLink,
   GitCompareArrows,
   History,
   Lock,
@@ -21,6 +24,7 @@ import {
   Sparkles,
   Undo2,
   Unlock,
+  Upload,
   User,
   Volume2,
   X,
@@ -29,10 +33,12 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { FlowingNMark } from '@/components/BrandLogo';
+import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
+import type { RealTakeItem } from '@/lib/types';
 
 interface TakeCandidate {
   id: string;
@@ -95,12 +101,17 @@ export const AssistedPage: React.FC = () => {
   const [selectedOption, setSelectedOption] = useState('opt-a');
   const [rightTab, setRightTab] = useState<'chat' | 'bible' | 'history'>('chat');
   const [chatInput, setChatInput] = useState('');
+  const [planningDepth, setPlanningDepth] = useState<'normal' | 'deep'>('normal');
   const [playing, setPlaying] = useState(false);
   const [playheadFrame, setPlayheadFrame] = useState(144);
   const [diffOpen, setDiffOpen] = useState(false);
   const [serverPreviewInfo, setServerPreviewInfo] = useState<string | null>(null);
   const [quickEditOpen, setQuickEditOpen] = useState(false);
   const [takesOpen, setTakesOpen] = useState(false);
+  const [cloudFlowOpen, setCloudFlowOpen] = useState(false);
+  const [cloudFlowBusy, setCloudFlowBusy] = useState(false);
+  const [flowHandoff, setFlowHandoff] = useState<Record<string, unknown> | null>(null);
+  const [realTakes, setRealTakes] = useState<RealTakeItem[]>([]);
   const [wardrobePreset, setWardrobePreset] = useState('深锈棕色连帽大衣');
   const [selectedTakesByShot, setSelectedTakesByShot] = useState<Record<string, string>>({});
   const [continuityLocks, setContinuityLocks] = useState<string[]>(['主角 · 锈棕连帽大衣', '冷调海岸暮色']);
@@ -179,6 +190,19 @@ export const AssistedPage: React.FC = () => {
 
   const safeIdx = Math.min(selectedShotIdx, Math.max(0, shots.length - 1));
   const activeShot = shots[safeIdx] || shots[0];
+
+  // Fetch REAL Takes from backend database for the active shot (A15-01/02)
+  useEffect(() => {
+    if (!backendOnline || !project?.id || !activeShot?.id) {
+      setRealTakes([]);
+      return;
+    }
+    narralumeApi
+      .listShotTakes(project.id, activeShot.id)
+      .then((res) => setRealTakes(res.items || []))
+      .catch(() => setRealTakes([]));
+  }, [backendOnline, project?.id, activeShot?.id, activeShot?.status, takesOpen]);
+
   const messages = directorMessages[project.id] || directorMessages['coast-light'] || [];
   const latestDirectorMsg = [...messages].reverse().find((m) => m.role === 'director' && m.proposals?.length);
   const chosenProposal =
@@ -186,22 +210,30 @@ export const AssistedPage: React.FC = () => {
   const historyItems = projectHistoryStack[project.id] ?? [];
   const canRollback = historyItems.length > 0 || serverRevisions.length > 0;
 
-  const shotTakes: TakeCandidate[] = activeShot
-    ? [
-        {
-          id: `${activeShot.id}-take-1`,
-          label: 'Take 1 · 基线景别',
-          note: '忠实原分镜构图与冷调海风氛围',
-          preview_url: activeShot.preview_url || '/media/coast-closeup.jpg',
-        },
-        {
-          id: `${activeShot.id}-take-2`,
-          label: 'Take 2 · 慢推情绪',
-          note: '镜头略微前推，强化人物神情与灯塔纵深',
-          preview_url: safeIdx % 2 === 0 ? '/media/coast-walking.jpg' : '/media/coast-lighthouse.jpg',
-        },
-      ]
-    : [];
+  const shotTakes: TakeCandidate[] =
+    realTakes.length > 0
+      ? realTakes.map((t) => ({
+          id: t.id,
+          label: `${t.label} · ${t.job_state === 'succeeded' ? '已出片' : t.job_state}`,
+          note: t.wait_reason || (t.model_lock_ids?.length ? `引擎：${t.model_lock_ids[0]}` : '实测候选版本'),
+          preview_url: t.preview_url || activeShot?.preview_url || '/media/coast-closeup.jpg',
+        }))
+      : activeShot
+        ? [
+            {
+              id: `${activeShot.id}-take-1`,
+              label: 'Take 1 · 当前版本',
+              note: '当前镜头预览（点击右上角「+ 拍新候选 Take」生成更多真实版本）',
+              preview_url: activeShot.preview_url || '/media/coast-closeup.jpg',
+            },
+            {
+              id: `${activeShot.id}-take-2`,
+              label: 'Take 2 · 备选景别预演',
+              note: '离线预演对照（连入算力机后显示真实生成 Take）',
+              preview_url: safeIdx % 2 === 0 ? '/media/coast-walking.jpg' : '/media/coast-lighthouse.jpg',
+            },
+          ]
+        : [];
   const activeTakeId = activeShot ? selectedTakesByShot[activeShot.id] || shotTakes[0]?.id : '';
   const activeTake = shotTakes.find((t) => t.id === activeTakeId) || shotTakes[0];
 
@@ -235,7 +267,7 @@ export const AssistedPage: React.FC = () => {
     const text = chatInput;
     setChatInput('');
     const lockPrefix = continuityLocks.length ? `[锁定：${continuityLocks.join('、')}] ` : '';
-    await sendDirectorPrompt(project.id, `${lockPrefix}${text}`);
+    await sendDirectorPrompt(project.id, `${lockPrefix}${text}`, planningDepth);
   };
 
   const handleConfirmApply = async () => {
@@ -258,7 +290,7 @@ export const AssistedPage: React.FC = () => {
     if (!activeShot) return;
     const updatedPrompt = `${activeShot.prompt.replace(/\[服装：[^\]]+\]\s*/g, '')} [服装：${wardrobePreset}]`;
     await updateShot(project.id, activeShot.id, { prompt: updatedPrompt });
-    await submitShotGenerate(project.id, activeShot.id);
+    await submitShotGenerate(project.id, activeShot.id, 'video.retake');
     setQuickEditOpen(false);
     setToast(`已提交单镜局部换装重拍（${wardrobePreset}），其余已锁定镜头不受影响`);
   };
@@ -407,14 +439,15 @@ export const AssistedPage: React.FC = () => {
           <section className="surface-card flex flex-col overflow-hidden p-3">
             <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
               {activeShot && (
-                <img
-                  src={activeTake?.preview_url || activeShot.preview_url || '/media/coast-closeup.jpg'}
+                <MediaPreview
+                  src={activeTake?.preview_url || activeShot.preview_url}
                   alt={activeShot.title}
+                  playing={playing}
                   className="h-full w-full object-cover"
                 />
               )}
 
-              {/* Top-left shot overlay actions: Quick Edit + Multi-Take Compare + Lock */}
+              {/* Top-left Flow-Style SceneBuilder Actions: Retake + Extend + Multi-Take + Lock */}
               {activeShot && (
                 <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
                   <button
@@ -428,6 +461,59 @@ export const AssistedPage: React.FC = () => {
                   >
                     <Pencil className="h-3 w-3" />
                     <span>改词/换装重拍</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeShot.locked}
+                    onClick={() => submitShotGenerate(project.id, activeShot.id, 'video.extend')}
+                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>末帧续写</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="ai-cloud-veo-btn"
+                    disabled={activeShot.locked || cloudFlowBusy}
+                    onClick={async () => {
+                      setCloudFlowOpen(true);
+                      setQuickEditOpen(false);
+                      setTakesOpen(false);
+                      if (!backendOnline) {
+                        setFlowHandoff({
+                          flow_url: 'https://labs.google/fx/tools/flow',
+                          copy_ready_prompt: activeShot.prompt,
+                          instructions: '启动主控端后，若已登记 Google 账号将自动直连 Veo 出片并支持满额自动切号，或一键使用 Google Flow 网页积分。',
+                        });
+                        return;
+                      }
+                      setCloudFlowBusy(true);
+                      try {
+                        const res = await narralumeApi.googleVeoGenerate({
+                          project_id: project.id,
+                          shot_id: activeShot.id,
+                          aspect_ratio: project.settings?.aspect || '16:9',
+                        });
+                        if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
+                          updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                          setToast('Google 云端 Veo 已生成成片并自动挂载至本镜头与时间线！');
+                          setCloudFlowOpen(false);
+                        } else if (res.flow_handoff && typeof res.flow_handoff === 'object') {
+                          setFlowHandoff(res.flow_handoff as Record<string, unknown>);
+                          setToast('已生成 Google Flow 创作包，可直接用您的 Google 订阅积分生成并回传');
+                        }
+                      } catch (err) {
+                        const ho = await narralumeApi.googleFlowHandoff(project.id, activeShot.id, project.settings?.aspect || '16:9').catch(() => null);
+                        if (ho) setFlowHandoff(ho);
+                        setToast(`云端直连提示：${String(err)}`);
+                      } finally {
+                        setCloudFlowBusy(false);
+                      }
+                    }}
+                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] disabled:opacity-40"
+                  >
+                    <Cloud className="h-3 w-3" />
+                    <span>{cloudFlowBusy ? '准备订阅通道...' : 'Google 订阅出片'}</span>
                   </button>
                   <button
                     type="button"
@@ -463,6 +549,96 @@ export const AssistedPage: React.FC = () => {
             </div>
 
             {/* Inline Quick-Edit & Wardrobe Swap Retake Drawer */}
+            {cloudFlowOpen && activeShot && (
+              <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
+                    <Cloud className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span>Google Flow 订阅主力出片（备用通道支持自动切号直连）</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={cloudFlowBusy || !backendOnline}
+                      onClick={async () => {
+                        setCloudFlowBusy(true);
+                        try {
+                          const res = await narralumeApi.googleVeoGenerate({
+                            project_id: project.id,
+                            shot_id: activeShot.id,
+                            aspect_ratio: project.settings?.aspect || '16:9',
+                            use_api_fallback: true,
+                          });
+                          if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
+                            updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                            setToast('备用通道已完成云端出片并自动挂载至本镜头与时间线！');
+                            setCloudFlowOpen(false);
+                          } else {
+                            setToast(String(res.message || '暂未配置备用密钥，请直接使用上方 Google Flow 订阅通道'));
+                          }
+                        } catch (err) {
+                          setToast(`备用直连提示：${String(err)}`);
+                        } finally {
+                          setCloudFlowBusy(false);
+                        }
+                      }}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-40"
+                    >
+                      启用备用直连
+                    </button>
+                    <a
+                      href={String(flowHandoff?.flow_url || 'https://labs.google/fx/tools/flow')}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>打开 Google Flow</span>
+                    </a>
+                    <label className="btn-iris flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[11px]">
+                      <Upload className="h-3 w-3" />
+                      <span>导入 Flow 成片到此镜头</span>
+                      <input
+                        type="file"
+                        accept="video/*,image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f || !backendOnline) return;
+                          try {
+                            const uploaded = await narralumeApi.uploadAssetFile(f, project.id);
+                            const imp = await narralumeApi.googleFlowImport(project.id, activeShot.id, String(uploaded.id));
+                            updateShot(project.id, activeShot.id, { preview_url: imp.preview_url, status: 'ready' });
+                            setToast('已将 Google Flow 成片自动挂载至本镜头与时间线！');
+                            setCloudFlowOpen(false);
+                          } catch (err) {
+                            setToast(`导入失败：${String(err)}`);
+                          }
+                        }}
+                      />
+                    </label>
+                    <button type="button" onClick={() => setCloudFlowOpen(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg)] p-2 text-[11.5px] text-[var(--muted)]">
+                  <span className="line-clamp-2">{String(flowHandoff?.copy_ready_prompt || activeShot.prompt)}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(String(flowHandoff?.copy_ready_prompt || activeShot.prompt)).catch(() => {});
+                      setToast('已复制导演提示词，请粘贴到 Google Flow 生成');
+                    }}
+                    className="flex shrink-0 items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>复制</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {quickEditOpen && activeShot && (
               <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-[12px]">
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_165px]">
@@ -609,8 +785,23 @@ export const AssistedPage: React.FC = () => {
 
             {rightTab === 'chat' && (
               <>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[12px] text-[var(--muted)]">选中下方方案可对比改前/改后差异</span>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setPlanningDepth('normal')}
+                      className={`rounded-full px-2.5 py-0.5 ${planningDepth === 'normal' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
+                    >
+                      常规规划
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPlanningDepth('deep')}
+                      className={`rounded-full px-2.5 py-0.5 ${planningDepth === 'deep' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
+                    >
+                      深度自检
+                    </button>
+                  </div>
                   <button
                     type="button"
                     data-testid="ai-diff-preview-btn"

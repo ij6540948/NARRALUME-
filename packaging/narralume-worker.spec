@@ -18,6 +18,7 @@ hiddenimports = [
     "adapters.gpu_discovery",
     "adapters.engine_bridge",
     "adapters.comfy_runner",
+    "adapters.comfy_advanced",
     "adapters.wangp_runner",
     "adapters.visual_enhance",
     "adapters.aux_engines",

@@ -87,13 +87,24 @@ def main() -> int:
         base = f"http://127.0.0.1:{port}"
         try:
             with httpx.Client(timeout=60.0) as client:
-                # 1. Health & bundled resources
+                # 1. Health & bundled resources (v2.0.0)
                 h = client.get(f"{base}/api/v1/health").json()
                 br = h.get("bundled_resources", {})
                 record(
-                    "controller_health_and_resources",
-                    h.get("status") == "ok" and br.get("route_guard_ok") and br.get("route_policy_ok") and br.get("domain_schema_ok"),
-                    br,
+                    "controller_health_and_resources_v2",
+                    h.get("status") == "ok" and h.get("version") == "2.0.0" and br.get("route_guard_ok") and br.get("route_policy_ok") and br.get("domain_schema_ok"),
+                    {"version": h.get("version"), "cognition": h.get("cognition", {}).get("capabilities"), **br},
+                )
+
+                # 1b. Multi-Account Subscription-First + 1-Click Switch + Colab GPU Bridge
+                g1 = client.post(f"{base}/api/v2/accounts", json={"vendor": "google_gemini", "label": "Google 主力 Ultra", "tier": "ultra"}).json()
+                g2 = client.post(f"{base}/api/v2/accounts", json={"vendor": "google_gemini", "label": "Google 备用 Pro", "tier": "pro", "activate_now": False}).json()
+                sw = client.post(f"{base}/api/v2/accounts/{g1['id']}/mark-exhausted", json={"cooldown_hours": 10, "auto_switch_next": True}).json()
+                tok = client.post(f"{base}/api/v2/cloud/gpu-bridge/token", json={}).json()
+                record(
+                    "multi_account_subscription_first_and_cloud_gpu_bridge",
+                    g1.get("auth_mode") == "official_cli" and (sw.get("switched_to") or {}).get("id") == g2["id"] and "NARRALUME-CLOUD-" in tok.get("pairing_code", ""),
+                    {"default_auth": g1.get("auth_mode"), "switched_to": (sw.get("switched_to") or {}).get("label"), "pairing_code": tok.get("pairing_code")},
                 )
 
                 # 2. Hardware isolation enforcement (3050 MUST be blocked from video.generate; 50xx blocked from asr.transcribe)
@@ -121,12 +132,21 @@ def main() -> int:
                     {"worker_id": workers[0]["id"] if workers else None, "pool": hw["pool"], "gpu": hw["gpu_name"], "comfy_reachable": (engines.get("comfyui") or {}).get("reachable")},
                 )
 
-                # 4. Create project & inspect shots
+                # 4. Create project, run AI Ideate -> Script -> Storyboard -> 5-node AI Director & Full Restore
                 proj = client.post(f"{base}/api/v1/projects", json={"title": "实机端到端验收短剧", "prompt": "海边灯塔黄昏镜头"}).json()
                 pid = proj["id"]
+                ideas = client.post(f"{base}/api/v1/projects/{pid}/ai/ideate", json={"genre": "short_drama", "market": "CN"}).json()
+                scr = client.post(f"{base}/api/v1/projects/{pid}/ai/generate-script", json={"duration_seconds": 36, "aspect": "16:9"}).json()
+                sb = client.post(f"{base}/api/v1/projects/{pid}/ai/generate-storyboard", json={"duration_seconds": 36, "aspect": "16:9"}).json()
                 shots = client.get(f"{base}/api/v1/projects/{pid}/shots").json()["items"]
                 shot_id = shots[0]["id"]
-                record("project_and_shots_created", len(shots) >= 4, {"project_id": pid, "shot_count": len(shots)})
+                sess = client.post(f"{base}/api/v1/agent/sessions", json={"project_id": pid, "mode": "assisted"}).json()
+                dmsg = client.post(f"{base}/api/v1/agent/sessions/{sess['id']}/messages", json={"text": "增加一个黄昏灯塔特写镜头", "planning_depth": "deep"}).json()
+                record(
+                    "v2_ai_ideate_script_storyboard_and_5node_director",
+                    len(ideas.get("concepts") or []) == 3 and len(scr.get("script", {}).get("scenes") or []) >= 2 and sb.get("total_frames") == 36 * 24 and len(dmsg.get("engines", {}).get("nodes") or []) == 5,
+                    {"project_id": pid, "shot_count": len(shots), "skill_refs": ideas.get("skill_refs"), "nodes": dmsg.get("engines", {}).get("nodes")},
+                )
 
                 # 5. Live RTX 50-series ComfyUI real image.generate + video.generate
                 comfy_ok = hw["pool"] == "video" and (engines.get("comfyui") or {}).get("reachable")
@@ -237,15 +257,41 @@ def main() -> int:
                         {"state": enh_done["state"], "outputs": enh_done.get("outputs"), "tail": enh_run["stdout"][-200:]},
                     )
 
-                # 7. Real Live Trend Collection + Reference Breakdown Schema Validation
+                # 7. Real Live Trend Collection + REAL Video Reference Breakdown -> Recipe -> AI Adapt -> SVML Batch
                 tr = client.post(f"{base}/api/v3/trends/collect", json={"market": "US", "limit": 5}).json()
                 record("live_trend_collector", tr.get("collected_count", 0) >= 1, {"collected": tr.get("collected_count"), "sources": tr.get("sources_tried")})
 
-                ref = client.post(f"{base}/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"title": "e2e"}}).json()
+                ref_meta = {"asset_id": vid_ids[0], "title": "real_wan22_e2e"} if (comfy_ok and locals().get("vid_ids")) else {"title": "e2e"}
+                ref = client.post(f"{base}/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": ref_meta}).json()
                 anl = client.post(f"{base}/api/v3/references/{ref['reference_id']}/analyze", json={}).json()
-                record("reference_analyze_schema_verified", "VIDEO.md" in anl.get("video_md", ""), {"run_id": anl.get("run_id")})
+                rec = client.post(f"{base}/api/v3/recipes", json={"project_id": pid, "reference_analysis_ids": [ref["reference_id"]]}).json()
+                adp = client.post(f"{base}/api/v3/recipes/{rec['recipe_id']}/adapt", json={"target_market": "US", "language": "en-US", "seconds": 45}).json()
+                apv = client.post(f"{base}/api/v3/adaptations/{adp['adaptation_id']}/approve", json={"revision": 1}).json()
+                prv = client.post(f"{base}/api/v3/production/preview", json={"workflow_draft_id": apv["workflow_draft_id"], "project_id": pid, "variant_factors": {"hook": ["A", "B"], "ending": ["X", "Y"]}, "quantity": 4}).json()
+                record(
+                    "v2_real_viral_breakdown_adapt_and_svml_batch",
+                    "format: videomd" in anl.get("video_md", "") and "max_similarity" in adp.get("originality_similarity", {}) and '<?svml using="@hypit/markup@1"?>' in (prv.get("variants") or [{}])[0].get("svml_template", ""),
+                    {"keyframes": len((anl.get("staged_results", {}).get("shots") or [{}])[0].get("keyframe_asset_ids") or []), "similarity": adp.get("originality_similarity", {}).get("max_similarity"), "reuse_ratio": prv.get("reuse", {}).get("reuse_ratio")},
+                )
 
-                print("\n=== ALL LIVE END-TO-END ACCEPTANCE CHECKS PASSED ===")
+                # 8. Real Auto-Film End-to-End DAG Progression on RTX 5070 Ti (1-shot fast real render -> auto QC -> auto master MP4!)
+                if comfy_ok:
+                    af_proj = client.post(f"{base}/api/v1/projects", json={"title": "全自动实机成片验证", "prompt": "薄雾灯塔微光航拍", "settings": {"duration_seconds": 6, "aspect": "16:9", "confirm_storyboard_before_generate": True}}).json()
+                    af_pid = af_proj["id"]
+                    for extra_sh in af_proj["shots"][1:]:
+                        client.post(f"{base}/api/v1/projects/{af_pid}/commands", json={"command": "delete_shot", "payload": {"shot_id": extra_sh["id"]}})
+                    af_run = client.post(f"{base}/api/v1/workflows/auto-film-v1/runs", json={"project_id": af_pid}).json()
+                    af_appr = client.post(f"{base}/api/v1/runs/{af_run['id']}/approve", json={"step_id": "video_gen", "decision": "approve"}).json()
+                    for _ in range(len(af_appr.get("outputs", {}).get("dispatched_job_ids") or [])):
+                        _run_worker_cli("--controller-url", base, "--once")
+                    af_final = client.get(f"{base}/api/v1/runs/{af_run['id']}").json()
+                    record(
+                        "v2_real_auto_film_dag_to_qc_and_master_mp4",
+                        af_final.get("state") == "SUCCEEDED" and bool(af_final.get("outputs", {}).get("master_asset_id")),
+                        {"state": af_final.get("state"), "master_asset_id": af_final.get("outputs", {}).get("master_asset_id"), "qc_count": len(af_final.get("outputs", {}).get("qc_findings") or [])},
+                    )
+
+                print("\n=== ALL LIVE v2.0.0 END-TO-END ACCEPTANCE CHECKS PASSED ===")
                 return 0
         finally:
             server.should_exit = True

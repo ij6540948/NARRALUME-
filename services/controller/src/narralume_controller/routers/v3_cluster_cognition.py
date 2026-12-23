@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.cognition_router import invoke_cognition_json, probe_provider_capabilities
 from adapters.director_graph import build_handoff_envelope
 from adapters.route_admission import load_route_policy
 
@@ -44,7 +45,17 @@ def get_cluster_pools(db: Session = Depends(get_db)):
                 "capabilities": p.get("allow", []),
                 "denied": p.get("deny", []),
                 "online_devices": [
-                    {"worker_id": w.id, "device_uuid": w.gpu_uuid, "gpu_name": w.gpu_name, "vram_bytes": w.vram_bytes, "health": w.health}
+                    {
+                        "worker_id": w.id,
+                        "device_uuid": w.gpu_uuid,
+                        "gpu_name": w.gpu_name,
+                        "vram_bytes": w.vram_bytes,
+                        "ram_bytes": w.ram_bytes,
+                        "disk_free_bytes": w.disk_free_bytes,
+                        "driver": w.driver,
+                        "metrics": w.metrics,
+                        "health": w.health,
+                    }
                     for w in pool_workers
                 ],
                 "qualification": [
@@ -151,6 +162,7 @@ def apply_cluster_policy(req: PolicyApplyReq, db: Session = Depends(get_db)):
 def get_providers(db: Session = Depends(get_db)):
     conns = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
     active = conns[0] if conns else None
+    probed = probe_provider_capabilities(active.provider_id if active else None)
     return {
         "active_provider_or_null": (
             {
@@ -160,12 +172,14 @@ def get_providers(db: Session = Depends(get_db)):
                 "consent_scope": active.consent_scope,
                 "state": active.state,
                 "revision": active.revision,
+                "expires_at": active.expires_at.isoformat() if active.expires_at else None,
             }
             if active
             else None
         ),
         "eligibility": "single_subscription_only",
-        "capabilities": ["director.plan", "script.adapt", "vision.deep", "market.interpret", "quality.semantic"],
+        "capabilities": probed["capabilities"],
+        "probed": probed,
         "quota_observed": None,
         "modes": ["official_cli_or_sdk", "manual_handoff_envelope_v1", "local_llama_cpp_fallback"],
     }
@@ -187,17 +201,18 @@ def connect_provider(req: ProviderConnectReq, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=409, detail={"code": "single_subscription_conflict", "message": "系统仅允许一个激活的单订阅，请先切换或断开现有连接"})
     exp = datetime.now(timezone.utc) + timedelta(days=30)
+    probed = probe_provider_capabilities(req.provider_id)
     conn = ProviderConnectionModel(
         provider_id=req.provider_id,
         official_flow_id=req.official_flow_id,
         consent_scope=req.consent_scope,
-        state="ready",
+        state="ready" if probed["live_llm_available"] else "handoff_ready",
         active=True,
         expires_at=exp,
     )
     db.add(conn)
     db.commit()
-    return {"connection_id": conn.id, "pending_or_ready": conn.state, "expires_at": exp.isoformat()}
+    return {"connection_id": conn.id, "pending_or_ready": conn.state, "expires_at": exp.isoformat(), "probed": probed}
 
 
 # 56. POST /api/v3/providers/switch
@@ -211,14 +226,22 @@ class ProviderSwitchReq(BaseModel):
 @router.post("/providers/switch")
 def switch_provider(req: ProviderSwitchReq, db: Session = Depends(get_db)):
     active_list = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
+    if req.expected_revision is not None and active_list and active_list[0].revision != req.expected_revision:
+        raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "单订阅版本冲突"})
+    pending_tasks = db.scalars(select(CognitionTaskModel).where(CognitionTaskModel.state.in_(["RUNNING", "WAITING_MANUAL"]))).all()
+    if req.drain_or_cancel == "cancel":
+        for t in pending_tasks:
+            t.state = "CANCELED"
+            t.route_reason = "切换单订阅时按 cancel 策略取消"
     for c in active_list:
         c.active = False
         c.state = "disconnected"
+        c.revision += 1
     new_active = None
     if req.target_provider_or_null:
         new_conn = ProviderConnectionModel(
             provider_id=req.target_provider_or_null,
-            consent_scope=["director.plan", "script.adapt"],
+            consent_scope=["director.plan", "script.adapt", "quality.semantic"],
             state="ready",
             active=True,
         )
@@ -226,7 +249,11 @@ def switch_provider(req: ProviderSwitchReq, db: Session = Depends(get_db)):
         db.flush()
         new_active = new_conn.provider_id
     db.commit()
-    return {"switch_state": "completed", "pending_jobs": 0, "active_provider": new_active}
+    return {
+        "switch_state": "completed",
+        "pending_jobs": 0 if req.drain_or_cancel == "cancel" else len(pending_tasks),
+        "active_provider": new_active,
+    }
 
 
 # 57. POST /api/v3/providers/disconnect
@@ -242,6 +269,7 @@ def disconnect_provider(req: ProviderDisconnectReq, db: Session = Depends(get_db
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "连接不存在"})
     conn.active = False
     conn.state = "disconnected"
+    conn.revision += 1
     db.commit()
     return {"state": "disconnected", "revocation_status": "revoked"}
 
@@ -256,6 +284,7 @@ class CognitionTaskReq(BaseModel):
     consent_id: str | None = None
     deadline: str | None = None
     prompt: str = ""
+    force_manual_handoff: bool = False
     idempotency_key: str | None = None
 
 
@@ -268,11 +297,38 @@ def create_cognition_task(req: CognitionTaskReq, db: Session = Depends(get_db)):
     task_id = str(uuid.uuid4())
     handoff_id = f"hoff-{task_id[:8]}"
     envelope = build_handoff_envelope(task_id, req.role, req.schema_id, req.prompt or f"Execute {req.role}", req.input_asset_ids)
-    route_reason = (
-        f"已激活单订阅 {active_conn.provider_id}，等待合规 CLI/SDK 或用户交接回传"
-        if active_conn
-        else "未配置外部单订阅自动化接口，按合规红线进入 WAITING_MANUAL 人工交接模式（handoff_envelope.v1）"
-    )
+
+    state = "WAITING_MANUAL"
+    route = "manual_handoff"
+    validated_result: dict[str, Any] | None = None
+    receipts: list[dict[str, Any]] = []
+    route_reason = "未检测到可用外部官方 CLI/SDK 或本地大模型，按合规红线进入 WAITING_MANUAL 人工交接模式（handoff_envelope.v1）"
+
+    # Attempt real execution via authorized single-subscription CLI / Multi-Account Vault / local LLM when not forced manual
+    if not req.force_manual_handoff:
+        from ..helpers import resolve_active_cognition_provider
+
+        active_dict = resolve_active_cognition_provider(db)
+        probed = probe_provider_capabilities(active_conn.provider_id if active_conn else None)
+        has_vault_key = bool((active_dict or {}).get("account_credentials", {}).get("api_key"))
+        if probed["live_llm_available"] or has_vault_key:
+            sys_p = f"你是叙光 NARRALUME 单订阅认知执行器（角色：{req.role}）。请严格按 {req.schema_id} 结构输出完整合法 JSON。"
+            exec_res = invoke_cognition_json(sys_p, req.prompt or f"执行 {req.role}", active_provider=active_dict)
+            if exec_res["ok"] and isinstance(exec_res["data"], dict):
+                errs = validate_domain_def(req.schema_id, exec_res["data"])
+                if not errs:
+                    state = "SUCCEEDED"
+                    route = str(exec_res["route_source"])
+                    validated_result = exec_res["data"]
+                    route_reason = f"已通过 {route} 自动执行并通过 {req.schema_id} Schema 强校验"
+                    receipts.append({"source": route, "model": exec_res.get("model"), "schema": req.schema_id, "verified_at": datetime.now(timezone.utc).isoformat()})
+                else:
+                    route_reason = f"{exec_res['route_source']} 返回未通过 {req.schema_id} 校验（{errs[0]}），已保留交接包等待人工补齐"
+            elif active_conn:
+                route_reason = f"单订阅 {active_conn.provider_id} 当前不可直接调用（{'; '.join(exec_res.get('errors') or ['需官方授权登录'])}），已导出 handoff_envelope.v1 交接包"
+        elif active_conn:
+            route_reason = f"已登记单订阅 {active_conn.provider_id}，当前本机未检测到官方 CLI/本地模型，进入 handoff_envelope.v1 人工交接模式"
+
     task = CognitionTaskModel(
         id=task_id,
         project_id=req.project_id,
@@ -281,15 +337,24 @@ def create_cognition_task(req: CognitionTaskReq, db: Session = Depends(get_db)):
         context_version=req.context_version,
         schema_id=req.schema_id,
         consent_id=req.consent_id,
-        state="WAITING_MANUAL",
-        route="manual_handoff",
+        state=state,
+        route=route,
         route_reason=route_reason,
         handoff_id=handoff_id,
         handoff_envelope=envelope,
+        validated_result=validated_result,
+        receipts=receipts,
     )
     db.add(task)
     db.flush()
-    resp = {"task_id": task.id, "state": task.state, "route_reason": task.route_reason, "handoff_id": task.handoff_id}
+    resp = {
+        "task_id": task.id,
+        "state": task.state,
+        "route": task.route,
+        "route_reason": task.route_reason,
+        "handoff_id": task.handoff_id,
+        "validated_result": task.validated_result,
+    }
     save_idempotency(db, "cognition_task", req.idempotency_key, req.model_dump(), resp)
     db.commit()
     return resp

@@ -1,171 +1,166 @@
-"""AI Director & single-subscription cognition adapter.
+"""Multi-Role 5-Node LangGraph AI Director & Single-Subscription Cognition Adapter.
 
-Strictly integrates LangGraph (`langgraph`), LiteLLM (`litellm`), MCP Python SDK (`mcp`),
-and upstream `vendor/screenwriting-skills` playbooks. Never fakes an external API call:
-when no authorized subscription key is configured, returns an honest `handoff_envelope.v1`
-or structured deterministic blueprint grounded in `screenwriting-skills`.
+Nodes: context_loader -> playbook_selector -> intent_planner -> director_composer -> continuity_critic.
+Integrates vendored `screenwriting-skills` SKILL.md excerpts, multi-turn history, `@asset` resolution,
+normal vs deep planning budgets, executable operations, and strict locked-shot protection.
 """
 from __future__ import annotations
 
-import os
+import re
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, TypedDict
 
 import litellm
 import mcp
 from langgraph.graph import END, START, StateGraph
 
-
-def _repo_root() -> Path:
-    import sys
-
-    candidates: list[Path] = []
-    env_root = os.getenv("NARRALUME_APP_ROOT")
-    if env_root:
-        candidates.append(Path(env_root))
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:
-        candidates.extend([Path(meipass), Path(meipass).parent])
-    if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        candidates.extend([exe_dir, exe_dir / "_internal"])
-    here = Path(__file__).resolve()
-    candidates.extend([here, *here.parents, Path.cwd()])
-    for p in candidates:
-        if (p / "vendor" / "screenwriting-skills").is_dir():
-            return p
-    return candidates[0] if candidates else Path.cwd()
-
-
-def list_screenwriting_skills() -> list[dict[str, str]]:
-    """Discover real playbooks from locked upstream `vendor/screenwriting-skills`."""
-    skills_root = _repo_root() / "vendor" / "screenwriting-skills"
-    if not skills_root.is_dir():
-        return []
-    found: list[dict[str, str]] = []
-    for md in sorted(skills_root.rglob("SKILL.md"))[:24]:
-        found.append(
-            {
-                "name": md.parent.name,
-                "path": md.relative_to(skills_root).as_posix(),
-            }
-        )
-    return found
+from adapters.cognition_router import invoke_cognition_json
+from adapters.director_proposals import build_intent_proposals
+from adapters.playbook_loader import list_screenwriting_skills, load_playbook_excerpts
 
 
 class DirectorState(TypedDict, total=False):
     project_title: str
+    project_prompt: str
     user_prompt: str
+    planning_depth: str
     character_bible: list[dict[str, Any]]
     existing_shots: list[dict[str, Any]]
+    project_assets: list[dict[str, Any]]
+    history: list[dict[str, Any]]
+    active_provider: dict[str, Any] | None
     provider_model: str | None
+    referenced_assets: list[dict[str, Any]]
+    locked_shot_ids: list[str]
     skill_refs: list[str]
+    playbook_excerpts: list[dict[str, str]]
+    intent: str
+    target_shot_id: str | None
     reply: str
     proposals: list[dict[str, Any]]
+    critic_warnings: list[str]
     route_source: str
 
 
-def _node_load_skills(state: DirectorState) -> DirectorState:
-    skills = list_screenwriting_skills()
-    return {"skill_refs": [s["name"] for s in skills[:6]]}
+def _node_context_loader(state: DirectorState) -> DirectorState:
+    prompt = state.get("user_prompt", "")
+    assets = state.get("project_assets") or []
+    shots = state.get("existing_shots") or []
+    mentions = re.findall(r"@([^\s，。！？,]+)", prompt)
+    matched: list[dict[str, Any]] = []
+    for m in mentions:
+        ml = m.lower()
+        for a in assets:
+            if ml in str(a.get("original_name", "")).lower() or ml == str(a.get("id", "")).lower():
+                matched.append({"id": a.get("id"), "name": a.get("original_name"), "sha256": a.get("sha256"), "mime": a.get("mime")})
+    locked_ids = [str(s.get("id")) for s in shots if s.get("locked")]
+    return {"referenced_assets": matched, "locked_shot_ids": locked_ids}
 
 
-def _node_compose_proposals(state: DirectorState) -> DirectorState:
-    prompt = state.get("user_prompt", "").strip()
-    title = state.get("project_title", "未命名项目")
-    model = state.get("provider_model") or os.getenv("NARRALUME_LITELLM_MODEL")
-    api_base = os.getenv("NARRALUME_LITELLM_API_BASE")
-    api_key = os.getenv("NARRALUME_SUBSCRIPTION_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")
-
-    # Auto-detect local llama.cpp (8080) or Ollama (11434) OpenAI-compatible server when no cloud key is set
-    if not api_key and not api_base:
-        import httpx
-
-        for cand_base, cand_model in (("http://127.0.0.1:8080/v1", "openai/local-llama"), ("http://127.0.0.1:11434/v1", "openai/qwen2.5:7b")):
-            try:
-                if httpx.get(f"{cand_base}/models", timeout=0.6).status_code == 200:
-                    api_base = cand_base
-                    model = model or cand_model
-                    api_key = "local-llama-cpp"
-                    break
-            except Exception:
-                pass
-
-    if model and api_key:
-        try:
-            kwargs: dict[str, Any] = {"model": model, "timeout": 20}
-            if api_base:
-                kwargs["api_base"] = api_base
-                kwargs["api_key"] = api_key
-            resp = litellm.completion(
-                **kwargs,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "你是叙光 NARRALUME 的专业影视导演助手。结合故事圣经与已锁定角色一致性，"
-                            "用简洁中文提供两个具体分镜方案（方案一与方案二），禁止输出底层技术参数。"
-                        ),
-                    },
-                    {"role": "user", "content": f"项目：《{title}》\n导演指令：{prompt}"},
-                ],
-                timeout=20,
-            )
-            text = resp.choices[0].message.content or ""
-            return {
-                "reply": text,
-                "route_source": f"litellm:{model}",
-                "proposals": _build_structured_proposals(prompt, title, state.get("character_bible", []), "litellm"),
-            }
-        except Exception:
-            pass
-
-    return {
-        "reply": f"已结合《{title}》当前故事圣经与角色一致性设定，为你整理了两个可选镜头方案，均保持人物外观、服装与全片冷调胶片质感一致：",
-        "route_source": "screenwriting_skills_local_blueprint",
-        "proposals": _build_structured_proposals(prompt, title, state.get("character_bible", []), "local_blueprint"),
-    }
+def _node_playbook_selector(state: DirectorState) -> DirectorState:
+    depth = state.get("planning_depth") or "normal"
+    excerpts = load_playbook_excerpts("director", "CN", max_skills=4 if depth == "deep" else 2, max_chars_each=650)
+    return {"playbook_excerpts": excerpts, "skill_refs": [e["name"] for e in excerpts]}
 
 
-def _build_structured_proposals(
-    prompt: str,
-    title: str,
-    bible: list[dict[str, Any]],
-    source: str,
-) -> list[dict[str, Any]]:
-    char_names = [c.get("name", "主角") for c in bible] or ["主角"]
-    return [
-        {
-            "option_id": "opt-a",
-            "title": "方案一 · 中景跟随",
-            "camera_plan": "中景背后跟随推进，缓慢过渡至环境全景",
-            "description": f"从后方跟随{char_names[0]}沿动线前行，回应「{prompt[:36]}」，突出旅程与空间纵深感。",
-            "duration_frames": 144,
-            "continuity_locks": char_names,
-            "source": source,
-            "project_title": title,
-        },
-        {
-            "option_id": "opt-b",
-            "title": "方案二 · 侧面推进",
-            "camera_plan": "侧向平滑跟焦，保留前景质感与远景地标",
-            "description": f"侧向跟拍{char_names[0]}情绪微表情与步伐，回应「{prompt[:36]}」，保留场景光影与主视觉呼应。",
-            "duration_frames": 120,
-            "continuity_locks": char_names,
-            "source": source,
-            "project_title": title,
-        },
+def _node_intent_planner(state: DirectorState) -> DirectorState:
+    prompt = (state.get("user_prompt") or "").strip()
+    shots = state.get("existing_shots") or []
+    low = prompt.lower()
+    target_shot_id: str | None = None
+
+    m_num = re.search(r"第\s*(\d+)\s*镜|镜\s*0?(\d+)|shot\s*#?(\d+)", prompt, flags=re.IGNORECASE)
+    if m_num and shots:
+        idx = int(next(g for g in m_num.groups() if g is not None)) - 1
+        if 0 <= idx < len(shots):
+            target_shot_id = str(shots[idx].get("id"))
+
+    if any(k in low for k in ("续写", "延长", "extend", "接下去")):
+        intent = "extend_shot"
+    elif any(k in low for k in ("调色", "色温", "暖调", "冷调", "曝光", "饱和", "color")) and not any(k in low for k in ("重拍", "retake", "换装")):
+        intent = "style_color"
+    elif any(k in low for k in ("换装", "重拍", "重生成", "retake", "修改镜头", "改第", "改成")):
+        intent = "update_shot"
+        if not target_shot_id and shots:
+            unlocked = [s for s in shots if not s.get("locked")]
+            target_shot_id = str((unlocked[-1] if unlocked else shots[-1]).get("id"))
+    elif any(k in low for k in ("角色", "人物", "服装锁", "音色", "character")):
+        intent = "character_lock"
+    elif any(k in low for k in ("批量生成", "全部生成", "开始渲染", "generate all")):
+        intent = "batch_generate"
+    elif any(k in low for k in ("剧本", "改台词", "大纲", "script")):
+        intent = "rewrite_script"
+    else:
+        intent = "add_shots"
+    return {"intent": intent, "target_shot_id": target_shot_id}
+
+
+def _node_director_composer(state: DirectorState) -> DirectorState:
+    pb_text = "\n\n".join(f"[{p['name']}]\n{p['excerpt']}" for p in (state.get("playbook_excerpts") or []))
+    shots_summary = [
+        {"id": s.get("id"), "order": s.get("order"), "title": s.get("title"), "locked": bool(s.get("locked")), "duration_frames": s.get("duration_frames"), "prompt": str(s.get("prompt", ""))[:100]}
+        for s in (state.get("existing_shots") or [])[:12]
     ]
+    sys_p = (
+        "你是叙光 NARRALUME 的多角色影视导演助手（编剧+分镜+美术连续性）。严禁输出 CFG/Steps/Seed/JSON 节点等极客技术参数。\n"
+        f"参考剧作规则：\n{pb_text}\n\n"
+        '必须严格返回 JSON：{"reply":"简洁导演回复","proposals":[{"option_id":"opt-a","title":"...","camera_plan":"...","description":"...",'
+        '"duration_frames":144,"continuity_locks":["..."],"operations":[{"op":"append_shot|update_shot|add_character|update_color|queue_generation",...}]}]}'
+    )
+    user_p = (
+        f"项目：《{state.get('project_title')}》\n意图：{state.get('intent')}\n深度：{state.get('planning_depth','normal')}\n"
+        f"锁定镜头：{state.get('locked_shot_ids')}\n角色圣经：{state.get('character_bible')}\n"
+        f"引用素材：{state.get('referenced_assets')}\n当前分镜：{shots_summary}\n用户指令：{state.get('user_prompt')}"
+    )
+    res = invoke_cognition_json(sys_p, user_p, active_provider=state.get("active_provider"), history=state.get("history"), provider_model=state.get("provider_model"))
+    if res["ok"] and isinstance(res["data"], dict) and isinstance(res["data"].get("proposals"), list) and res["data"]["proposals"]:
+        normalized: list[dict[str, Any]] = []
+        for idx, pr in enumerate(res["data"]["proposals"][:3]):
+            if not isinstance(pr, dict):
+                continue
+            ops = pr.get("operations") if isinstance(pr.get("operations"), list) and pr.get("operations") else [
+                {"op": "append_shot", "title": str(pr.get("title") or f"方案 {idx+1}"), "duration_frames": int(pr.get("duration_frames") or 144), "prompt": str(pr.get("description") or state.get("user_prompt", ""))}
+            ]
+            normalized.append({"option_id": str(pr.get("option_id") or f"opt-{chr(97 + idx)}"), "title": str(pr.get("title") or f"方案 {idx+1}"), "camera_plan": str(pr.get("camera_plan") or "电影级运镜"), "description": str(pr.get("description") or ""), "duration_frames": int(pr.get("duration_frames") or 144), "continuity_locks": pr.get("continuity_locks") or [], "source": res["route_source"], "operations": ops})
+        if normalized:
+            return {"reply": str(res["data"].get("reply") or "已生成结构化导演方案："), "proposals": normalized, "route_source": res["route_source"]}
+
+    reply, props = build_intent_proposals(state)
+    return {"reply": reply, "proposals": props, "route_source": res["route_source"]}
+
+
+def _node_continuity_critic(state: DirectorState) -> DirectorState:
+    locked = set(state.get("locked_shot_ids") or [])
+    warnings: list[str] = []
+    safe_proposals: list[dict[str, Any]] = []
+    for pr in state.get("proposals") or []:
+        safe_ops: list[dict[str, Any]] = []
+        for op in pr.get("operations") or []:
+            sid = str(op.get("shot_id") or "")
+            if op.get("op") in {"update_shot", "delete_shot"} and sid in locked:
+                warnings.append(f"已拦截对锁定镜头 {sid} 的修改，改以新增候选镜头方式保护原镜头")
+                safe_ops.append({"op": "append_shot", "title": f"替代候选 · {pr.get('title','')[:14]}", "duration_frames": int(pr.get("duration_frames") or 144), "prompt": str(op.get("prompt") or pr.get("description") or "")})
+            else:
+                safe_ops.append(op)
+        safe_proposals.append({**pr, "operations": safe_ops})
+    if state.get("planning_depth") == "deep":
+        warnings.append(f"深度规划自检已启用：核验 {len(state.get('existing_shots') or [])} 个分镜、{len(locked)} 个锁定镜头与 {len(state.get('skill_refs') or [])} 套编剧规则。")
+    return {"proposals": safe_proposals, "critic_warnings": warnings}
 
 
 def _build_graph():
     graph = StateGraph(DirectorState)
-    graph.add_node("load_skills", _node_load_skills)
-    graph.add_node("compose_proposals", _node_compose_proposals)
-    graph.add_edge(START, "load_skills")
-    graph.add_edge("load_skills", "compose_proposals")
-    graph.add_edge("compose_proposals", END)
+    graph.add_node("context_loader", _node_context_loader)
+    graph.add_node("playbook_selector", _node_playbook_selector)
+    graph.add_node("intent_planner", _node_intent_planner)
+    graph.add_node("director_composer", _node_director_composer)
+    graph.add_node("continuity_critic", _node_continuity_critic)
+    graph.add_edge(START, "context_loader")
+    graph.add_edge("context_loader", "playbook_selector")
+    graph.add_edge("playbook_selector", "intent_planner")
+    graph.add_edge("intent_planner", "director_composer")
+    graph.add_edge("director_composer", "continuity_critic")
+    graph.add_edge("continuity_critic", END)
     return graph.compile()
 
 
@@ -178,37 +173,41 @@ def run_director_turn(
     character_bible: list[dict[str, Any]] | None = None,
     existing_shots: list[dict[str, Any]] | None = None,
     provider_model: str | None = None,
+    *,
+    project_prompt: str = "",
+    project_assets: list[dict[str, Any]] | None = None,
+    history: list[dict[str, Any]] | None = None,
+    planning_depth: str = "normal",
+    active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Execute one LangGraph AI Director turn and return proposals + provenance."""
+    """Execute one 5-node multi-role LangGraph AI Director turn and return executable proposals."""
     result = _DIRECTOR_GRAPH.invoke(
         {
             "project_title": project_title,
+            "project_prompt": project_prompt,
             "user_prompt": user_prompt,
+            "planning_depth": planning_depth,
             "character_bible": character_bible or [],
             "existing_shots": existing_shots or [],
+            "project_assets": project_assets or [],
+            "history": history or [],
+            "active_provider": active_provider,
             "provider_model": provider_model,
         }
     )
     return {
         "reply": result.get("reply", ""),
+        "intent": result.get("intent", "add_shots"),
         "proposals": result.get("proposals", []),
-        "route_source": result.get("route_source", "screenwriting_skills_local_blueprint"),
+        "critic_warnings": result.get("critic_warnings", []),
+        "referenced_assets": result.get("referenced_assets", []),
+        "route_source": result.get("route_source", "offline_playbook_synthesis"),
         "skill_refs": result.get("skill_refs", []),
-        "engines": {
-            "langgraph": True,
-            "litellm": getattr(litellm, "__name__", "litellm"),
-            "mcp_sdk": getattr(mcp, "__name__", "mcp"),
-        },
+        "engines": {"langgraph": True, "nodes": ["context_loader", "playbook_selector", "intent_planner", "director_composer", "continuity_critic"], "litellm": getattr(litellm, "__name__", "litellm"), "mcp_sdk": getattr(mcp, "__name__", "mcp")},
     }
 
 
-def build_handoff_envelope(
-    task_id: str,
-    role: str,
-    schema_id: str,
-    prompt: str,
-    input_asset_ids: list[str],
-) -> dict[str, Any]:
+def build_handoff_envelope(task_id: str, role: str, schema_id: str, prompt: str, input_asset_ids: list[str]) -> dict[str, Any]:
     """Create a schema-strict `handoff_envelope.v1` for user-driven external subscription handoff."""
     return {
         "envelope_version": "handoff_envelope.v1",

@@ -364,6 +364,7 @@ interface StudioState {
   projects: ProjectRecord[];
   activeProjectId: string;
   activeMode: CreationMode;
+  agentSessionIds: Record<string, string>;
   directorMessages: Record<string, DirectorMessage[]>;
   workflowRuns: Record<string, WorkflowRunState>;
   timelineUndoStack: TimelineState[];
@@ -382,12 +383,14 @@ interface StudioState {
   addShot: (projectId: string, title?: string, prompt?: string) => Promise<void>;
   updateShot: (projectId: string, shotId: string, patch: Partial<ShotItem>) => Promise<void>;
   reorderShots: (projectId: string, orderedIds: string[]) => Promise<void>;
-  sendDirectorPrompt: (projectId: string, text: string) => Promise<void>;
+  sendDirectorPrompt: (projectId: string, text: string, planningDepth?: 'normal' | 'deep') => Promise<void>;
   applyDirectorProposal: (projectId: string, planId: string | undefined, optionId: string) => Promise<void>;
   rejectDirectorProposal: (projectId: string, reason?: string) => void;
   rollbackProjectRevision: (projectId: string, targetRevision?: string) => Promise<void>;
   invalidateAutoRunForShot: (projectId: string, shotId: string) => Promise<void>;
-  submitShotGenerate: (projectId: string, shotId: string) => Promise<void>;
+  submitShotGenerate: (projectId: string, shotId: string, capability?: string, params?: Record<string, unknown>) => Promise<void>;
+  generateAllShots: (projectId: string, capability?: string, engine?: string) => Promise<void>;
+  refreshWorkflowRun: (projectId: string) => Promise<void>;
   splitClip: (projectId: string, clipId: string, playheadFrame: number) => void;
   deleteClip: (projectId: string, clipId: string, ripple: boolean) => void;
   updateColorConfig: (projectId: string, patch: Partial<ColorConfig>) => void;
@@ -414,6 +417,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   projects: initialProjects,
   activeProjectId: initialProjects[0].id,
   activeMode: 'guided',
+  agentSessionIds: {},
   directorMessages: {
     'coast-light': [
       { role: 'user', text: '下一镜头让她走向灯塔，保持人物和服装一致。' },
@@ -676,7 +680,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  sendDirectorPrompt: async (projectId, text) => {
+  sendDirectorPrompt: async (projectId, text, planningDepth = 'normal') => {
     const clean = text.trim();
     if (!clean) return;
     const prev = get().directorMessages[projectId] ?? [];
@@ -685,17 +689,25 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline) {
       try {
-        const sess = await narralumeApi.createAgentSession(projectId, 'assisted');
-        const res = await narralumeApi.sendAgentMessage(sess.id, clean);
+        let sessId = get().agentSessionIds[projectId];
+        if (!sessId) {
+          const sess = await narralumeApi.createAgentSession(projectId, 'assisted');
+          sessId = sess.id;
+          set((s) => ({ agentSessionIds: { ...s.agentSessionIds, [projectId]: sessId } }));
+        }
+        const res = await narralumeApi.sendAgentMessage(sessId, clean, planningDepth);
         const msg = res.message as unknown as DirectorMessage;
         const proposals = (msg.proposals ?? []).map((pr, idx) => ({
           ...pr,
-          preview_url: idx === 0 ? '/media/coast-walking.jpg' : '/media/coast-closeup.jpg',
+          preview_url: pr.preview_url || (idx === 0 ? '/media/coast-walking.jpg' : '/media/coast-closeup.jpg'),
         }));
         set((s) => ({
           directorMessages: {
             ...s.directorMessages,
-            [projectId]: [...(s.directorMessages[projectId] ?? []), { ...msg, plan_id: res.plan_id, proposals }],
+            [projectId]: [
+              ...(s.directorMessages[projectId] ?? []),
+              { ...msg, plan_id: res.plan_id, proposals, critic_warnings: res.critic_warnings ?? msg.critic_warnings },
+            ],
           },
         }));
         return;
@@ -827,19 +839,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ toastMessage: '已保存单镜局部修改，仅更新受影响节点，已锁定镜头不受影响' });
   },
 
-  submitShotGenerate: async (projectId, shotId) => {
+  submitShotGenerate: async (projectId, shotId, capability = 'video.generate', params = {}) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (get().backendOnline && proj) {
       try {
-        const res = await narralumeApi.createShotTake(projectId, shotId, proj.current_revision);
+        const res = await narralumeApi.createShotTake(projectId, shotId, proj.current_revision, capability, params);
         const st = String(res.job.state ?? 'WAITING_DEVICE');
+        const capZh =
+          capability === 'video.extend'
+            ? '末帧续写'
+            : capability === 'video.retake'
+              ? '局部重拍'
+              : capability.startsWith('image.')
+                ? '关键帧出图'
+                : capability === 'enhance.video'
+                  ? '超分增强'
+                  : '视频生成';
         set((s) => ({
           projects: s.projects.map((p) =>
             p.id === projectId
               ? { ...p, shots: (p.shots ?? []).map((sh) => (sh.id === shotId ? { ...sh, status: st.toLowerCase() } : sh)) }
               : p,
           ),
-          toastMessage: st === 'WAITING_DEVICE' ? '任务已入队：等待算力机上线执行本地渲染' : '已提交至本地算力队列',
+          toastMessage: st === 'WAITING_DEVICE' ? `${capZh}任务已入队：等待算力机上线执行` : `${capZh}已提交至本地 50 系算力队列`,
         }));
         return;
       } catch {
@@ -854,6 +876,35 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ),
       toastMessage: '等待算力机上线（未接入显卡节点时不伪造生成进度）',
     }));
+  },
+
+  generateAllShots: async (projectId, capability = 'video.generate', engine = 'auto') => {
+    if (get().backendOnline) {
+      try {
+        const res = await narralumeApi.generateAllShots(projectId, { capability, engine });
+        await get().selectProject(projectId);
+        set({ toastMessage: `已批量提交 ${res.queued_count} 个未锁定镜头（跳过已锁 ${res.skipped_count} 镜）` });
+        return;
+      } catch {
+        // fallback per-shot
+      }
+    }
+    const proj = get().projects.find((p) => p.id === projectId);
+    for (const sh of proj?.shots ?? []) {
+      if (!sh.locked) await get().submitShotGenerate(projectId, sh.id, capability, { engine });
+    }
+  },
+
+  refreshWorkflowRun: async (projectId) => {
+    const cur = get().workflowRuns[projectId];
+    if (!cur || !get().backendOnline) return;
+    try {
+      const latest = await narralumeApi.getWorkflowRun(cur.id);
+      set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: latest } }));
+      await get().selectProject(projectId);
+    } catch {
+      // ignore transient poll error
+    }
   },
 
   splitClip: (projectId, clipId, playheadFrame) => {

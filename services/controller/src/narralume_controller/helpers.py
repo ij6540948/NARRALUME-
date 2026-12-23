@@ -101,6 +101,14 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
         cursor += dur
 
     total_frames = max(cursor, 240)
+    v2_clips = (
+        [
+            {"id": "clip-v2-1", "asset_id": "fx-mist", "label": "海雾层.mp4", "timeline_start_frame": 168, "timeline_duration_frames": 360, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["screen_blend"], "transitions": [], "keyframes": []},
+            {"id": "clip-v2-2", "asset_id": "fx-glow", "label": "光晕.mov", "timeline_start_frame": 1440, "timeline_duration_frames": 312, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["optical_flare"], "transitions": [], "keyframes": []},
+        ]
+        if "海岸" in title
+        else []
+    )
     data = {
         "id": f"tl-{project_id[:8]}",
         "revision_id": revision_id,
@@ -116,18 +124,11 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
         },
         "markers": [],
         "tracks": [
-            {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": [
-                {"id": "clip-v2-1", "asset_id": "fx-mist", "label": "海雾层.mp4", "timeline_start_frame": 168, "timeline_duration_frames": 360, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["screen_blend"], "transitions": [], "keyframes": []},
-                {"id": "clip-v2-2", "asset_id": "fx-glow", "label": "光晕.mov", "timeline_start_frame": 1440, "timeline_duration_frames": 312, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["optical_flare"], "transitions": [], "keyframes": []},
-            ]},
+            {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": v2_clips},
             {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "locked": False, "muted": False, "clips": v1_clips},
             {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "locked": False, "muted": False, "clips": t1_clips},
-            {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "locked": False, "muted": False, "clips": [
-                {"id": "clip-a1-1", "asset_id": "audio-dialogue", "label": f"{title} · 对话", "timeline_start_frame": 0, "timeline_duration_frames": total_frames, "source_pts": 0, "source_time_base": {"num": 1, "den": 48000}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["deepfilternet_ready"], "transitions": [], "keyframes": []},
-            ]},
-            {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "locked": False, "muted": False, "clips": [
-                {"id": "clip-a2-1", "asset_id": "audio-score", "label": f"{title} · 配乐", "timeline_start_frame": 0, "timeline_duration_frames": total_frames, "source_pts": 0, "source_time_base": {"num": 1, "den": 48000}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["ace_step_ready"], "transitions": [], "keyframes": []},
-            ]},
+            {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "locked": False, "muted": False, "clips": []},
+            {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "locked": False, "muted": False, "clips": []},
         ],
     }
     data["render_hash"] = canonical_sha256(data)
@@ -135,10 +136,33 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
 
 
 def record_revision(db: Session, project: ProjectModel, command: str, delta: dict[str, Any], author_id: str = "creator") -> RevisionModel:
+    from sqlalchemy import select
+
     parent = project.current_revision
     new_rev_id = str(uuid.uuid4())
     project.current_revision = new_rev_id
     project.updated_at = datetime.now(timezone.utc)
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)).all()
+    shots_snap = [
+        {
+            "id": s.id,
+            "scene_id": s.scene_id,
+            "order_index": s.order_index,
+            "title": s.title,
+            "duration_frames": s.duration_frames,
+            "prompt": s.prompt,
+            "negative_prompt": s.negative_prompt,
+            "ref_asset_ids": list(s.ref_asset_ids or []),
+            "character_states": list(s.character_states or []),
+            "camera": dict(s.camera or {}),
+            "selected_take_id": s.selected_take_id,
+            "locked": bool(s.locked),
+            "sound_cues": list(s.sound_cues or []),
+            "preview_url": s.preview_url,
+            "status": s.status,
+        }
+        for s in shots
+    ]
     snapshot = {
         "title": project.title,
         "prompt": project.prompt,
@@ -147,6 +171,7 @@ def record_revision(db: Session, project: ProjectModel, command: str, delta: dic
         "settings": project.settings,
         "script_data": project.script_data,
         "timeline_data": project.timeline_data,
+        "shots": shots_snap,
     }
     rev = RevisionModel(
         id=new_rev_id,
@@ -195,3 +220,46 @@ def validate_domain_def(def_name: str, instance: dict[str, Any]) -> list[str]:
     schema = {"$schema": _DOMAIN_SCHEMA.get("$schema"), "$defs": _DOMAIN_SCHEMA["$defs"], "$ref": f"#/$defs/{def_name}"}
     validator = jsonschema.Draft202012Validator(schema)
     return [f"{'.'.join(str(p) for p in err.path) or '<root>'}: {err.message}" for err in validator.iter_errors(instance)]
+
+
+def resolve_active_cognition_provider(db: Session) -> dict[str, Any] | None:
+    """Resolve active single-subscription provider + active Multi-Account Vault credentials."""
+    from sqlalchemy import select
+
+    from adapters.account_vault import effective_quota_status, to_runtime_credentials
+
+    from .models import AccountProfileModel, ProviderConnectionModel
+
+    conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
+    active_accts = db.scalars(
+        select(AccountProfileModel).where(
+            AccountProfileModel.is_active.is_(True),
+            AccountProfileModel.vendor.in_(["google_gemini", "anthropic_claude", "openai_codex"]),
+        )
+    ).all()
+    chosen_acct = None
+    for a in active_accts:
+        if effective_quota_status(a.quota_status, a.cooldown_until) not in {"exhausted", "cooldown"}:
+            if conn and conn.provider_id:
+                pid_low = conn.provider_id.lower()
+                if ("google" in pid_low or "gemini" in pid_low) and a.vendor == "google_gemini":
+                    chosen_acct = a
+                    break
+                if ("claude" in pid_low or "anthropic" in pid_low) and a.vendor == "anthropic_claude":
+                    chosen_acct = a
+                    break
+                if ("openai" in pid_low or "codex" in pid_low) and a.vendor == "openai_codex":
+                    chosen_acct = a
+                    break
+            if chosen_acct is None:
+                chosen_acct = a
+
+    if not conn and not chosen_acct:
+        return None
+    out: dict[str, Any] = {
+        "provider_id": conn.provider_id if conn else (chosen_acct.vendor if chosen_acct else ""),
+        "official_flow_id": conn.official_flow_id if conn else (chosen_acct.auth_mode if chosen_acct else "api_key"),
+    }
+    if chosen_acct:
+        out["account_credentials"] = to_runtime_credentials(chosen_acct)
+    return out

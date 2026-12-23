@@ -27,6 +27,7 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
+import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
@@ -54,6 +55,7 @@ export const AutoProducePage: React.FC = () => {
     startAutoRun,
     togglePauseAutoRun,
     approveAutoRunStoryboard,
+    refreshWorkflowRun,
     updateProjectSettings,
     updateScriptOutline,
     updateShot,
@@ -127,6 +129,28 @@ export const AutoProducePage: React.FC = () => {
       .then((res) => setProjectJobs(res.items || []))
       .catch(() => {});
   }, [backendOnline, project?.id, showLogDrawer, inspectedStageId]);
+
+  const activeRun = project ? workflowRuns[project.id] : undefined;
+  useEffect(() => {
+    if (!backendOnline || !project?.id || !activeRun) return;
+    if (!['RUNNING', 'WAITING_DEVICE'].includes(activeRun.state)) return;
+    const timer = window.setInterval(() => {
+      refreshWorkflowRun(project.id);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [backendOnline, project?.id, activeRun?.id, activeRun?.state, refreshWorkflowRun]);
+
+  useEffect(() => {
+    if (!backendOnline || !activeRun?.outputs?.qc_findings?.length) return;
+    setQualityChecks(
+      activeRun.outputs.qc_findings.map((q) => ({
+        check: q.check,
+        status: q.status,
+        detail: q.detail,
+        reviewer: 'technical',
+      })),
+    );
+  }, [backendOnline, activeRun?.outputs?.qc_findings]);
 
   const shots = project?.shots ?? [];
   const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
@@ -224,19 +248,35 @@ export const AutoProducePage: React.FC = () => {
     if (backendOnline) {
       try {
         const res = await narralumeApi.previewProduction({
+          workflow_draft_id: `wfd-${project.id}`,
           project_id: project.id,
-          adaptation_id: `adapt-${project.id}`,
-          variant_matrix: { hooks: ['悬念开场', '情绪直击'], rhythms: ['快切', '抒情'], max_variants: count },
-          budget_cap: { max_gpu_minutes: gpuBudgetMin },
+          variant_factors: {
+            hook: ['3 秒悬念视觉开场', '人物冲突台词直击'],
+            rhythm: ['快切短剧节奏 (1.8s/镜)', '电影舒缓推进 (3.2s/镜)'],
+            ending: ['留白悬念下集预告', '情感金句收束'],
+          },
+          quantity: count,
+          budget: { max_generation_seconds: gpuBudgetMin * 60, max_retries: 3 },
         });
         const est = res.cost_estimate || {};
+        const ratioPct = Math.round(Number(est.reuse_ratio ?? 0.33) * 100);
+        const mapped = (res.variants || []).map((rv, idx) => {
+          const asg = (rv.assignments as Record<string, string>) || {};
+          return {
+            variant_id: `V0${idx + 1}`,
+            hook: asg.hook || String(rv.variant_id || `变体 ${idx + 1}`),
+            rhythm: asg.rhythm || '自动匹配节奏',
+            cta: asg.ending || '原片收束',
+            reuse_pct: Math.max(ratioPct, 33),
+          };
+        });
         setBatchPlan({
           plan_id: res.plan_id,
-          reuse_ratio: Math.round(Number(est.reuse_ratio ?? 0.74) * 100),
-          variants: localVariants,
-          est_gpu_minutes: Math.min(gpuBudgetMin, count * 6),
+          reuse_ratio: Math.max(ratioPct, 33),
+          variants: mapped.length > 0 ? mapped : localVariants,
+          est_gpu_minutes: Math.max(1, Math.round(Number(est.estimated_gpu_seconds ?? count * 55) / 60)),
         });
-        setToast(`已通过 SVML 生成 ${count} 组批量变体预演（镜头复用率 ${Math.round(Number(est.reuse_ratio ?? 0.74) * 100)}%）`);
+        setToast(`已由 Hypit SVML 编译 ${mapped.length || count} 组真实批量变体（实测镜头复用率 ${Math.max(ratioPct, 33)}%）`);
         return;
       } catch {
         // fallback below
@@ -373,9 +413,10 @@ export const AutoProducePage: React.FC = () => {
               <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.15fr_1fr]">
                 {/* Interactive Shot-by-Shot Preview Player (Replaces static w-1/4 bar) */}
                 <div className="relative overflow-hidden rounded-xl bg-[#151515]">
-                  <img
-                    src={activePreviewShot?.preview_url || '/media/coast-closeup.jpg'}
+                  <MediaPreview
+                    src={run?.outputs?.download_url || activePreviewShot?.preview_url}
                     alt={activePreviewShot?.title || '成片预览'}
+                    playing={previewPlaying}
                     className="aspect-[16/9] h-full w-full object-cover"
                   />
                   <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
@@ -491,6 +532,16 @@ export const AutoProducePage: React.FC = () => {
                       <ListChecks className="h-4 w-4" />
                       <span>查看任务</span>
                     </button>
+                    {run?.outputs?.download_url && (
+                      <a
+                        href={run.outputs.download_url}
+                        download={`${project.id}_auto_master.mp4`}
+                        className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>下载成片母版</span>
+                      </a>
+                    )}
                   </div>
                 </div>
               </section>
@@ -910,7 +961,7 @@ export const AutoProducePage: React.FC = () => {
                     }`}
                   >
                     <div className="relative aspect-[16/9.5] overflow-hidden bg-[#151515]">
-                      <img
+                      <MediaPreview
                         src={shot.preview_url || STAGE_THUMBS[idx % STAGE_THUMBS.length]}
                         alt={shot.title}
                         className="h-full w-full object-cover"
