@@ -75,6 +75,8 @@ def _install_provider(cfg: dict[str, Any]) -> None:
 
 class CanvasOpenReq(BaseModel):
     theme: str = "dark"
+    asset_ids: list[str] = Field(default_factory=list, max_length=20)  # 要拿到画布上改的素材
+    shot_id: str = ""  # 要改哪个镜头，打开就停在它那里
 
 
 def _apply_settings(cfg: dict[str, Any], theme: str, api: str, project: ProjectModel | None = None, directory: Path | None = None) -> None:
@@ -192,6 +194,29 @@ class Board:
                 if write not in known:
                     self.link(sheet_id, "image", write)
 
+    def bring(self, asset_ids: list[str], shot_id: str) -> None:
+        """把要改的素材放上画布，打开时正对着它。"""
+        at, target = self.cfg["layout"], f"take-{shot_id}"
+        for i, asset_id in enumerate(asset_ids):
+            asset = self.db.get(AssetModel, asset_id)
+            if asset is None or asset.mime.split("/")[0] not in MEDIA:
+                raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在，或者不是图片、视频、声音"})
+            target = f"asset-{asset.id}"
+            if not self.node(target):
+                bottom = max((n["position"]["y"] for n in self.doc["nodes"]), default=-at["row"])
+                self.show(target, asset.original_name, asset, i * at["column"], bottom + at["row"] * (2 if i == 0 else 0))
+        node = self.node(target)
+        if node:
+            self.doc["nodes"] = [{**n, "selected": n is node} for n in self.doc["nodes"]]
+            self.doc["viewport"] = {"x": 360 - node["position"]["x"], "y": 200 - node["position"]["y"], "zoom": 1}
+
+    def after(self, node_id: str) -> list[str]:
+        """从这个画面接着改出来的节点，一路往后都算。"""
+        found = [node_id]
+        for one in found:
+            found += [e["target"] for e in self.doc["edges"] if e["source"] == one and e["target"] not in found]
+        return found[1:]
+
     def save(self) -> None:
         (self.dir / STAGE).mkdir(parents=True, exist_ok=True)
         self.file.write_text(json.dumps(self.doc, ensure_ascii=False), encoding="utf-8")
@@ -238,6 +263,12 @@ class Board:
                 production.show_on_shot(self.db, shot, have[digest].id)
                 self.base[f"done-{node_id}" if node_id == write else take] = digest
                 changed += 1
+            for node_id in self.after(take):  # 在画布里改出来的，作为这个镜头的新版本留着给用户挑
+                digest = self.digest(node_id)
+                if digest in have and digest != self.base.get(f"made-{node_id}"):
+                    self.db.add(TakeModel(shot_id=shot.id, job_id="", output_asset_ids=[have[digest].id], params={"source": "canvas"}))
+                    self.base[f"made-{node_id}"] = digest
+                    changed += 1
         for node_id, (name, _) in self.sheets.items():
             digest = self.digest(node_id)
             if digest in have and digest != self.base.get(node_id):
@@ -262,6 +293,7 @@ def open_canvas(project_id: str, req: CanvasOpenReq, request: Request, db: Sessi
     if board.file.is_file():
         board.collect()
     board.fill()
+    board.bring(req.asset_ids, req.shot_id)
     board.save()
     db.commit()
     _install_provider(board.cfg)

@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import * as Popover from '@radix-ui/react-popover';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, ChevronDown, ExternalLink, MessageSquareShare, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, MessageSquareShare, RotateCcw, Sparkles, X } from 'lucide-react';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
@@ -13,39 +12,11 @@ import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { ReferenceVideo, Variant, ViralOptions } from '@/lib/types';
 import { Breakdown } from './Breakdown';
 import { growth, type StudioSeed } from './Radar';
-import { compact, PILL, PRIMARY, Ring, Spin } from './ui';
+import { Choice, compact, Option, PILL, PRIMARY, Ring, Spin } from './ui';
 
 const LENGTHS = [15, 30, 60, 90, 180, 300];
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 const youtubeId = (url?: string | null) => url?.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)?.[1];
-
-/** 小圆角选项：平时只显示选了什么，点开才挑。 */
-const Choice: React.FC<{ label: string; value: string; children: (close: () => void) => React.ReactNode; wide?: boolean }> = ({ label, value, children, wide }) => {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger className={PILL} aria-label={`${label}：${value}`}>
-        <span className="text-[var(--muted)]">{label}</span>
-        {value}
-        <ChevronDown className="h-3 w-3 text-[var(--muted)]" />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content align="start" sideOffset={8} collisionPadding={16} className={`z-[70] max-h-[60vh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-2 text-[var(--text)] shadow-2xl ${wide ? 'w-[340px]' : 'w-[230px]'}`}>
-          {children(() => setOpen(false))}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-};
-const Option: React.FC<{ on: boolean; onClick: () => void; disabled?: boolean; children: React.ReactNode; hint?: string }> = ({ on, onClick, disabled, children, hint }) => (
-  <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-[13px] hover:bg-[var(--accent-soft)] disabled:opacity-45">
-    <span className="min-w-0">
-      <span className="flex items-center gap-2.5">{children}</span>
-      {hint && <span className="mt-0.5 block text-[12px] text-[var(--muted)]">{hint}</span>}
-    </span>
-    {on && <Check className="h-4 w-4 shrink-0 text-[var(--accent)]" />}
-  </button>
-);
 
 /** 还没拆完时：能先看原片，同时看得到取片、拆解走到哪。 */
 const Waiting: React.FC<{ item?: ReferenceVideo; url?: string; title: string; onRetry: () => void; onStop: () => void }> = ({ item, url, title, onRetry, onStop }) => {

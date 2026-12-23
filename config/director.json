@@ -590,7 +590,7 @@
     }
   },
   "cast_character": {
-    "title": "设计角色",
+    "title": "角色设计",
     "skill": "character-refs",
     "methods": [
       "references/intake.md"
@@ -871,7 +871,7 @@
     }
   },
   "cast_scene": {
-    "title": "设计场景",
+    "title": "场景设计",
     "skill": "novel-art",
     "methods": [
       "references/schema.md",
@@ -968,7 +968,7 @@
     }
   },
   "cast_prop": {
-    "title": "设计道具",
+    "title": "道具设计",
     "skill": "novel-art",
     "methods": [
       "references/schema.md",

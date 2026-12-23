@@ -1,4 +1,4 @@
-import type { AssetRecord, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
+import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -197,7 +197,8 @@ export const narralumeApi = {
       body: JSON.stringify({ sha256, project_id: projectId }),
     });
   },
-  openCanvas: (projectId: string, theme: string) => apiFetch<{ url: string; directory: string; stage: string; name: string }>(`/api/v1/projects/${projectId}/canvas`, { method: 'POST', body: JSON.stringify({ theme }) }),
+  /** asset、shot：打开时正对着要改的那个。 */
+  openCanvas: (projectId: string, theme: string, asset_ids: string[] = [], shot_id = '') => apiFetch<{ url: string; directory: string; stage: string; name: string }>(`/api/v1/projects/${projectId}/canvas`, { method: 'POST', body: JSON.stringify({ theme, asset_ids, shot_id }) }),
   collectCanvas: (projectId: string) => apiFetch<{ added: number; changed: number }>(`/api/v1/projects/${projectId}/canvas/collect`, { method: 'POST' }),
   canvasLook: (theme: string) => apiFetch<{ theme: string }>('/api/v1/canvas/look', { method: 'PUT', body: JSON.stringify({ theme }) }),
   createAssetProxy: (assetId: string) => apiFetch<{ job: JobRecord; proxy_ids: string[] }>(`/api/v1/assets/${assetId}/proxy`, { method: 'POST', body: '{}' }),
@@ -257,4 +258,13 @@ export const narralumeApi = {
     apiFetch<Batch>(`/api/v3/production/runs/${runId}/commands`, { method: 'POST', body: JSON.stringify({ command }) }),
   postFeedback: (runId: string, payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, { method: 'POST', body: JSON.stringify(payload) }),
+  castOptions: () => apiFetch<CastOptions>('/api/v1/cast/options'),
+  listCast: (kind = '') => apiFetch<{ items: CastCard[] }>(`/api/v1/cast?kind=${kind}`),
+  getCast: (id: string) => apiFetch<CastItem>(`/api/v1/cast/${id}`),
+  createCast: (body: Record<string, unknown>) => apiFetch<CastItem>('/api/v1/cast', { method: 'POST', body: JSON.stringify(body) }),
+  editCast: (id: string, body: { name?: string; tags?: string[] }) => apiFetch<CastItem>(`/api/v1/cast/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteCast: (id: string) => apiFetch<{ deleted: string }>(`/api/v1/cast/${id}`, { method: 'DELETE' }),
+  castPrompt: (id: string) => apiFetch<{ prompt: string }>(`/api/v1/cast/${id}/design`, { method: 'POST', body: JSON.stringify({ handoff: true }) }),
+  castStep: (id: string, step: 'design' | 'draw' | 'pick' | 'speak', body: Record<string, unknown>) => apiFetch<CastItem>(`/api/v1/cast/${id}/${step}`, { method: 'POST', body: JSON.stringify(body) }),
+  joinCast: (projectId: string, castId: string, name = '') => apiFetch<{ name: string }>(`/api/v1/projects/${projectId}/cast`, { method: 'POST', body: JSON.stringify({ cast_id: castId, name }) }),
 };

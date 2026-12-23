@@ -355,3 +355,41 @@ export interface RunOverview extends RunGlance {
   in_batch: boolean;
   updated_at: string;
 }
+
+export type CastKind = 'character' | 'scene' | 'prop';
+/** 造型室里的一个角色、场景或道具。 */
+export interface CastCard {
+  id: string;
+  kind: CastKind;
+  name: string;
+  tags: string[];
+  cover: string | null;
+  ready: boolean;
+  designed: boolean;
+  voice_id: string | null;
+  updated_at: string;
+}
+export interface CastView {
+  view: string;
+  label: string;
+  ratio: string;
+  anchor: boolean;
+  auto: boolean;
+  stale: string[];
+  current: string | null;
+  all: string[];
+}
+export interface CastItem extends CastCard {
+  request: { description: string; photo_ids: string[]; look: string };
+  facts: Array<{ label: string; text: string; guessed: boolean }>;
+  views: CastView[];
+  voice: { say?: string; current?: string | null; all?: string[] };
+  jobs: JobRecord[];
+}
+export interface CastOptions {
+  kinds: Array<{ id: CastKind; name: string; hint: string }>;
+  looks: Array<{ id: string; name: string }>;
+  default_look: string;
+  candidates: number;
+  voice_line: string;
+}

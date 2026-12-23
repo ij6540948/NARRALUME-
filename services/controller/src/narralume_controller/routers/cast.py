@@ -139,6 +139,11 @@ class PickReq(BaseModel):
 @router.post("/cast/{cast_id}/pick")
 async def pick_cast(cast_id: str, req: PickReq, db: Session = Depends(get_db)):
     item = _item(db, cast_id)
+    anchor = req.view == casting.kind_of(item)["anchor"]
+    for job in db.scalars(select(JobModel).where(JobModel.project_id == item.id, JobModel.state.in_(production.ACTIVE_JOB_STATES))).all():
+        view = job.params["cast"]["view"]
+        if view == req.view or anchor and view != casting.VOICE:  # 已经挑定，旧的候选和照旧样子画的角度不用再占显卡
+            await production.cancel_job(db, job, "已经挑定了别的")
     return await _launch(db, item, casting.pick(db, item, req.view, req.asset_id))
 
 

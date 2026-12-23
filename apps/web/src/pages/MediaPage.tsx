@@ -5,6 +5,8 @@ import { useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
+import type { CastKind } from '@/lib/types';
+import { CastRoom } from './media/CastRoom';
 import { Library } from './media/Library';
 import { MakeStudio } from './media/MakeStudio';
 import { Production } from './media/Production';
@@ -12,11 +14,12 @@ import { Radar, type StudioSeed } from './media/Radar';
 
 const PLACES = [
   ['radar', '灵感雷达'],
+  ['cast', '造型室'],
   ['library', '我的素材'],
   ['production', '生产'],
 ] as const;
 
-/** 素材区：找灵感、管素材、看生产。点开任何一条参考片都进同款工作室。 */
+/** 素材区：找灵感、做角色场景道具、管素材、看生产。点开任何一条参考片都进同款工作室。 */
 export const MediaPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const from = useStudioStore((s) => s.projects.find((p) => p.id === params.get('from')));
@@ -36,6 +39,7 @@ export const MediaPage: React.FC = () => {
         </div>
         {error && <p role="alert">{(error as Error).message}</p>}
         {place === 'radar' && options && <Radar options={options} onOpen={setSeed} />}
+        {place === 'cast' && <CastRoom kind={(params.get('kind') ?? 'character') as CastKind} onKind={(kind) => setParams({ at: 'cast', kind })} />}
         {place === 'library' && <Library onStudy={(id) => setSeed({ references: [id] })} />}
         {place === 'production' && <Production onStart={() => go('radar')} />}
       </div>

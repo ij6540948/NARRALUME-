@@ -68,7 +68,12 @@ jobs:
   live-line:
     name: 真线检查（真 Temporal + 真主控 + 真执行机）
     needs: physical-gates
-    runs-on: ubuntu-latest
+    runs-on: windows-latest  # 平台装在 Windows 上，就在 Windows 上验
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -77,20 +82,19 @@ jobs:
           python-version: '3.12'
       - name: 准备
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb fonts-noto-cjk
-          bash scripts/setup_vendor_repos.sh
+          pwsh -File scripts/setup_vendor_repos.ps1
           python scripts/fetch_runtime.py
           (cd services/controller && uv sync --extra dev) & (cd services/worker && uv sync) & wait
       - name: 跑真线
         env:
-          TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server
+          TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server.exe
         run: |
-          export NARRALUME_SHOTCUT_DIR="$(dirname "$(find "$PWD/runtime/shotcut" -name melt -not -path '*/bin/*' | head -1)")"
-          ls -la "$NARRALUME_SHOTCUT_DIR" | head -20
-          xvfb-run -a services/controller/.venv/bin/python -m pytest tests/line -q -x --tb=short
+          melt="$(find "$PWD/runtime/shotcut" -name melt.exe | head -1)"
+          export PATH="$(dirname "$melt"):$PATH" NARRALUME_SHOTCUT_DIR="$(cygpath -m "$(dirname "$melt")")"
+          services/controller/.venv/Scripts/python -m pytest tests/line -q --tb=short --basetemp="$(cygpath -m "$RUNNER_TEMP")/line"
       - name: 失败时看各程序日志
         if: failure()
-        run: tail -n 60 /tmp/pytest-of-*/pytest-current/line*/*.log
+        run: tail -n 60 "$(cygpath -u "$RUNNER_TEMP")"/line/line*/*.log
 
   frontend-and-commercial-ui-gate:
     name: 3. Frontend Build & Commercial UI Zero-Tech-Param Gate
@@ -124,6 +128,7 @@ jobs:
       - name: 构建前端，用真 Chrome 对着真主控逐页操作
         env:
           TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server
+          NODE_OPTIONS: --max-old-space-size=8192  # 剪辑器体量大，默认内存上限不够构建
         run: |
           pnpm install
           pnpm --filter @narralume/web typecheck

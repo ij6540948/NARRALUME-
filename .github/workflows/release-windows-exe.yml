@@ -70,6 +70,8 @@ jobs:
       - name: 构建剪辑器（OpenReel 原版 + 叙光入口）
         shell: pwsh
         working-directory: vendor/openreel-video
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192  # 剪辑器体量大，默认内存上限不够构建
         run: |
           npx -y pnpm@11.7.0 install --frozen-lockfile --filter "@openreel/web..."
           if ($LASTEXITCODE -ne 0) { throw "剪辑器依赖安装失败" }

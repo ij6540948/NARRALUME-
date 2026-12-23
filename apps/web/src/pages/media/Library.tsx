@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Check, FilePlus2, FolderInput, Play, ScanSearch, Search, Upload, X } from 'lucide-react';
+import { Check, FilePlus2, FolderInput, Play, ScanSearch, Search, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useNavigate } from 'react-router-dom';
 import Lightbox from 'yet-another-react-lightbox';
@@ -68,10 +68,11 @@ export const Library: React.FC<{ onStudy: (referenceId: string) => void }> = ({ 
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const [viewing, setViewing] = useState(-1);
+  const [at, setAt] = useState(0);
   const [sending, setSending] = useState<{ done: number; all: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const all = useMemo(() => (data?.items ?? []).filter((a) => a.project_id !== 'library' && /^(video|image|audio)\//.test(a.mime)), [data]);
+  const all = useMemo(() => (data?.items ?? []).filter((a) => !/^(library$|cast-)/.test(a.project_id ?? '') && /^(video|image|audio)\//.test(a.mime)), [data]);
   const shown = useMemo(() => all.filter((a) => isKind(a, kind) && a.original_name.toLowerCase().includes(query.trim().toLowerCase())), [all, kind, query]);
   const pictures = useMemo(() => shown.filter((a) => !isKind(a, 'audio/')), [shown]);
   const picked = all.filter((a) => chosen.includes(a.id));
@@ -137,6 +138,14 @@ export const Library: React.FC<{ onStudy: (referenceId: string) => void }> = ({ 
       await narralumeApi.linkAssets(projectId, chosen);
       setToast(`${chosen.length} 个素材放进了《${title}》`);
       setChosen([]);
+    });
+  /** 拿到画布上改：同一部片子里的就回那部片子，别的放进专门修素材的项目。 */
+  const retouch = (assets: AssetRecord[]) =>
+    attempt('打开画布', async () => {
+      const homes = new Set(assets.map((a) => a.project_id));
+      const home = homes.size === 1 && projects.find((p) => homes.has(p.id));
+      const bench = home || projects.find((p) => p.settings.workbench) || (await createProjectFromPrompt('修改素材', 'guided', { workbench: true }));
+      if (bench) navigate(`/projects/${bench.id}/canvas?asset=${assets.map((a) => a.id).join(',')}`);
     });
   const begin = () =>
     attempt('新开一部', async () => {
@@ -228,6 +237,10 @@ export const Library: React.FC<{ onStudy: (referenceId: string) => void }> = ({ 
               逐镜拆解
             </button>
           )}
+          <button type="button" data-testid="asset-retouch" disabled={busy} onClick={() => void retouch(picked)} className={PILL}>
+            <WandSparkles className="h-4 w-4" />
+            拿去修改
+          </button>
           <Popover.Root>
             <Popover.Trigger disabled={busy || projects.length === 0} className={PILL}>
               <FolderInput className="h-4 w-4" />
@@ -259,6 +272,16 @@ export const Library: React.FC<{ onStudy: (referenceId: string) => void }> = ({ 
         index={viewing}
         plugins={[Video, Zoom, Thumbnails, Counter, Download, Fullscreen]}
         labels={{ Previous: '上一个', Next: '下一个', Close: '关闭', Download: '存到电脑', 'Enter Fullscreen': '全屏', 'Exit Fullscreen': '退出全屏', 'Zoom in': '放大', 'Zoom out': '缩小' }}
+        toolbar={{
+          buttons: [
+            <button key="retouch" type="button" className="yarl__button flex items-center gap-2 text-[14px]" onClick={() => void retouch([pictures[at]])}>
+              <WandSparkles className="h-5 w-5" />
+              拿去修改
+            </button>,
+            'close',
+          ],
+        }}
+        on={{ view: ({ index }) => setAt(index) }}
         carousel={{ finite: true }}
         video={{ autoPlay: true, controls: true }}
         slides={pictures.map((a) => {

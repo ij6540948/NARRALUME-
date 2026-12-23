@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { Bot, Keyboard, Loader2 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
@@ -13,9 +14,11 @@ const ROUND = 'flex h-8 w-8 items-center justify-center rounded-full border bord
 export const BoardPage: React.FC<{ view: 'canvas' | 'stage' }> = ({ view }) => {
   const { id } = useProject();
   const { theme, selectProject, setToast } = useStudioStore();
+  const [params] = useSearchParams();
+  const [asset, shot] = [params.get('asset') ?? '', params.get('shot') ?? ''];
   const first = useRef(theme);
   const board = useRef<HTMLIFrameElement>(null);
-  const { data, error, refetch, isFetching } = useQuery({ queryKey: ['canvas', id, view], queryFn: () => narralumeApi.openCanvas(id, first.current), gcTime: 0, retry: 2, refetchOnWindowFocus: false });
+  const { data, error, refetch, isFetching } = useQuery({ queryKey: ['canvas', id, view, asset, shot], queryFn: () => narralumeApi.openCanvas(id, first.current, asset ? asset.split(',') : [], shot), gcTime: 0, retry: 2, refetchOnWindowFocus: false });
   const send = useCallback((message: object) => data && board.current?.contentWindow?.postMessage(message, data.url), [data]);
 
   useEffect(() => {
