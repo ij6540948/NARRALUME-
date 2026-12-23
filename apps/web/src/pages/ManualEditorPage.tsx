@@ -159,7 +159,7 @@ const DropTrackLane: React.FC<{
           <WaveformTrack
             color={track.id === 'A1' ? '#65A983' : '#8295E8'}
             progressColor={track.id === 'A1' ? '#9EE3BA' : '#B8C4F8'}
-            audioUrl={track.clips.find((c) => c.preview_url)?.preview_url}
+            audioUrl={track.clips.find((c) => c.preview_url)?.preview_url ?? undefined}
             seed={track.id === 'A1' ? 2 : 7}
             height={34}
             muted={track.muted}
