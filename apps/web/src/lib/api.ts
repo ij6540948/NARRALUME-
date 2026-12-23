@@ -144,6 +144,10 @@ export const narralumeApi = {
   directorScript: (projectId: string) => apiFetch<DirectorScript>(`/api/v1/projects/${projectId}/director/script`),
   editDirectorScript: (projectId: string, edits: Record<string, string>) =>
     apiFetch<DirectorScript>(`/api/v1/projects/${projectId}/director/script`, { method: 'PUT', body: JSON.stringify({ edits }) }),
+  /** 这一场几个镜头连着拍。 */
+  filmScene: (projectId: string, sceneId: string) => apiFetch<{ job: JobRecord }>(`/api/v1/projects/${projectId}/scenes/${encodeURIComponent(sceneId)}/film`, { method: 'POST' }),
+  /** 改过人物、气质或描述以后，还是旧样子的镜头。 */
+  outOfDate: (projectId: string) => apiFetch<{ items: { shot_id: string; number: number; title: string; locked: boolean; why: string[] }[] }>(`/api/v1/projects/${projectId}/out-of-date`),
   directorTip: (projectId: string, shotId?: string, request = '') =>
     apiFetch<DirectorTip>(`/api/v1/projects/${projectId}/director/tip`, { method: 'POST', body: JSON.stringify({ shot_id: shotId, request }) }),
   listTakes: (projectId: string, shotId: string) => apiFetch<{ items: ShotTake[] }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`),

@@ -20,6 +20,7 @@ export const JOB_NAMES: Record<string, string> = {
   'quality.score': '检查画面',
   'quality.technical': '检查画面',
   'quality.lips': '检查口型',
+  'quality.match': '对照人物和前后镜头',
   'publish.video': '发布',
   'render.final': '合成影片',
   'media.ingest': '取回素材',

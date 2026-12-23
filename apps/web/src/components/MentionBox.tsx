@@ -12,6 +12,7 @@ import type { Mentioned } from '@/lib/types';
 interface ListHandle {
   press: (e: KeyboardEvent) => boolean;
 }
+const PLAIN = { heading: false, bulletList: false, orderedList: false, blockquote: false, codeBlock: false, horizontalRule: false } as const;
 const KIND_NAMES = { shot: '镜头', sheet: '设定图', cast: '造型', asset: '素材' };
 
 const List: React.FC<SuggestionProps<Mentioned, Mentioned> & { ref?: React.Ref<ListHandle> }> = ({ items, command, ref }) => {
@@ -41,6 +42,8 @@ const List: React.FC<SuggestionProps<Mentioned, Mentioned> & { ref?: React.Ref<L
   );
 };
 
+const lines = (text: string) => ({ type: 'doc', content: text.split('\n').map((l) => ({ type: 'paragraph', content: l ? [{ type: 'text', text: l }] : [] })) });
+
 const picked = (editor: Editor): Mentioned[] => {
   const out: Mentioned[] = [];
   editor.state.doc.descendants((n) => {
@@ -48,6 +51,43 @@ const picked = (editor: Editor): Mentioned[] => {
   });
   return out;
 };
+
+/** 打 @ 弹出名单。onPick 有的话，框里只写名字，点了谁交给外面记。 */
+const mentions = (all: React.RefObject<Mentioned[]>, choosing: React.RefObject<boolean>, onPick?: React.RefObject<(m: Mentioned) => void>) =>
+  Mention.extend({ addAttributes: () => ({ id: {}, label: {}, kind: {} }) }).configure({
+    HTMLAttributes: { class: 'mention' },
+    suggestion: {
+      allowedPrefixes: null,
+      placement: 'top-start',
+      items: ({ query }) => all.current.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 40),
+      command: ({ editor: e, range, props }) => {
+        const m = props as unknown as Mentioned;
+          if (onPick) {
+            e.chain().focus().insertContentAt(range, m.kind === 'asset' ? '' : m.name).run();
+            return onPick.current(m);
+          }
+        e.chain().focus().insertContentAt(range, [{ type: 'mention', attrs: { id: m.id, label: m.name, kind: m.kind } }, { type: 'text', text: ' ' }]).run();
+      },
+      render: () => {
+        let list: ReactRenderer<ListHandle>;
+        let close: () => void;
+        return {
+          onStart: (props) => {
+            choosing.current = true;
+            list = new ReactRenderer(List, { props, editor: props.editor });
+            close = props.mount(list.element as HTMLElement);
+          },
+          onUpdate: (props) => list.updateProps(props),
+          onKeyDown: ({ event }: SuggestionKeyDownProps) => list.ref?.press(event) ?? false,
+          onExit: () => {
+            choosing.current = false;
+            close();
+            list.destroy();
+          },
+        };
+      },
+    },
+  });
 
 /** 能用 @ 点名的输入框。回车发出去，Shift 加回车换行。 */
 export const MentionBox: React.FC<{ options: Mentioned[]; placeholder: string; disabled: boolean; onSend: (text: string, mentions: Mentioned[]) => void; children: React.ReactNode }> = ({ options, placeholder, disabled, onSend, children }) => {
@@ -58,38 +98,9 @@ export const MentionBox: React.FC<{ options: Mentioned[]; placeholder: string; d
   const send = useRef<() => boolean>(() => false);
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ heading: false, bulletList: false, orderedList: false, blockquote: false, codeBlock: false, horizontalRule: false }),
+      StarterKit.configure(PLAIN),
       Placeholder.configure({ placeholder }),
-      Mention.extend({ addAttributes: () => ({ id: {}, label: {}, kind: {} }) }).configure({
-        HTMLAttributes: { class: 'mention' },
-        suggestion: {
-          allowedPrefixes: null,
-          placement: 'top-start',
-          items: ({ query }) => all.current.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 40),
-          command: ({ editor: e, range, props }) => {
-            const m = props as unknown as Mentioned;
-            e.chain().focus().insertContentAt(range, [{ type: 'mention', attrs: { id: m.id, label: m.name, kind: m.kind } }, { type: 'text', text: ' ' }]).run();
-          },
-          render: () => {
-            let list: ReactRenderer<ListHandle>;
-            let close: () => void;
-            return {
-              onStart: (props) => {
-                choosing.current = true;
-                list = new ReactRenderer(List, { props, editor: props.editor });
-                close = props.mount(list.element as HTMLElement);
-              },
-              onUpdate: (props) => list.updateProps(props),
-              onKeyDown: ({ event }: SuggestionKeyDownProps) => list.ref?.press(event) ?? false,
-              onExit: () => {
-                choosing.current = false;
-                close();
-                list.destroy();
-              },
-            };
-          },
-        },
-      }),
+      mentions(all, choosing),
     ],
     editorProps: {
       attributes: { 'data-testid': 'ai-chat-input', role: 'textbox', 'aria-label': placeholder, class: 'max-h-[140px] min-h-[24px] overflow-y-auto text-[13.5px] leading-relaxed text-[var(--text)] outline-none' },
@@ -121,5 +132,30 @@ export const MentionBox: React.FC<{ options: Mentioned[]; placeholder: string; d
         </fieldset>
       </div>
     </form>
+  );
+};
+
+/** 一直开着写的框：打 @ 点名，文字里只留名字。 */
+export const MentionField: React.FC<{ value: string; options: Mentioned[]; label: string; placeholder: string; onChange: (text: string) => void; onPick: (m: Mentioned) => void }> = ({ value, options, label, placeholder, onChange, onPick }) => {
+  const all = useRef(options);
+  all.current = options;
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  const write = useRef(onChange);
+  write.current = onChange;
+  const choosing = useRef(false);
+  const editor = useEditor({
+    extensions: [StarterKit.configure(PLAIN), Placeholder.configure({ placeholder }), mentions(all, choosing, pick)],
+    content: lines(value),
+    editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, class: 'max-h-[220px] min-h-[84px] overflow-y-auto whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--text)] outline-none' } },
+    onUpdate: ({ editor: e }) => write.current(e.getText({ blockSeparator: '\n' })),
+  });
+  useEffect(() => {
+    if (editor && editor.getText({ blockSeparator: '\n' }) !== value) editor.commands.setContent(lines(value));
+  }, [editor, value]);
+  return (
+    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 focus-within:border-[var(--accent)]">
+      <EditorContent editor={editor} />
+    </div>
   );
 };

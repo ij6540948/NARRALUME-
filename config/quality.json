@@ -1,5 +1,5 @@
 {
-  "说明": "出片后自动检查。checks 是硬毛病：最长一段超过 more_than_s 秒就算不合格，whole 为 true 表示整段都这样才算；key 是 FFmpeg 检测写出来的名字。scores 是打分：低于 min 算不合格。short_of 是比要的时长短到几成算不合格。film 是整片成片用的宽一点的尺度，片子里本来就可能有黑场和定格。redo 是自动成片里一个镜头最多自动重拍几次。 lips 是口型检查没过时的说法，只提醒，不重拍：画外音本来就对不上嘴。",
+  "说明": "出片后自动检查。checks 是硬毛病：最长一段超过 more_than_s 秒就算不合格，whole 为 true 表示整段都这样才算；key 是 FFmpeg 检测写出来的名字。scores 是打分：低于 min 算不合格。short_of 是比要的时长短到几成算不合格。film 是整片成片用的宽一点的尺度，片子里本来就可能有黑场和定格。redo 是自动成片里一个镜头最多自动重拍几次。 lips 是口型检查没过时的说法，只提醒，不重拍：画外音本来就对不上嘴。 match 是拿设定图和上一个镜头跟这个镜头对照着看：needs 写明有了什么才查（person 人物设定图，thing 场景或道具设定图，before 同一场的上一个镜头）；soft 为 true 的只提醒、不重拍。",
   "checks": [
     {
       "id": "black",
@@ -60,5 +60,40 @@
   },
   "lips": {
     "name": "嘴型可能没跟上声音"
+  },
+  "match": {
+    "ask": "You are checking one shot of a film. {pictures} Answer only what is asked, looking carefully at the pictures. For each item, ok is false only when the problem is clearly visible; why is one short plain sentence in Chinese saying what is different, or an empty string when ok.\n{questions}",
+    "references": "Picture {n} is the approved design of {name}.",
+    "before": "Picture {n} is the last moment of the previous shot.",
+    "now": "Picture {n} shows three moments of the shot being checked, left to right.",
+    "items": [
+      {
+        "id": "face",
+        "name": "脸不对",
+        "needs": "person",
+        "ask": "Is every designed person who appears in the shot recognisably the same person as in the design, with a natural undistorted face in all three moments?"
+      },
+      {
+        "id": "clothes",
+        "name": "衣服不对",
+        "needs": "person",
+        "soft": true,
+        "ask": "Do the clothes, hair and accessories match the design and stay the same in all three moments?"
+      },
+      {
+        "id": "things",
+        "name": "场景或东西不对",
+        "needs": "thing",
+        "soft": true,
+        "ask": "Do the designed place and objects keep their shape, colours, markings and layout?"
+      },
+      {
+        "id": "follows",
+        "name": "和上个镜头接不上",
+        "needs": "before",
+        "soft": true,
+        "ask": "Does the shot follow on from the previous one: same people wearing the same things, same place, same time of day and weather?"
+      }
+    ]
   }
 }

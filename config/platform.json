@@ -74,5 +74,18 @@
   "voice_reference": {
     "max": 3,
     "note": "<Audio {n}> is the voice reference of (S{speaker}): keep exactly this voice for every line (S{speaker}) speaks."
+  },
+  "picture_note": "<Picture {n}> is the reference of {name}: keep the same face, hair, clothes, shape and markings.",
+  "film_look": {
+    "note": "Use only the colour palette, contrast, lighting mood, lens feel and texture of <Picture {n}> for this shot. Do not copy its people, objects or place.",
+    "sheet": "Make a completely new picture with the same colour palette, contrast, lighting mood and texture as Picture 1. Do not keep its people, objects or place. The new picture: {prompt}"
+  },
+  "one_scene": {
+    "model": "one-scene@wangp",
+    "fps": 25,
+    "step": 8,
+    "least": 17,
+    "max_seconds": 60,
+    "window": "[/duration={frames},/new_shot,/store_mem={name}]{words}"
   }
 }

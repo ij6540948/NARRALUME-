@@ -5,6 +5,7 @@ import asyncio
 import json
 import random
 import math
+import re
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -260,7 +261,8 @@ def reopen_job(job_id: str) -> dict[str, Any] | None:
             sheet = (project.script_data or {}).get("sheets", {}).get(job.params["sheet"])
             if sheet is None or sheet.get("asset_id"):
                 return None
-            job.params = {**job.params, "prompt": sheet["prompt"]}
+            spec = sheet_job(project, job.params["sheet"])
+            job.kind, job.params, job.input_assets = spec["kind"], {**job.params, **spec["params"]}, spec["asset_ids"]
         else:
             shot = db.get(ShotModel, key)
             if shot is None or shot.locked or shot.selected_take_id:
@@ -462,24 +464,98 @@ def shot_models(project: ProjectModel, shot: ShotModel) -> str:
     return models["with_references" if shot.camera.get("references") or shot.ref_asset_ids else "plain"]
 
 
-def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
-    """一个镜头出片要用的提示词、时长、画幅、参考图和模型。整片出片和单镜重拍都用这一份。"""
+def named_in(project: ProjectModel, text: str) -> list[str]:
+    """这段话里提到了哪些人物、场景和道具；名字互相包含时认长的。"""
+    names = sorted((project.script_data or {}).get("sheets", {}), key=len, reverse=True)
+    return list(dict.fromkeys(re.findall("|".join(map(re.escape, names)), text))) if names else []
+
+
+def write_shot(project: ProjectModel, shot: ShotModel, prompt: str) -> None:
+    """换上新描述，新提到的人物、场景、道具自动带上参考图；以前就写着、用户拿掉过的不再加回来。"""
+    fresh = [n for n in named_in(project, prompt) if n not in named_in(project, shot.prompt or "")]
+    refs = shot.camera.get("references", [])
+    if fresh := [n for n in fresh if n not in refs]:
+        shot.camera = {**shot.camera, "references": [*refs, *fresh]}
+    shot.prompt = prompt
+
+
+def film_look(project: ProjectModel) -> str | None:
+    """全片跟着走的那张画面。"""
+    asset = object_session(project).get(AssetModel, project.settings.get("look") or "")
+    return asset.id if asset else None
+
+
+def sheet_job(project: ProjectModel, name: str) -> dict[str, Any]:
+    """一张设定图怎么画；选了全片气质就照那张的颜色和质感画。"""
+    platform, look = load_config("platform.json"), film_look(project)
+    prompt = project.script_data["sheets"][name]["prompt"]
+    params = {"prompt": prompt, "aspect_ratio": platform["sheet_aspect_ratio"], "sheet": name}
+    if not look:
+        return {"kind": "image.generate", "params": params, "asset_ids": []}
+    return {"kind": "image.edit", "params": {**params, "prompt": platform["film_look"]["sheet"].format(prompt=prompt)}, "asset_ids": [look]}
+
+
+def basis(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
+    """这个镜头现在照什么拍：用到的参考图、描述和全片气质。出片时记一份，以后对照。"""
     sheets = (project.script_data or {}).get("sheets", {})
     db = object_session(project)
     # 参考可以是设定图的名字，也可以是用户点名的素材
     known = {n: sheets[n].get("asset_id") if n in sheets else db.get(AssetModel, n) and n for n in shot.camera.get("references", [])}
+    return {"references": known, "prompt": shot.prompt, "look": film_look(project)}
+
+
+def out_of_date(db: Session, project: ProjectModel) -> list[dict[str, Any]]:
+    """设定图、全片气质或描述改过之后，哪些已经出好的镜头还是照旧的拍的。用户自己放的画面不算。"""
+    sheets, out = (project.script_data or {}).get("sheets", {}), []
+    for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
+        take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
+        job = db.get(JobModel, take.job_id) if take and take.job_id else None
+        if job is None or "made_from" not in job.params:
+            continue
+        was, now = job.params["made_from"], basis(project, shot)
+        why = [f"“{n}”换了样子" if n in was["references"] else f"加了“{n if n in sheets else '一张参考图'}”" for n, asset in now["references"].items() if was["references"].get(n) != asset]
+        why += [f"去掉了“{n if n in sheets else '一张参考图'}”" for n in was["references"] if n not in now["references"]]
+        why += [text for key, text in (("prompt", "画面描述改过"), ("look", "全片气质换了")) if was[key] != now[key]]
+        if why:
+            out.append({"shot_id": shot.id, "number": shot.order_index, "title": shot.title, "locked": shot.locked, "why": why})
+    return out
+
+
+def fine_as_is(db: Session, project: ProjectModel, shots: list[ShotModel]) -> None:
+    """用户看过，说不用重拍：从现在算起，再改才提醒。"""
+    for shot in shots:
+        take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
+        if job := db.get(JobModel, take.job_id) if take and take.job_id else None:
+            job.params = {**job.params, "made_from": basis(project, shot)}
+
+
+def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
+    """一个镜头出片要用的提示词、时长、画幅、参考图和模型。整片出片和单镜重拍都用这一份。"""
+    db, made_from = object_session(project), basis(project, shot)
+    known, look = made_from["references"], made_from["look"]
     missing = [n for n, asset in known.items() if not asset]
     if missing:
         raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
     refs, prompt = list(known.values()) or shot.ref_asset_ids, shot.prompt
-    models = [shot_models(project, shot)]
+    platform, models = load_config("platform.json"), [shot_models(project, shot)]
+    if look and models[0] in {platform["video_models"]["with_references"], platform["video_models"]["plain"]}:
+        refs, models = [*refs, look], [platform["video_models"]["with_references"]]  # 只有吃参考图的模型能照着气质拍
     if previz := shot.camera.get("previz"):  # 有预演小样：机位、走位和节奏照它，人和场景照设定图。只有第二引擎会做
         refs = [previz, *(r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/"))]
-        models = [load_config("platform.json")["video_models"]["with_previz"]]
-    elif models == [load_config("platform.json")["video_models"]["with_references"]]:  # 只有这个模型吃声音样本，样本不能比参考图多
+        models = [platform["video_models"]["with_previz"]]
+    elif models == [platform["video_models"]["with_references"]]:  # 只有这个模型吃声音样本，样本不能比参考图多
         voices, note = sound.voices_for(db, project, shot, len(refs))
         refs, prompt = [*refs, *voices], f"{prompt}\n\n{note}".strip()
-    params = {"shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], load_config("platform.json")["shot_megapixels"])}
+    pictures = [r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/")]
+    names, notes = {asset: name for name, asset in known.items()}, []
+    for n, r in enumerate(pictures, 1):  # 描述里没写明是谁的图，这里补一句
+        if r == look:
+            notes.append(platform["film_look"]["note"].format(n=n))
+        elif f"Picture {n}" not in prompt and r in names and names[r] != r:
+            notes.append(platform["picture_note"].format(n=n, name=names[r]))
+    if notes and models != [platform["video_models"]["plain"]]:
+        prompt = "\n\n".join(filter(None, (prompt, " ".join(notes))))
+    params = {"made_from": made_from, "shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], platform["shot_megapixels"])}
     return {"params": params, "asset_ids": refs, "model_ids": models}
 
 
@@ -641,8 +717,8 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
         elif step_id == "references":
             for name, sheet in sheets.items():
                 if not sheet.get("asset_id"):
-                    params = {"prompt": sheet["prompt"], "aspect_ratio": platform["sheet_aspect_ratio"], "sheet": name}
-                    jobs.append(_step_job(db, run, existing, f"sheet:{name}", "image.generate", params))
+                    spec = sheet_job(project, name)
+                    jobs.append(_step_job(db, run, existing, f"sheet:{name}", spec["kind"], spec["params"], asset_ids=spec["asset_ids"]))
             extras = sound.cast_voices(db, project, run_id, existing)
         elif step_id == "sound":
             extras = sound.finish(db, project, run_id, existing)

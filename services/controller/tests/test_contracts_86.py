@@ -1273,3 +1273,131 @@ def test_arrange_library(client: TestClient, tmp_path: Path):
     result = client.post("/api/v1/assets/purge", json={"asset_ids": ids}).json()
     assert result == {"deleted": 1, "kept": [{"name": "0.png", "used_in": "《渡口》"}]}
     assert client.get(f"/api/v1/assets/{spare}/content").status_code == 404 and client.get(f"/api/v1/assets/{used}/content").status_code == 200
+
+
+def test_names_bring_their_pictures_and_changes_are_pointed_out(client: TestClient, tmp_path: Path):
+    """写到名字就带上他的参考图；全片照一张画面的气质拍；换了样子，照旧样子拍的镜头会列出来。"""
+    pid = client.post("/api/v1/projects", json={"title": "茶馆"}).json()["id"]
+
+    def do(command: str, **payload):
+        r = client.post(f"/api/v1/projects/{pid}/commands", json={"command": command, "payload": payload})
+        assert r.status_code == 200, r.text
+        return r.json()["project"]
+
+    pictures = []
+    for i in range(4):
+        f = tmp_path / f"{i}.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{i}0{i}0{i}0:s=64x36", "-frames:v", "1", str(f)], check=True)
+        pictures.append(_upload(client, f)["id"])
+    rain, tea, other, mood = pictures
+    do("update_script", sheets={"小雨": {"kind": "character", "prompt": "短发女孩", "asset_id": rain}, "茶馆": {"kind": "scene", "prompt": "老茶馆", "asset_id": tea}, "小雨伞": {"kind": "prop", "prompt": "红伞", "asset_id": None}})
+    shot = do("add_shot", title="进门", prompt="小雨走进茶馆")["shots"][0]
+    assert sorted(shot["camera"]["references"]) == ["小雨", "茶馆"]
+    camera = {**shot["camera"], "references": ["小雨"]}
+    shot = do("update_shot", shot_id=shot["id"], prompt="小雨走进茶馆坐下", camera=camera)["shots"][0]
+    assert shot["camera"]["references"] == ["小雨"]  # 自己拿掉的不再加回来
+    assert do("update_shot", shot_id=shot["id"], prompt="小雨走进茶馆坐下，看窗外")["shots"][0]["camera"]["references"] == ["小雨"]
+    do("update_meta", settings={"look": mood})
+
+    def film() -> dict:
+        r = client.post(f"/api/v1/projects/{pid}/shots/{shot['id']}/takes", json={})
+        assert r.status_code == 200, r.text
+        return r.json()["job"]
+
+    job = film()
+    assert job["input_assets"] == [rain, mood] and job["model_ids"] == ["minimax-h3-ref"]
+    assert "<Picture 1> is the reference of 小雨" in job["params"]["prompt"] and "texture of <Picture 2>" in job["params"]["prompt"]
+    from narralume_controller import db as dbm
+    from narralume_controller.models import ShotModel, TakeModel
+
+    with dbm.SessionLocal() as db:
+        db.get(ShotModel, shot["id"]).selected_take_id = db.query(TakeModel.id).filter_by(job_id=job["id"]).scalar()
+        db.commit()
+
+    def old() -> list[str]:
+        return [w for i in client.get(f"/api/v1/projects/{pid}/out-of-date").json()["items"] for w in i["why"]]
+
+    assert old() == []
+    client.post(f"/api/v1/projects/{pid}/sheets/小雨/media", json={"asset_id": other})
+    do("update_meta", settings={"look": None})
+    assert old() == ["“小雨”换了样子", "全片气质换了"]
+    do("fine_as_is", shot_id=shot["id"])
+    assert old() == []
+
+
+def test_faces_clothes_and_joins_are_compared(client: TestClient, tmp_path: Path):
+    """拿设定图和上一个镜头对照这个镜头：问什么看有什么；脸不对算不合格，衣服只提醒。"""
+    from narralume_controller import db as dbm
+    from narralume_controller import quality
+    from narralume_controller.models import ShotModel, TakeModel
+
+    pid = client.post("/api/v1/projects", json={"title": "对照"}).json()["id"]
+    pic, film = tmp_path / "脸.png", tmp_path / "片.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x36", "-frames:v", "1", str(pic)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=2:s=64x36", str(film)], check=True)
+    face, video = _upload(client, pic)["id"], _upload(client, film)["id"]
+    client.post(f"/api/v1/projects/{pid}/commands", json={"command": "update_script", "payload": {"sheets": {"小雨": {"kind": "character", "prompt": "短发", "asset_id": face}}}})
+    for words in ("小雨进门", "小雨坐下"):
+        client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": words, "prompt": words}})
+    answers = {}
+    for bad in ("clothes", "face"):
+        said = tmp_path / f"{bad}.json"
+        said.write_text(json.dumps({k: {"ok": k != bad, "why": "" if k != bad else "变了"} for k in ("face", "clothes", "follows")}), encoding="utf-8")
+        answers[bad] = _upload(client, said)["id"]
+    with dbm.SessionLocal() as db:
+        first, second = db.query(ShotModel).filter_by(project_id=pid).order_by(ShotModel.order_index).all()
+        takes = [TakeModel(shot_id=s.id, job_id="", output_asset_ids=[video], params={}) for s in (first, second)]
+        db.add_all(takes)
+        db.flush()
+        first.selected_take_id = takes[0].id
+        assert "follows" not in json.loads(quality._match(db, takes[0], first)["params"]["shape"])["required"]
+        job = quality._check(db, takes[1], pid, quality.MATCH)
+        assert job.input_assets == [video, video, face] and job.params["before"] and job.params["rate"] == 1.5
+        assert "Picture 1 is the approved design of 小雨" in job.params["ask"] and "Picture 3 shows three moments" in job.params["ask"]
+        assert json.loads(job.params["shape"])["required"] == ["face", "clothes", "follows"]
+        for bad in ("clothes", "face"):
+            job.outputs = [answers[bad]]
+            quality._record(db, job)
+            assert quality.passed(takes[1]) is (bad == "clothes")
+        db.rollback()
+
+
+def test_one_scene_in_one_go(client: TestClient, tmp_path: Path):
+    """一场几个镜头连着拍：写成上游要的分段格式，拍完按帧切回每个镜头；太长的分批，后一批先看前一批。"""
+    from narralume_controller import db as dbm
+    from narralume_controller import one_scene
+    from narralume_controller.models import CharacterBibleModel, JobModel, ShotModel, TakeModel
+
+    pid = client.post("/api/v1/projects", json={"title": "一场"}).json()["id"]
+
+    def do(command: str, **payload):
+        r = client.post(f"/api/v1/projects/{pid}/commands", json={"command": command, "payload": payload})
+        assert r.status_code == 200, r.text
+        return r.json()["project"]["shots"]
+
+    film = tmp_path / "一场.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=2:s=64x36:r=25", "-f", "lavfi", "-i", "sine=d=2", str(film)], check=True)
+    whole = _upload(client, film)["id"]
+    with dbm.SessionLocal() as db:
+        db.add(CharacterBibleModel(project_id=pid, name="小雨", appearance="短发，蓝雨衣"))
+        db.commit()
+    do("update_script", sheets={"小雨": {"kind": "character", "prompt": "三视图", "asset_id": None}})
+    assert client.post(f"/api/v1/projects/{pid}/scenes/scene-01/film").status_code == 404
+    shots = [do("add_shot", title=f"第{i}个", prompt="<Picture 1>走进来\n\n说：“早”", duration_frames=29 * 24)[-1] for i in range(1, 4)]
+    r = client.post(f"/api/v1/projects/{pid}/scenes/scene-01/film")
+    assert r.status_code == 200, r.text
+    job = r.json()["job"]
+    assert job["model_ids"] == ["one-scene@wangp"] and job["params"]["rest"] == [shots[2]["id"]]
+    windows = job["params"]["prompt"].split("\n\n")
+    assert len(windows) == 2 and windows[1].startswith("[/duration=721,/new_shot,/store_mem=shot2]") and "三视图" not in windows[0]
+    assert job["params"]["frames"] == 721 * 2 <= 60 * 25
+    with dbm.SessionLocal() as db:
+        row = db.get(JobModel, job["id"])
+        row.outputs = [whole]
+        first, second, more = one_scene.on_job_done(db, row)
+        assert first.params["cuts"] == ["28.84sec,end"] and second.params["cuts"] == ["0sec,28.84sec"]
+        assert db.query(TakeModel).filter_by(job_id=second.id).one().shot_id == shots[1]["id"]
+        assert more.input_assets == [whole] and [p["shot_id"] for p in more.params["one_scene"]] == [shots[2]["id"]]
+        more.outputs = [whole]
+        assert one_scene.on_job_done(db, more) == [] and db.get(ShotModel, shots[2]["id"]).preview_url
+        db.rollback()

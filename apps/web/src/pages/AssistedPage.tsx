@@ -12,6 +12,7 @@ import { useProject } from '@/components/ProjectRoute';
 import { RevisionList } from '@/components/RevisionList';
 import { AssetTray, useDropOn } from '@/components/ShotBoard';
 import { ShotPlayer } from '@/components/ShotPlayer';
+import { OutOfDate, ShotWords } from '@/components/ShotWords';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration, fpsOf } from '@/lib/time';
@@ -28,6 +29,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
   const { updateShot, submitShotGenerate, setToast } = useStudioStore();
   const [request, setRequest] = useState('');
   const [prompt, setPrompt] = useState(shot.prompt);
+  const [references, setReferences] = useState((shot.camera.references as string[] | undefined) ?? []);
   const [tip, setTip] = useState<DirectorTip | null>(null);
   const [asking, setAsking] = useState(false);
   const ask = async () => {
@@ -36,6 +38,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
       const res = await narralumeApi.directorTip(project.id, shot.id, request);
       setTip(res);
       setPrompt(res.change.prompt ?? shot.prompt);
+      setReferences((res.change.camera?.references as string[] | undefined) ?? references);
     } catch (err) {
       setToast(err instanceof Error ? err.message : '导演没有回应');
     } finally {
@@ -43,7 +46,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
     }
   };
   const save = async (again: boolean) => {
-    await updateShot(project.id, shot.id, { ...tip?.change, prompt });
+    await updateShot(project.id, shot.id, { ...tip?.change, prompt, camera: { ...shot.camera, ...tip?.change.camera, references } });
     if (again) await submitShotGenerate(project.id, shot.id);
     onClose();
   };
@@ -63,7 +66,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
         </button>
       </form>
       {tip && <p className="text-[12.5px] leading-relaxed text-[var(--text)]">{tip.advice}</p>}
-      <textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="画面描述" className={FIELD} />
+      <ShotWords project={project} prompt={prompt} references={references} onChange={(p, r) => (setPrompt(p), setReferences(r))} />
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => void save(false)} className={PILL}>
           只保存
@@ -243,6 +246,7 @@ export const AssistedPage: React.FC = () => {
         </div>
 
         <NeedsYou project={project} items={activity?.attention ?? []} />
+        <OutOfDate project={project} />
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[136px_minmax(0,1fr)_386px]">
           <aside className="surface-card flex min-h-0 flex-col gap-2.5 overflow-y-auto p-3">

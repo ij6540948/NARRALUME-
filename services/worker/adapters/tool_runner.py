@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -29,12 +30,12 @@ def load(path: Path) -> dict[str, Any]:
 
 def ready(catalog: dict[str, Any], path: str) -> list[str]:
     """能跑的任务：uv 管理的随用随装，其余要求程序就在这台电脑上。"""
-    return [task for task, tools in catalog.items() if all(bool(LocalEngine(t["dir"], t).python()) if "engine" in t else "uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools) and all(shutil.which(t["beside"]["command"][0], path=path) for t in tools if "beside" in t)]
+    return [task for task, tools in catalog.items() if all(bool(LocalEngine(t["dir"], t).python()) if "engine" in t else "uv" in t or "source" in t or shutil.which(t["command"][0], path=path) for t in tools) and all(shutil.which(program, path=path) for t in tools for program in t.get("own", []))]
 
 
 def uses_gpu(catalog: dict[str, Any], task: str) -> bool:
     """带自己模型的工具会占显存；FFmpeg 这类现成程序不会。"""
-    return any("uv" in t or "source" in t for t in catalog.get(task, []))
+    return any("uv" in t or "source" in t or "own" in t for t in catalog.get(task, []))
 
 
 def _choose(catalog: dict[str, Any], task: str, facts: dict[str, Any]) -> dict[str, Any]:
@@ -60,7 +61,7 @@ def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "", parts
         except KeyError as exc:
             if not isinstance(part, list):
                 raise ToolError(f"缺少参数 {exc.args[0]}") from exc
-    if "uv" not in tool:  # 整套装在自己文件夹里的，用它自带的 Python 跑
+    if "uv" not in tool or args[0] in tool.get("own", []):  # own：uv 那套之外、电脑上已经装好的程序。 整套装在自己文件夹里的，用它自带的 Python 跑
         return [str(values["home"] / tool["python"]), *args] if "source" in tool else [shutil.which(args[0], path=path) or args[0], *args[1:]]
     extra = [x for pkg in tool.get("with", []) for x in ("--with", pkg)]
     return [shutil.which("uv", path=path) or find_uv_bin(), "tool", "run", "--python", tool["python"], "--from", tool["uv"], *extra, *args]
@@ -85,6 +86,7 @@ def run(
             shutil.copy(config_dir / source, out / target)
     out.mkdir(exist_ok=True)
     values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix()} | {"input" if i == 0 else f"input{i + 1}": p.as_posix() for i, p in enumerate(inputs)}
+    values["pictures"] = "".join(f"{p.as_posix()}," for p in inputs if (mimetypes.guess_type(p.name)[0] or "").startswith("image/"))  # 有的工具一次看好几张，用逗号接着写
     if "source" in tool:
         home = LocalEngine(tool["dir"], tool)
         if not home.python():
@@ -99,10 +101,11 @@ def run(
     def step(parts: list[Any], halt: threading.Event) -> int:
         """跑上游的一条命令，边跑边把它说的话送出去。"""
         nonlocal tail
-        stdout = (out / tool["stdout"]).open("wb") if "stdout" in tool else subprocess.STDOUT
+        kept = "stdout" in tool and parts is tool["command"]
+        stdout = (out / tool["stdout"]).open("wb") if kept else subprocess.PIPE
         proc = subprocess.Popen(
             _command(tool, values, path, parts), cwd=values["home"] if tool.get("at_home") else out, env=env, stdin=subprocess.DEVNULL,
-            stdout=stdout if "stdout" in tool else subprocess.PIPE, stderr=subprocess.PIPE if "stdout" in tool else subprocess.STDOUT,
+            stdout=stdout, stderr=subprocess.PIPE if kept else subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace",
         )
 
@@ -120,7 +123,7 @@ def run(
 
         threading.Thread(target=watch, daemon=True).start()
         last = ""
-        for line in (proc.stderr if "stdout" in tool else proc.stdout) or []:
+        for line in (proc.stderr if kept else proc.stdout) or []:
             if not (line := line.strip()):
                 continue
             tail = [*tail[-30:], line]
@@ -134,7 +137,7 @@ def run(
                 last = mark
                 on_event(min(100, int(percent[1])) / 100 if percent else None, line[:300])
         code = proc.wait()
-        if "stdout" in tool:
+        if kept:
             stdout.close()
         return code
 
@@ -142,7 +145,7 @@ def run(
         """有的工具要靠旁边开着的上游服务：开好了再往下走，做完就关，显存跟着放掉。"""
         said = work_dir / "serve.log"
         with said.open("wb") as log:
-            proc = psutil.Popen(_command({k: v for k, v in tool.items() if k != "uv"}, values, path, spec["command"]), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            proc = psutil.Popen(_command(tool, values, path, spec["command"]), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         while proc.poll() is None and not stop.wait(1):
             try:
                 if httpx.get(spec["ready"], timeout=5).is_success:

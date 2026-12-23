@@ -19,6 +19,12 @@ async function upload(request: APIRequestContext, file: string, mime: string, pr
   return (await (await request.post(`/api/v1/assets/uploads/${up.upload_id}/commit`, { data: { sha256, project_id: project } })).json()).id;
 }
 
+const still = (name: string, color: string) => {
+  mkdirSync(SHOTS_DIR, { recursive: true });
+  const file = path.join(SHOTS_DIR, name);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=320x180`, '-frames:v', '1', file]);
+  return file;
+};
 const clip = (name: string, hue: string) => {
   mkdirSync(SHOTS_DIR, { recursive: true });
   const file = path.join(SHOTS_DIR, name);
@@ -590,4 +596,67 @@ test('口述：点麦克风说话，边说边出字，说完放进输入框；�
   await expect(page.getByTestId('voice-words')).toBeHidden();
   await expect(text).toBeVisible();
   await browser.close();
+});
+
+test('写到名字就带上他的样子，能 @ 也能拿掉；全片跟着一张画面走；换了样子会列出旧镜头', async ({ page, request }) => {
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '茶馆' } })).json()).id;
+  const command = async (name: string, payload: object) => expect((await request.post(`/api/v1/projects/${id}/commands`, { data: { command: name, payload } })).ok()).toBeTruthy();
+  const [rain, tea] = [await upload(request, still('雨.png', 'pink'), 'image/png', id), await upload(request, still('茶.png', 'brown'), 'image/png', id)];
+  await command('update_script', { sheets: { 小雨: { kind: 'character', prompt: '短发女孩', asset_id: rain }, 茶馆: { kind: 'scene', prompt: '老茶馆', asset_id: tea } } });
+  await command('add_shot', { title: '进门', prompt: '清晨的街道' });
+  await page.goto(`/projects/${id}/guided`);
+  await page.getByTestId('guided-step-3').click();
+  await page.getByTestId('shot-card').getByRole('button', { name: /的操作/ }).click();
+  await page.getByRole('menuitem', { name: '改名字、内容和时长' }).click();
+  const words = page.getByRole('textbox', { name: '画面描述' });
+  const refs = page.getByTestId('shot-references');
+  await words.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('，小雨走进');
+  await expect(refs).toContainText('小雨');
+  await page.keyboard.type('@茶');
+  await page.getByTestId('mention-list').getByRole('option', { name: /茶馆/ }).click();
+  await expect(words).toHaveText('清晨的街道，小雨走进茶馆');
+  await expect(refs).toContainText('茶馆');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '31-写到名字带上参考图.png') });
+  await refs.getByRole('button', { name: '不参考“茶馆”' }).click();
+  await page.getByRole('button', { name: '完成' }).click();
+  const shotNow = async () => (await (await request.get(`/api/v1/projects/${id}`)).json()).shots[0];
+  await expect.poll(async () => (await shotNow()).camera.references).toEqual(['小雨']);
+  expect((await shotNow()).prompt).toBe('清晨的街道，小雨走进茶馆');
+
+  await page.getByTestId('guided-step-4').click();
+  await page.getByTestId('film-look').getByRole('button', { name: '挑一张' }).click();
+  await page.getByTestId('pick-picture').getByRole('button', { name: '用“茶.png”' }).click();
+  await expect(page.getByTestId('film-look')).toContainText('都照这张');
+  await page.waitForLoadState('networkidle');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '32-全片气质.png') });
+
+  const take = await (await request.post(`/api/v1/projects/${id}/shots/${(await shotNow()).id}/takes`, { data: {} })).json();
+  expect(take.job.input_assets).toEqual([rain, tea]);
+  // 这里没有显卡出不了片，名单用真格式的替身；名单本身算得对不对由主控测试和真线检查管
+  const line = { shot_id: (await shotNow()).id, number: 1, title: '进门', locked: false, why: ['“小雨”换了样子'] };
+  await page.route('**/out-of-date', (route) => route.fulfill({ json: { items: [line] } }));
+  await page.reload();
+  await page.getByTestId('guided-step-4').click();
+  await expect(page.getByTestId('out-of-date')).toContainText('“小雨”换了样子');
+  await page.waitForLoadState('networkidle');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '33-还是旧样子的镜头.png') });
+  await page.unroute('**/out-of-date');
+  await page.getByRole('button', { name: '就用现在的，不用重拍' }).click();
+  await expect(page.getByTestId('out-of-date')).toBeHidden();
+});
+
+test('一场几个镜头连着拍：点一下就排上，每个镜头都显示在等', async ({ page, request }) => {
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '连着拍' } })).json()).id;
+  for (const title of ['进门', '坐下', '喝茶']) await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title, prompt: `小雨${title}` } } });
+  await page.goto(`/projects/${id}/guided`);
+  await page.getByTestId('guided-step-3').click();
+  await page.getByRole('button', { name: '连着拍这一场' }).click();
+  await expect(page.getByTestId('shot-card').filter({ hasText: '等电脑上线' })).toHaveCount(3);
+  await expect(page.getByRole('button', { name: '连着拍这一场' })).toBeDisabled();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '34-连着拍一场.png') });
+  const jobs = (await (await request.get(`/api/v1/jobs?project_id=${id}`)).json()).items;
+  expect(jobs[0].model_ids).toEqual(['one-scene@wangp']);
+  expect(jobs[0].params.one_scene).toHaveLength(3);
 });

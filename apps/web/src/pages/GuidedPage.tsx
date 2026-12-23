@@ -8,6 +8,7 @@ import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
 import { AssetTray, ShotBoard, shotState } from '@/components/ShotBoard';
+import { FilmLook, OutOfDate } from '@/components/ShotWords';
 import { SoundDesk } from '@/components/SoundDesk';
 import { StageKit } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
@@ -239,6 +240,9 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_270px]">
       <div>
+        <div className="mb-4 space-y-4 empty:hidden">
+          <OutOfDate project={project} />
+        </div>
         {shots.length > 0 ? <ShotBoard project={project} fps={fps} /> : <p className="surface-card p-10 text-center text-[13.5px] text-[var(--muted)]">还没有镜头。回到“创意”让 AI 来排，或者自己一个个加。</p>}
       </div>
       <aside className="surface-card sticky top-4 flex h-fit max-h-[calc(100vh-7rem)] flex-col gap-4 overflow-y-auto p-5">
@@ -278,6 +282,8 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
   return (
     <div className="space-y-4">
       <RunPanel project={project} board={false} title={`镜头 ${done} / ${shots.length} 已有画面`} hint={videoWorkersOnline > 0 ? `${videoWorkersOnline} 台显卡机在线` : '现在没有显卡机在线，任务会排队，上线后自动开始。'} />
+      <FilmLook project={project} />
+      <OutOfDate project={project} />
       {sheets.length > 0 && (
         <section className="surface-card space-y-3 p-5">
           <h2 className="text-[15px] font-semibold text-[var(--text)]">角色与场景</h2>

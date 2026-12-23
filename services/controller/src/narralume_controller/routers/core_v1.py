@@ -36,7 +36,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, production, quality, sound, toolbox, viral
+from .. import activity, casting, live, one_scene, production, quality, sound, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -421,16 +421,20 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
             title=p.get("title", f"镜头 {len(shots) + 1}"),
             duration_frames=int(p.get("duration_frames") or production.new_shot_frames(proj)),
             prompt=p.get("prompt", ""),
-            camera=p.get("camera", {}),
+            camera={"references": production.named_in(proj, p.get("prompt", "")), **p.get("camera", {})},
             status="storyboard_ready",
         )
         db.add(shot)
         db.flush()
     elif cmd == "update_shot":
         for shot in _shots_of(db, project_id, p):
+            if "prompt" in p and "camera" not in p:  # 自己点过参考图的照他点的
+                production.write_shot(proj, shot, p["prompt"])
             for field in ("title", "prompt", "negative_prompt", "duration_frames", "camera", "locked", "status", "scene_id"):
                 if field in p:
                     setattr(shot, field, p[field])
+    elif cmd == "fine_as_is":
+        production.fine_as_is(db, proj, _shots_of(db, project_id, p))
     elif cmd == "follow_previz":
         # 预演台导出的小样对到镜头上：一镜一段，时长跟着小样走
         for link in p["links"]:
@@ -1211,7 +1215,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
     if (job.params or {}).get("cast"):
         casting.on_job_done(db, job)
     sound.on_job_done(db, job)
-    following = [*sound.talk(db, job), *viral.on_job_done(db, job), *quality.after(db, job)]
+    following = [*sound.talk(db, job), *one_scene.on_job_done(db, job), *viral.on_job_done(db, job), *quality.after(db, job)]
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
     db.commit()
     for nxt in following:
@@ -1241,6 +1245,15 @@ async def sse_events(cursor: int | None = None, last_event_id: str | None = Head
 
 
 # 30. GET /api/v1/projects/{project_id}/shots
+@router.get("/projects/{project_id}/out-of-date")
+def shots_out_of_date(project_id: str, db: Session = Depends(get_db)):
+    """人物、场景、气质或描述改过之后，还照旧样子的镜头；要不要重拍由用户定。"""
+    proj = db.get(ProjectModel, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    return {"items": production.out_of_date(db, proj)}
+
+
 @router.get("/projects/{project_id}/shots")
 def list_shots(project_id: str, revision_id: str | None = None, db: Session = Depends(get_db)):
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
@@ -1286,6 +1299,19 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
     db.add(take)
     db.commit()
     return {"job": job_resp, "take_id": take.id}
+
+
+@router.post("/projects/{project_id}/scenes/{scene_id}/film")
+async def film_scene_in_one_go(project_id: str, scene_id: str, db: Session = Depends(get_db)):
+    """这一场的几个镜头连着拍，人、声音和地点前后一样；拍完自动切回每个镜头。"""
+    proj = db.get(ProjectModel, project_id)
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id, ShotModel.scene_id == scene_id).order_by(ShotModel.order_index)).all()
+    if not proj or not shots:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这一场"})
+    job = one_scene.start(db, proj, list(shots))
+    db.commit()
+    await production.launch_job(db, job)
+    return {"job": _serialize_job(job)}
 
 
 def _made_with(db: Session, take: TakeModel) -> str:

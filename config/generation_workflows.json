@@ -55,7 +55,8 @@
         "按指定路线运镜",
         "大段口播对口型",
         "说一句话改视频",
-        "主引擎用不了时接着干活"
+        "主引擎用不了时接着干活",
+        "一场戏几个镜头连着拍，人、声音和地点前后一样"
       ],
       "over_seconds": 15,
       "port": 17866,
@@ -152,7 +153,8 @@
     "new-camera": "换机位重拍",
     "say-edit": "一句话改视频",
     "say-edit-ref": "照参考图改视频",
-    "yue2-cover": "YuE2 翻唱"
+    "yue2-cover": "YuE2 翻唱",
+    "one-scene": "JoyAI-Echo 连着拍"
   },
   "capabilities": {
     "video.generate": [
@@ -490,6 +492,45 @@
         },
         "forms": {
           "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "one-scene",
+        "template": "joyai_echo",
+        "inputs": {
+          "video": [
+            "video_guide"
+          ]
+        },
+        "set": {
+          "video_prompt_type": "V1",
+          "sliding_window_size": 481
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "frames": "video_length"
+        },
+        "forms": {
+          "resolution": "{width}x{height}"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "one-scene",
+        "template": "joyai_echo",
+        "inputs": {},
+        "set": {
+          "sliding_window_size": 481
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "frames": "video_length"
+        },
+        "forms": {
           "resolution": "{width}x{height}"
         }
       }

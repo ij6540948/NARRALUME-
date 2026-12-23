@@ -6,6 +6,7 @@ import { ArrowRight, Check, Loader2, MessageSquarePlus, RotateCcw, SlidersHorizo
 
 import { FlowingNMark } from '@/components/BrandLogo';
 import { Frame } from '@/components/Frame';
+import { small } from '@/components/Frame';
 import { MentionBox } from '@/components/MentionBox';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
@@ -16,7 +17,6 @@ import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 
 const SMALL = 'flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45';
 const FIELD_NAMES = { title: '名字', description: '内容', prompt: '出片用的描述', references: '参考', seconds: '时长' } as const;
-const small = (asset?: string | null) => (asset ? `/api/v1/assets/${asset}/thumbnail` : null);
 
 const titleOf = (i: PlanItem): string => {
   const shot = `第 ${i.number} 个镜头“${i.shot_title}”`;

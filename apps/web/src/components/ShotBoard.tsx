@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 
 import { MoreButton, RightClick, type Action } from '@/components/Actions';
 import { Frame } from '@/components/Frame';
+import { ShotWords } from '@/components/ShotWords';
 import { jobText } from '@/components/RunPanel';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/time';
@@ -97,6 +98,7 @@ export const AssetTray: React.FC<{ projectId: string; className?: string }> = ({
 };
 
 interface CardProps {
+  project: ProjectRecord;
   shot: ShotItem;
   index: number;
   fps: number;
@@ -112,11 +114,13 @@ interface CardProps {
   onSave: (patch: Partial<ShotItem>) => void;
   onLock: () => void;
 }
-const Card: React.FC<CardProps> = ({ shot, index, fps, job, picked, picking, editing, actions, drop, onPick, onOpen, onEdit, onSave, onLock }) => {
+const Card: React.FC<CardProps> = ({ project, shot, index, fps, job, picked, picking, editing, actions, drop, onPick, onOpen, onEdit, onSave, onLock }) => {
   const ref = useRef<HTMLLIElement>(null);
   const over = useDropOn(ref, drop);
   useEffect(() => draggable({ element: ref.current!, canDrag: () => !editing, getInitialData: () => ({ shotId: shot.id }) }), [shot.id, editing]);
   const people = (shot.camera.people as string[] | undefined) ?? [];
+  const [words, setWords] = useState({ prompt: shot.prompt, references: (shot.camera.references as string[] | undefined) ?? [] });
+  useEffect(() => setWords({ prompt: shot.prompt, references: (shot.camera.references as string[] | undefined) ?? [] }), [editing, shot]);
   return (
     <RightClick actions={actions}>
       <li ref={ref} data-testid="shot-card" className={`group overflow-hidden rounded-2xl border bg-[var(--surface)] ${over || picked ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
@@ -137,7 +141,7 @@ const Card: React.FC<CardProps> = ({ shot, index, fps, job, picked, picking, edi
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
-              onSave({ title: String(f.get('title')), prompt: String(f.get('prompt')), duration_frames: Math.max(1, Math.round(Number(f.get('seconds')) * fps)) });
+              onSave({ title: String(f.get('title')), prompt: words.prompt, camera: { ...shot.camera, references: words.references }, duration_frames: Math.max(1, Math.round(Number(f.get('seconds')) * fps)) });
               onEdit(false);
             }}
           >
@@ -148,7 +152,7 @@ const Card: React.FC<CardProps> = ({ shot, index, fps, job, picked, picking, edi
                 秒
               </label>
             </div>
-            <textarea name="prompt" rows={4} defaultValue={shot.prompt} aria-label="画面描述" placeholder="这个镜头拍什么" className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] leading-relaxed text-[var(--text)]" />
+            <ShotWords project={project} prompt={words.prompt} references={words.references} onChange={(prompt, references) => setWords({ prompt, references })} />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => onEdit(false)} className={PILL}>
                 不改了
@@ -181,7 +185,7 @@ interface Scene {
   name: string;
   shots: ShotItem[];
 }
-const SceneHead: React.FC<{ scene: Scene; number: number; fps: number; open: boolean; onOpen: () => void; onAdd: () => void; drop: Dropped }> = ({ scene, number, fps, open, onOpen, onAdd, drop }) => {
+const SceneHead: React.FC<{ scene: Scene; number: number; fps: number; open: boolean; onOpen: () => void; onAdd: () => void; onFilm?: () => void; drop: Dropped }> = ({ scene, number, fps, open, onOpen, onAdd, onFilm, drop }) => {
   const ref = useRef<HTMLDivElement>(null);
   const over = useDropOn(ref, drop);
   const people = [...new Set(scene.shots.flatMap((s) => (s.camera.people as string[] | undefined) ?? []))];
@@ -197,7 +201,13 @@ const SceneHead: React.FC<{ scene: Scene; number: number; fps: number; open: boo
         {scene.shots.length} 个镜头，{formatShortDuration(scene.shots.reduce((n, s) => n + s.duration_frames, 0), fps)}
         {people.length > 0 && `，${people.join('、')}`}
       </span>
-      <button type="button" onClick={onAdd} className={`${PILL} ml-auto`}>
+      {scene.shots.length > 1 && (
+        <button type="button" disabled={!onFilm} title="这一场的镜头一次拍完，人、声音和地点前后一样，拍完自动分到每个镜头" onClick={onFilm} className={`${PILL} ml-auto`}>
+          <Film className="h-3.5 w-3.5" />
+          连着拍这一场
+        </button>
+      )}
+      <button type="button" onClick={onAdd} className={`${PILL} ${scene.shots.length > 1 ? '' : 'ml-auto'}`}>
         <Plus className="h-3.5 w-3.5" />
         加镜头
       </button>
@@ -208,7 +218,7 @@ const SceneHead: React.FC<{ scene: Scene; number: number; fps: number; open: boo
 /** 分镜板：按场分组，能拖着换顺序、换场，能一批一起改，每一步都能撤回。 */
 export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ project, fps }) => {
   const navigate = useNavigate();
-  const { jobs, setTouching, changeShots, rollbackProjectRevision, submitShotGenerate, useOwnMedia, putAssetOnShot } = useStudioStore();
+  const { jobs, setTouching, changeShots, rollbackProjectRevision, submitShotGenerate, useOwnMedia, putAssetOnShot, filmScene } = useStudioStore();
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState('');
   const [closed, setClosed] = useState<string[]>([]);
@@ -220,7 +230,7 @@ export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ p
     if (last?.id === s.scene_id) last.shots.push(s);
     else scenes.push({ id: s.scene_id, name: String(s.camera.place ?? ''), shots: [s] });
   }
-  const jobOf = (s: ShotItem) => jobs[project.id]?.find((j) => j.params.shot_id === s.id);
+  const jobOf = (s: ShotItem) => jobs[project.id]?.find((j) => j.params.shot_id === s.id || (j.params.one_scene as { shot_id: string }[] | undefined)?.some((p) => p.shot_id === s.id));
   const toggle = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
   /** 做完弹一条“撤回”，点了就回到动手之前。 */
   const act = async (done: string, work: () => Promise<unknown>) => {
@@ -271,12 +281,14 @@ export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ p
               open={open}
               onOpen={() => setClosed(open ? [...closed, key] : closed.filter((k) => k !== key))}
               onAdd={() => void add(scene)}
+              onFilm={scene.shots.every(drawable) ? () => void filmScene(project.id, scene.id) : undefined}
               drop={{ onShot: (id) => void move([id], scene.id) }}
             />
             {open && (
               <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                 {scene.shots.map((s) => (
                   <Card
+                    project={project}
                     key={s.id}
                     shot={s}
                     index={shots.indexOf(s)}

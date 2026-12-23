@@ -1,4 +1,4 @@
-"""出片后的自动检查：毛病由 FFmpeg 和 VBench 找，这里只读它们写的结果、对照 config/quality.json 的尺度、记到这一版上。
+"""出片后的自动检查：毛病由 FFmpeg、VBench 和本机看图模型找，这里只读它们写的结果、对照 config/quality.json 的尺度、记到这一版上。
 
 硬毛病不过，自动成片会按设定的次数重拍；还是不过就留着最好的一版，请用户看一眼。用户自己选的、自己传的不动。
 """
@@ -16,7 +16,7 @@ from . import production
 from .helpers import load_config
 from .models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkflowRunModel
 
-LOOK, SCORE, LIPS = "quality.technical", "quality.score", "quality.lips"
+LOOK, SCORE, LIPS, MATCH = "quality.technical", "quality.score", "quality.lips", "quality.match"
 
 
 def _spans(text: str, key: str, length: float) -> list[tuple[float, float]]:
@@ -62,7 +62,32 @@ def _film(db: Session, take: TakeModel) -> AssetModel | None:
 
 
 def _check(db: Session, take: TakeModel, project_id: str, kind: str, key: str | None = None) -> JobModel:
+    if kind == MATCH:
+        spec = _match(db, take, db.get(ShotModel, take.shot_id))
+        return production.add_job(db, project_id, kind, spec["params"], asset_ids=spec["asset_ids"], idempotency_key=key, as_is=True)
     return production.add_job(db, project_id, kind, {"take_id": take.id, **({"scores": [s["id"] for s in load_config("quality.json")["scores"]]} if kind == SCORE else {})}, asset_ids=[take.output_asset_ids[0]], idempotency_key=key, as_is=True)
+
+
+def _match(db: Session, take: TakeModel, shot: ShotModel) -> dict[str, Any] | None:
+    """拿哪些图跟这个镜头对照、问什么。没有设定图也没有上一个镜头的，没什么可对照。"""
+    cfg, project = load_config("quality.json")["match"], db.get(ProjectModel, shot.project_id)
+    sheets = (project.script_data or {}).get("sheets", {})
+    made = take.params.get("made_from") or production.basis(project, shot)
+    designs = [(n, a) for n, a in made["references"].items() if n in sheets and a][:4]
+    last = db.scalar(select(ShotModel).where(ShotModel.project_id == shot.project_id, ShotModel.scene_id == shot.scene_id, ShotModel.order_index < shot.order_index).order_by(ShotModel.order_index.desc()).limit(1))
+    before = _film(db, db.get(TakeModel, last.selected_take_id)) if last and last.selected_take_id else None
+    kinds = {"person" if sheets[n]["kind"] == "character" else "thing" for n, _ in designs} | ({"before"} if before else set())
+    items = [i for i in cfg["items"] if i["needs"] in kinds]
+    if not items:
+        return None
+    said = [cfg["references"].format(n=n, name=name) for n, (name, _) in enumerate(designs, 1)]
+    said += [cfg["before"].format(n=len(said) + 1)] if before else []
+    said += [cfg["now"].format(n=len(said) + 1)]
+    answer = {"type": "object", "properties": {"ok": {"type": "boolean"}, "why": {"type": "string", "maxLength": 80}}, "required": ["ok", "why"]}
+    shape = {"type": "object", "properties": {i["id"]: answer for i in items}, "required": [i["id"] for i in items]}
+    length = (_film(db, take).media_info or {}).get("duration_s") or 1.0
+    ask = cfg["ask"].format(pictures=" ".join(said), questions="\n".join(f"{i['id']}: {i['ask']}" for i in items))
+    return {"params": {"take_id": take.id, "rate": round(3 / length, 4), "before": bool(before), "ask": ask, "shape": json.dumps(shape)}, "asset_ids": [take.output_asset_ids[0], *([before.id] if before else []), *(a for _, a in designs)]}
 
 
 def _more(db: Session, take: TakeModel, shot: ShotModel) -> list[str]:
@@ -70,12 +95,13 @@ def _more(db: Session, take: TakeModel, shot: ShotModel) -> list[str]:
     if not passed(take):
         return []
     done = {s["id"] for s in take.scores} | ({SCORE} if any("value" in s for s in take.scores) else set())
-    return [k for k, need in ((SCORE, SCORE not in done), (LIPS, "lips" not in done and bool(shot.sound_cues))) if need and production.can_do(db, k)]
+    seen = done & {i["id"] for i in load_config("quality.json")["match"]["items"]}
+    return [k for k, need in ((SCORE, SCORE not in done), (LIPS, "lips" not in done and bool(shot.sound_cues)), (MATCH, not seen and _match(db, take, shot) is not None)) if need and production.can_do(db, k)]
 
 
 def after(db: Session, job: JobModel) -> list[JobModel]:
     """做完一件活后接着要做的检查。自动成片里出的镜头由流程自己安排检查。"""
-    if job.kind in {LOOK, SCORE, LIPS}:
+    if job.kind in {LOOK, SCORE, LIPS, MATCH}:
         return _record(db, job)
     if job.kind == "render.final" and job.outputs:
         return [production.add_job(db, job.project_id, LOOK, {"film": job.outputs[0]}, asset_ids=[job.outputs[0]], as_is=True)]
@@ -105,6 +131,10 @@ def _record(db: Session, job: JobModel) -> list[JobModel]:
         given = json.loads(next(iter(files.values())))
         scored = [{"id": s["id"], "name": s["name"], "value": round(float(given[s["id"]][0]), 3), "ok": float(given[s["id"]][0]) >= s["min"], "detail": ""} for s in load_config("quality.json")["scores"] if s["id"] in given]
         take.scores = [*(s for s in take.scores if "value" not in s), *scored]
+    elif job.kind == MATCH:
+        found = json.loads(next(iter(files.values())))
+        asked = [i for i in load_config("quality.json")["match"]["items"] if i["id"] in found]
+        take.scores = [*(s for s in take.scores if s["id"] not in found), *({"id": i["id"], "name": i["name"], "ok": found[i["id"]]["ok"], "soft": i.get("soft", False), "detail": found[i["id"]]["why"]} for i in asked)]
     elif job.kind == LIPS:
         found = json.loads(next(iter(files.values())))
         off = found["verdict"] == "may_not_follow"

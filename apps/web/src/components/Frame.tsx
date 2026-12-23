@@ -15,3 +15,6 @@ export const Frame: React.FC<{ src?: string | null; alt: string; className?: str
     </div>
   );
 };
+
+/** 素材的小图。 */
+export const small = (asset?: string | null) => (asset ? `/api/v1/assets/${asset}/thumbnail` : null);

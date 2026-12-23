@@ -136,7 +136,8 @@
           "publish.video",
           "quality.score",
           "quality.lips",
-          "vision.breakdown"
+          "vision.breakdown",
+          "quality.match"
         ],
         "deny_tasks": [
           "video.generate",
@@ -241,6 +242,9 @@
       "aux_cuda"
     ],
     "vision.breakdown": [
+      "aux_cuda"
+    ],
+    "quality.match": [
       "aux_cuda"
     ]
   },
