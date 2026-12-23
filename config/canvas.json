@@ -1,6 +1,7 @@
 {
   "说明": "无限画布和三维预演台（Toonflow）的对接。能用哪些模型取自 generation_workflows.json，这里只写各能力在画布里归哪类、给哪些档位。",
   "document": "分镜画布.json",
+  "stage_export": {"shot": "^第0*(\\d+)镜$", "video": "分镜视频", "settle_seconds": 4},
   "provider": {"id": "narralume", "label": "叙光（自己的显卡）"},
   "capabilities": {"image.generate": "image", "image.edit": "image", "video.generate": "video", "audio.music": "audio", "audio.tts": "audio"},
   "extra_models": [{"capability": "audio.tts", "model": "default", "label": "VoxCPM 配音"}],

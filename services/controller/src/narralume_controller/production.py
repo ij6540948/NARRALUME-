@@ -449,8 +449,12 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     if missing:
         raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
     refs = list(known.values()) or shot.ref_asset_ids
+    models = [shot_models(project, shot)]
+    if previz := shot.camera.get("previz"):  # 有预演小样：机位、走位和节奏照它，人和场景照设定图。只有第二引擎会做
+        refs = [previz, *(r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/"))]
+        models = [load_config("platform.json")["video_models"]["with_previz"]]
     params = {"shot_id": shot.id, "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], load_config("platform.json")["shot_megapixels"])}
-    return {"params": params, "asset_ids": refs, "model_ids": [shot_models(project, shot)]}
+    return {"params": params, "asset_ids": refs, "model_ids": models}
 
 
 @activity.defn(name="next_ai_stage")

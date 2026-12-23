@@ -1,4 +1,4 @@
-import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
+import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -187,6 +187,8 @@ export const narralumeApi = {
   },
   /** asset、shot：打开时正对着要改的那个。 */
   openCanvas: (projectId: string, theme: string, asset_ids: string[] = [], shot_id = '') => apiFetch<{ url: string; directory: string; stage: string; name: string }>(`/api/v1/projects/${projectId}/canvas`, { method: 'POST', body: JSON.stringify({ theme, asset_ids, shot_id }) }),
+  stageExports: (projectId: string) => apiFetch<{ items: StageExport[] }>(`/api/v1/projects/${projectId}/stage/exports`, { method: 'POST' }),
+  stageDone: (projectId: string, folder: string) => apiFetch<{ ok: boolean }>(`/api/v1/projects/${projectId}/stage/done`, { method: 'POST', body: JSON.stringify({ folder }) }),
   collectCanvas: (projectId: string) => apiFetch<{ added: number; changed: number }>(`/api/v1/projects/${projectId}/canvas/collect`, { method: 'POST' }),
   canvasLook: (theme: string) => apiFetch<{ theme: string }>('/api/v1/canvas/look', { method: 'PUT', body: JSON.stringify({ theme }) }),
   createAssetProxy: (assetId: string) => apiFetch<{ job: JobRecord; proxy_ids: string[] }>(`/api/v1/assets/${assetId}/proxy`, { method: 'POST', body: '{}' }),

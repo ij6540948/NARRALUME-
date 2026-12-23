@@ -147,3 +147,18 @@ def test_engine_install_is_verified_and_resumable(tmp_path, monkeypatch):
     source["revision"] = "2"
     assert engine.python() is None
     server.shutdown()
+
+
+def test_previz_words_go_into_the_right_place():
+    """照小样拍：普通描述套进官方分段格式；导演已经分好段的，只往对应段里添话，不套两层。"""
+    import json
+
+    from adapters.wangp.bridge import settings_for
+
+    entry = next(e for e in json.loads(config_path("generation_workflows.json").read_text(encoding="utf-8"))["capabilities"]["video.generate"] if e["model"] == "previz")
+    media = {"video": [Path("a.mp4")], "image": [Path("b.png")]}
+    plain = settings_for(entry, {"prompt": "她跑上船"}, media)["prompt"]
+    staged = settings_for(entry, {"prompt": "subject_definitions:\n<Subject 1> is her.\n\nsummary:\n[reference generation] She runs.\n\ndetailed_description:\n[Shot 1] ..."}, media)["prompt"]
+    for said in (plain, staged):
+        assert said.count("subject_definitions:") == said.count("summary:") == said.count("<Video 1> is an untextured") == 1
+    assert plain.endswith("她跑上船") and "<Subject 1> is her." in staged

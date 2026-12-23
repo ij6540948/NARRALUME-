@@ -567,6 +567,32 @@ def test_canvas_round_trip(client, tmp_path):
     assert job["kind"] == "image.generate" and job["model_ids"] == ["qwen-image"] and (job["params"]["width"], job["params"]["height"]) == (1360, 768)
 
 
+def test_previz_goes_to_shots(client, tmp_path):
+    """预演台导出的小样收回来，对到镜头上，出片就交给会照小样拍的第二引擎。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller.config import settings
+
+    p = client.post("/api/v1/projects", json={"title": "预演出片"}).json()
+    url = f"/api/v1/projects/{p['id']}"
+    shot = client.post(f"{url}/commands", json={"command": "add_shot", "payload": {"title": "开场", "prompt": "雾里的渡口"}}).json()["project"]["shots"][0]
+    client.post(f"{url}/canvas", json={})
+    for n, seconds in ((1, 3), (2, 2)):
+        clip = settings.resolved_data_dir() / "canvas/assets/渡口分镜包" / f"第0{n}镜" / "分镜视频.mp4"
+        clip.parent.mkdir(parents=True)
+        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-f", "lavfi", "-i", f"testsrc=duration={seconds}:size=320x180:rate=24", "-metadata", f"title={n}", str(clip)], check=True)
+        assert client.post(f"{url}/stage/exports").json() == {"items": []}  # 还在往里写，先不收
+        os.utime(clip, (1, 1))
+    batch = client.post(f"{url}/stage/exports").json()["items"][0]
+    assert [(s["number"], round(s["seconds"])) for s in batch["shots"]] == [(1, 3), (2, 2)]
+    links = [{"shot_id": shot["id"], "asset_id": batch["shots"][0]["asset_id"], "prompt": "船靠岸"}, {"asset_id": batch["shots"][1]["asset_id"], "prompt": "她上船", "title": "预演第 2 镜"}]
+    shots = client.post(f"{url}/commands", json={"command": "follow_previz", "payload": {"links": links}}).json()["project"]["shots"]
+    assert [(s["prompt"], s["duration_frames"] / 24) for s in shots] == [("船靠岸", 3), ("她上船", 2)]
+    client.post(f"{url}/stage/done", json={"folder": batch["folder"]})
+    assert client.post(f"{url}/stage/exports").json() == {"items": []}
+    job = client.post(f"{url}/shots/{shot['id']}/takes", json={}).json()["job"]
+    assert job["model_ids"] == ["previz@wangp"] and job["input_assets"][0] == batch["shots"][0]["asset_id"]
+
+
 def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
     """造型室：说一句话设计角色，挑一张候选，其余角度照着它画，配好声音请进片子；方法库的检查和版本判断都是真跑。"""
     from adapters.ai_director import Director

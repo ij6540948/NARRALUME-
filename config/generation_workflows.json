@@ -356,6 +356,37 @@
         },
         "set": {
           "video_prompt_type": "IVU"
+        },
+        "weave": {
+          "subject_definitions:\n": "<Video 1> is an untextured 3D mock-up of the target video: flat-coloured stand-ins and grey blocks on a bare gridded floor. It supplies the camera movement and framing, the positions and paths of the subjects, the timing of the action and the cuts. Its colours, shapes and floor never appear in the target video: every stand-in is replaced completely by its subject, and the grey blocks, walls and floor by the real setting with its materials and textures. The pictures show what the subjects look like.\n",
+          "summary:\n[reference generation] ": "Filmed with the camera, the positions and the timing of <Video 1>, every stand-in replaced by its subject. "
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "previz",
+        "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "inputs": {
+          "video": [
+            "video_guide"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}",
+          "prompt": "subject_definitions:\n<Video 1> is an untextured 3D mock-up of the target video: flat-coloured stand-ins and grey blocks on a bare gridded floor. It supplies the camera movement and framing, the positions and paths of the subjects, the timing of the action and the cuts. Its colours, shapes and floor never appear in the target video: every stand-in is replaced completely by its subject, and the grey blocks, walls and floor by the real setting with its materials and textures.\nsummary:\n[reference generation] Filmed with the camera, the positions and the timing of <Video 1>, every stand-in replaced by its subject.\ndetailed_description:\n{prompt}"
+        },
+        "set": {
+          "video_prompt_type": "VU"
+        },
+        "weave": {
+          "subject_definitions:\n": "<Video 1> is an untextured 3D mock-up of the target video: flat-coloured stand-ins and grey blocks on a bare gridded floor. It supplies the camera movement and framing, the positions and paths of the subjects, the timing of the action and the cuts. Its colours, shapes and floor never appear in the target video: every stand-in is replaced completely by its subject, and the grey blocks, walls and floor by the real setting with its materials and textures.\n",
+          "summary:\n[reference generation] ": "Filmed with the camera, the positions and the timing of <Video 1>, every stand-in replaced by its subject. "
         }
       },
       {

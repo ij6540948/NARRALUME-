@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Bot, Keyboard, Loader2 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { PrevizPicks } from '@/components/PrevizPicks';
 import { useProject } from '@/components/ProjectRoute';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -12,13 +13,17 @@ const ROUND = 'flex h-8 w-8 items-center justify-center rounded-full border bord
 
 /** 无限画布和三维预演台：界面整个是 Toonflow，这里管打开哪个项目、明暗，和把做好的东西收回项目。 */
 export const BoardPage: React.FC<{ view: 'canvas' | 'stage' }> = ({ view }) => {
-  const { id } = useProject();
+  const project = useProject();
+  const { id } = project;
   const { theme, selectProject, setToast } = useStudioStore();
   const [params] = useSearchParams();
   const [asset, shot] = [params.get('asset') ?? '', params.get('shot') ?? ''];
   const first = useRef(theme);
   const board = useRef<HTMLIFrameElement>(null);
   const { data, error, refetch, isFetching } = useQuery({ queryKey: ['canvas', id, view, asset, shot], queryFn: () => narralumeApi.openCanvas(id, first.current, asset ? asset.split(',') : [], shot), gcTime: 0, retry: 2, refetchOnWindowFocus: false });
+  // 在预演台点了“导出到素材库”，几秒后就问用在哪些镜头上
+  const samples = useQuery({ queryKey: ['stage-exports', id], queryFn: () => narralumeApi.stageExports(id), enabled: Boolean(data) && view === 'stage', refetchInterval: 5000, gcTime: 0 });
+  const batch = samples.data?.items[0];
   const send = useCallback((message: object) => data && board.current?.contentWindow?.postMessage(message, data.url), [data]);
 
   useEffect(() => {
@@ -58,6 +63,7 @@ export const BoardPage: React.FC<{ view: 'canvas' | 'stage' }> = ({ view }) => {
 
   return (
     <AppShell inWorkspace actions={actions}>
+      {batch && <PrevizPicks key={batch.folder} project={project} batch={batch} from={shot} onDone={() => void samples.refetch()} />}
       {data ? (
         <iframe ref={board} data-testid="board-frame" title={view === 'stage' ? '三维预演台' : '画布'} src={`${data.url}?${new URLSearchParams({ view, directory: view === 'stage' ? data.stage : data.directory, name: data.name })}`} allow="fullscreen; clipboard-read; clipboard-write; microphone" className="block h-full w-full border-0 bg-[var(--bg)]" />
       ) : (

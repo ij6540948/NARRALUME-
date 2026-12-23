@@ -430,6 +430,24 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
             for field in ("title", "prompt", "negative_prompt", "duration_frames", "camera", "locked", "status", "scene_id"):
                 if field in p:
                     setattr(shot, field, p[field])
+    elif cmd == "follow_previz":
+        # 预演台导出的小样对到镜头上：一镜一段，时长跟着小样走
+        for link in p["links"]:
+            sample = db.get(AssetModel, link["asset_id"])
+            if sample is None or not sample.mime.startswith("video/"):
+                raise HTTPException(status_code=404, detail={"code": "not_found", "message": "预演小样不在了，再导出一次"})
+            if link.get("shot_id"):
+                shot = _shots_of(db, project_id, link)[0]
+            else:  # 预演里多出来的镜头，接在最后
+                last = db.scalar(select(ShotModel).where(ShotModel.project_id == project_id).order_by(desc(ShotModel.order_index)).limit(1))
+                shot = ShotModel(project_id=project_id, scene_id=last.scene_id if last else "scene-01", order_index=last.order_index + 1 if last else 1, title=link["title"], camera={}, status="storyboard_ready")
+                db.add(shot)
+            if shot.locked:
+                raise HTTPException(status_code=409, detail={"code": "locked", "message": f"“{shot.title}”锁着，解锁后再照预演出片"})
+            shot.prompt = link["prompt"]
+            shot.camera = {**shot.camera, "previz": sample.id}
+            shot.duration_frames = max(1, round(sample.media_info["duration_s"] * production.project_fps(proj)))
+            db.flush()
     elif cmd == "delete_shot":
         dropped = [s.id for s in _shots_of(db, project_id, p)]
         for shot_id in dropped:
@@ -445,7 +463,7 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
 
     db.flush()
     shots_now = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
-    if cmd in {"add_shot", "delete_shot", "reorder_shots"} or (cmd == "update_shot" and {"title", "duration_frames"} & set(p)):
+    if cmd in {"add_shot", "delete_shot", "reorder_shots"} or cmd == "follow_previz" or (cmd == "update_shot" and {"title", "duration_frames"} & set(p)):
         sync_timeline(proj, shots_now)
     rev = record_revision(db, proj, cmd, p)
     proj.timeline_data = {**proj.timeline_data, "revision_id": rev.id}

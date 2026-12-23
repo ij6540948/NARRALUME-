@@ -128,6 +128,7 @@ const Card: React.FC<CardProps> = ({ shot, index, fps, job, picked, picking, edi
             <Check className="h-3.5 w-3.5" />
           </button>
           <span className="absolute bottom-2.5 left-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11.5px] text-white">{shotState(shot, job)}</span>
+          {Boolean(shot.camera.previz) && <span className="absolute right-2.5 top-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11.5px] text-white">照预演</span>}
           <span className="timecode absolute bottom-2.5 right-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11.5px] text-white">{formatShortDuration(shot.duration_frames, fps)}</span>
         </div>
         {editing ? (
@@ -249,6 +250,7 @@ export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ p
     { label: '处理画面', icon: SlidersHorizontal, off: s.locked || !s.preview_url, run: () => touchShot(s) },
     { label: '到画布上改', icon: WandSparkles, off: s.locked || !s.preview_url, run: () => navigate(`/projects/${project.id}/canvas?shot=${s.id}`) },
     { label: '预演走位和镜头', icon: Box, run: () => navigate(`/projects/${project.id}/stage?shot=${s.id}`) },
+    ...(s.camera.previz ? [{ label: '不照预演小样了', icon: X, off: s.locked, run: () => void act('以后不照小样拍了', () => changeShots(project.id, '不照预演小样', 'update_shot', { shot_id: s.id, camera: { ...s.camera, previz: '' } })) }] : []),
     { label: '复制一个', icon: Copy, run: () => void changeShots(project.id, '复制镜头', 'add_shot', { title: s.title, prompt: s.prompt, duration_frames: s.duration_frames, camera: s.camera, scene_id: s.scene_id, after: s.id }) },
     { label: '挪到别的场', icon: FolderInput, more: places([s.id]) },
     { label: s.locked ? '解锁' : '锁定', icon: s.locked ? Unlock : Lock, run: () => void changeShots(project.id, '锁定镜头', 'update_shot', { shot_id: s.id, locked: !s.locked }) },
@@ -306,7 +308,7 @@ export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ p
           <button type="button" onClick={() => setPicked(shots.map((s) => s.id))} className={PILL}>
             全选
           </button>
-          <button type="button" disabled={!chosen.some(drawable)} onClick={() => void chosen.filter(drawable).reduce((before, s) => before.then(() => submitShotGenerate(project.id, s.id)), Promise.resolve())} className={PILL}>
+          <button type="button" disabled={!chosen.some(drawable)} onClick={() => void chosen.filter(drawable).reduce((before, s) => before.then((ok) => ok && submitShotGenerate(project.id, s.id)), Promise.resolve(true))} className={PILL}>
             <Sparkles className="h-3.5 w-3.5" />
             出片
           </button>

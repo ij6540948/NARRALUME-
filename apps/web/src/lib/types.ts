@@ -536,3 +536,9 @@ export interface Touching {
   projectId?: string;
   shotId?: string;
 }
+
+/** 预演台导出的一包小样，一镜一段。 */
+export interface StageExport {
+  folder: string;
+  shots: Array<{ number: number; asset_id: string; seconds: number }>;
+}

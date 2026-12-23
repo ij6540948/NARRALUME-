@@ -19,8 +19,14 @@ def settings_for(entry: dict[str, Any], params: dict[str, Any], media: dict[str,
     out: dict[str, Any] = {"template" if "/" in entry["template"] else "model_type": entry["template"], **entry.get("set", {})}
     given = {k: v for k, v in params.items() if v not in (None, "")}
     out |= {key: given[name] for name, key in entry["slots"].items() if name in given}
+    weave, said = entry.get("weave", {}), str(given.get("prompt", ""))
+    woven = bool(weave) and all(mark in said for mark in weave)  # 导演写的是分段格式，把这种做法要交代的话放进对应的段里
+    for mark, words in weave.items() if woven else ():
+        said = said.replace(mark, mark + words, 1)
+    if woven:
+        out["prompt"] = said
     for key, words in entry.get("forms", {}).items():
-        if set(re.findall(r"\{(\w+)", words)) <= given.keys():
+        if (key != "prompt" or not woven) and set(re.findall(r"\{(\w+)", words)) <= given.keys():
             out[key] = words.format(**given)
     for kind, keys in entry["inputs"].items():
         files = [str(p) for p in media[kind]]

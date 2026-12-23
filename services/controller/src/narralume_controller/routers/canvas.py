@@ -43,6 +43,8 @@ def _models(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     for cap, kind in cfg["capabilities"].items():
         for flow in flows["capabilities"].get(cap, []):
+            if set(flow["inputs"]) - {"image"}:  # 画布的生成节点只送图，要视频和声音的做法在“处理”和预演台里
+                continue
             item = found.setdefault(f"{cap}/{flow['model']}", {"label": flows["model_names"].get(flow["model"], flow["model"]), "type": kind, "refs": set()})
             item["refs"].add(flow.get("more_inputs", {}).get("image", {}).get("max") or len(flow["inputs"].get("image", [])))
     for extra in cfg["extra_models"]:
@@ -220,6 +222,10 @@ class Board:
     def save(self) -> None:
         (self.dir / STAGE).mkdir(parents=True, exist_ok=True)
         self.file.write_text(json.dumps(self.doc, ensure_ascii=False), encoding="utf-8")
+        self.note()
+
+    def note(self) -> None:
+        """只记自己的账。画布文件这会儿归用户开着的画布管，不去碰。"""
         self.base_file.write_text(json.dumps(self.base, ensure_ascii=False), encoding="utf-8")
 
     def collect(self) -> dict[str, int]:
@@ -280,6 +286,26 @@ class Board:
         return {"added": added, "changed": changed}
 
 
+def _stage_folders(cfg: dict[str, Any]) -> dict[str, list[tuple[int, Path]]]:
+    """预演台存进素材库的分镜包：哪个文件夹、里面有哪几镜。还在往里写的先不算。"""
+    rule, home, found = cfg["stage_export"], _root() / "assets", {}
+    for clip in home.rglob(f"{rule['video']}.*"):
+        if number := re.match(rule["shot"], clip.parent.name):
+            found.setdefault(clip.parent.parent.relative_to(home).as_posix(), []).append((int(number[1]), clip))
+    return {k: sorted(v) for k, v in found.items() if time.time() - max(c.stat().st_mtime for _, c in v) > rule["settle_seconds"]}
+
+
+def _keep(db: Session, project_id: str, path: Path, name: str) -> AssetModel:
+    stored, size, digest = _vault().store_bytes(path.read_bytes())
+    asset = db.scalar(select(AssetModel).where(AssetModel.sha256 == digest))
+    if asset is None:
+        mime = mimetypes.guess_type(path.name)[0]
+        asset = AssetModel(project_id=project_id, sha256=digest, size=size, mime=mime, media_info={"bytes": size} if mime.startswith("image/") else probe_media(stored), source={"origin": "previz"}, immutable=True, original_name=name)
+        db.add(asset)
+        db.flush()
+    return asset
+
+
 def _board(db: Session, project_id: str) -> Board:
     project = db.get(ProjectModel, project_id)
     if not project:
@@ -294,6 +320,7 @@ def open_canvas(project_id: str, req: CanvasOpenReq, request: Request, db: Sessi
         board.collect()
     board.fill()
     board.bring(req.asset_ids, req.shot_id)
+    board.base["stage_known"] = list(_stage_folders(board.cfg))  # 打开之前就有的，不是这部片子刚做的
     board.save()
     db.commit()
     _install_provider(board.cfg)
@@ -305,9 +332,39 @@ def open_canvas(project_id: str, req: CanvasOpenReq, request: Request, db: Sessi
 def collect_canvas(project_id: str, db: Session = Depends(get_db)):
     board = _board(db, project_id)
     result = board.collect()
-    board.base_file.write_text(json.dumps(board.base, ensure_ascii=False), encoding="utf-8")
+    board.note()
     db.commit()
     return result
+
+
+@router.post("/projects/{project_id}/stage/exports")
+def stage_exports(project_id: str, db: Session = Depends(get_db)):
+    """预演台打开期间新导出的分镜包，收成素材等用户对到镜头上。"""
+    board = _board(db, project_id)
+    folders = _stage_folders(board.cfg)
+    waiting, known = board.base.setdefault("stage_waiting", []), board.base.setdefault("stage_known", [])
+    waiting += [f for f in folders if f not in known]
+    known += [f for f in folders if f not in known]
+    items = []
+    for folder in waiting:
+        shots = [{"number": n, "asset": _keep(db, project_id, clip, f"预演 {Path(folder).name} 第{n}镜{clip.suffix}")} for n, clip in folders.get(folder, [])]
+        items.append({"folder": folder, "shots": [{"number": s["number"], "asset_id": s["asset"].id, "seconds": s["asset"].media_info["duration_s"]} for s in shots]})
+    db.commit()
+    board.note()
+    return {"items": [i for i in items if i["shots"]]}
+
+
+class StageDoneReq(BaseModel):
+    folder: str
+
+
+@router.post("/projects/{project_id}/stage/done")
+def stage_done(project_id: str, req: StageDoneReq, db: Session = Depends(get_db)):
+    """这一包已经处理过了，不再问。"""
+    board = _board(db, project_id)
+    board.base["stage_waiting"] = [f for f in board.base.get("stage_waiting", []) if f != req.folder]
+    board.note()
+    return {"ok": True}
 
 
 @router.put("/canvas/look")

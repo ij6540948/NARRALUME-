@@ -74,7 +74,7 @@ interface StudioState {
   sketchProposal: (projectId: string, key: string, prompt: string) => Promise<void>;
   selectTake: (projectId: string, shotId: string, takeId: string) => Promise<void>;
   rollbackProjectRevision: (projectId: string, targetRevision: string) => Promise<void>;
-  submitShotGenerate: (projectId: string, shotId: string) => Promise<void>;
+  submitShotGenerate: (projectId: string, shotId: string) => Promise<boolean>;
   useOwnMedia: (projectId: string, shotId: string, file: File) => Promise<void>;
   runAudioJob: (projectId: string, kind: string, params: Record<string, unknown>, assetIds?: string[]) => Promise<void>;
   updateScriptOutline: (projectId: string, logline: string, outline: Array<{ scene_id: string; title: string; summary: string }>) => Promise<void>;
@@ -107,7 +107,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       return await action();
     } catch (err) {
       const offline = !(err instanceof ApiError);
-      toast(`${what}没有成功：${offline ? '主控没有连接' : (err as ApiError).message}`);
+      toast(`${what}没有成功：${offline ? '主控没有连接' : (err as ApiError).message}`, { duration: 9000 });
       if (offline) set({ backendOnline: false });
       if (projectId && !offline) await refresh(projectId);
       return undefined;
@@ -255,10 +255,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     submitShotGenerate: async (projectId, shotId) => {
       const res = await attempt('提交出片', () => enqueue(projectId, () => narralumeApi.createShotTake(projectId, shotId, find(projectId)?.current_revision)), projectId);
-      if (!res) return;
+      if (!res) return false;
       await refresh(projectId);
       void get().watchRun(projectId);
       toast(res.job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线后自动开始' : '已开始出片');
+      return true;
     },
     putAssetOnShot: async (projectId, shotId, assetId) => {
       const done = await attempt('换画面', () => narralumeApi.useOwnMedia(projectId, shotId, assetId), projectId);

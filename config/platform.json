@@ -53,8 +53,7 @@
   },
   "video_models": {
     "with_references": "minimax-h3-ref",
-    "plain": "default"
-  },
+    "plain": "default", "with_previz": "previz@wangp"},
   "new_shot_seconds": 6,
   "sheet_aspect_ratio": "16:9",
   "touchup_megapixels": {
