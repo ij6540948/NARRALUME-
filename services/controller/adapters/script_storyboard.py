@@ -28,11 +28,10 @@ def ideate_concepts(
 
     seed_idea = clean_subject(prompt, "都市悬疑反转短剧")
     res = run_specialist_agent(
-        "director",
+        "creative_ideator",
         f"题材：{genre}；目标市场：{market}；原始灵感：{seed_idea}",
         active_provider=active_provider,
         market=market,
-        extra_rules='产出 3 个差异化商业短片/短剧立意方案。严格返回 JSON：{"concepts":[{"concept_id":"c1","title":"...","logline":"...","hook_3s":"...","visual_style":"...","conflict":"..."}]}',
         required_keys=["concepts"],
     )
     skill_refs = res.get("loaded_skills") or []
@@ -176,10 +175,13 @@ def optimize_shot_prompt(
     """Optimize a shot prompt while preserving the exact original prompt (A14-06, A15-03)."""
     cam_desc = f"{CAMERA_PRESET_ZH.get(str((camera or {}).get('shot_size', 'medium')), '中景')} / {CAMERA_PRESET_ZH.get(str((camera or {}).get('movement', 'tracking')), '跟拍')}"
     char_desc = "；".join(f"{c.get('name')}({c.get('appearance','')},{c.get('costume','')})" for c in (characters or []))
-    res = invoke_cognition_json(
-        '你是影视画面提示词精修师。保留创作者原意并补全镜头景别、光影、材质与角色一致性描述，禁止输出底层技术参数。严格返回 JSON：{"optimized_prompt":"...","highlights":["..."]}',
+    from adapters.agent_registry import run_specialist_agent
+
+    res = run_specialist_agent(
+        "prompt_engineer",
         f"原始描述：{original_prompt}\n运镜：{cam_desc}\n影调：{mood}\n角色锁：{char_desc or '无'}",
         active_provider=active_provider,
+        required_keys=["optimized_prompt"],
     )
     if res["ok"] and isinstance((res["data"] or {}).get("optimized_prompt"), str):
         return {"original_prompt": original_prompt, "optimized_prompt": res["data"]["optimized_prompt"], "highlights": res["data"].get("highlights") or [], "route_source": res["route_source"]}

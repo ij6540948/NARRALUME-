@@ -9,7 +9,7 @@
       "docs/test_evidence/junit_controller.xml",
       "docs/test_evidence/junit_worker.xml"
     ],
-    "passed_test_cases": 61,
+    "passed_test_cases": 62,
     "failed_test_cases": 0
   },
   "live_gpu_evidence_files": [
@@ -9102,10 +9102,11 @@
       "status": "VERIFIED_EXECUTED_PYTEST",
       "junit_verified": true,
       "executed_evidence_refs": [
-        "test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice"
+        "test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice",
+        "test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regenerate"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "自动质量检测节点接入 (test_v3_remediation.py) [JUnit实跑通过: test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice]",
+      "verification_basis": "自动质量检测节点接入 (test_v3_remediation.py) [JUnit实跑通过: test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice, test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regenerate]",
       "implementation_paths": [
         "services/controller/adapters/dag_engine.py",
         "services/controller/adapters/dag_graph.py",

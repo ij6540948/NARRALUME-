@@ -223,32 +223,20 @@ def validate_domain_def(def_name: str, instance: dict[str, Any]) -> list[str]:
     return [f"{'.'.join(str(p) for p in err.path) or '<root>'}: {err.message}" for err in validator.iter_errors(instance)]
 
 
-DEFAULT_COGNITION_ROLE_ROUTING: dict[str, str] = {
-    "director": "auto",
-    "scriptwriter": "auto",
-    "storyboard": "auto",
-    "viral_breakdown": "auto",
-    "adaptation": "auto",
-    "take_critic": "auto",
-    "qc_inspector": "auto",
-    "consistency_auditor": "auto",
-    "workflow_architect": "auto",
-    "trend_analyst": "auto",
-}
-
-
 def load_cognition_role_routing() -> dict[str, str]:
+    from adapters.agent_registry import _all_role_specs
     from . import config as ctrl_config
 
+    defaults = {role: "auto" for role in _all_role_specs()}
     p = ctrl_config.settings.resolved_data_dir() / "cognition_role_routing.json"
     if p.is_file():
         try:
             saved = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
-                return {**DEFAULT_COGNITION_ROLE_ROUTING, **{str(k): str(v) for k, v in saved.items()}}
+                return {**defaults, **{str(k): str(v) for k, v in saved.items()}}
         except Exception:
             pass
-    return dict(DEFAULT_COGNITION_ROLE_ROUTING)
+    return defaults
 
 
 def save_cognition_role_routing(updates: dict[str, str]) -> dict[str, str]:

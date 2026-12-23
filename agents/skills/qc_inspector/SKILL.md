@@ -28,15 +28,16 @@ required_output_schema: external_ai_qc_verdict.v1
 5. **构图与可用性底线（Broadcast Usability）**：
    - 检查是否存在大面积无意义黑边、主体出画裁切、极端过曝/欠曝导致不可观看。
 
-## 严格裁决标准
-- **`PASS`**（score ≥ 0.72）：无硬伤，可直接进入后续超分与多轨母版合成。
-- **`WARN`**（0.50 ≤ score < 0.72）：存在轻微瑕疵（如局部背景小变形、轻度光影偏差），记录预警但不阻断流水线。
-- **`FAIL`**（score < 0.50 或触发严重脸崩/多肢/彻底跑题/严重角色漂移）：**必须判 `FAIL`**，且必须给出简短、具象、可直接拼接到生成提示词末尾的英文/中英混合重拍修正词 `retune_prompt_hint`（例如 `"clean facial anatomy, consistent dark trench coat, steady framing, no text watermark"`），系统将自动触发 50 系显卡重拍！
+## 严格裁决与全自动好坏片分流调度（Autonomous Triage Action）
+- **`PASS`**（score ≥ 0.72）：无硬伤，设定 `triage_action: "PROMOTE_UPSCALE"`（好片自动晋级并触发后期 2× GPU 神经超分至 1080p/4K）。
+- **`WARN`**（0.50 ≤ score < 0.72）：存在轻微局部瑕疵（如背景杂物/局部穿帮），设定 `triage_action: "LOCAL_RETAKE"`（仅对瑕疵区间局部重绘）或 `triage_action: "KEEP_WITH_WARN"`。
+- **`FAIL`**（score < 0.50 或触发严重脸崩/多肢/彻底跑题/严重角色漂移）：**必须判 `FAIL`**，设定 `triage_action: "REGENERATE_RETUNE"`（或多次失败后 `ESCALATE_HUMAN`），且必须给出简短、具象、可直接拼接到生成提示词末尾的英文/中英混合重拍修正词 `retune_prompt_hint`（例如 `"clean facial anatomy, consistent dark trench coat, steady framing, no text watermark"`），系统将自动调度 50 系显卡换种重拍！
 
 ## 严格输出格式（JSON）
 ```json
 {
   "verdict": "PASS|WARN|FAIL",
+  "triage_action": "PROMOTE_UPSCALE|LOCAL_RETAKE|REGENERATE_RETUNE|KEEP_WITH_WARN|ESCALATE_HUMAN",
   "score": 0.86,
   "sub_scores": {
     "anatomy_clean": 0.9,
@@ -45,6 +46,6 @@ required_output_schema: external_ai_qc_verdict.v1
     "character_match": 0.82
   },
   "issues": ["发现的具体问题（无问题填空数组）"],
-  "retune_prompt_hint": "仅在 FAIL 时给出的定向重拍提示词修正（PASS/WARN 留空字符串）"
+  "retune_prompt_hint": "仅在 FAIL/LOCAL_RETAKE 时给出的定向重拍提示词修正（PASS 留空字符串）"
 }
 ```

@@ -75,30 +75,51 @@ def control_run_child_jobs(db: Session, job_ids: list[str], action: str) -> int:
     return touched
 
 
-def _queue_shot_regeneration(db: Session, run: WorkflowRunModel, failed_job: JobModel, reason: str, attempt_no: int, retune_prompt_hint: str | None = None) -> JobModel:
-    """Create a targeted regeneration job with a fresh seed (and optional External AI QC prompt retune) for a QC-failed shot."""
+def _queue_shot_regeneration(
+    db: Session,
+    run: WorkflowRunModel,
+    failed_job: JobModel,
+    reason: str,
+    attempt_no: int,
+    retune_prompt_hint: str | None = None,
+    triage_action: str = "REGENERATE_RETUNE",
+    source_asset_id: str | None = None,
+) -> JobModel:
+    """Autonomous good/bad video dispatch: localized retake for minor flaws, full retuned regeneration for bad takes, or post-production 2x GPU upscale for approved draft videos!"""
     params = dict(failed_job.params or {})
     new_seed = (int(params.get("seed") or 42) + attempt_no * 9973 + uuid.uuid4().int) % 2_000_000_000
     if retune_prompt_hint and params.get("prompt"):
         params["prompt"] = f"{params['prompt']}, {retune_prompt_hint}"
-    params.update({"seed": new_seed, "qc_retry_attempt": attempt_no, "qc_retry_reason": reason})
+    params.update({"seed": new_seed, "qc_retry_attempt": attempt_no, "qc_retry_reason": reason, "triage_action": triage_action})
     video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     is_audio = failed_job.kind.startswith("audio.")
     aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all() if is_audio else []
     ready = bool(aux_workers) if is_audio else bool(video_workers)
     j_state = "queued" if ready else "WAITING_DEVICE"
+
+    next_kind = failed_job.kind
+    next_inputs = list(failed_job.input_assets or [])
+    if triage_action == "LOCAL_RETAKE" and source_asset_id and not is_audio:
+        next_kind = "video.retake"
+        next_inputs = [source_asset_id]
+        params["edit_mode"] = "localized_qc_repair"
+    elif triage_action == "PROMOTE_UPSCALE" and source_asset_id and not is_audio:
+        next_kind = "enhance.video"
+        next_inputs = [source_asset_id]
+        params.update({"mode": "upscale", "upscaled_from_draft": True})
+
     retry_job = JobModel(
         project_id=failed_job.project_id,
-        kind=failed_job.kind,
-        input_digest=canonical_sha256({"retry_of": failed_job.id, "attempt": attempt_no, "seed": new_seed}),
-        input_assets=list(failed_job.input_assets or []),
+        kind=next_kind,
+        input_digest=canonical_sha256({"triage": triage_action, "retry_of": failed_job.id, "attempt": attempt_no, "seed": new_seed}),
+        input_assets=next_inputs,
         model_ids=list(failed_job.model_ids or []),
         params=params,
         budget=failed_job.budget or {"gpu_seconds": 600, "retries": 2},
         state=j_state,
-        wait_reason=None if ready else "质检自动重拍等待对应算力机上线",
-        idempotency_key=f"qc-retry-{run.id}-{failed_job.id[:8]}-{attempt_no}-{uuid.uuid4().hex[:4]}",
-        events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"质检不通过自动重拍 #{attempt_no}：{reason}"}],
+        wait_reason=None if ready else f"自动调度({triage_action})等待对应算力机上线",
+        idempotency_key=f"qc-{triage_action.lower()}-{run.id[:8]}-{failed_job.id[:8]}-{attempt_no}-{uuid.uuid4().hex[:4]}",
+        events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"自动好坏片分流调度 {triage_action} #{attempt_no}：{reason}"}],
     )
     db.add(retry_job)
     db.flush()
@@ -177,16 +198,18 @@ def external_ai_multimodal_qc(
         verdict = str(d.get("verdict") or "PASS").upper()
         if verdict not in {"PASS", "WARN", "FAIL"}:
             verdict = "WARN"
+        triage_action = str(d.get("triage_action") or ("PROMOTE_UPSCALE" if verdict == "PASS" else ("REGENERATE_RETUNE" if verdict == "FAIL" else "KEEP_WITH_WARN"))).upper()
         issues = [str(x) for x in (d.get("issues") or []) if x]
         hint = str(d.get("retune_prompt_hint") or "").strip() or None
         finding = {
             "check": "ai.external_multimodal_qc",
             "status": verdict,
+            "triage_action": triage_action,
             "score": d.get("score"),
-            "detail": "；".join(issues) if issues else f"外接AI质检通过（{res.get('route_source')}）",
+            "detail": "；".join(issues) if issues else f"外接AI质检通过（{res.get('route_source')} · 调度建议={triage_action}）",
             "engine_lock": str(res.get("route_source") or "external-ai-qc"),
         }
-        return [finding], (hint if verdict == "FAIL" else None)
+        return [finding], (hint if verdict == "FAIL" or triage_action == "LOCAL_RETAKE" else None)
     finally:
         for tp in tmp_imgs:
             tp.unlink(missing_ok=True)
@@ -216,6 +239,8 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
 
     fail_reasons: list[str] = []
     retune_hint: str | None = None
+    chosen_triage = "REGENERATE_RETUNE"
+    primary_asset_id: str | None = None
     ref_paths = _project_character_ref_paths(db, run.project_id, vault)
     if job.state == "failed":
         fail_reasons.append(job.wait_reason or "算力机推理执行失败")
@@ -224,6 +249,7 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
         # Only enforce duration match when caller did not explicitly force a short smoke override
         exp_arg = float(exp_dur) if (exp_dur and not (run.inputs or {}).get("frames")) else None
         for aid in job.outputs:
+            primary_asset_id = primary_asset_id or aid
             asset = db.get(AssetModel, aid)
             if asset and (p := vault.object_path(asset.sha256)).is_file():
                 for f in technical_qc(p, expected_duration_s=exp_arg):
@@ -234,13 +260,62 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
                     if hint:
                         retune_hint = hint
                     for f in ai_findings:
+                        t_act = str(f.get("triage_action") or "").upper()
                         if f.get("status") == "FAIL":
                             fail_reasons.append(f"{f['check']}: {f['detail']}")
+                            chosen_triage = "REGENERATE_RETUNE"
+                        elif t_act == "LOCAL_RETAKE":
+                            fail_reasons.append(f"{f['check']}: {f['detail']}")
+                            chosen_triage = "LOCAL_RETAKE"
+
+    # Good draft video autonomous promotion -> auto-enqueue 2x GPU upscale when studio `auto_upscale_after_qc` is enabled!
+    if (
+        not fail_reasons
+        and job.state == "succeeded"
+        and primary_asset_id
+        and job.kind == "video.generate"
+        and not (job.params or {}).get("upscaled_from_draft")
+        and bool((run.inputs or {}).get("auto_upscale_after_qc", False))
+        and (outs.get("generation_resolution_mode") == "fast_draft_then_upscale")
+    ):
+        up_job = _queue_shot_regeneration(
+            db, run, job, "低清样片质检合格，自动晋级后期 2× GPU 神经超分", 1, triage_action="PROMOTE_UPSCALE", source_asset_id=primary_asset_id
+        )
+        superseded = list(outs.get("superseded_job_ids") or [])
+        if job.id not in superseded:
+            superseded.append(job.id)
+        dispatched = list(outs.get("dispatched_job_ids") or [])
+        dispatched.append(up_job.id)
+        shot_latest = dict(outs.get("shot_latest_job") or {})
+        if (job.params or {}).get("shot_id"):
+            shot_latest[str(job.params["shot_id"])] = up_job.id
+        outs.update({"superseded_job_ids": superseded, "dispatched_job_ids": dispatched, "shot_latest_job": shot_latest})
+        run.outputs = outs
+        run.state = "RUNNING" if up_job.state == "queued" else "WAITING_DEVICE"
+        run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "step": "qc", "message": f"好片 {job.id[:8]} 通过质检，已自动派发 2× GPU 神经超分 -> {up_job.id[:8]}"}]
+        emit_event(db, "workflow.shot.promoted_upscale", {"run_id": run.id, "draft_job_id": job.id, "upscale_job_id": up_job.id}, project_id=run.project_id)
+        return True
 
     if not fail_reasons or used >= max_retries:
         return False
 
-    new_job = _queue_shot_regeneration(db, run, job, "; ".join(fail_reasons), used + 1, retune_prompt_hint=retune_hint)
+    # Respect human non_auto_redo lock before regenerating bad shots!
+    shot_id = (job.params or {}).get("shot_id")
+    if shot_id:
+        sh = db.get(ShotModel, shot_id)
+        if sh and (sh.locked or (sh.camera or {}).get("non_auto_redo")):
+            return False
+
+    new_job = _queue_shot_regeneration(
+        db,
+        run,
+        job,
+        "; ".join(fail_reasons),
+        used + 1,
+        retune_prompt_hint=retune_hint,
+        triage_action=chosen_triage,
+        source_asset_id=primary_asset_id,
+    )
     shot_retries[retry_key] = used + 1
     superseded = list(outs.get("superseded_job_ids") or [])
     if job.id not in superseded:

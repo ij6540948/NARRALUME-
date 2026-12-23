@@ -225,10 +225,10 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
                     node_outputs[nid] = {"master_asset_id": master_id, "status": res.get("status"), "summary": "母版导出完成" if master_id else "等待媒体"}
                     node_states[nid] = "SUCCEEDED" if master_id else "WAITING_MEDIA"
                 elif kind in {"cognition", "ai_review", "ai_adapt"}:
-                    from adapters.agent_registry import AGENT_ROLE_SPECS, run_specialist_agent
+                    from adapters.agent_registry import _all_role_specs, run_specialist_agent
 
                     role = str(cfg.get("role") or ("take_critic" if kind == "ai_review" else ("adaptation" if kind == "ai_adapt" else "director")))
-                    if role not in AGENT_ROLE_SPECS:
+                    if role not in _all_role_specs():
                         role = "director"
                     usr_p = str(cfg.get("prompt") or f"项目：{proj.title}；指令：{json.dumps(cfg, ensure_ascii=False)}；上游输出：{json.dumps(node_outputs, ensure_ascii=False)[:1500]}")
                     ai_res = run_specialist_agent(

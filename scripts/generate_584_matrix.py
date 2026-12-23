@@ -82,7 +82,7 @@ EXPLICIT_PYTEST_BINDINGS: dict[str, list[str]] = {
     "X04-02": ["test_p0_8_breakdown_partial_batch_never_marked_complete_and_binds_by_shot_id", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
     "X03-04": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "X03-05": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
-    "A20-16": ["test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice"],
+    "A20-16": ["test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice", "test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regenerate"],
     "A20-32": ["test_p1_15_dag_rejects_unknown_unimplemented_node_kind", "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"],
     "A20-34": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
     "X02-04": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],

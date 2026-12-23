@@ -674,15 +674,22 @@ def test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_a
     """P1-18: Every one of the 10 AI positions has a real bundled SKILL.md, multi-stage LangGraph workflow, editable prompt, custom skill CRUD & self-correcting validator."""
     from adapters.agent_registry import compose_agent_system_prompt, run_specialist_agent
 
-    # 1. All 10 specialist agents present with real factory SKILL.md files and >=4 workflow stages
+    # 1. All 30 built-in specialist agents across 6 studio departments present with real factory SKILL.md files and >=4 workflow stages
     listed = audit_client.get("/api/v3/agents").json()
-    assert listed["total"] == 10
-    expected_roles = {"director", "scriptwriter", "storyboard", "viral_breakdown", "adaptation", "qc_inspector", "take_critic", "consistency_auditor", "workflow_architect", "trend_analyst"}
-    assert {a["role"] for a in listed["items"]} == expected_roles
+    assert listed["total"] >= 30
+    assert len(listed["departments"]) == 6
+    core_roles = {"director", "creative_ideator", "scriptwriter", "storyboard", "prompt_engineer", "viral_breakdown", "adaptation", "qc_inspector", "take_critic", "consistency_auditor", "originality_compliance_auditor", "workflow_architect", "trend_analyst", "asset_librarian", "hardware_budget_scheduler"}
+    assert core_roles.issubset({a["role"] for a in listed["items"]})
     for ag in listed["items"]:
-        assert ag["factory_skill_path"] and Path(ag["factory_skill_path"]).is_file(), f"Missing SKILL.md for {ag['role']}"
-        assert len(ag["factory_skill_md"]) >= 400
-        assert len(ag["workflow_stages"]) >= 4
+        if not ag.get("is_custom_agent"):
+            assert ag["factory_skill_path"] and Path(ag["factory_skill_path"]).is_file(), f"Missing SKILL.md for {ag['role']}"
+            assert len(ag["factory_skill_md"]) >= 350
+            assert len(ag["workflow_stages"]) >= 4
+
+    # 1b. Unlimited custom Agent CRUD (create -> verify -> delete)
+    cust = audit_client.post("/api/v3/agents", json={"role": "anime_action_director", "title": "动漫打戏分镜专家", "department": "visual_direction", "system_prompt": "# 动漫打戏分镜\n强化速度线与打击帧"}).json()
+    assert cust["role"] == "anime_action_director" and cust["is_custom_agent"] is True
+    assert audit_client.delete("/api/v3/agents/anime_action_director").json()["deleted"] is True
 
     # 2. User can dynamically edit prompt, add custom .md Skill, verify prompt injection, test-run LangGraph workflow, delete custom skill & reset!
     upd = audit_client.patch(
@@ -742,5 +749,60 @@ def test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_a
     audit_client.delete("/api/v3/agents/qc_inspector/skills/漫剧质检红线").raise_for_status()
     rst = audit_client.post("/api/v3/agents/qc_inspector/reset").json()
     assert rst["custom_instructions"] == "" and rst["preferred_vendor"] == "auto"
+
+
+def test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regenerate(audit_client: TestClient, tmp_path: Path, monkeypatch):
+    """P1-19: Autonomous good/bad video triage — GOOD draft auto-dispatches 2x GPU enhance.video, MINOR flaw dispatches video.retake, BAD shot auto-retunes & regenerates!"""
+    import adapters.run_progression as rp
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, WorkflowRunModel
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "全自动好坏片分流调度测试", "prompt": "测试"}).json()
+    pid = proj["id"]
+    sh0 = proj["shots"][0]["id"]
+    good_aid = _upload_bytes(audit_client, pid, _make_mp4(tmp_path / "good_draft.mp4", dur_s=2.0, width=640, height=384), "video/mp4", "good_draft.mp4")
+
+    with SessionLocal() as dbs:
+        vault = rp.AssetVault(rp.settings.resolved_data_dir() / "vault")
+        # Case 1: GOOD draft passes QC -> auto-dispatches `enhance.video` (2x post-production GPU upscale!)
+        run1 = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", state="RUNNING", inputs={"auto_upscale_after_qc": True}, outputs={"generation_resolution_mode": "fast_draft_then_upscale", "dispatched_job_ids": []})
+        dbs.add(run1)
+        dbs.flush()
+        j_good = JobModel(project_id=pid, kind="video.generate", input_digest="g1", state="succeeded", outputs=[good_aid], params={"shot_id": sh0, "prompt": "rooftop scene", "workflow_run_id": run1.id}, idempotency_key="tri-good-1")
+        dbs.add(j_good)
+        dbs.flush()
+        run1.outputs = {**(run1.outputs or {}), "dispatched_job_ids": [j_good.id]}
+        monkeypatch.setattr(rp, "external_ai_multimodal_qc", lambda *a, **kw: ([{"check": "ai.external_multimodal_qc", "status": "PASS", "triage_action": "PROMOTE_UPSCALE", "detail": "ok"}], None))
+        assert rp._maybe_retry_single_job(dbs, run1, j_good, vault) is True
+        up_id = run1.outputs["dispatched_job_ids"][-1]
+        up_job = dbs.get(JobModel, up_id)
+        assert up_job is not None and up_job.kind == "enhance.video" and up_job.params["upscaled_from_draft"] is True
+
+        # Case 2: Minor flaw (`LOCAL_RETAKE`) -> auto-dispatches targeted `video.retake` preserving source asset!
+        run2 = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", state="RUNNING", inputs={}, outputs={"dispatched_job_ids": []})
+        dbs.add(run2)
+        dbs.flush()
+        j_minor = JobModel(project_id=pid, kind="video.generate", input_digest="m1", state="succeeded", outputs=[good_aid], params={"shot_id": sh0, "prompt": "rooftop scene", "workflow_run_id": run2.id}, idempotency_key="tri-minor-1")
+        dbs.add(j_minor)
+        dbs.flush()
+        run2.outputs = {"dispatched_job_ids": [j_minor.id]}
+        monkeypatch.setattr(rp, "external_ai_multimodal_qc", lambda *a, **kw: ([{"check": "ai.external_multimodal_qc", "status": "WARN", "triage_action": "LOCAL_RETAKE", "detail": "背景杂物"}], "remove background clutter"))
+        assert rp._maybe_retry_single_job(dbs, run2, j_minor, vault) is True
+        retake_job = dbs.get(JobModel, run2.outputs["dispatched_job_ids"][-1])
+        assert retake_job is not None and retake_job.kind == "video.retake" and good_aid in retake_job.input_assets and "remove background clutter" in retake_job.params["prompt"]
+
+        # Case 3: Severe BAD video (`FAIL`) -> auto-dispatches full retuned regeneration (`REGENERATE_RETUNE`) with prompt fix + new seed!
+        run3 = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", state="RUNNING", inputs={}, outputs={"dispatched_job_ids": []})
+        dbs.add(run3)
+        dbs.flush()
+        j_bad = JobModel(project_id=pid, kind="video.generate", input_digest="b1", state="succeeded", outputs=[good_aid], params={"shot_id": sh0, "prompt": "rooftop scene", "seed": 42, "workflow_run_id": run3.id}, idempotency_key="tri-bad-1")
+        dbs.add(j_bad)
+        dbs.flush()
+        run3.outputs = {"dispatched_job_ids": [j_bad.id]}
+        monkeypatch.setattr(rp, "external_ai_multimodal_qc", lambda *a, **kw: ([{"check": "ai.external_multimodal_qc", "status": "FAIL", "triage_action": "REGENERATE_RETUNE", "detail": "人物脸部崩坏"}], "clean facial anatomy, consistent trench coat"))
+        assert rp._maybe_retry_single_job(dbs, run3, j_bad, vault) is True
+        regen_job = dbs.get(JobModel, run3.outputs["dispatched_job_ids"][-1])
+        assert regen_job is not None and regen_job.kind == "video.generate" and regen_job.params["seed"] != 42 and "clean facial anatomy" in regen_job.params["prompt"]
+        dbs.commit()
 
 

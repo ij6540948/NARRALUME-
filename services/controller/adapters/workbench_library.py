@@ -134,10 +134,14 @@ def auto_tag_asset_media(
     # Optional VLM/LLM enrichment when an active cognition provider is configured
     vlm_summary = ""
     if active_provider:
-        res = invoke_cognition_json(
-            "你是影视资产整理助手。根据媒体文件名与画面指标给出 2-4 个简短中文分类标签和一句话摘要，返回 JSON: {\"tags\":[],\"collection\":\"...\",\"summary\":\"...\"}",
+        from adapters.agent_registry import run_specialist_agent
+
+        res = run_specialist_agent(
+            "asset_librarian",
             f"文件名：{original_name}，类型：{mime}，实测画面指标：{forensics}",
             active_provider=active_provider,
+            image_paths=[file_path] if (file_path.is_file() and mime.startswith("image/")) else None,
+            required_keys=["tags", "collection"],
         )
         if res.get("ok") and isinstance(res.get("data"), dict):
             extra_tags = res["data"].get("tags") or []

@@ -32,11 +32,11 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     expect(health.status).toBe('ok');
     expect(health.version).toMatch(/^3\.\d+\.\d+$/);
 
-    // 1b. Confirm all 10 specialist AI Agents with real SKILL.md playbooks & workflow stages are live
+    // 1b. Confirm all 30 specialist AI Agents across 6 studio departments with real SKILL.md playbooks & workflow stages are live
     const agentsRes = await request.get(`${LIVE_URL}/api/v3/agents`);
     expect(agentsRes.status()).toBe(200);
     const agentsJson = await agentsRes.json();
-    expect(agentsJson.total).toBe(10);
+    expect(agentsJson.total).toBeGreaterThanOrEqual(30);
     expect(agentsJson.items.every((a: { factory_skill_path?: string; workflow_stages?: string[] }) => Boolean(a.factory_skill_path) && (a.workflow_stages?.length || 0) >= 4)).toBe(true);
 
     // 2. Create real project via Home UI and verify backend SQLite persistence

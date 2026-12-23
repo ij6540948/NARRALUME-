@@ -23,165 +23,350 @@ from adapters.playbook_loader import load_playbook_excerpts
 from narralume_controller import config as ctrl_config
 from narralume_controller.paths import find_agent_skills_dir
 
+AGENT_DEPARTMENTS: dict[str, str] = {
+    "creative_writing": "策划与编剧部",
+    "visual_direction": "分镜与视觉美术部",
+    "audio_post": "声音与剪辑后期部",
+    "viral_factory": "爆款研究与复创工厂部",
+    "quality_compliance": "独立质检与风控部",
+    "ops_growth": "编排调度与商业复盘部",
+}
+
 AGENT_ROLE_SPECS: dict[str, dict[str, Any]] = {
+    # 1. 策划与编剧部 (6)
     "director": {
-        "title": "总导演与创意策划 Agent",
+        "title": "总导演与意图调度 Agent",
+        "department": "creative_writing",
         "category": "creative",
         "screenwriting_task": "director",
         "required_keys": ["reply", "proposals"],
-        "default_workflow_stages": [
-            "context_loader",
-            "skill_and_playbook_loader",
-            "intent_and_continuity_planner",
-            "proposal_composer",
-            "locked_shot_and_schema_critic",
-        ],
+        "default_workflow_stages": ["context_loader", "skill_and_playbook_loader", "intent_and_continuity_planner", "proposal_composer", "locked_shot_and_schema_critic"],
         "supports_vision": True,
+        "default_timeout_s": 35.0,
+        "default_max_retries": 2,
+    },
+    "creative_ideator": {
+        "title": "爆款创意策划 Agent",
+        "department": "creative_writing",
+        "category": "creative",
+        "screenwriting_task": "ideate",
+        "required_keys": ["concepts"],
+        "default_workflow_stages": ["seed_idea_deconstructor", "market_hook_benchmark_loader", "multi_angle_concept_generator", "commercial_retention_scorer", "schema_validator"],
+        "supports_vision": False,
         "default_timeout_s": 35.0,
         "default_max_retries": 2,
     },
     "scriptwriter": {
         "title": "首席编剧与台词架构 Agent",
+        "department": "creative_writing",
         "category": "creative",
         "screenwriting_task": "script",
         "required_keys": ["logline", "scenes"],
-        "default_workflow_stages": [
-            "brief_and_market_parser",
-            "screenwriting_skill_loader",
-            "dramatic_arc_architect",
-            "dialogue_and_timing_calibrator",
-            "schema_validator",
-        ],
+        "default_workflow_stages": ["brief_and_market_parser", "screenwriting_skill_loader", "dramatic_arc_architect", "dialogue_and_timing_calibrator", "schema_validator"],
         "supports_vision": False,
         "default_timeout_s": 40.0,
         "default_max_retries": 2,
     },
+    "story_bible_architect": {
+        "title": "世界观与多集连载架构师 Agent",
+        "department": "creative_writing",
+        "category": "creative",
+        "screenwriting_task": "script",
+        "required_keys": ["world_rules", "episode_outlines"],
+        "default_workflow_stages": ["series_premise_ingestor", "world_rules_and_timeline_builder", "episode_arc_and_cliffhanger_planner", "foreshadowing_tracker", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 40.0,
+        "default_max_retries": 2,
+    },
+    "character_designer": {
+        "title": "角色人设与服装圣经 Agent",
+        "department": "creative_writing",
+        "category": "creative",
+        "screenwriting_task": "script",
+        "required_keys": ["characters"],
+        "default_workflow_stages": ["role_brief_analyzer", "visual_silhouette_and_wardrobe_lock", "voice_and_mannerism_profiler", "cross_shot_anchor_prompt_builder", "schema_validator"],
+        "supports_vision": True,
+        "default_timeout_s": 35.0,
+        "default_max_retries": 2,
+    },
+    "dialogue_coach": {
+        "title": "对白润色与潜台词指导 Agent",
+        "department": "creative_writing",
+        "category": "creative",
+        "screenwriting_task": "script",
+        "required_keys": ["dialogues"],
+        "default_workflow_stages": ["draft_dialogue_reader", "subtext_and_conflict_punchup", "spoken_rhythm_and_duration_trimmer", "emotion_and_breath_annotator", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 30.0,
+        "default_max_retries": 2,
+    },
+    # 2. 分镜与视觉美术部 (6)
     "storyboard": {
         "title": "分镜与电影运镜导演 Agent",
+        "department": "visual_direction",
         "category": "creative",
         "screenwriting_task": "storyboard",
         "required_keys": ["shots"],
-        "default_workflow_stages": [
-            "script_and_bible_ingestion",
-            "cinematography_skill_loader",
-            "shot_and_camera_planner",
-            "duration_frame_balancer",
-            "visual_prompt_validator",
-        ],
+        "default_workflow_stages": ["script_and_bible_ingestion", "cinematography_skill_loader", "shot_and_camera_planner", "duration_frame_balancer", "visual_prompt_validator"],
         "supports_vision": False,
         "default_timeout_s": 40.0,
+        "default_max_retries": 2,
+    },
+    "prompt_engineer": {
+        "title": "影视级画面提示词精修 Agent",
+        "department": "visual_direction",
+        "category": "visual",
+        "screenwriting_task": "storyboard",
+        "required_keys": ["optimized_prompt"],
+        "default_workflow_stages": ["shot_and_bible_parser", "cinematography_lighting_enricher", "engine_dialect_optimizer", "negative_artifact_guard", "schema_validator"],
+        "supports_vision": True,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "art_director": {
+        "title": "美术指导与影调色彩圣经 Agent",
+        "department": "visual_direction",
+        "category": "visual",
+        "screenwriting_task": None,
+        "required_keys": ["style_summary", "color_palette"],
+        "default_workflow_stages": ["project_genre_and_mood_analyzer", "color_palette_and_lut_designer", "lighting_and_set_continuity_planner", "visual_taboo_guard", "schema_validator"],
+        "supports_vision": True,
+        "default_timeout_s": 30.0,
+        "default_max_retries": 2,
+    },
+    "camera_3d_previs": {
+        "title": "3D 机位走位与空间调度 Agent",
+        "department": "visual_direction",
+        "category": "visual",
+        "screenwriting_task": None,
+        "required_keys": ["shot_size", "movement", "lens_mm"],
+        "default_workflow_stages": ["scene_blocking_parser", "axis_180_degree_checker", "camera_rig_and_lens_calculator", "wan_camera_embedding_mapper", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "vfx_inpaint_director": {
+        "title": "局部重绘与遮罩修图指导 Agent",
+        "department": "visual_direction",
+        "category": "visual",
+        "screenwriting_task": None,
+        "required_keys": ["edit_mode", "inpaint_prompt"],
+        "default_workflow_stages": ["edit_intent_and_region_analyzer", "temporal_window_and_mask_planner", "non_edit_preservation_guard", "model_operation_compiler", "schema_validator"],
+        "supports_vision": True,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "brand_motion_designer": {
+        "title": "品牌视觉与动态字幕包装 Agent",
+        "department": "visual_direction",
+        "category": "visual",
+        "screenwriting_task": None,
+        "required_keys": ["overlays"],
+        "default_workflow_stages": ["brand_kit_token_loader", "safe_area_and_aspect_checker", "motion_graphic_spec_composer", "typography_hierarchy_validator", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    # 3. 声音与剪辑后期部 (5)
+    "voice_casting_director": {
+        "title": "多角色选角配音与情感导演 Agent",
+        "department": "audio_post",
+        "category": "audio_post",
+        "screenwriting_task": None,
+        "required_keys": ["voice_assignments"],
+        "default_workflow_stages": ["character_cast_ingestor", "voice_timbre_and_language_matcher", "dialogue_timeline_offset_scheduler", "lipsync_and_overlap_guard", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "music_sfx_supervisor": {
+        "title": "配乐与电影音效指导 Agent",
+        "department": "audio_post",
+        "category": "audio_post",
+        "screenwriting_task": None,
+        "required_keys": ["bgm_cues", "sfx_cues"],
+        "default_workflow_stages": ["emotional_beat_mapper", "bgm_cue_and_prompt_designer", "foley_and_sfx_spotting_sheet", "mix_ducking_and_lufs_planner", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "nle_editing_director": {
+        "title": "专业多轨剪辑与转场节奏导演 Agent",
+        "department": "audio_post",
+        "category": "audio_post",
+        "screenwriting_task": None,
+        "required_keys": ["timeline_commands"],
+        "default_workflow_stages": ["timeline_rhythm_analyzer", "cut_and_transition_designer", "speed_ramp_and_pip_planner", "sync_and_1frame_duration_guard", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "subtitle_localization_editor": {
+        "title": "字幕断行与多语字幕校对 Agent",
+        "department": "audio_post",
+        "category": "audio_post",
+        "screenwriting_task": None,
+        "required_keys": ["cues"],
+        "default_workflow_stages": ["transcript_and_timecode_loader", "reading_speed_and_line_breaker", "bilingual_cultural_proofreader", "srt_vtt_ass_style_formatter", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "thumbnail_title_packager": {
+        "title": "封面图、标题与发行包装 Agent",
+        "department": "audio_post",
+        "category": "audio_post",
+        "screenwriting_task": None,
+        "required_keys": ["thumbnail_prompt", "title_variants"],
+        "default_workflow_stages": ["episode_climax_extractor", "platform_ctr_hook_designer", "thumbnail_visual_prompt_composer", "multi_market_title_ab_generator", "schema_validator"],
+        "supports_vision": True,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    # 4. 爆款研究与复创工厂部 (5)
+    "trend_analyst": {
+        "title": "全球热点商业归因分析 Agent",
+        "department": "viral_factory",
+        "category": "viral_factory",
+        "screenwriting_task": None,
+        "required_keys": ["winning_patterns", "next_drama_pitches"],
+        "default_workflow_stages": ["cohort_metrics_ingestor", "cross_platform_spread_analyzer", "hit_vs_flop_contrast_extractor", "drama_pitch_synthesizer", "anti_fabrication_guard"],
+        "supports_vision": False,
+        "default_timeout_s": 30.0,
         "default_max_retries": 2,
     },
     "viral_breakdown": {
         "title": "爆款视频多模态逆向拆解 Agent",
+        "department": "viral_factory",
         "category": "viral_factory",
         "screenwriting_task": None,
         "required_keys": ["shots"],
-        "default_workflow_stages": [
-            "media_evidence_loader",
-            "multimodal_frame_inspector",
-            "audio_ocr_asr_correlator",
-            "narrative_hook_attributor",
-            "honesty_and_schema_guard",
-        ],
+        "default_workflow_stages": ["media_evidence_loader", "multimodal_frame_inspector", "audio_ocr_asr_correlator", "narrative_hook_attributor", "honesty_and_schema_guard"],
         "supports_vision": True,
         "default_timeout_s": 45.0,
         "default_max_retries": 2,
     },
+    "recipe_synthesizer": {
+        "title": "多参考爆款配方与冲突仲裁 Agent",
+        "department": "viral_factory",
+        "category": "viral_factory",
+        "screenwriting_task": None,
+        "required_keys": ["traits"],
+        "default_workflow_stages": ["multi_reference_evidence_loader", "common_winning_trait_extractor", "source_conflict_arbitrator", "transfer_rule_classifier", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 30.0,
+        "default_max_retries": 2,
+    },
     "adaptation": {
         "title": "跨文化原创改编与多语本土化 Agent",
+        "department": "viral_factory",
         "category": "viral_factory",
         "screenwriting_task": "adapt",
         "required_keys": ["scenes"],
-        "default_workflow_stages": [
-            "recipe_and_brief_loader",
-            "cultural_localization_planner",
-            "original_script_rewriter",
-            "lip_duration_and_subtitle_adapter",
-            "originality_redline_guard",
-        ],
+        "default_workflow_stages": ["recipe_and_brief_loader", "cultural_localization_planner", "original_script_rewriter", "lip_duration_and_subtitle_adapter", "originality_redline_guard"],
         "supports_vision": False,
         "default_timeout_s": 40.0,
         "default_max_retries": 2,
     },
+    "ab_variant_strategist": {
+        "title": "A/B 变体矩阵与批量复创策划 Agent",
+        "department": "viral_factory",
+        "category": "viral_factory",
+        "screenwriting_task": None,
+        "required_keys": ["variant_factors"],
+        "default_workflow_stages": ["adaptation_and_budget_loader", "high_leverage_factor_selector", "shared_shot_reuse_maximizer", "svml_variant_matrix_planner", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 30.0,
+        "default_max_retries": 2,
+    },
+    # 5. 独立质检与风控部 (4)
     "qc_inspector": {
-        "title": "成片自动视觉质检官 Agent",
+        "title": "成片视觉质检与好坏片分流官 Agent",
+        "department": "quality_compliance",
         "category": "quality_control",
         "screenwriting_task": None,
         "required_keys": ["verdict", "score"],
-        "default_workflow_stages": [
-            "frame_and_reference_sampler",
-            "artifact_and_anatomy_audit",
-            "script_and_continuity_check",
-            "verdict_and_retune_composer",
-            "strict_schema_validator",
-        ],
+        "default_workflow_stages": ["frame_and_reference_sampler", "artifact_and_anatomy_audit", "script_and_continuity_check", "verdict_and_retune_composer", "strict_schema_validator"],
         "supports_vision": True,
         "default_timeout_s": 25.0,
         "default_max_retries": 2,
     },
     "take_critic": {
         "title": "多候选审片与演技选优 Agent",
+        "department": "quality_compliance",
         "category": "quality_control",
         "screenwriting_task": None,
         "required_keys": ["acting_expression", "prompt_adherence", "composition_camera", "aesthetic_quality"],
-        "default_workflow_stages": [
-            "candidate_keyframe_loader",
-            "acting_and_narrative_evaluator",
-            "camera_and_aesthetic_grader",
-            "comparative_rationale_writer",
-            "schema_validator",
-        ],
+        "default_workflow_stages": ["candidate_keyframe_loader", "acting_and_narrative_evaluator", "camera_and_aesthetic_grader", "comparative_rationale_writer", "schema_validator"],
         "supports_vision": True,
         "default_timeout_s": 25.0,
         "default_max_retries": 2,
     },
     "consistency_auditor": {
         "title": "角色与画风连续性复审 Agent",
+        "department": "quality_compliance",
         "category": "quality_control",
         "screenwriting_task": None,
         "required_keys": ["consistency_score"],
-        "default_workflow_stages": [
-            "character_reference_loader",
-            "cross_shot_visual_comparator",
-            "stylized_and_costume_auditor",
-            "drift_diagnosis_composer",
-            "schema_validator",
-        ],
+        "default_workflow_stages": ["character_reference_loader", "cross_shot_visual_comparator", "stylized_and_costume_auditor", "drift_diagnosis_composer", "schema_validator"],
         "supports_vision": True,
         "default_timeout_s": 25.0,
         "default_max_retries": 2,
     },
+    "originality_compliance_auditor": {
+        "title": "原创度查重与平台合规风控 Agent",
+        "department": "quality_compliance",
+        "category": "quality_control",
+        "screenwriting_task": None,
+        "required_keys": ["verdict", "risks"],
+        "default_workflow_stages": ["source_vs_adapted_comparator", "plot_and_dialogue_similarity_audit", "visual_and_audio_risk_scanner", "platform_policy_and_ad_compliance_check", "schema_validator"],
+        "supports_vision": True,
+        "default_timeout_s": 30.0,
+        "default_max_retries": 2,
+    },
+    # 6. 编排调度与商业复盘部 (4)
     "workflow_architect": {
         "title": "工作流自然语言架构师 Agent",
+        "department": "ops_growth",
         "category": "orchestration",
         "screenwriting_task": None,
         "required_keys": ["nodes", "edges"],
-        "default_workflow_stages": [
-            "instruction_and_graph_parser",
-            "allowed_node_catalog_loader",
-            "dag_topology_synthesizer",
-            "cycle_and_contract_validator",
-            "diff_summary_composer",
-        ],
+        "default_workflow_stages": ["instruction_and_graph_parser", "allowed_node_catalog_loader", "dag_topology_synthesizer", "cycle_and_contract_validator", "diff_summary_composer"],
         "supports_vision": False,
         "default_timeout_s": 30.0,
         "default_max_retries": 2,
     },
-    "trend_analyst": {
-        "title": "全球热点商业归因分析 Agent",
-        "category": "viral_factory",
+    "asset_librarian": {
+        "title": "多模态素材库打标与归档 Agent",
+        "department": "ops_growth",
+        "category": "ops",
         "screenwriting_task": None,
-        "required_keys": ["winning_patterns", "next_drama_pitches"],
-        "default_workflow_stages": [
-            "cohort_metrics_ingestor",
-            "cross_platform_spread_analyzer",
-            "hit_vs_flop_contrast_extractor",
-            "drama_pitch_synthesizer",
-            "anti_fabrication_guard",
-        ],
+        "required_keys": ["tags", "collection"],
+        "default_workflow_stages": ["media_probe_and_keyframe_loader", "multimodal_content_analyzer", "taxonomy_and_collection_tagger", "cross_project_reuse_indexer", "schema_validator"],
+        "supports_vision": True,
+        "default_timeout_s": 25.0,
+        "default_max_retries": 2,
+    },
+    "performance_growth_analyst": {
+        "title": "发布回流与配方迭代复盘 Agent",
+        "department": "ops_growth",
+        "category": "ops",
+        "screenwriting_task": None,
+        "required_keys": ["top_winning_factors", "next_iteration_actions"],
+        "default_workflow_stages": ["publication_feedback_ingestor", "variant_ab_attribution_analyzer", "recipe_weight_update_recommender", "next_batch_experiment_designer", "schema_validator"],
         "supports_vision": False,
         "default_timeout_s": 30.0,
+        "default_max_retries": 2,
+    },
+    "hardware_budget_scheduler": {
+        "title": "多卡算力调度与预算顾问 Agent",
+        "department": "ops_growth",
+        "category": "orchestration",
+        "screenwriting_task": None,
+        "required_keys": ["recommended_resolution_mode", "dispatch_decisions"],
+        "default_workflow_stages": ["cluster_telemetry_and_pool_loader", "workload_vram_and_cost_estimator", "draft_upscale_and_routing_optimizer", "failover_and_thermal_guard", "schema_validator"],
+        "supports_vision": False,
+        "default_timeout_s": 25.0,
         "default_max_retries": 2,
     },
 }
@@ -233,13 +418,34 @@ def _list_custom_skills(role: str) -> list[dict[str, str]]:
     return out
 
 
+def _all_role_specs() -> dict[str, dict[str, Any]]:
+    """Combine all 30 built-in studio Agents + any user-created custom Agents (ZERO hardcoding limit!)."""
+    merged = {k: dict(v) for k, v in AGENT_ROLE_SPECS.items()}
+    for role, ov in _load_saved_overrides().items():
+        if role not in merged and isinstance(ov, dict) and ov.get("is_custom_agent"):
+            merged[role] = {
+                "title": str(ov.get("title") or f"自定义岗位 {role}"),
+                "department": str(ov.get("department") or "ops_growth"),
+                "category": str(ov.get("category") or "custom"),
+                "screenwriting_task": None,
+                "required_keys": list(ov.get("required_keys") or []),
+                "default_workflow_stages": list(ov.get("workflow_stages") or ["load_profile_and_skills", "invoke_external_ai", "validate_and_self_correct"]),
+                "supports_vision": bool(ov.get("supports_vision", True)),
+                "default_timeout_s": float(ov.get("timeout_s", 30.0)),
+                "default_max_retries": int(ov.get("max_retries", 2)),
+                "is_custom_agent": True,
+            }
+    return merged
+
+
 def get_agent_profile(role: str) -> dict[str, Any]:
     """Return full editable configuration, factory SKILL.md, custom skills, workflow stages & vendor binding."""
     from narralume_controller.helpers import load_cognition_role_routing
 
-    if role not in AGENT_ROLE_SPECS:
+    specs = _all_role_specs()
+    if role not in specs:
         raise KeyError(f"Unknown agent role: {role}")
-    spec = AGENT_ROLE_SPECS[role]
+    spec = specs[role]
     overrides = _load_saved_overrides().get(role) or {}
     factory_md, factory_path = _read_factory_skill_md(role)
     custom_skills = _list_custom_skills(role)
@@ -249,10 +455,14 @@ def get_agent_profile(role: str) -> dict[str, Any]:
     if spec.get("screenwriting_task"):
         upstream_skills = [e["name"] for e in load_playbook_excerpts(str(spec["screenwriting_task"]), "CN", max_skills=4, max_chars_each=200)]
 
+    dept = str(overrides.get("department") or spec.get("department") or "ops_growth")
     return {
         "role": role,
         "title": overrides.get("title") or spec["title"],
+        "department": dept,
+        "department_label": AGENT_DEPARTMENTS.get(dept, dept),
         "category": spec["category"],
+        "is_custom_agent": bool(spec.get("is_custom_agent", False)),
         "enabled": bool(overrides.get("enabled", True)),
         "preferred_vendor": routing.get(role, "auto"),
         "supports_vision": bool(spec["supports_vision"]),
@@ -271,17 +481,62 @@ def get_agent_profile(role: str) -> dict[str, Any]:
 
 
 def list_all_agent_profiles() -> list[dict[str, Any]]:
-    return [get_agent_profile(r) for r in AGENT_ROLE_SPECS]
+    return [get_agent_profile(r) for r in _all_role_specs()]
+
+
+def create_custom_agent(
+    role: str,
+    title: str,
+    *,
+    department: str = "ops_growth",
+    system_prompt: str = "",
+    workflow_stages: list[str] | None = None,
+    supports_vision: bool = True,
+    preferred_vendor: str = "auto",
+) -> dict[str, Any]:
+    """Create a brand-new user-defined specialist AI Agent role (unlimited extensibility!)."""
+    from narralume_controller.helpers import save_cognition_role_routing
+
+    slug = re.sub(r"[^a-z0-9_]+", "_", (role or "").strip().lower()).strip("_")
+    if not slug or slug in AGENT_ROLE_SPECS:
+        raise ValueError(f"非法或与内置冲突的岗位标识: {role!r}")
+    all_ov = _load_saved_overrides()
+    all_ov[slug] = {
+        "is_custom_agent": True,
+        "title": title.strip() or f"自定义 Agent ({slug})",
+        "department": department if department in AGENT_DEPARTMENTS else "ops_growth",
+        "enabled": True,
+        "supports_vision": bool(supports_vision),
+        "system_prompt_override": system_prompt.strip() or f"# {title}\n你是叙光自定义岗位 Agent，请结合输入严格输出合法 JSON。",
+        "workflow_stages": workflow_stages or ["load_profile_and_skills", "context_analyzer", "invoke_external_ai", "validate_and_self_correct"],
+        "max_retries": 2,
+        "timeout_s": 30.0,
+    }
+    _save_overrides(all_ov)
+    if preferred_vendor in {"auto", "google_gemini", "anthropic_claude", "openai_codex"}:
+        save_cognition_role_routing({slug: preferred_vendor})
+    return get_agent_profile(slug)
+
+
+def delete_custom_agent(role: str) -> bool:
+    if role in AGENT_ROLE_SPECS:
+        raise ValueError("内置标准岗位不可删除（可点击重置或关闭启用）")
+    all_ov = _load_saved_overrides()
+    if role not in all_ov:
+        return False
+    all_ov.pop(role, None)
+    _save_overrides(all_ov)
+    return True
 
 
 def update_agent_profile(role: str, patch: dict[str, Any]) -> dict[str, Any]:
     from narralume_controller.helpers import save_cognition_role_routing
 
-    if role not in AGENT_ROLE_SPECS:
+    if role not in _all_role_specs():
         raise KeyError(f"Unknown agent role: {role}")
     all_ov = _load_saved_overrides()
     cur = dict(all_ov.get(role) or {})
-    for k in ("title", "enabled", "system_prompt_override", "custom_instructions", "workflow_stages", "max_retries", "timeout_s"):
+    for k in ("title", "department", "enabled", "system_prompt_override", "custom_instructions", "workflow_stages", "max_retries", "timeout_s"):
         if k in patch and patch[k] is not None:
             cur[k] = patch[k]
     all_ov[role] = cur
@@ -292,7 +547,7 @@ def update_agent_profile(role: str, patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def add_custom_agent_skill(role: str, name: str, content: str) -> dict[str, Any]:
-    if role not in AGENT_ROLE_SPECS:
+    if role not in _all_role_specs():
         raise KeyError(f"Unknown agent role: {role}")
     slug = re.sub(r"[^a-zA-Z0-9_\-\u4e00-\u9fff]+", "_", (name or "custom_skill").strip()).strip("_") or "custom_skill"
     fp = _custom_skills_dir(role) / f"{slug[:48]}.md"
@@ -301,7 +556,7 @@ def add_custom_agent_skill(role: str, name: str, content: str) -> dict[str, Any]
 
 
 def delete_custom_agent_skill(role: str, skill_name: str) -> dict[str, Any]:
-    if role not in AGENT_ROLE_SPECS:
+    if role not in _all_role_specs():
         raise KeyError(f"Unknown agent role: {role}")
     safe = Path(skill_name).stem
     fp = _custom_skills_dir(role) / f"{safe}.md"
@@ -313,7 +568,7 @@ def delete_custom_agent_skill(role: str, skill_name: str) -> dict[str, Any]:
 def reset_agent_profile(role: str) -> dict[str, Any]:
     from narralume_controller.helpers import save_cognition_role_routing
 
-    if role not in AGENT_ROLE_SPECS:
+    if role not in _all_role_specs():
         raise KeyError(f"Unknown agent role: {role}")
     all_ov = _load_saved_overrides()
     all_ov.pop(role, None)
@@ -341,7 +596,7 @@ def compose_agent_system_prompt(
         parts.append(prof["factory_skill_md"].strip())
         loaded_skills.append(f"factory:{role}/SKILL.md")
 
-    sw_task = AGENT_ROLE_SPECS[role].get("screenwriting_task")
+    sw_task = (_all_role_specs().get(role) or {}).get("screenwriting_task")
     if sw_task and max_screenwriting_skills > 0:
         excerpts = load_playbook_excerpts(str(sw_task), market, max_skills=max_screenwriting_skills, max_chars_each=600)
         if excerpts:

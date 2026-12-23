@@ -701,7 +701,16 @@ export const narralumeApi = {
       body: JSON.stringify({ routing }),
     }),
   listSpecialistAgents: () =>
-    apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v3/agents'),
+    apiFetch<{ items: Array<Record<string, unknown>>; total: number; departments?: Record<string, string> }>('/api/v3/agents'),
+  createSpecialistAgent: (body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v3/agents', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteSpecialistAgent: (role: string) =>
+    apiFetch<{ deleted: boolean; role: string }>(`/api/v3/agents/${encodeURIComponent(role)}`, {
+      method: 'DELETE',
+    }),
   patchSpecialistAgent: (role: string, body: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/api/v3/agents/${role}`, {
       method: 'PATCH',

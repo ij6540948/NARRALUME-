@@ -436,8 +436,19 @@ def patch_cognition_role_routing(req: RoleRoutingPatchReq):
 
 
 # 60c. Full 10-Role Specialist Agent Registry (Editable Prompts, Custom SKILL.md Playbooks, Workflow Stages & Test-Run)
+class AgentCreateReq(BaseModel):
+    role: str
+    title: str
+    department: str = "ops_growth"
+    system_prompt: str = ""
+    workflow_stages: list[str] | None = None
+    supports_vision: bool = True
+    preferred_vendor: str = "auto"
+
+
 class AgentPatchReq(BaseModel):
     title: str | None = None
+    department: str | None = None
     enabled: bool | None = None
     preferred_vendor: str | None = None
     system_prompt_override: str | None = None
@@ -458,11 +469,44 @@ class AgentTestRunReq(BaseModel):
 
 
 @router.get("/agents")
-def list_specialist_agents():
-    from adapters.agent_registry import list_all_agent_profiles
+def list_specialist_agents(department: str | None = None):
+    from adapters.agent_registry import AGENT_DEPARTMENTS, list_all_agent_profiles
 
     items = list_all_agent_profiles()
-    return {"items": items, "total": len(items)}
+    if department:
+        items = [a for a in items if a.get("department") == department]
+    return {"items": items, "total": len(items), "departments": AGENT_DEPARTMENTS}
+
+
+@router.post("/agents")
+def create_specialist_agent(req: AgentCreateReq):
+    from adapters.agent_registry import create_custom_agent
+
+    try:
+        return create_custom_agent(
+            req.role,
+            req.title,
+            department=req.department,
+            system_prompt=req.system_prompt,
+            workflow_stages=req.workflow_stages,
+            supports_vision=req.supports_vision,
+            preferred_vendor=req.preferred_vendor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_agent_role", "message": str(exc)})
+
+
+@router.delete("/agents/{role}")
+def remove_custom_specialist_agent(role: str):
+    from adapters.agent_registry import delete_custom_agent
+
+    try:
+        deleted = delete_custom_agent(role)
+        if not deleted:
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "自定义岗位不存在"})
+        return {"deleted": True, "role": role}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "builtin_protected", "message": str(exc)})
 
 
 @router.get("/agents/{role}")
