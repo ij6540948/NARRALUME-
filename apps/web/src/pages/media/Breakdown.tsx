@@ -176,7 +176,17 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
             </p>
             <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">
               {note?.text}
-              {note?.confidence != null && note.confidence < 0.6 && '。这是推断，把握不大'}
+              {note?.confidence != null && ` 把握 ${Math.round(note.confidence * 100)}%`}
+            </p>
+            <p className="text-[12.5px] text-[var(--muted)]">
+              {item.url ? (
+                <a href={item.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--accent)]">
+                  看原片
+                </a>
+              ) : (
+                '自己上传的片子'
+              )}
+              ，{new Date(item.created_at).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })} 加进来
             </p>
             <p className="pt-2 text-[13px] leading-relaxed text-[var(--muted)]">{data.summary}</p>
           </div>

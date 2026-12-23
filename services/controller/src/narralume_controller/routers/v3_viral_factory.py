@@ -1,28 +1,29 @@
 """爆款线接口：热点（X03）、参考与配方（X04）、改编（X05）、批量制作与回流（X06）。"""
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
-from urllib.parse import quote_plus
 
 import jsonschema
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import Select, desc, func, select
 from sqlalchemy.orm import Session
 
 from adapters.ai_director import DirectorError, look
 from adapters.route_admission import allowed_pools_for_task
-from adapters.viral_breakdown import LOOK, compute_cohort_ranking
+from adapters.viral_breakdown import LOOK, compute_cohort_ranking, read_table
 
 from .. import activity, live, production, viral
 from .. import variants as variants_kit
 from ..config import settings
 from ..db import get_db
-from ..helpers import canonical_sha256, check_idempotency, emit_event, load_config, save_idempotency, validate_domain_def
+from ..helpers import canonical_sha256, check_idempotency, emit_event, load_config, save_idempotency, save_preference, validate_domain_def
 from ..models import (
     AdaptationModel,
     AssetModel,
@@ -33,17 +34,16 @@ from ..models import (
     RecipeModel,
     ReferenceModel,
     ShotModel,
+    TrendAdviceModel,
     TrendCandidateModel,
     TrendImportModel,
     WorkflowRunModel,
 )
+from ..viral import LIBRARY, PLACES
 from .core_v1 import IdemOnlyReq, RunResumeReq, pause_run, resume_run, stop_run
 
 router = APIRouter(prefix="/api/v3", tags=["v3-viral-factory"])
 eyes_router = APIRouter(prefix="/api/v1/jobs", tags=["eyes"])
-
-
-LIBRARY = "library"  # 还没进某部片子的热点和参考放这里
 
 
 def _get(db: Session, model: Any, key: str, name: str) -> Any:
@@ -53,13 +53,19 @@ def _get(db: Session, model: Any, key: str, name: str) -> Any:
     return row
 
 
+class AskReq(BaseModel):
+    handoff: bool = False
+    answer: str = ""
+
+
 @router.get("/viral/options")
 def viral_options():
     """界面上能选的来源、市场和可变化的地方。"""
     cfg = load_config("viral.json")
     return {
         "sources": [{k: s[k] for k in ("id", "name", "hint", "needs_keyword", "windows", "region")} for s in cfg["sources"]],
-        **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality", "start")},
+        **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality", "start", "place_states", "periods", "view_steps", "clip_lengths", "few_samples", "show_most", "metric_names", "rank_by", "imported")},
+        "import_columns": [names[-1] for names in cfg["import_columns"].values()],
     }
 
 
@@ -67,21 +73,37 @@ def viral_options():
 class TrendImportReq(BaseModel):
     source_id: str
     import_asset_or_authorized_query: dict[str, Any] = Field(default_factory=dict)
-    market: str = "US"
+    market: str = ""
     time_range: str = "7d"
     rows: list[dict[str, Any]] = Field(default_factory=list)
+    table: str = ""  # 从平台后台导出的 CSV 或 JSON 原文
     idempotency_key: str | None = None
+
+
+def _numbers(row: dict[str, Any], names: list[str]) -> dict[str, Any]:
+    """数字栏归到 metrics；没有的不补零，写的不是整数就报错。"""
+    said = {k: int(str(row[k]).replace(",", "")) for k in names if row.get(k) not in (None, "")}
+    viral.when(row.get("published_at"))
+    return {**{k: v for k, v in row.items() if k not in names}, "metrics": {**(row.get("metrics") or {}), **said}}
 
 
 @router.post("/trends/imports")
 def create_trend_import(req: TrendImportReq, db: Session = Depends(get_db)):
-    accepted = []
-    rejected = []
-    for idx, row in enumerate(req.rows):
+    cfg, accepted, rejected = load_config("viral.json"), [], []
+    if len(req.table) > cfg["import_max_chars"]:
+        raise HTTPException(status_code=413, detail={"code": "table_too_big", "message": "这个文件太大了，分成几份再导入"})
+    try:
+        rows = [*req.rows, *(read_table(req.table, cfg["import_columns"]) if req.table.strip() else [])]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "bad_table", "message": f"这个文件读不出来：{exc}"}) from exc
+    for idx, row in enumerate(rows):
         if not row.get("platform") or not row.get("source_receipt"):
-            rejected.append({"row_index": idx, "reason": "缺少 platform 或 source_receipt 合法来源凭证"})
-        else:
-            accepted.append(row)
+            rejected.append({"row_index": idx, "title": row.get("title"), "reason": "没写是哪个平台，或者没有原帖链接"})
+            continue
+        try:
+            accepted.append(_numbers(row, cfg["import_numbers"]))
+        except ValueError as exc:
+            rejected.append({"row_index": idx, "title": row.get("title"), "reason": f"数字或日期看不懂：{exc}"})
     imp = TrendImportModel(
         source_id=req.source_id,
         market=req.market,
@@ -109,6 +131,15 @@ class TrendCollectReq(BaseModel):
     keyword: str = Field(default="", max_length=200)
     window: str = ""
     market: str = ""
+    handoff: bool = False
+    answer: str = ""
+
+
+def _plan(source: dict[str, Any], req: TrendCollectReq) -> dict[str, Any]:
+    """怎么搜由外接 AI 定，检索工具照着做。"""
+    names = load_config("viral.json")["platform_names"]
+    places = "、".join(f"{p}（{names[p]}）" for p in source["params"]["search"].split(","))
+    return _consult("trend_plan", "trends", {"market": req.market}, req.keyword.strip(), req.handoff, req.answer, places=places)
 
 
 @router.post("/trends/collect")
@@ -119,14 +150,44 @@ async def collect_trends_live(req: TrendCollectReq, db: Session = Depends(get_db
         raise HTTPException(status_code=422, detail={"code": "unknown_source", "message": f"没有这个来源：{req.source}"})
     if source["needs_keyword"] and not req.keyword.strip():
         raise HTTPException(status_code=422, detail={"code": "keyword_required", "message": "写一个想看的题材再搜"})
-    window = next((w["id"] for w in source["windows"] if w["id"] == req.window), source["windows"][0]["id"] if source["windows"] else "")
-    fill = {"keyword": quote_plus(req.keyword.strip()), "window": window}
-    params = {k: re.sub(r"\{(\w+)\}", lambda m: fill[m[1]], v) if isinstance(v, str) else v for k, v in source["params"].items()}
-    job = production.add_job(db, LIBRARY, "trend.collect", {**params, "keyword": req.keyword.strip(), "market": req.market})
+    plan = await run_in_threadpool(_plan, source, req) if source["asks_ai"] else {}
+    if req.handoff and plan:
+        return plan
+    job = viral.collect(db, source, {"keyword": req.keyword.strip(), "window": req.window, "market": req.market, "plan": json.dumps(plan, ensure_ascii=False) if plan else ""})
     db.commit()
     await production.launch_job(db, job)
     db.commit()
     return {"job_id": job.id, "state": job.state, "wait_reason": job.wait_reason}
+
+
+class WatchReq(BaseModel):
+    source: str
+    keyword: str = Field(default="", max_length=200)
+    window: str = ""
+    market: str = ""
+    on: bool = True
+
+
+@router.get("/trends/watch")
+def list_watch():
+    cfg = load_config("viral.json")["watch"]
+    return {"hour": cfg["hour"], "items": [{k: i[k] for k in ("source", "keyword", "window", "market")} for i in cfg["items"]]}
+
+
+@router.put("/trends/watch")
+def set_watch(req: WatchReq, db: Session = Depends(get_db)):
+    """留心一个题材：每天自动再看一遍，数字接着往下记。检索计划沿用上次找它时 AI 写的那份。"""
+    source = next((s for s in load_config("viral.json")["sources"] if s["id"] == req.source), None)
+    if source is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_source", "message": f"没有这个来源：{req.source}"})
+    rest = [i for i in load_config("viral.json")["watch"]["items"] if (i["source"], i["keyword"]) != (req.source, req.keyword)]
+    if req.on:
+        last = db.scalar(select(JobModel).where(JobModel.kind == "trend.collect", JobModel.params["source"].as_string() == source["params"]["source"], JobModel.params["keyword"].as_string() == req.keyword).order_by(desc(JobModel.created_at)).limit(1))
+        if last is None:
+            raise HTTPException(status_code=409, detail={"code": "not_searched", "message": "先找一次这个题材，再设成每天看"})
+        rest.append({"source": req.source, "keyword": req.keyword, "window": req.window, "market": req.market, "plan": last.params.get("plan", "")})
+    save_preference("viral.json", {"watch": {"items": rest}})
+    return list_watch()
 
 
 # 62. GET /api/v3/trends/imports/{import_id}
@@ -162,7 +223,8 @@ def commit_trend_import(import_id: str, req: TrendCommitReq, db: Session = Depen
     if req.expected_revision is not None and req.expected_revision != imp.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "导入映射版本冲突"})
     rows = [{**r, "title": r.get("title") or "未命名", "source_id": str(r.get("source_id") or r["source_receipt"]), "url": r["source_receipt"], "metrics": r.get("metrics") or {}} for r in imp.rows or []]
-    created_ids = viral.save_candidates(db, rows, imp.id, platform="", market=imp.market, category="authorized_import", scope="authorized_import")
+    imported = load_config("viral.json")["imported"]["id"]
+    created_ids = viral.save_candidates(db, rows, imp.id, platform="", market=imp.market, category=imported, scope=imported)
     imp.status = "committed"
     imp.revision += 1
     resp = {"import_id": imp.id, "status": imp.status, "revision": imp.revision, "candidate_ids": created_ids, "invalid_lines": imp.rejected_rows}
@@ -171,29 +233,47 @@ def commit_trend_import(import_id: str, req: TrendCommitReq, db: Session = Depen
     return resp
 
 
+class Narrow:
+    """雷达里的筛选条件：列表、排行、选题建议用的是同一套。没有这个数字的，筛这个数字时就不算进来。"""
+
+    def __init__(
+        self,
+        platform: str | None = None,
+        market: str | None = None,
+        language: str | None = None,
+        cohort: str | None = None,
+        scope: str | None = None,
+        date_range: str | None = Query(default=None, pattern=r"^\d+d$"),
+        min_views: int | None = Query(default=None, ge=0),
+        min_seconds: int | None = Query(default=None, ge=0),
+        max_seconds: int | None = Query(default=None, ge=0),
+        saved: bool = False,
+    ) -> None:
+        c = TrendCandidateModel
+        views, seconds = c.metrics["views"].as_float(), c.provenance["seconds"].as_float()
+        self.wants = [c.disposition == "saved" if saved else c.disposition != "excluded"]
+        self.wants += [column == value for column, value in ((c.platform, platform), (c.market, market), (c.language, language), (c.category, cohort), (c.provenance["collection_scope"].as_string(), scope)) if value]
+        if date_range:
+            self.wants.append(func.coalesce(c.published_at, c.observed_at) >= datetime.now(timezone.utc) - timedelta(days=int(date_range[:-1])))
+        self.wants += [want for want, value in ((views >= min_views, min_views), (seconds >= min_seconds, min_seconds), (seconds <= max_seconds, max_seconds)) if value is not None]
+
+    def __call__(self, q: Select[Any]) -> Select[Any]:
+        return q.where(*self.wants)
+
+
 # 64. GET /api/v3/trends/candidates
 @router.get("/trends/candidates")
 def list_trend_candidates(
     platform: str | None = None,
-    market: str | None = None,
-    language: str | None = None,
     cohort: str | None = None,
-    date_range: str | None = None,
+    scope: str | None = None,
     sort: str | None = None,
     cursor: str | None = None,
     limit: int = Query(default=60, ge=1, le=500),
-    saved: bool = False,
+    narrow: Narrow = Depends(),
     db: Session = Depends(get_db),
 ):
-    q = select(TrendCandidateModel).where(TrendCandidateModel.disposition == "saved" if saved else TrendCandidateModel.disposition != "excluded").order_by(desc(TrendCandidateModel.observed_at))
-    if platform:
-        q = q.where(TrendCandidateModel.platform == platform)
-    if market:
-        q = q.where(TrendCandidateModel.market == market)
-    if language:
-        q = q.where(TrendCandidateModel.language == language)
-    if cohort:
-        q = q.where(TrendCandidateModel.category == cohort)
+    q = narrow(select(TrendCandidateModel)).order_by(desc(TrendCandidateModel.observed_at))
     if sort == "views":
         q = q.order_by(None).order_by(desc(TrendCandidateModel.metrics["views"].as_integer()), desc(TrendCandidateModel.observed_at))
     offset = int(cursor) if cursor and cursor.isdigit() else 0
@@ -205,21 +285,24 @@ def list_trend_candidates(
             "platform": c.platform,
             "source_id": c.source_id,
             "title": c.title,
-            "market": c.market,
-            "language": c.language,
+            **{place: getattr(c, place) for place in PLACES},
             "category": c.category,
             "disposition": c.disposition,
             "revision": c.revision,
             "metrics": c.metrics,
             "provenance": c.provenance,
             "snapshots": c.snapshots,
+            "published_at": c.published_at.isoformat() if c.published_at else None,
             "observed_at": c.observed_at.isoformat(),
         }
         for c in rows
     ]
-    groups = db.execute(select(TrendCandidateModel.category, func.count(), func.max(TrendCandidateModel.observed_at)).where(TrendCandidateModel.platform == platform).group_by(TrendCandidateModel.category)).all() if platform else []
+    within = [column == value for column, value in ((TrendCandidateModel.platform, platform), (TrendCandidateModel.provenance["collection_scope"].as_string(), scope)) if value]
+    groups = db.execute(select(TrendCandidateModel.category, func.count(), func.max(TrendCandidateModel.observed_at)).where(*within).group_by(TrendCandidateModel.category)).all() if within else []
+    last = db.scalar(select(TrendImportModel).where(TrendImportModel.source_id == scope, TrendImportModel.provenance["keyword"].as_string() == cohort).order_by(desc(TrendImportModel.created_at)).limit(1)) if scope and cohort else None
     return {
         "items": items,
+        "places": (last.coverage or {}).get("places", {}) if last else {},
         "topics": [{"name": n, "count": c, "observed_at": at.isoformat()} for n, c, at in sorted(groups, key=lambda g: g[2], reverse=True)],
         "sample_count": len(items),
         "provenance": "authorized_imports_and_public_signals_only",
@@ -272,14 +355,68 @@ def create_trend_snapshot(req: TrendSnapshotReq, db: Session = Depends(get_db)):
 
 # 67. GET /api/v3/trends/cohorts
 @router.get("/trends/cohorts")
-def get_trend_cohorts(filters: str | None = None, binning: str = "age_24h", metric: str = "views", db: Session = Depends(get_db)):
-    rows = db.scalars(select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded")).all()
+def get_trend_cohorts(metric: str = "views", narrow: Narrow = Depends(), db: Session = Depends(get_db)):
+    """同平台、同市场、同题材放一起排，说清楚样本有多少、缺多少、数据到什么时候。"""
+    rows = db.scalars(narrow(select(TrendCandidateModel))).all()
     payload = [
         {"id": c.id, "platform": c.platform, "market": c.market, "category": c.category, "title": c.title, "metrics": c.metrics, "source_receipt": (c.provenance or {}).get("source_receipt")}
         for c in rows
     ]
     ranking = compute_cohort_ranking(payload, metric=metric)
-    return {**ranking, "binning": binning, "data_as_of": datetime.now(timezone.utc).isoformat()}
+    return {**ranking, "data_as_of": max((c.observed_at for c in rows), default=None)}
+
+
+class SuggestReq(AskReq):
+    want: str = ""
+    seen: list[str] = Field(default_factory=list)  # 自己拿去问的那一份里有哪几条，编号才对得上
+
+
+def _advice(row: TrendAdviceModel) -> dict[str, Any]:
+    return {"id": row.id, "want": row.want, **row.answer, "cited": row.cited, "covers": row.covers, "created_at": row.created_at.isoformat()}
+
+
+@router.get("/trends/advice")
+def list_advice(db: Session = Depends(get_db)):
+    limit = load_config("viral.json")["suggest"]["history"]
+    return {"items": [_advice(a) for a in db.scalars(select(TrendAdviceModel).order_by(desc(TrendAdviceModel.created_at)).limit(limit))]}
+
+
+@router.post("/trends/advice")
+def suggest(req: SuggestReq, narrow: Narrow = Depends(), db: Session = Depends(get_db)):
+    """AI 看完采来的热点给选题。事实要写明依据哪一条，引用了没有的就退回。"""
+    most = load_config("viral.json")["suggest"]["samples"]
+    if len(req.seen) > most:
+        raise HTTPException(status_code=422, detail={"code": "too_many", "message": f"一次最多看 {most} 条热点"})
+    if req.seen:
+        rows = [_get(db, TrendCandidateModel, i, "这条热点") for i in req.seen]
+    else:
+        rows = db.scalars(narrow(select(TrendCandidateModel)).order_by(desc(TrendCandidateModel.observed_at)).limit(most)).all()
+    if not rows:
+        raise HTTPException(status_code=409, detail={"code": "no_data", "message": "还没有热点数据。先更新热榜，或者找一个题材"})
+    data = [
+        {
+            "n": n, "id": c.id, "title": c.title, "platform": c.platform, "topic": c.category, "numbers": {k: v for k, v in c.metrics.items() if v is not None},
+            "url": c.provenance["source_receipt"], "same_story": c.provenance.get("story"), "says": c.provenance.get("text"),
+            **{place: getattr(c, place) or None for place in PLACES},
+            "published_at": c.published_at.isoformat() if c.published_at else None, "seen_at": c.observed_at.isoformat(),
+            "first_seen": c.snapshots[0] if len(c.snapshots) > 1 else None,
+        }
+        for n, c in enumerate(rows, 1)
+    ]
+    covers = {"count": len(data), "platforms": sorted({d["platform"] for d in data}), "newest": max(d["seen_at"] for d in data), "oldest": min(d["seen_at"] for d in data), "without_views": sum("views" not in d["numbers"] for d in data)}
+    past = _past_results(db, list(db.scalars(select(RecipeModel.id))))
+    db.commit()  # 问 AI 要好几分钟，不占着数据库
+    answer = _consult("suggest", "trends", {"covers": covers, "data": data, "past_results": past}, req.want, req.handoff, req.answer)
+    if req.handoff:
+        return {**answer, "seen": [d["id"] for d in data]}
+    known ={d["n"]: d for d in data}
+    used = {f["n"] for idea in answer["ideas"] for f in idea["facts"]} | {n for g in answer["groups"] for n in g["members"]}
+    if made_up := sorted(used - known.keys()):
+        raise HTTPException(status_code=422, detail={"code": "no_such_data", "message": f"AI 引用了不存在的数据（编号 {'、'.join(map(str, made_up))}），这份建议不能用，再试一次"})
+    row = TrendAdviceModel(want=req.want, answer=answer, cited={str(n): {k: known[n][k] for k in ("id", "title", "platform", "url", "numbers", "seen_at")} for n in used}, covers=covers)
+    db.add(row)
+    db.commit()
+    return _advice(row)
 
 
 # 68. POST /api/v3/references
@@ -330,11 +467,6 @@ def _consult(name: str, key: str, context: dict[str, Any], message: str, handoff
 @router.post("/writing/{key}/stop")
 def stop_writing(key: str):
     return {"stopped": live.stop(key)}
-
-
-class AskReq(BaseModel):
-    handoff: bool = False
-    answer: str = ""
 
 
 @router.post("/references/{reference_id}/study")

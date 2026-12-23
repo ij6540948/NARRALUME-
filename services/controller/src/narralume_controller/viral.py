@@ -2,20 +2,57 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from temporalio import activity
 
 from adapters.asset_vault import AssetVault
-from adapters.viral_breakdown import read_breakdown, read_looks, read_topics, read_videos
+from adapters.viral_breakdown import read_breakdown, read_discussions, read_looks, read_topics, read_videos
 
+from . import db as dbm
 from . import production
 from .config import settings
-from .helpers import validate_domain_def
+from .helpers import load_config, validate_domain_def
 from .models import AssetModel, JobModel, ReferenceModel, TrendCandidateModel, TrendImportModel
+
+LIBRARY = "library"  # 还没进某部片子的热点和参考放这里
+PLACES = ("market", "language", "subtitle_language", "creator_region", "audience_region")
+
+
+def collect(db: Session, source: dict[str, Any], ask: dict[str, str], once: str | None = None) -> JobModel:
+    """建一次采集任务。ask 是用户要找什么：题材、时间、市场，和 AI 写的检索计划。"""
+    window = next((w["id"] for w in source["windows"] if w["id"] == ask["window"]), source["windows"][0]["id"] if source["windows"] else "")
+    fill = {"keyword": quote_plus(ask["keyword"]), "window": window}
+    params = {k: re.sub(r"\{(\w+)\}", lambda m: fill[m[1]], v) if isinstance(v, str) else v for k, v in source["params"].items()}
+    return production.add_job(db, LIBRARY, "trend.collect", {**params, "keyword": ask["keyword"], "market": ask["market"], "plan": ask["plan"]}, idempotency_key=once)
+
+
+@activity.defn(name="watch_trends")
+async def watch_trends(day: str) -> None:
+    """每天把用户留心的题材再看一遍，数字接着往下记；同一天不重复。"""
+    cfg = load_config("viral.json")
+    sources = {s["id"]: s for s in cfg["sources"]}
+    with dbm.SessionLocal() as db:
+        for ask in cfg["watch"]["items"]:
+            once = f"watch:{day}:{ask['source']}:{ask['keyword']}"
+            if db.scalar(select(JobModel.id).where(JobModel.idempotency_key == once)) is None:
+                job = collect(db, sources[ask["source"]], ask, once)
+                db.commit()
+                await production.launch_job(db, job)
+                db.commit()
+
+
+def when(text: str | None) -> datetime | None:
+    if not text:
+        return None
+    at = datetime.fromisoformat(text)
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def _files(db: Session, job: JobModel) -> list[tuple[AssetModel, Path]]:
@@ -31,9 +68,12 @@ def save_candidates(db: Session, rows: list[dict[str, Any]], import_id: str, **c
         platform, source_id = row.get("platform") or common["platform"], row["source_id"][:128]
         cand = db.scalar(select(TrendCandidateModel).where(TrendCandidateModel.platform == platform, TrendCandidateModel.source_id == source_id))
         if cand is None:
-            cand = TrendCandidateModel(platform=platform, source_id=source_id, snapshots=[], market=row.get("market") or common["market"], language=row.get("language") or common.get("language", ""), category=row.get("category") or common["category"])
+            cand = TrendCandidateModel(platform=platform, source_id=source_id, snapshots=[], category=row.get("category") or common["category"])
             db.add(cand)
         cand.import_id, cand.title, cand.metrics, cand.observed_at = import_id, row["title"][:255], row["metrics"], now
+        cand.published_at = when(row.get("published_at")) or cand.published_at
+        for place in PLACES:
+            setattr(cand, place, row.get(place) or common.get(place) or getattr(cand, place) or "")
         cand.provenance = {"source_receipt": row["url"], "collection_scope": common["scope"], **row.get("extra", {})}
         cand.snapshots = [*(cand.snapshots or []), {"observed_at": now.isoformat(), "metrics": row["metrics"], "source_receipt": row["url"]}]
         db.flush()
@@ -42,10 +82,15 @@ def save_candidates(db: Session, rows: list[dict[str, Any]], import_id: str, **c
 
 
 def _trends(db: Session, job: JobModel) -> None:
-    p = job.params
-    source = next(s for s in production.load_config("viral.json")["sources"] if s["params"]["source"] == p["source"])
-    rows = [r for asset, path in _files(db, job) for r in (read_videos if asset.original_name.endswith(".json") else read_topics)(path)]
-    imp = TrendImportModel(source_id=source["id"], market=p.get("market", ""), time_range="live", status="committed", rows=[], rejected_rows=[], coverage={"sample_count": len(rows)}, provenance={"job_id": job.id})
+    p, cfg, rows, places = job.params, load_config("viral.json"), [], {}
+    source = next(s for s in cfg["sources"] if s["params"]["source"] == p["source"])
+    for _, path in _files(db, job):
+        if source["reads"] == "discussions":
+            found, places = read_discussions(path, cfg["platform_names"])
+        else:
+            found = {"videos": read_videos, "topics": read_topics}[source["reads"]](path)
+        rows += found
+    imp = TrendImportModel(source_id=source["id"], market=p.get("market", ""), time_range="live", status="committed", rows=[], rejected_rows=[], coverage={"sample_count": len(rows), "places": places}, provenance={"job_id": job.id, "keyword": p.get("keyword", "")})
     db.add(imp)
     db.flush()
     save_candidates(db, rows, imp.id, platform=source["platform"], market=p.get("market", ""), category=p.get("keyword") or source["id"], scope=source["id"])

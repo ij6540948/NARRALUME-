@@ -1934,6 +1934,209 @@
       }
     }
   },
+  "trend_plan": {
+    "title": "想好怎么搜热点",
+    "methods": [],
+    "prompt": "用户想知道近三十天大家在聊什么。你来定检索计划，检索工具照你的计划去各平台找真实讨论。用户写的题材是：{message}\n\n能搜的平台只有：{places}。\n\nintent 从 breaking_news、product、comparison、how_to、opinion、prediction、factual、concept 里选一个。freshness_mode：breaking_news 和 prediction 用 strict_recent，how_to 和 concept 用 evergreen_ok，其余用 balanced_recent。cluster_mode：breaking_news 用 story，comparison 和 opinion 用 debate，prediction 用 market，how_to 用 workflow，其余用 none。\nsubqueries 写 1 到 4 条。每条的 search_query 只放关键词，照那个平台上标题的写法来；不写“最近”“新闻”“年份”这类词。海外平台用英文搜，国内平台用中文搜，所以中外平台要分成不同的几条。ranking_query 写成一句完整的问话，说清要找的是哪一样东西，避免同名的别的东西混进来，不预设答案。sources 只能从上面的平台里选，第一条 weight 写 1，其余 0.3 到 0.8。每个平台至少出现在一条里。\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "intent",
+        "freshness_mode",
+        "cluster_mode",
+        "subqueries"
+      ],
+      "properties": {
+        "intent": {
+          "enum": [
+            "breaking_news",
+            "product",
+            "comparison",
+            "how_to",
+            "opinion",
+            "prediction",
+            "factual",
+            "concept"
+          ]
+        },
+        "freshness_mode": {
+          "enum": [
+            "strict_recent",
+            "balanced_recent",
+            "evergreen_ok"
+          ]
+        },
+        "cluster_mode": {
+          "enum": [
+            "story",
+            "debate",
+            "market",
+            "workflow",
+            "none"
+          ]
+        },
+        "subqueries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "search_query",
+              "ranking_query",
+              "sources",
+              "weight"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "search_query": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ranking_query": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sources": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "suggest": {
+    "title": "看热点定选题",
+    "skill": "novel-outline",
+    "methods": [
+      "../../../drama-skills/skills/short-drama-develop/references/genre-and-hook-playbook.md"
+    ],
+    "prompt": "你是选题策划。data 是采来的真实热点，每条有编号 n、平台、标题、数字、发布时间和看到的时间；covers 说明一共看了多少条、数据多新、哪些平台没取到。past_results 是用户以前的片子发出去以后的真实数据，有就参考。\n\n先把说同一件事、踩同一种心理的归成一组，写进 groups：name 起一个平常人听得懂的题材名，members 是编号，why 写它们为什么算一类。跨平台、跨语言的也要归到一起；不确定的不归。\n再给 3 到 6 个选题，写进 ideas：title 是片子的题目；pitch 用一两句话说清讲什么、开头几秒发生什么；for_whom 写给哪里的什么人看；facts 只写数据里看得见的事实，每条带上依据的编号 n；guess 写你的推断，说明是推断；doubt 写哪里没把握、还缺什么数据；different 写怎么和已经有的拉开距离。\n国内和海外、不同市场的情况不一样时分开说，写进 compare；没有足够数据就写空。gaps 写这批数据看不出来的、要补什么。\n不同平台的数字不能直接比大小。没有的数字不许编，不许预测播放量。样本少就直说。\n\n用户的想法：{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "summary",
+        "groups",
+        "ideas",
+        "compare",
+        "gaps"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 4
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "members",
+              "why"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "members": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "ideas": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "pitch",
+              "for_whom",
+              "facts",
+              "guess",
+              "doubt",
+              "different"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "pitch": {
+                "type": "string",
+                "minLength": 4
+              },
+              "for_whom": {
+                "type": "string"
+              },
+              "facts": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "n",
+                    "says"
+                  ],
+                  "properties": {
+                    "n": {
+                      "type": "integer"
+                    },
+                    "says": {
+                      "type": "string",
+                      "minLength": 2
+                    }
+                  }
+                }
+              },
+              "guess": {
+                "type": "string"
+              },
+              "doubt": {
+                "type": "string"
+              },
+              "different": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "compare": {
+          "type": "string"
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
   "improve": {
     "title": "照意见改稿",
     "skill": "novel-outline",

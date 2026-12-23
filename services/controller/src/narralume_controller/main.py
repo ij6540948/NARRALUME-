@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import production
+from . import production, viral
 from .config import settings
 from .db import init_db
 from .helpers import load_config
@@ -22,7 +22,7 @@ from .worker_auth import lan_guard
 async def lifespan(_app: FastAPI):
     init_db()
     settings.current_pairing_code()  # 同一台电脑上的执行服务一启动就要读它
-    temporal = asyncio.create_task(production.orchestrator.serve(production.ACTIVITIES, load_config("backup.json")["hour"]))
+    temporal = asyncio.create_task(production.orchestrator.serve([*production.ACTIVITIES, viral.watch_trends], load_config("backup.json")["hour"], load_config("viral.json")["watch"]))
     yield
     temporal.cancel()
     with suppress(asyncio.CancelledError):

@@ -1,4 +1,4 @@
-import type { HowItWasMade, MakeAsk, MakePreset, LibraryModel, ModelEntry, BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { HowItWasMade, MakeAsk, MakePreset, LibraryModel, ModelEntry, BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendAdvice, TrendCandidate, TrendImport, TrendNarrow, TrendRanking, TrendWatch, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -32,6 +32,8 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
+
+const asked = (query: Record<string, string | undefined>) => new URLSearchParams(Object.entries(query).filter(([, v]) => v) as string[][]);
 
 export const narralumeApi = {
   activity: (projectId: string) => apiFetch<ProjectActivity>(`/api/v1/projects/${projectId}/activity`),
@@ -238,10 +240,20 @@ export const narralumeApi = {
   answerHandoff: (projectId: string, stage: string, answer: string) =>
     apiFetch<Handoff>(`/api/v1/projects/${projectId}/director/handoff`, { method: 'POST', body: JSON.stringify({ stage, answer }) }),
   viralOptions: () => apiFetch<ViralOptions>('/api/v3/viral/options'),
-  listTrends: (query: { platform?: string; cohort?: string; sort?: string; cursor?: string; limit?: string; saved?: string }) =>
-    apiFetch<{ items: TrendCandidate[]; topics: Array<{ name: string; count: number; observed_at: string }>; next_cursor: string | null }>(`/api/v3/trends/candidates?${new URLSearchParams(Object.entries(query).filter(([, v]) => v) as string[][])}`),
-  collectTrends: (payload: { source: string; keyword?: string; window?: string }) =>
-    apiFetch<{ job_id: string }>('/api/v3/trends/collect', { method: 'POST', body: JSON.stringify(payload) }),
+  listTrends: (query: TrendNarrow & { sort?: string; cursor?: string; limit?: string; saved?: string }) =>
+    apiFetch<{ items: TrendCandidate[]; topics: Array<{ name: string; count: number; observed_at: string }>; places: Record<string, { state: string; count: number }>; next_cursor: string | null }>(`/api/v3/trends/candidates?${asked(query)}`),
+  collectTrends: (payload: { source: string; keyword?: string; window?: string; handoff?: boolean; answer?: string }) =>
+    apiFetch<{ job_id: string; prompt?: string }>('/api/v3/trends/collect', { method: 'POST', body: JSON.stringify(payload) }),
+  rankTrends: (query: TrendNarrow & { metric: string }) => apiFetch<TrendRanking>(`/api/v3/trends/cohorts?${asked(query)}`),
+  /** 从平台后台导出的表：先读出来给人看，点头了再入库。 */
+  readTrendTable: (name: string, table: string) => apiFetch<{ import_id: string }>('/api/v3/trends/imports', { method: 'POST', body: JSON.stringify({ source_id: name, table }) }),
+  trendImport: (id: string) => apiFetch<TrendImport>(`/api/v3/trends/imports/${id}`),
+  commitTrendImport: (id: string) => apiFetch<{ candidate_ids: string[] }>(`/api/v3/trends/imports/${id}/commit`, { method: 'POST', body: JSON.stringify({ idempotency_key: id }) }),
+  listAdvice: () => apiFetch<{ items: TrendAdvice[] }>('/api/v3/trends/advice'),
+  askAdvice: (query: TrendNarrow, how: { want: string; handoff?: boolean; answer?: string; seen?: string[] }) =>
+    apiFetch<TrendAdvice & { prompt?: string; seen?: string[] }>(`/api/v3/trends/advice?${asked(query)}`, { method: 'POST', body: JSON.stringify(how) }),
+  watchedTrends: () => apiFetch<TrendWatch>('/api/v3/trends/watch'),
+  watchTrend: (item: { source: string; keyword: string; window?: string; on: boolean }) => apiFetch<TrendWatch>('/api/v3/trends/watch', { method: 'PUT', body: JSON.stringify(item) }),
   getJob: (jobId: string) => apiFetch<JobRecord>(`/api/v1/jobs/${jobId}`),
   markTrend: (id: string, action: 'save' | 'exclude') =>
     apiFetch<Record<string, unknown>>(`/api/v3/trends/candidates/${id}/disposition`, { method: 'POST', body: JSON.stringify({ action }) }),

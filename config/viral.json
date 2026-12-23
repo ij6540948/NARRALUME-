@@ -1,5 +1,5 @@
 {
-  "说明": "爆款雷达的来源、市场、可变化的地方和原创底线。加来源、加市场只改这里。{keyword}、{window} 由界面填。 start 是做同款时一开始替用户选好的画幅、时长、几个版本，lengths 是能点选的时长，都能改。",
+  "说明": "爆款雷达的来源、市场、可变化的地方和原创底线。加来源、加市场只改这里。{keyword}、{window} 由界面填。 start 是做同款时一开始替用户选好的画幅、时长、几个版本，lengths 是能点选的时长，都能改。 reads 是这个来源的结果按哪种格式读，asks_ai 为 true 就先让外接 AI 想好怎么搜。 platform_names 是热度检索工具里的平台名对应的中文名，place_states 是它说的取数情况翻成人话。 watch 是每天几点自动再看一遍、留心哪些题材，超过 timeout_minutes 分钟算没成，隔 retry_minutes 分钟再试，一共试 attempts 次。 periods、view_steps、clip_lengths 是雷达里的筛选。show_most 是讨论里一次最多显示多少条。few_samples 是少于几条就提醒样本太少，只提醒，不替人下结论。suggest.samples 是一次给 AI 看多少条热点，suggest.history 是界面上留几份以前的建议。 import_max_chars 是导入的表最大多少字，imported 是表里没写题材时归到哪一类、界面上叫什么。 metric_names 是各平台的数字叫什么，没写在这里的不显示；rank_by 是排行能比哪几样，第一个是默认。 import_columns 是各平台后台导出的表里，每一栏可能叫什么名字；import_numbers 是其中算数字的几栏。",
   "sources": [
     {
       "id": "video_search",
@@ -22,6 +22,8 @@
       ],
       "platform": "YouTube",
       "region": "overseas",
+      "reads": "videos",
+      "asks_ai": false,
       "params": {
         "source": "video_search",
         "limit": 30,
@@ -36,10 +38,206 @@
       "windows": [],
       "platform": "",
       "region": "all",
+      "reads": "topics",
+      "asks_ai": false,
       "params": {
         "source": "hot_topics"
       }
+    },
+    {
+      "id": "discussions",
+      "name": "近三十天大家在聊什么",
+      "hint": "AI 先想好怎么搜，再去 Reddit、Hacker News、B 站、抖音、微博、知乎找真实讨论。题材会发给这些网站搜索",
+      "needs_keyword": true,
+      "windows": [],
+      "platform": "",
+      "region": "all",
+      "reads": "discussions",
+      "asks_ai": true,
+      "params": {
+        "source": "discussions",
+        "days": 30,
+        "search": "reddit,hackernews,bilibili,douyin,weibo,zhihu"
+      }
     }
+  ],
+  "platform_names": {
+    "reddit": "Reddit",
+    "hackernews": "Hacker News",
+    "bilibili": "哔哩哔哩",
+    "douyin": "抖音",
+    "weibo": "微博",
+    "zhihu": "知乎"
+  },
+  "place_states": {
+    "ok": "取到了",
+    "no-results": "没有相关内容",
+    "partial": "只取到一部分",
+    "rate-limited": "这个平台限制了次数，过会儿再试",
+    "auth-failed": "这个平台要登录才给看",
+    "payment-required": "这个平台要付费，没有去取",
+    "unreachable": "连不上",
+    "timeout": "等太久没有回应",
+    "schema-drift": "平台改版了，读不出来",
+    "skipped-unconfigured": "没有开通，没有去取",
+    "error": "出错了，没取到"
+  },
+  "watch": {
+    "hour": 7,
+    "timeout_minutes": 10,
+    "retry_minutes": 5,
+    "attempts": 3,
+    "items": []
+  },
+  "periods": [
+    {
+      "days": 1,
+      "name": "一天内"
+    },
+    {
+      "days": 7,
+      "name": "一周内"
+    },
+    {
+      "days": 30,
+      "name": "一个月内"
+    }
+  ],
+  "view_steps": [
+    10000,
+    100000,
+    1000000
+  ],
+  "clip_lengths": [
+    {
+      "id": "short",
+      "name": "1 分钟以内",
+      "to": 60
+    },
+    {
+      "id": "middle",
+      "name": "1 到 5 分钟",
+      "from": 60,
+      "to": 300
+    },
+    {
+      "id": "long",
+      "name": "5 分钟以上",
+      "from": 300
+    }
+  ],
+  "few_samples": 10,
+  "show_most": 200,
+  "suggest": {
+    "samples": 120,
+    "history": 20
+  },
+  "metric_names": {
+    "views": "播放",
+    "likes": "点赞",
+    "comments": "评论",
+    "num_comments": "评论",
+    "favorites": "收藏",
+    "score": "赞同",
+    "points": "赞同",
+    "reposts": "转发",
+    "shares": "转发"
+  },
+  "rank_by": [
+    "views",
+    "likes",
+    "comments"
+  ],
+  "imported": {
+    "id": "authorized_import",
+    "name": "导入的"
+  },
+  "import_max_chars": 20000000,
+  "import_columns": {
+    "platform": [
+      "platform",
+      "平台"
+    ],
+    "source_receipt": [
+      "source_receipt",
+      "url",
+      "link",
+      "链接",
+      "作品链接",
+      "视频链接"
+    ],
+    "title": [
+      "title",
+      "标题",
+      "作品名称",
+      "作品标题",
+      "视频标题"
+    ],
+    "category": [
+      "category",
+      "题材",
+      "分类"
+    ],
+    "published_at": [
+      "published_at",
+      "发布时间",
+      "发布日期"
+    ],
+    "market": [
+      "market",
+      "目标市场"
+    ],
+    "language": [
+      "language",
+      "口播语言",
+      "语言"
+    ],
+    "subtitle_language": [
+      "subtitle_language",
+      "字幕语言"
+    ],
+    "creator_region": [
+      "creator_region",
+      "创作者所在地"
+    ],
+    "audience_region": [
+      "audience_region",
+      "观众所在地"
+    ],
+    "views": [
+      "views",
+      "播放量",
+      "播放",
+      "观看量"
+    ],
+    "likes": [
+      "likes",
+      "点赞量",
+      "点赞"
+    ],
+    "comments": [
+      "comments",
+      "评论量",
+      "评论"
+    ],
+    "shares": [
+      "shares",
+      "分享量",
+      "分享",
+      "转发"
+    ],
+    "saves": [
+      "saves",
+      "收藏量",
+      "收藏"
+    ]
+  },
+  "import_numbers": [
+    "views",
+    "likes",
+    "comments",
+    "shares",
+    "saves"
   ],
   "domestic_platforms": [
     "今日头条",

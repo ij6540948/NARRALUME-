@@ -62,6 +62,16 @@
           "path": "tip"
         },
         {
+          "id": "trend_plan",
+          "name": "想好怎么搜热点",
+          "path": "trend_plan"
+        },
+        {
+          "id": "suggest",
+          "name": "看热点定选题",
+          "path": "suggest"
+        },
+        {
           "id": "study",
           "name": "深拆爆款剧本",
           "path": "study"

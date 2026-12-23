@@ -6,6 +6,9 @@ import { Frame } from '@/components/Frame';
 import { narralumeApi } from '@/lib/api';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { ReferenceVideo, TrendCandidate, ViralOptions } from '@/lib/types';
+import { Advice } from './Advice';
+import { Discussions } from './Discussions';
+import { Ranking, SiftBar, sifted, WatchDaily, type Sift } from './Ranking';
 import { clock, compact, PILL, PRIMARY, Ring, Spin } from './ui';
 
 export interface StudioSeed {
@@ -115,6 +118,23 @@ const HotBoards: React.FC<{ onOpen: (seed: StudioSeed) => void; refreshing: bool
   );
 };
 
+/** 这条数据是哪来的、什么时候看到的；来源没说的几栏不写，也不猜。 */
+const Whence: React.FC<{ c: TrendCandidate; options: ViralOptions }> = ({ c, options }) => {
+  const said = [
+    ['面向', options.markets.find((m) => m.id === c.market)?.name ?? c.market],
+    ['口播', c.language],
+    ['字幕', c.subtitle_language],
+    ['作者在', c.creator_region],
+    ['观众在', c.audience_region],
+  ].filter(([, v]) => v);
+  return (
+    <p className="mt-1 text-[12px] text-[var(--muted)]">
+      {c.platform}，{new Date(c.observed_at).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })} 看到
+      {said.map(([k, v]) => `，${k}${v}`).join('')}
+    </p>
+  );
+};
+
 const SORTS = [
   ['views', '播放最多'],
   ['growth', '涨得最快'],
@@ -125,7 +145,9 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
   const file = useRef<HTMLInputElement>(null);
-  const search = options.sources.find((s) => s.needs_keyword)!;
+  const search = options.sources.find((s) => s.needs_keyword && !s.asks_ai)!;
+  const talk = options.sources.find((s) => s.asks_ai);
+  const [sift, setSift] = useState<Sift>({});
   const hot = options.sources.find((s) => !s.needs_keyword);
   const [text, setText] = useState('');
   const [period, setPeriod] = useState(search.windows[1]?.id ?? search.windows[0]?.id ?? '');
@@ -143,8 +165,8 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
     refetchInterval: (q) => (q.state.data?.items.some((r) => r.job && !JOB_ENDED.includes(r.job.state)) ? 2000 : false),
   }).data?.items;
   const list = useInfiniteQuery({
-    queryKey: ['trends', 'videos', topic, sort, saved],
-    queryFn: ({ pageParam }) => narralumeApi.listTrends({ platform: 'YouTube', cohort: topic, sort: sort === 'new' ? '' : 'views', saved: saved ? 'true' : '', cursor: pageParam }),
+    queryKey: ['trends', 'videos', topic, sort, saved, sift],
+    queryFn: ({ pageParam }) => narralumeApi.listTrends({ ...sifted(sift, options), scope: search.id, cohort: topic, sort: sort === 'new' ? '' : 'views', saved: saved ? 'true' : '', cursor: pageParam }),
     initialPageParam: '',
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     placeholderData: keepPreviousData,
@@ -276,6 +298,10 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
 
       {hot && <HotBoards onOpen={onOpen} refreshing={refreshing} onRefresh={() => void attempt(async () => setTasks({ ...tasks, hot: (await narralumeApi.collectTrends({ source: hot.id })).job_id }))} />}
 
+      <Advice options={options} onIdea={(idea) => onOpen({ references: [], idea })} />
+
+      {talk && <Discussions source={talk} options={options} onIdea={(idea) => onOpen({ references: [], idea })} />}
+
       <section aria-label="爆款视频" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[15px] font-semibold text-[var(--text)]">{topic ? `“${topic}”里跑出来的` : '爆款视频'}</h2>
@@ -290,6 +316,10 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
               我收藏的
             </button>
           </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SiftBar options={options} value={sift} onChange={setSift} />
+          {topic && <WatchDaily source={search.id} keyword={topic} window={period} />}
         </div>
         {topics.length > 0 && (
           <div className="flex gap-2 overflow-x-auto pb-1">
@@ -356,6 +386,7 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
                   )}
                   <span className="truncate">{c.provenance.author}</span>
                 </p>
+                <Whence c={c} options={options} />
               </li>
             );
           })}
@@ -370,6 +401,8 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
           </button>
         )}
       </section>
+
+      <Ranking options={options} />
 
       {picks.length > 0 && (
         <div data-testid="blend-bar" className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-2 pl-3 pr-2 shadow-2xl">

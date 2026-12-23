@@ -63,6 +63,16 @@ class BackupWorkflow:
         )
 
 
+@workflow.defn(name="NarralumeTrendWatch")
+class TrendWatchWorkflow:
+    @workflow.run
+    async def run(self, rule: dict[str, Any]) -> None:
+        await workflow.execute_activity(
+            "watch_trends", workflow.now().date().isoformat(), start_to_close_timeout=timedelta(minutes=rule["timeout_minutes"]),
+            retry_policy=RetryPolicy(initial_interval=timedelta(minutes=rule["retry_minutes"]), maximum_attempts=rule["attempts"]),
+        )
+
+
 @workflow.defn(name="NarralumeProduction")
 class ProductionWorkflow:
     def __init__(self) -> None:

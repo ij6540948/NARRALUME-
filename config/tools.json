@@ -49,6 +49,73 @@
           "output/news/*.db",
           "output/rss/*.db"
         ]
+      },
+      {
+        "name": "last30days",
+        "when": {
+          "source": "discussions"
+        },
+        "dir": "last30days",
+        "source": {
+          "url": "https://codeload.github.com/mvanhorn/last30days-skill/tar.gz/{revision}",
+          "revision": "d95277f2d684b4004383158cd71772e82dfd5cdb"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "venv",
+            "--python",
+            "3.12",
+            "--clear"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "env": {
+          "LAST30DAYS_CONFIG_DIR": "{home}/settings",
+          "SCRAPECREATORS_API_KEY": "",
+          "OPENAI_API_KEY": "",
+          "XAI_API_KEY": "",
+          "OPENROUTER_API_KEY": "",
+          "PERPLEXITY_API_KEY": "",
+          "PARALLEL_API_KEY": "",
+          "BRAVE_API_KEY": "",
+          "GEMINI_API_KEY": "",
+          "GOOGLE_API_KEY": ""
+        },
+        "writes": {
+          "plan.json": "plan"
+        },
+        "command": [
+          "{home}/skills/last30days/scripts/last30days.py",
+          "--research-only",
+          "--emit",
+          "json",
+          "--json-profile",
+          "raw",
+          "--no-browser-cookies",
+          "--web-backend",
+          "none",
+          "--search",
+          "{search}",
+          "--days",
+          "{days}",
+          "--plan",
+          "{out}/plan.json",
+          "--output",
+          "{out}/report.json",
+          "{keyword}"
+        ],
+        "outputs": [
+          "report.json"
+        ]
       }
     ],
     "media.ingest": [

@@ -306,7 +306,20 @@ export interface LibraryPage {
 }
 
 export interface ViralOptions {
-  sources: Array<{ id: string; name: string; hint: string; needs_keyword: boolean; windows: Array<{ id: string; name: string }>; region: string }>;
+  sources: Array<{ id: string; name: string; hint: string; needs_keyword: boolean; asks_ai: boolean; windows: Array<{ id: string; name: string }>; region: string }>;
+  /** 各平台取没取到，翻成平常话。 */
+  place_states: Record<string, string>;
+  periods: Array<{ days: number; name: string }>;
+  view_steps: number[];
+  clip_lengths: Array<{ id: string; name: string; from?: number; to?: number }>;
+  few_samples: number;
+  show_most: number;
+  /** 各平台的数字叫什么；排行能比哪几样。 */
+  metric_names: Record<string, string>;
+  rank_by: string[];
+  /** 导入的表没写题材时归到这一类。 */
+  imported: { id: string; name: string };
+  import_columns: string[];
   markets: Array<{ id: string; name: string; language: string }>;
   modes: Array<{ id: string; name: string; hint: string; needs?: number }>;
   vary: Array<{ id: string; name: string }>;
@@ -323,10 +336,55 @@ export interface TrendCandidate {
   title: string;
   category: string;
   disposition: string;
-  metrics: { views?: number | null; rank?: number | null };
-  provenance: { source_receipt: string; author?: string | null; seconds?: number | null; thumbnail?: string | null };
-  snapshots: Array<{ observed_at: string; metrics: { views?: number | null; rank?: number | null } }>;
+  metrics: Record<string, number | null | undefined>;
+  provenance: { source_receipt: string; author?: string | null; seconds?: number | null; thumbnail?: string | null; where?: string | null; text?: string | null; story?: string | null };
+  snapshots: Array<{ observed_at: string; metrics: Record<string, number | null | undefined> }>;
+  /** 下面几栏来源没说就是空的。 */
+  market: string;
+  language: string;
+  subtitle_language: string;
+  creator_region: string;
+  audience_region: string;
+  published_at: string | null;
   observed_at: string;
+}
+
+/** 列表、排行、选题建议共用的筛选。 */
+export type TrendNarrow = Partial<Record<'platform' | 'market' | 'language' | 'cohort' | 'scope' | 'date_range' | 'min_views' | 'min_seconds' | 'max_seconds', string>>;
+
+/** 导入的表：能用的和不能用的，等人确认。 */
+export interface TrendImport {
+  import_id: string;
+  status: string;
+  accepted_rows: Array<{ platform: string; title?: string; source_receipt: string; metrics: Record<string, number> }>;
+  rejected_rows: Array<{ row_index: number; title?: string | null; reason: string }>;
+}
+
+export interface TrendRanking {
+  ranked_groups: Array<{ platform: string; market: string; category: string; sample_count: number; top_items: Array<{ candidate_id: string; title: string; metric_value: number; percentile: number | null; source_receipt: string }> }>;
+  denominator: number;
+  valid_sample_count: number;
+  missing_metric_count: number;
+  data_as_of: string | null;
+}
+
+export interface TrendAdvice {
+  id: string;
+  want: string;
+  summary: string;
+  groups: Array<{ name: string; members: number[]; why: string }>;
+  ideas: Array<{ title: string; pitch: string; for_whom: string; facts: Array<{ n: number; says: string }>; guess: string; doubt: string; different: string }>;
+  compare: string;
+  gaps: string[];
+  /** 当时引用的那几条数据，按编号放。 */
+  cited: Record<string, { id: string; title: string; platform: string; url: string; numbers: Record<string, number>; seen_at: string }>;
+  covers: { count: number; platforms: string[]; newest: string; oldest: string; without_views: number };
+  created_at: string;
+}
+
+export interface TrendWatch {
+  hour: number;
+  items: Array<{ source: string; keyword: string; window: string; market: string }>;
 }
 
 export interface ReferenceVideo {

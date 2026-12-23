@@ -1,6 +1,8 @@
-"""把 yt-dlp、TrendRadar、rea-video 的原生结果读成平台数据，同类对比用 scikit-learn。这里不产生任何内容。"""
+"""把 yt-dlp、TrendRadar、last30days、rea-video 的原生结果读成平台数据，同类对比用 scikit-learn。这里不产生任何内容。"""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import sqlite3
 from contextlib import closing
@@ -35,6 +37,34 @@ def read_topics(path: Path) -> list[dict[str, Any]]:
             else "select f.name, i.title, i.url, null from rss_items i join rss_feeds f on f.id = i.feed_id order by i.published_at desc"
         ).fetchall()
     return [{"platform": name, "source_id": url, "title": title, "url": url, "metrics": {"rank": rank}, "extra": {}} for name, title, url, rank in rows]
+
+
+def read_discussions(path: Path, names: dict[str, str]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """last30days 的报告：每条原帖，带上它自己归出来的同一件事；另外交回每个平台取没取到。"""
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    stories = {i: c["title"] for c in doc["clusters"] for i in c["candidate_ids"]}
+    rows = [
+        {
+            "platform": names.get(i["source"], i["source"]),
+            "source_id": i["url"],
+            "title": i["title"],
+            "url": i["url"],
+            "published_at": i.get("published_at"),
+            "metrics": {k: int(v) for k, v in (i.get("engagement") or {}).items()},
+            "extra": {"author": i.get("author"), "where": i.get("container"), "text": i.get("snippet") or i.get("body"), "story": stories.get(c["candidate_id"])},
+        }
+        for c in doc["ranked_candidates"]
+        for i in c["source_items"]
+    ]
+    return rows, {names.get(k, k): {"state": v["state"], "count": v["items_returned"]} for k, v in doc["source_status"].items()}
+
+
+def read_table(text: str, columns: dict[str, list[str]]) -> list[dict[str, Any]]:
+    """用户从平台后台导出的 CSV，或者 JSON 数组；列名照配置里登记的叫法对上。"""
+    if text.lstrip().startswith("["):
+        return json.loads(text)
+    known = {alias: field for field, aliases in columns.items() for alias in aliases}
+    return [{known[k.strip()]: v.strip() for k, v in line.items() if k and k.strip() in known and v and v.strip()} for line in csv.DictReader(io.StringIO(text.lstrip("\ufeff")))]
 
 
 def compute_cohort_ranking(candidates: list[dict[str, Any]], metric: str = "views") -> dict[str, Any]:

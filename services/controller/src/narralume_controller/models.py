@@ -357,7 +357,7 @@ class TrendImportModel(Base):
     __tablename__ = "trend_imports"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     source_id: Mapped[str] = mapped_column(String, nullable=False)
-    market: Mapped[str] = mapped_column(String, default="US")
+    market: Mapped[str] = mapped_column(String, default="")
     time_range: Mapped[str] = mapped_column(String, default="7d")
     status: Mapped[str] = mapped_column(String, default="staged")
     rows: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
@@ -375,16 +375,31 @@ class TrendCandidateModel(Base):
     platform: Mapped[str] = mapped_column(String, index=True)
     source_id: Mapped[str] = mapped_column(String, nullable=False)
     title: Mapped[str] = mapped_column(String, default="")
-    market: Mapped[str] = mapped_column(String, index=True, default="US")
-    language: Mapped[str] = mapped_column(String, default="en")
+    market: Mapped[str] = mapped_column(String, index=True, default="")  # 面向哪个市场。这几栏来源没说就空着，不猜
+    language: Mapped[str] = mapped_column(String, default="")  # 口播语言
+    subtitle_language: Mapped[str] = mapped_column(String, default="")
+    creator_region: Mapped[str] = mapped_column(String, default="")
+    audience_region: Mapped[str] = mapped_column(String, default="")
     category: Mapped[str] = mapped_column(String, default="short_drama")
     disposition: Mapped[str] = mapped_column(String, default="active")
     revision: Mapped[int] = mapped_column(BigInteger, default=1)
     metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     provenance: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     snapshots: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
-    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class TrendAdviceModel(Base):
+    """AI 看完热点给的选题建议。cited 是当时引用的那几条数据，之后数字变了也查得到原样。"""
+
+    __tablename__ = "trend_advice"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    want: Mapped[str] = mapped_column(Text, default="")
+    answer: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    cited: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    covers: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
 
 class ReferenceModel(Base):
