@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -33,14 +34,43 @@ def _sync_run_steps_from_dag(run: WorkflowRunModel, order: list[dict[str, Any]],
     run.steps = steps
 
 
-def _exec_plugin_node(node: dict[str, Any]) -> dict[str, Any]:
+def _exec_plugin_node(node: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+    """Execute a registered plugin node via its real subprocess entrypoint or HTTP webhook (ZERO metadata stubs!)."""
+    import subprocess
+    import sys
+    import httpx
+
     reg_path = settings.resolved_data_dir() / "plugins" / "registry.json"
     plugins = json.loads(reg_path.read_text(encoding="utf-8")) if reg_path.is_file() else []
     pid = str((node.get("config") or {}).get("plugin_id") or node.get("plugin_id") or "")
     matched = next((p for p in plugins if p.get("id") == pid), None)
     if not matched:
         raise RuntimeError(f"插件节点 `{node['id']}` 引用的插件 `{pid}` 未在插件注册表中登记")
-    return {"plugin_id": pid, "plugin_name": matched.get("name"), "version": matched.get("version"), "capabilities": matched.get("capabilities"), "summary": f"已执行插件 {matched.get('name')} v{matched.get('version')}"}
+
+    payload = {"plugin_id": pid, "node_id": node["id"], "config": node.get("config") or {}, "context": ctx}
+    entrypoint = matched.get("entrypoint")
+    webhook_url = matched.get("webhook_url")
+
+    if entrypoint:
+        ep_path = Path(str(entrypoint))
+        if not ep_path.is_absolute():
+            ep_path = settings.resolved_data_dir() / "plugins" / ep_path
+        if not ep_path.is_file():
+            raise RuntimeError(f"插件 `{pid}` 声明的执行入口不存在：{ep_path}")
+        cmd = [sys.executable, str(ep_path)] if ep_path.suffix.lower() == ".py" else [str(ep_path)]
+        res = subprocess.run(cmd, input=json.dumps(payload, ensure_ascii=False), capture_output=True, text=True, timeout=60, check=False)
+        if res.returncode != 0:
+            raise RuntimeError(f"插件 `{pid}` 子进程执行失败 (exit={res.returncode}): {(res.stderr or res.stdout)[-300:]}")
+        parsed = json.loads(res.stdout.strip()) if res.stdout.strip().startswith("{") else {"raw_output": res.stdout.strip()}
+        return {"plugin_id": pid, "plugin_name": matched.get("name"), "version": matched.get("version"), "execution_mode": "subprocess", "result": parsed, "summary": f"插件 {matched.get('name')} 子进程执行完成"}
+
+    if webhook_url:
+        r = httpx.post(str(webhook_url), json=payload, timeout=30.0)
+        r.raise_for_status()
+        parsed = r.json() if "json" in (r.headers.get("content-type") or "") else {"raw_output": r.text[:500]}
+        return {"plugin_id": pid, "plugin_name": matched.get("name"), "version": matched.get("version"), "execution_mode": "webhook", "result": parsed, "summary": f"插件 {matched.get('name')} Webhook 执行完成"}
+
+    raise RuntimeError(f"插件 `{pid}` 缺少真实可执行入口 `entrypoint` 或 `webhook_url`，拒绝空壳元数据假通过")
 
 
 def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, run: WorkflowRunModel) -> dict[str, Any]:
@@ -104,7 +134,7 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
                     node_outputs[nid] = {**out_val, "summary": f"转换输出 {len(out_val)} 字段"}
                     node_states[nid] = "SUCCEEDED"
                 elif kind == "plugin":
-                    node_outputs[nid] = _exec_plugin_node(node)
+                    node_outputs[nid] = _exec_plugin_node(node, ctx)
                     node_states[nid] = "SUCCEEDED"
                 elif kind == "loop":
                     over_key = str(cfg.get("over") or "inputs.items")

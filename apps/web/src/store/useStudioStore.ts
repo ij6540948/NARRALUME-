@@ -5,12 +5,14 @@ import {
   splitTrackClipWithOpenReel,
 } from '@/lib/nleCore';
 import type {
+  AudioMixConfig,
   ColorConfig,
   CreationMode,
   DirectorMessage,
   ProjectRecord,
   ShotItem,
   ThemeMode,
+  TimelineClip,
   TimelineState,
   WorkflowRunState,
 } from '@/lib/types';
@@ -393,7 +395,9 @@ interface StudioState {
   refreshWorkflowRun: (projectId: string) => Promise<void>;
   splitClip: (projectId: string, clipId: string, playheadFrame: number) => void;
   deleteClip: (projectId: string, clipId: string, ripple: boolean) => void;
+  updateClip: (projectId: string, clipId: string, patch: Partial<TimelineClip>) => void;
   updateColorConfig: (projectId: string, patch: Partial<ColorConfig>) => void;
+  updateAudioConfig: (projectId: string, patch: Partial<AudioMixConfig>) => void;
   toggleTrackFlag: (projectId: string, trackId: string, flag: 'muted' | 'locked') => void;
   appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; label: string; duration_frames: number; preview_url?: string }) => void;
   updateSubtitleClip: (projectId: string, clipId: string, text: string) => void;
@@ -1048,17 +1052,75 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
+  updateClip: (projectId, clipId, patch) => {
+    const proj = get().projects.find((p) => p.id === projectId);
+    if (!proj?.timeline_data) return;
+    const prevTl = proj.timeline_data;
+    const nextTracks = prevTl.tracks.map((t) => ({
+      ...t,
+      clips: t.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+    }));
+    const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
+    set((s) => ({
+      timelineUndoStack: [...s.timelineUndoStack.slice(-24), prevTl],
+      timelineRedoStack: [],
+      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
+    }));
+    if (get().backendOnline) {
+      narralumeApi
+        .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, ...patch } })
+        .then((res) => {
+          set((s) => ({
+            projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
+          }));
+        })
+        .catch(() => {});
+    }
+  },
+
+  updateAudioConfig: (projectId, patch) => {
+    const proj = get().projects.find((p) => p.id === projectId);
+    if (!proj?.timeline_data) return;
+    const nextAudio: AudioMixConfig = {
+      loudness_lufs: -14,
+      sidechain_ducking: true,
+      dialogue_eq: true,
+      ...(proj.timeline_data.audio_config ?? {}),
+      ...patch,
+    };
+    set((s) => ({
+      projects: s.projects.map((p) =>
+        p.id === projectId && p.timeline_data
+          ? { ...p, timeline_data: { ...p.timeline_data, audio_config: nextAudio } }
+          : p,
+      ),
+    }));
+    if (get().backendOnline) {
+      narralumeApi
+        .timelineCommand(projectId, { command: 'update_audio_config', payload: nextAudio as Record<string, unknown> })
+        .catch(() => {});
+    }
+  },
+
   toggleTrackFlag: (projectId, trackId, flag) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
-    const nextTracks = proj.timeline_data.tracks.map((t) =>
-      t.id === trackId ? { ...t, [flag]: !t[flag] } : t,
-    );
+    let nextVal = false;
+    const nextTracks = proj.timeline_data.tracks.map((t) => {
+      if (t.id !== trackId) return t;
+      nextVal = !t[flag];
+      return { ...t, [flag]: nextVal };
+    });
     set((s) => ({
       projects: s.projects.map((p) =>
         p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
       ),
     }));
+    if (get().backendOnline) {
+      narralumeApi
+        .timelineCommand(projectId, { command: 'toggle_track', payload: { track_id: trackId, [flag]: nextVal } })
+        .catch(() => {});
+    }
   },
 
   appendClipToTrack: (projectId, trackId, clipMeta) => {
@@ -1117,6 +1179,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
       ),
     }));
+    if (get().backendOnline) {
+      narralumeApi
+        .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, label: text, text } })
+        .catch(() => {});
+    }
   },
 
   updateScriptOutline: async (projectId, logline, outline) => {

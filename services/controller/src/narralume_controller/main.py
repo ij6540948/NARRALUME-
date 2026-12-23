@@ -1,6 +1,7 @@
 """NARRALUME · 叙光 FastAPI Master Controller Application (86 REST/SSE Contracts + SPA Hosting)."""
 from __future__ import annotations
 
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,6 +15,26 @@ from .config import settings
 from .db import SessionLocal, init_db
 from .models import ProjectModel
 from .routers import accounts_cloud_v2, core_v1, studio_ai_v2, v3_cluster_cognition, v3_viral_factory
+
+
+async def _background_scheduler_loop(stop_event: asyncio.Event) -> None:
+    """Real background daemon polling due cron/file_watch DAG triggers & reaping stale worker leases every 15s."""
+    from adapters.cluster_ops import reap_stale_workers_and_leases
+    from .routers.studio_ai_v2 import poll_workflow_triggers
+
+    interval = max(2.0, float(os.getenv("NARRALUME_SCHEDULER_INTERVAL_S", "15.0")))
+    while not stop_event.is_set():
+        try:
+            with SessionLocal() as db:
+                reap_stale_workers_and_leases(db)
+                poll_workflow_triggers(db=db)
+                db.commit()
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            continue
 
 
 def _seed_initial_projects_if_empty() -> None:
@@ -38,13 +59,26 @@ def _seed_initial_projects_if_empty() -> None:
 async def lifespan(_app: FastAPI):
     init_db()
     _seed_initial_projects_if_empty()
-    yield
+    stop_event = asyncio.Event()
+    sched_task = None
+    if os.getenv("NARRALUME_DISABLE_SCHEDULER") != "1":
+        sched_task = asyncio.create_task(_background_scheduler_loop(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if sched_task is not None:
+            sched_task.cancel()
+            try:
+                await sched_task
+            except BaseException:
+                pass
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="NARRALUME · 叙光 Master Controller",
-        version="2.0.2",
+        version="3.1.0",
         description="86+ REST/SSE contracts, multi-agent AI Director, persistent Auto-Film DAG, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
         lifespan=lifespan,
     )

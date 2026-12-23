@@ -125,6 +125,8 @@ for pkg in (
     "scenedetect",
     "librosa",
     "sklearn",
+    "videomd",
+    "onnxruntime",
 ):
     d = collect_data_files(pkg, include_py_files=True)
     b = collect_dynamic_libs(pkg)

@@ -73,7 +73,7 @@ export const narralumeApi = {
     projectId: string,
     format: string,
     preset: string,
-    extra?: { color_space?: string; loudness_lufs?: number },
+    extra?: { color_space?: string; loudness_lufs?: number; burn_subtitles?: boolean; execution_mode?: 'auto' | 'local' | 'worker' },
   ) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/exports`, {
       method: 'POST',
@@ -196,6 +196,50 @@ export const narralumeApi = {
     apiFetch<Record<string, unknown>>(`/api/v1/agent/plans/${planId}/apply`, {
       method: 'POST',
       body: JSON.stringify({ expected_revision: expectedRevision, approval_id: `appr-${Date.now()}`, option_id: optionId }),
+    }),
+  listWorkflows: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/workflows'),
+  createWorkflow: (payload: { name?: string; description?: string; schema: Record<string, unknown> }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/workflows', {
+      method: 'POST',
+      body: JSON.stringify({ schema: { ...payload.schema, name: payload.name || payload.schema.name }, version: '3.1.0' }),
+    }),
+  updateWorkflow: (workflowId: string, payload: { name?: string; description?: string; schema?: Record<string, unknown> }) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/workflows/${workflowId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ schema: { ...(payload.schema || {}), name: payload.name }, version: '3.1.0' }),
+    }),
+  compileNlWorkflow: (prompt: string, _projectId?: string) =>
+    apiFetch<{ id: string; name?: string; schema: Record<string, unknown>; route_source?: string }>('/api/v1/workflows/from-prompt', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, version: '3.1.0' }),
+    }),
+  startCustomWorkflowRun: (workflowId: string, projectId: string, inputs: Record<string, unknown> = {}) =>
+    apiFetch<WorkflowRunState>(`/api/v1/workflows/${workflowId}/runs`, {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, version: '3.1.0', inputs }),
+    }),
+  listWorkflowTriggers: async (workflowId: string) => {
+    const res = await apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/workflows/triggers');
+    return { items: (res.items || []).filter((t) => !workflowId || t.workflow_id === workflowId) };
+  },
+  createWorkflowTrigger: (
+    workflowId: string,
+    payload: { project_id: string; trigger_type: 'cron' | 'file_watch'; config: Record<string, unknown>; enabled?: boolean },
+  ) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/triggers`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  pollWorkflowTriggers: () => apiFetch<{ fired_count: number; runs: Array<Record<string, unknown>> }>('/api/v1/workflows/triggers/poll', { method: 'POST', body: '{}' }),
+  checkProjectConsistency: (projectId: string, threshold = 0.55, autoFix = false) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/consistency/check`, {
+      method: 'POST',
+      body: JSON.stringify({ threshold, auto_fix: autoFix }),
+    }),
+  trainCharacterLora: (characterId: string, steps = 500) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/characters/${characterId}/train-lora`, {
+      method: 'POST',
+      body: JSON.stringify({ steps }),
     }),
   startWorkflowRun: (projectId: string) =>
     apiFetch<WorkflowRunState>('/api/v1/workflows/auto-film-v1/runs', {

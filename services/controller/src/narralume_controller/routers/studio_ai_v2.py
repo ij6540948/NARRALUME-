@@ -80,7 +80,7 @@ WORKFLOW_TEMPLATES: list[dict[str, Any]] = [
     },
 ]
 
-ALLOWED_PLUGIN_FIELDS = {"id", "name", "version", "author", "capabilities", "permissions", "min_controller_version", "entrypoint"}
+ALLOWED_PLUGIN_FIELDS = {"id", "name", "version", "author", "capabilities", "permissions", "min_controller_version", "entrypoint", "webhook_url"}
 
 
 def _vault() -> AssetVault:

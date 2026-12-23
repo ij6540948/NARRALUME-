@@ -90,12 +90,43 @@ def build_image_edit_workflow(
     lora_name: str | None = None,
     negative_prompt: str = "blurry, distorted, artifacts, watermark",
 ) -> tuple[dict[str, Any], str]:
-    """Compile executable img2img / localized mask inpaint workflow for ComfyUI (P14/P15)."""
+    """Compile executable ComfyUI image edit workflow: prefers Qwen-Image-Edit-2511 (4-step Lightning) when installed, else FLUX img2img/inpaint."""
+    # Prefer official ComfyUI 0.48 Qwen-Image-Edit-2511 blueprint when no hard alpha mask is requested and weights exist
+    qwen_unet = _pick(catalog.get("unets", []), ("qwen_image_edit_2511", "qwen_image_edit"))
+    qwen_clip = _pick(catalog.get("clips", []), ("qwen_2.5_vl_7b", "qwen_image"))
+    qwen_vae = _pick(catalog.get("vaes", []), ("qwen_image_vae", "qwen_image_2.1_vae"))
+    qwen_lightning = _pick(catalog.get("loras", []), ("qwen-image-edit-2511-lightning", "qwen_image_edit_2511_lightning"))
+    if not mask_image_name and catalog.get("has_qwen_edit") and qwen_unet and qwen_clip and qwen_vae:
+        steps = 4 if qwen_lightning else 20
+        cfg = 1.0 if qwen_lightning else 4.0
+        wf_q: dict[str, Any] = {
+            "1": {"class_type": "UNETLoader", "inputs": {"unet_name": qwen_unet, "weight_dtype": "default"}},
+            "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": qwen_clip, "type": "qwen_image", "device": "default"}},
+            "3": {"class_type": "VAELoader", "inputs": {"vae_name": qwen_vae}},
+            "4": {"class_type": "LoadImage", "inputs": {"image": source_image_name}},
+            "5": {"class_type": "FluxKontextImageScale", "inputs": {"image": ["4", 0]}},
+        }
+        m_ref: list[Any] = ["1", 0]
+        if qwen_lightning:
+            wf_q["15"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m_ref, "lora_name": qwen_lightning, "strength_model": 1.0}}
+            m_ref = ["15", 0]
+        wf_q["6"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": m_ref, "shift": 3.1}}
+        wf_q["7"] = {"class_type": "CFGNorm", "inputs": {"model": ["6", 0], "strength": 1.0}}
+        wf_q["8"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": prompt}}
+        wf_q["9"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": ""}}
+        wf_q["10"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["8", 0], "reference_latents_method": "index_timestep_zero"}}
+        wf_q["11"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["9", 0], "reference_latents_method": "index_timestep_zero"}}
+        wf_q["12"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["5", 0], "vae": ["3", 0]}}
+        wf_q["13"] = {"class_type": "KSampler", "inputs": {"model": ["7", 0], "positive": ["10", 0], "negative": ["11", 0], "latent_image": ["12", 0], "seed": int(seed), "steps": steps, "cfg": cfg, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
+        wf_q["14"] = {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}}
+        wf_q["16"] = {"class_type": "SaveImage", "inputs": {"images": ["14", 0], "filename_prefix": "narralume_qwen_edit"}}
+        return wf_q, f"{qwen_unet}:qwen_edit_{steps}step"
+
     ckpt = _pick(catalog.get("checkpoints", []), ("flux1-schnell", "flux", "sdxl", "sd")) or (
         catalog["checkpoints"][0] if catalog.get("checkpoints") else None
     )
     if not ckpt:
-        raise RuntimeError("本机 ComfyUI 未检测到可用的图像 Checkpoint，无法执行局部编辑/图生图")
+        raise RuntimeError("本机 ComfyUI 未检测到可用的图像 Checkpoint 或 Qwen-Image-Edit 模型，无法执行局部编辑/图生图")
 
     is_schnell = "schnell" in ckpt.lower()
     steps = 6 if is_schnell else 20

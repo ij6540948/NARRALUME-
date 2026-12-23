@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Download, FileCode2, FileText, Film, Smartphone, X } from 'lucide-react';
 
-import { StudioSelect } from '@/components/StudioControls';
+import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
-type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_1080p' | 'otio' | 'srt' | 'vtt';
+type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_1080p' | 'otio' | 'mlt' | 'srt' | 'vtt';
 
 const EXPORT_FORMATS: Array<{
   id: ExportFormatId;
@@ -55,6 +55,13 @@ const EXPORT_FORMATS: Array<{
     id: 'otio',
     title: 'Premiere / 达芬奇标准工程包 (.otio)',
     desc: 'OpenTimelineIO 无损交换格式，保留全部轨道、切点与转场结构',
+    badge: '即刻下载',
+    icon: <FileCode2 className="h-4 w-4 text-[var(--success)]" />,
+  },
+  {
+    id: 'mlt',
+    title: 'Shotcut 专业多轨工程 (.mlt)',
+    desc: '完整保留多视频/多音轨、转场与淡入淡出的标准专业工程文件',
     badge: '即刻下载',
     icon: <FileCode2 className="h-4 w-4 text-[var(--success)]" />,
   },
@@ -117,7 +124,9 @@ export const ExportModal: React.FC<{
   const { backendOnline, setToast } = useStudioStore();
   const [format, setFormat] = useState<ExportFormatId>(defaultFormat);
   const [colorSpace, setColorSpace] = useState('Rec.709');
-  const [loudness, setLoudness] = useState('-14');
+  const [loudness, setLoudness] = useState(String(project.timeline_data?.audio_config?.loudness_lufs ?? '-14'));
+  const [burnSubtitles, setBurnSubtitles] = useState(false);
+  const [executionMode, setExecutionMode] = useState<'auto' | 'local' | 'worker'>('auto');
   const [busy, setBusy] = useState(false);
   const [lastResult, setLastResult] = useState<{ filename?: string; content?: string; mime?: string; summary: string } | null>(null);
 
@@ -138,6 +147,7 @@ export const ExportModal: React.FC<{
       mov_1080p: `1080p_mov_${colorSpace.toLowerCase().replace('.', '')}`,
       webm_1080p: `1080p_webm_${colorSpace.toLowerCase().replace('.', '')}`,
       otio: `otio_${colorSpace.toLowerCase().replace('.', '')}`,
+      mlt: `mlt_${colorSpace.toLowerCase().replace('.', '')}`,
       srt: 'bilingual_srt',
       vtt: 'webvtt_subtitles',
     };
@@ -154,6 +164,8 @@ export const ExportModal: React.FC<{
         const res = await narralumeApi.exportProject(project.id, backendFormat, presetMap[format], {
           color_space: colorSpace,
           loudness_lufs: Number(loudness),
+          burn_subtitles: burnSubtitles,
+          execution_mode: executionMode,
         });
         const dlName = typeof res.download_filename === 'string' ? res.download_filename : undefined;
         const dlContent = typeof res.download_content === 'string' ? res.download_content : undefined;
@@ -298,6 +310,27 @@ export const ExportModal: React.FC<{
                   { value: '-23', label: '-23 LUFS 广电母版' },
                 ]}
               />
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-[11.5px] font-medium text-[var(--muted)]">渲染执行位置</div>
+              <StudioSelect
+                value={executionMode}
+                onValueChange={(v) => setExecutionMode(v as 'auto' | 'local' | 'worker')}
+                ariaLabel="渲染执行位置"
+                className="w-full"
+                options={[
+                  { value: 'auto', label: '智能优先硬件加速渲染' },
+                  { value: 'worker', label: '派发至辅助机后台队列渲染' },
+                  { value: 'local', label: '本机立即合成成片' },
+                ]}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2">
+              <div>
+                <div className="text-[12px] font-medium text-[var(--text)]">烧录硬字幕</div>
+                <div className="text-[10.5px] text-[var(--muted)]">将 T1 字幕轨直接压入成片画面</div>
+              </div>
+              <StudioSwitch checked={burnSubtitles} onCheckedChange={setBurnSubtitles} ariaLabel="烧录硬字幕" />
             </div>
           </div>
 

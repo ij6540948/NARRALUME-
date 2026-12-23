@@ -144,6 +144,12 @@ def build_pro_audio_filtergraph(
             filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0{fx}[{out_lbl}]")
         return f"[{out_lbl}]"
 
+    audio_cfg = render_plan.get("audio_config") or {}
+    if isinstance(audio_cfg.get("loudness_lufs"), (int, float)):
+        loudness_lufs = float(audio_cfg["loudness_lufs"])
+    enable_ducking = bool(audio_cfg.get("sidechain_ducking", True))
+    enable_dialogue_eq = bool(audio_cfg.get("dialogue_eq", True))
+
     final_buses: list[str] = []
     has_dlg = bool(bus_labels["dialogue"])
     has_bgm = bool(bus_labels["music"])
@@ -152,9 +158,9 @@ def build_pro_audio_filtergraph(
 
     if has_dlg:
         # Broadcast Dialogue EQ (80Hz highpass + 3kHz presence boost) + Dynamics Compressor
-        dlg_fx = "highpass=f=80,equalizer=f=3000:t=q:w=1.2:g=2.5,acompressor=threshold=-18dB:ratio=3:attack=5:release=120"
+        dlg_fx = "highpass=f=80,equalizer=f=3000:t=q:w=1.2:g=2.5,acompressor=threshold=-18dB:ratio=3:attack=5:release=120" if enable_dialogue_eq else None
         _sum_bus(bus_labels["dialogue"], "dlg_bus", dlg_fx)
-        if has_bgm:
+        if has_bgm and enable_ducking:
             filters.append("[dlg_bus]asplit=2[dlg_mix][dlg_sc_raw]")
             # Pad sidechain control signal to full video duration so BGM never truncates when dialogue ends early!
             filters.append(f"[dlg_sc_raw]apad=whole_dur={max(0.5, total_duration_s):.3f},atrim=0:{max(0.5, total_duration_s):.3f}[dlg_sc]")
@@ -162,6 +168,8 @@ def build_pro_audio_filtergraph(
             filters.append("[bgm_bus][dlg_sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=350[bgm_ducked]")
             final_buses.extend(["[dlg_mix]", "[bgm_ducked]"])
             ducking = True
+        elif has_bgm:
+            final_buses.extend(["[dlg_bus]", _sum_bus(bus_labels["music"], "bgm_bus")])
         else:
             final_buses.append("[dlg_bus]")
     elif has_bgm:
@@ -181,7 +189,7 @@ def build_pro_audio_filtergraph(
         "music_clips": len(bus_labels["music"]),
         "sfx_clips": len(bus_labels["sfx"]),
         "sidechain_ducking": ducking,
-        "dialogue_eq": has_dlg,
+        "dialogue_eq": bool(has_dlg and enable_dialogue_eq),
         "loudness_lufs": loudness_lufs,
     }
     return input_paths, ";".join(filters), meta

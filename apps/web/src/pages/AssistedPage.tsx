@@ -964,6 +964,26 @@ export const AssistedPage: React.FC = () => {
                     <div className="text-[11.5px] text-[var(--muted)]">形象：{ch.appearance}</div>
                     <div className="text-[11.5px] text-[var(--muted)]">服装：{ch.costume}</div>
                     <div className="text-[11.5px] text-[var(--muted)]">音色：{ch.voice}</div>
+                    <div className="pt-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!backendOnline) {
+                            setToast(`已登记角色「${ch.name}」专属形象模型训练请求（连接主控端后执行）`);
+                            return;
+                          }
+                          try {
+                            const res = await narralumeApi.trainCharacterLora(ch.id, 500);
+                            setToast(`已为角色「${ch.name}」派发专属身份模型训练任务（状态：${String(res.state || 'queued')}）`);
+                          } catch (err) {
+                            setToast(`专属模型训练提示：${String(err)}`);
+                          }
+                        }}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
+                      >
+                        训练角色专属身份模型
+                      </button>
+                    </div>
                   </div>
                 ))}
                 <div className="mt-auto space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">

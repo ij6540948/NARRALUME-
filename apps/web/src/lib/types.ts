@@ -20,6 +20,14 @@ export interface ShotItem {
   status: string;
 }
 
+export interface ClipTransform {
+  x?: number;
+  y?: number;
+  scale?: number;
+  rotation?: number;
+  opacity?: number;
+}
+
 export interface TimelineClip {
   id: string;
   shot_id?: string;
@@ -31,6 +39,12 @@ export interface TimelineClip {
   source_pts: number;
   source_time_base?: { num: number; den: number };
   speed?: { num: number; den: number; reverse?: boolean };
+  transform?: ClipTransform;
+  pip?: { x?: number; y?: number; width?: number; height?: number; opacity?: number };
+  gain?: number;
+  fade_in_s?: number;
+  fade_out_s?: number;
+  loop?: boolean;
   effects: string[];
   transitions: string[];
   keyframes: Array<Record<string, unknown>>;
@@ -56,12 +70,19 @@ export interface ColorConfig {
   saturation: number;
 }
 
+export interface AudioMixConfig {
+  loudness_lufs?: number;
+  sidechain_ducking?: boolean;
+  dialogue_eq?: boolean;
+}
+
 export interface TimelineState {
   id: string;
   revision_id: string;
   fps: { num: number; den: number };
   audio_sample_rate: number;
   color_config: ColorConfig;
+  audio_config?: AudioMixConfig;
   markers: Array<{ frame: number; label: string }>;
   tracks: TimelineTrack[];
   render_hash?: string;

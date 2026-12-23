@@ -359,8 +359,19 @@ def test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_tr
     cyc = v3_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "a", "depends_on": ["b"]}, {"id": "b", "depends_on": ["a"]}]}})
     assert cyc.status_code == 422
 
-    # 2. Register a plugin for plugin-node execution
-    v3_client.post("/api/v1/plugins", json={"id": "brand-watermark-v1", "name": "品牌水印插件", "version": "1.2.0", "capabilities": ["overlay.brand"]}).raise_for_status()
+    # 2. Register a REAL executable plugin script + verify metadata-only stub plugin is REJECTED!
+    plug_py = tmp_path / "brand_watermark_plugin.py"
+    plug_py.write_text(
+        "import json, sys\n"
+        "req = json.loads(sys.stdin.read())\n"
+        "print(json.dumps({'watermarked': True, 'node': req['node_id'], 'mode': req['context']['inputs'].get('mode')}))\n",
+        encoding="utf-8",
+    )
+    v3_client.post("/api/v1/plugins", json={"id": "brand-watermark-v1", "name": "品牌水印插件", "version": "1.2.0", "capabilities": ["overlay.brand"], "entrypoint": str(plug_py)}).raise_for_status()
+    v3_client.post("/api/v1/plugins", json={"id": "stub-no-exec", "name": "空壳插件", "version": "0.1.0", "capabilities": ["none"]}).raise_for_status()
+    stub_wf = v3_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "bad_p", "kind": "plugin", "config": {"plugin_id": "stub-no-exec"}}]}}).json()
+    stub_run = v3_client.post(f"/api/v1/workflows/{stub_wf['id']}/runs", json={"project_id": pid}).json()
+    assert stub_run["state"] == "FAILED", "Metadata-only plugin without entrypoint/webhook MUST fail!"
 
     # 3. Author an arbitrary DAG with: transform -> condition -> (true_branch: loop + flaky_retry + plugin) vs (false_branch: skipped!)
     dag_schema = {
@@ -387,7 +398,7 @@ def test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_tr
     assert nstates["hd_loop"] == "SUCCEEDED" and nouts["hd_loop"]["count"] == 3
     assert nstates["fast_skip"] == "SKIPPED_BY_CONDITION"
     assert nstates["flaky_step"] == "SUCCEEDED" and nouts["flaky_step"]["attempt"] == 2  # Retried once and succeeded!
-    assert nstates["plug_step"] == "SUCCEEDED" and nouts["plug_step"]["plugin_id"] == "brand-watermark-v1"
+    assert nstates["plug_step"] == "SUCCEEDED" and nouts["plug_step"]["execution_mode"] == "subprocess" and nouts["plug_step"]["result"]["watermarked"] is True
 
     # 4. Upstream-change downstream partial recompute: invalidate `flaky_step` -> ONLY `flaky_step` & `plug_step` recompute (`prep`/`cond`/`hd_loop` untouched!)
     inv = v3_client.post(f"/api/v1/runs/{run['id']}/invalidate", json={"changed_inputs": ["node:flaky_step"]}).json()

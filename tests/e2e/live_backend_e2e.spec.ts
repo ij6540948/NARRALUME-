@@ -2,12 +2,17 @@ import { test, expect } from '@playwright/test';
 
 /**
  * Full-Stack Live-Backend E2E Gate (runs against REAL running FastAPI Controller + SQLite DB).
- * Prevents static-preview-only green CI from masking real API/UI mismatches.
+ * Verifies real UI <-> Backend persistence across:
+ *   1. Home project creation & SQLite persistence
+ *   2. Manual Editor clip transform/reverse/keyframe + audio sidechain ducking persisted to backend timeline
+ *   3. Shotcut .mlt XML export + zero-fake viral breakdown (media_observed=false, confidence=null)
+ *   4. Interactive React Flow Visual DAG canvas save, execute, and Cron/File-Watch trigger creation
+ *   5. Cross-shot face/costume consistency check endpoint via live UI
  */
 const LIVE_URL = process.env.NARRALUME_LIVE_URL || 'http://127.0.0.1:18099';
 
 test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
-  test('Live Controller health, zero console/HTTP>=400 errors, real project persistence & zero fake viral data', async ({ page, request }) => {
+  test('Full-stack live persistence: NLE clip edits, React Flow DAG, triggers, consistency check & MLT export', async ({ page, request }) => {
     const consoleErrors: string[] = [];
     const failedHttp: string[] = [];
     page.on('console', (m) => {
@@ -25,7 +30,7 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     expect(healthRes.status()).toBe(200);
     const health = await healthRes.json();
     expect(health.status).toBe('ok');
-    expect(health.version).toBe('3.0.0');
+    expect(health.version).toBe('3.1.0');
 
     // 2. Create real project via Home UI and verify backend SQLite persistence
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -41,13 +46,46 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     const projJson = await projApi.json();
     expect(projJson.prompt).toContain('赛博古镇');
 
-    // 3. Navigate all 4 creator modes + Viral Factory + Settings on live backend
-    for (const modeId of ['mode-guided', 'mode-assisted', 'mode-manual', 'mode-auto']) {
-      await page.getByTestId(modeId).click();
-      await page.waitForLoadState('networkidle');
-    }
+    // 3. Manual Editor: real clip keyframe + reverse + sidechain ducking switch MUST persist to backend timeline!
+    await page.getByTestId('mode-manual').click();
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('manual-add-keyframe-btn').click();
+    await page.getByTestId('manual-clip-reverse').click();
+    await page.getByTestId('manual-inspector-tab-audio').click();
+    await page.getByTestId('manual-sidechain-ducking-switch').click();
+    await page.waitForTimeout(400);
 
-    // 4. Verify real API returns honest NOT_RUN when reference has no local video (zero fabricated 0-3s / 0.96)
+    const tlRes = await request.get(`${LIVE_URL}/api/v1/projects/${pid}/timeline`);
+    expect(tlRes.status()).toBe(200);
+    const tlJson = await tlRes.json();
+    expect(tlJson.audio_config?.sidechain_ducking).toBe(false);
+    const v1Clips = (tlJson.tracks || []).find((t: { id: string }) => t.id === 'V1')?.clips || [];
+    expect(v1Clips.some((c: { keyframes?: unknown[]; speed?: { reverse?: boolean } }) => (c.keyframes?.length ?? 0) >= 1 && c.speed?.reverse === true)).toBe(true);
+
+    // 4. Verify Shotcut .mlt XML real export endpoint
+    const mltRes = await request.post(`${LIVE_URL}/api/v1/projects/${pid}/exports`, {
+      data: { format: 'mlt', preset: '1080p_rec709' },
+    });
+    expect(mltRes.status()).toBe(200);
+    const mltBody = await mltRes.json();
+    expect(mltBody.download_filename).toBe(`${pid}.mlt`);
+    expect(String(mltBody.download_content)).toContain('<mlt');
+
+    // 5. Auto-Produce: Interactive React Flow Visual DAG Canvas + Save + Run + Trigger + Consistency Check
+    await page.getByTestId('mode-auto').click();
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('auto-subtab-dag').click();
+    await expect(page.getByTestId('workflow-dag-canvas')).toBeVisible();
+    await page.getByTestId('dag-save-btn').click();
+    await page.waitForTimeout(400);
+    await page.getByTestId('dag-add-trigger-btn').click();
+    await page.waitForTimeout(300);
+
+    await page.getByTestId('auto-subtab-quality').click();
+    await page.getByTestId('auto-consistency-check-btn').click();
+    await expect(page.getByTestId('auto-consistency-result')).toBeVisible();
+
+    // 6. Verify real API returns honest NOT_RUN when reference has no local video (zero fabricated 0-3s / 0.96)
     const refRes = await request.post(`${LIVE_URL}/api/v3/references`, {
       data: { project_id: pid, permission: 'public_reference_abstract_only', source_asset_id_or_metadata: { url: 'https://example.com/no-video' } },
     });
@@ -60,7 +98,7 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     expect(anlBody.staged_results.track_status.shots).toBe('NOT_RUN');
     expect(anlBody.staged_results.evidence[0].confidence).toBeNull();
 
-    // 5. Verify zero console errors and zero unexpected HTTP >= 400 across full live session
+    // 7. Verify zero console errors and zero unexpected HTTP >= 400 across full live session
     expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
   });

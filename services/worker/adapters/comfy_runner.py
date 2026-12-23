@@ -24,13 +24,20 @@ def _extract_combo_list(obj_info: dict[str, Any], node_name: str, field: str) ->
     node = obj_info.get(node_name) or {}
     req = node.get("input", {}).get("required", {})
     spec = req.get(field)
-    if isinstance(spec, list) and spec and isinstance(spec[0], list):
-        return [str(x) for x in spec[0]]
+    if isinstance(spec, list) and spec:
+        # ComfyUI V1 schema: [["opt1", "opt2"], {...}]
+        if isinstance(spec[0], list):
+            return [str(x) for x in spec[0]]
+        # ComfyUI 0.48+ V3 schema: ["COMBO", {"options": ["opt1", "opt2"]}]
+        if spec[0] == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict):
+            opts = spec[1].get("options")
+            if isinstance(opts, list):
+                return [str(x) for x in opts]
     return []
 
 
 def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
-    """Discover a live local ComfyUI server and inspect its real installed models/nodes."""
+    """Discover a live local ComfyUI server and inspect its real installed models/nodes (V1 & V3 schema)."""
     candidates: list[str] = []
     for raw in (preferred_url, os.getenv("NARRALUME_COMFYUI_URL")):
         if raw and raw.strip():
@@ -47,39 +54,64 @@ def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
                 if r.status_code != 200:
                     continue
                 stats = r.json()
-                info_r = client.get(f"{url}/object_info", timeout=6.0)
+                info_r = client.get(f"{url}/object_info", timeout=8.0)
                 obj_info = info_r.json() if info_r.status_code == 200 else {}
-                seedvr2_node = next((k for k in obj_info if "seedvr2" in k.lower()), None)
-                rife_node = next((k for k in obj_info if "rife" in k.lower() and "vfi" in k.lower()), None) or next((k for k in obj_info if "rife" in k.lower()), None)
-                sam3_node = next((k for k in obj_info if "sam3" in k.lower()), None)
-                vload_node = next((k for k in ("VHS_LoadVideo", "LoadVideo") if k in obj_info), None)
+                checkpoints = _extract_combo_list(obj_info, "CheckpointLoaderSimple", "ckpt_name")
+                unets = _extract_combo_list(obj_info, "UNETLoader", "unet_name")
+                clips = _extract_combo_list(obj_info, "CLIPLoader", "clip_name")
+                vaes = _extract_combo_list(obj_info, "VAELoader", "vae_name")
+                loras = _extract_combo_list(obj_info, "LoraLoaderModelOnly", "lora_name") or _extract_combo_list(obj_info, "LoraLoader", "lora_name")
+                upscale_models = _extract_combo_list(obj_info, "UpscaleModelLoader", "model_name")
+                interp_models = _extract_combo_list(obj_info, "FrameInterpolationModelLoader", "model_name")
+
+                has_native_interp = "FrameInterpolate" in obj_info and "FrameInterpolationModelLoader" in obj_info
+                rife_legacy = next((k for k in obj_info if "rife" in k.lower() and "vfi" in k.lower()), None)
+                has_seedvr2_nodes = all(k in obj_info for k in ("SeedVR2Preprocess", "SeedVR2Conditioning", "SeedVR2PostProcessing"))
+                seedvr2_unet = next((u for u in unets if "seedvr2" in u.lower()), None)
+                seedvr2_vae = next((v for v in vaes if "seedvr2" in v.lower()), None)
+                sam3_ckpt = next((c for c in checkpoints if "sam3" in c.lower()), None)
+                vload_node = next((k for k in ("LoadVideo", "VHS_LoadVideo") if k in obj_info), None)
+
                 return {
                     "reachable": True,
                     "url": url,
                     "stats": stats,
                     "node_count": len(obj_info),
                     "has_sage_kj": "PathchSageAttentionKJ" in obj_info,
-                    "has_seedvr2": bool(seedvr2_node),
-                    "seedvr2_node": seedvr2_node,
-                    "has_rife": bool(rife_node),
-                    "rife_node": rife_node,
-                    "has_sam3": bool(sam3_node),
-                    "sam3_node": sam3_node,
+                    "has_seedvr2_nodes": has_seedvr2_nodes,
+                    "has_seedvr2": bool(has_seedvr2_nodes and seedvr2_unet and seedvr2_vae),
+                    "seedvr2_unet": seedvr2_unet,
+                    "seedvr2_vae": seedvr2_vae,
+                    "has_frame_interpolate": bool(has_native_interp and interp_models),
+                    "has_rife": bool((has_native_interp and interp_models) or rife_legacy),
+                    "rife_node": "FrameInterpolate" if has_native_interp else rife_legacy,
+                    "frame_interpolation_models": interp_models,
+                    "has_sam3_nodes": "SAM3_Detect" in obj_info,
+                    "has_sam3_video": "SAM3_VideoTrack" in obj_info and "SAM3_TrackToMask" in obj_info,
+                    "has_sam3": bool("SAM3_Detect" in obj_info and sam3_ckpt),
+                    "sam3_checkpoint": sam3_ckpt,
+                    "sam3_node": "SAM3_Detect" if "SAM3_Detect" in obj_info else None,
                     "video_load_node": vload_node,
+                    "has_get_video_components": "GetVideoComponents" in obj_info,
                     "has_wan_i2v": "WanImageToVideo" in obj_info,
+                    "has_wan_fl2v": "WanFirstLastFrameToVideo" in obj_info,
+                    "has_wan_camera": "WanCameraEmbedding" in obj_info and "WanCameraImageToVideo" in obj_info,
+                    "has_wan_vace": "WanVaceToVideo" in obj_info,
+                    "has_qwen_edit": "TextEncodeQwenImageEditPlus" in obj_info,
                     "has_minimax_h3": "MiniMaxH3ImageToVideo" in obj_info,
+                    "has_minimax_h3_ref": "MiniMaxH3ReferenceToVideo" in obj_info,
                     "has_save_video": "SaveVideo" in obj_info,
                     "has_create_video": "CreateVideo" in obj_info,
-                    "checkpoints": _extract_combo_list(obj_info, "CheckpointLoaderSimple", "ckpt_name"),
-                    "unets": _extract_combo_list(obj_info, "UNETLoader", "unet_name"),
-                    "clips": _extract_combo_list(obj_info, "CLIPLoader", "clip_name"),
-                    "vaes": _extract_combo_list(obj_info, "VAELoader", "vae_name"),
-                    "loras": _extract_combo_list(obj_info, "LoraLoaderModelOnly", "lora_name"),
-                    "upscale_models": _extract_combo_list(obj_info, "UpscaleModelLoader", "model_name"),
+                    "checkpoints": checkpoints,
+                    "unets": unets,
+                    "clips": clips,
+                    "vaes": vaes,
+                    "loras": loras,
+                    "upscale_models": upscale_models,
                 }
         except Exception:
             continue
-    return {"reachable": False, "url": candidates[0] if candidates else "http://127.0.0.1:8188", "checkpoints": [], "unets": [], "clips": [], "vaes": [], "loras": []}
+    return {"reachable": False, "url": candidates[0] if candidates else "http://127.0.0.1:8188", "checkpoints": [], "unets": [], "clips": [], "vaes": [], "loras": [], "upscale_models": [], "frame_interpolation_models": []}
 
 
 def _pick(items: list[str], patterns: tuple[str, ...]) -> str | None:
@@ -182,17 +214,105 @@ def build_live_image_workflow(
     raise RuntimeError("本机 ComfyUI 未检测到可用的图像 Checkpoint 或 UNET 模型，请先运行 scripts/install_gpu_50xx_engines.ps1")
 
 
+CAMERA_POSE_TO_WAN: dict[str, str] = {
+    "static": "Static",
+    "pan_up": "Pan Up",
+    "tilt_up": "Pan Up",
+    "pan_down": "Pan Down",
+    "tilt_down": "Pan Down",
+    "pan_left": "Pan Left",
+    "pan_right": "Pan Right",
+    "push_in": "Zoom In",
+    "dolly_in": "Zoom In",
+    "zoom_in": "Zoom In",
+    "pull_out": "Zoom Out",
+    "zoom_out": "Zoom Out",
+    "orbit": "ClockWise (CW)",
+    "cw": "ClockWise (CW)",
+    "acw": "Anti Clockwise (ACW)",
+}
+
+
+def build_minimax_h3_video_workflow(
+    prompt: str,
+    catalog: dict[str, Any],
+    *,
+    start_image_name: str | None = None,
+    end_image_name: str | None = None,
+    ref_image_names: list[str] | None = None,
+    width: int = 832,
+    height: int = 480,
+    duration_seconds: float = 5.0,
+    seed: int = 42,
+) -> tuple[dict[str, Any], str]:
+    """Compile official ComfyUI 0.48 MiniMax H3 video+audio workflow (FL2VA or Ref2VA character reference)."""
+    w = max(256, (int(width) // 32) * 32)
+    h = max(256, (int(height) // 32) * 32)
+    raw_f = max(5, int(round(duration_seconds * 24.0)))
+    length = raw_f + (5 - (raw_f % 17)) % 17
+    use_ref = bool(ref_image_names and catalog.get("has_minimax_h3_ref"))
+    unet = _pick(catalog.get("unets", []), ("minimax_h3_ref2va_pruned_nvfp4", "minimax_h3_ref2va") if use_ref else ("minimax_h3_fl2va", "fastvideo_fasth3"))
+    clip = _pick(catalog.get("clips", []), ("qwen3vl_32b_minimax_h3", "minimax"))
+    v_vae = _pick(catalog.get("vaes", []), ("minimax_h3_video_vae_fp16", "minimax_h3_video_vae"))
+    a_vae = _pick(catalog.get("vaes", []), ("minimax_h3_audio_vae",))
+    lora = _pick(catalog.get("loras", []), ("minimax_h3_ref2v_turbo", "minimax_h3_turbo") if use_ref else ("minimax_h3_fl2v_turbo_8step", "minimax_h3_fl2v_turbo_4step", "minimax_h3_turbo"))
+    if not (unet and clip and v_vae and a_vae):
+        raise RuntimeError("本机 ComfyUI 缺少 MiniMax H3 权重（UNET/Qwen3VL-CLIP/Video-VAE/Audio-VAE）")
+
+    wf: dict[str, Any] = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": "minimax", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": v_vae}},
+        "4": {"class_type": "VAELoader", "inputs": {"vae_name": a_vae}},
+    }
+    model_ref: list[Any] = ["1", 0]
+    steps = 8 if (lora and "8step" in lora.lower()) else (4 if lora else 20)
+    if lora:
+        wf["5"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": model_ref, "lora_name": lora, "strength_model": 1.0}}
+        model_ref = ["5", 0]
+
+    if use_ref:
+        wf["10"] = {"class_type": "LoadImage", "inputs": {"image": ref_image_names[0]}}
+        wf["6"] = {
+            "class_type": "MiniMaxH3ReferenceToVideo",
+            "inputs": {"clip": ["2", 0], "vae": ["3", 0], "audio_vae": ["4", 0], "ref_images": ["10", 0], "prompt": prompt, "width": w, "height": h, "length": length, "ref_image_size": "match"},
+        }
+    else:
+        h3_in: dict[str, Any] = {"clip": ["2", 0], "vae": ["3", 0], "prompt": prompt, "width": w, "height": h, "length": length}
+        if start_image_name:
+            wf["10"] = {"class_type": "LoadImage", "inputs": {"image": start_image_name}}
+            h3_in["first_frame"] = ["10", 0]
+        if end_image_name:
+            wf["11"] = {"class_type": "LoadImage", "inputs": {"image": end_image_name}}
+            h3_in["last_frame"] = ["11", 0]
+        wf["6"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": h3_in}
+
+    wf["7"] = {"class_type": "BasicGuider", "inputs": {"model": model_ref, "conditioning": ["6", 0]}}
+    wf["8"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": int(seed)}}
+    wf["9"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}}
+    wf["12"] = {"class_type": "BasicScheduler", "inputs": {"model": model_ref, "scheduler": "simple", "steps": steps, "denoise": 1.0}}
+    wf["13"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["8", 0], "guider": ["7", 0], "sampler": ["9", 0], "sigmas": ["12", 0], "latent_image": ["6", 1]}}
+    wf["14"] = {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}}
+    wf["15"] = {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["13", 0], "vae": ["4", 0]}}
+    wf["16"] = {"class_type": "CreateVideo", "inputs": {"images": ["14", 0], "audio": ["15", 0], "fps": 24.0}}
+    wf["17"] = {"class_type": "SaveVideo", "inputs": {"video": ["16", 0], "filename_prefix": "video/narralume_minimax_h3", "format": "auto", "codec": "auto"}}
+    return wf, f"{unet}:{'ref2va' if use_ref else 'fl2va'}"
+
+
 def build_live_video_workflow(
     prompt: str,
     catalog: dict[str, Any],
     start_image_name: str | None = None,
+    end_image_name: str | None = None,
+    camera: dict[str, Any] | None = None,
+    lora_name: str | None = None,
     width: int = 832,
     height: int = 480,
     frames: int = 33,
     fps: float = 16.0,
     seed: int = 42,
 ) -> tuple[dict[str, Any], str]:
-    """Build an executable Wan 2.2 14B (+ LightX2V 4-step LoRA) ComfyUI video workflow."""
+    """Build executable Wan 2.2 14B workflow supporting I2V, First-Last-Frame (FL2V), Camera Embedding & Character LoRA."""
     w = max(256, (int(width) // 16) * 16)
     h = max(256, (int(height) // 16) * 16)
     length = max(17, ((int(frames) - 1) // 4) * 4 + 1)
@@ -222,11 +342,14 @@ def build_live_video_workflow(
         model_ref = ["11", 0]
         steps = 4
         cfg = 1.0
+    if lora_name and lora_name in (catalog.get("loras") or []):
+        wf["15"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": model_ref, "lora_name": lora_name, "strength_model": 0.85}}
+        model_ref = ["15", 0]
     if catalog.get("has_sage_kj"):
         wf["12"] = {"class_type": "PathchSageAttentionKJ", "inputs": {"model": model_ref, "sage_attention": "sageattn_qk_int8_pv_fp16_cuda"}}
         model_ref = ["12", 0]
 
-    i2v_inputs: dict[str, Any] = {
+    base_inputs: dict[str, Any] = {
         "positive": ["4", 0],
         "negative": ["5", 0],
         "vae": ["3", 0],
@@ -237,8 +360,27 @@ def build_live_video_workflow(
     }
     if start_image_name:
         wf["13"] = {"class_type": "LoadImage", "inputs": {"image": start_image_name}}
-        i2v_inputs["start_image"] = ["13", 0]
-    wf["6"] = {"class_type": "WanImageToVideo", "inputs": i2v_inputs}
+        base_inputs["start_image"] = ["13", 0]
+
+    mode_tag = "i2v"
+    cam_pose = None
+    if isinstance(camera, dict):
+        raw_move = str(camera.get("movement") or camera.get("motion") or "").lower().strip()
+        cam_pose = CAMERA_POSE_TO_WAN.get(raw_move)
+
+    if start_image_name and end_image_name and catalog.get("has_wan_fl2v"):
+        wf["14"] = {"class_type": "LoadImage", "inputs": {"image": end_image_name}}
+        base_inputs["end_image"] = ["14", 0]
+        wf["6"] = {"class_type": "WanFirstLastFrameToVideo", "inputs": base_inputs}
+        mode_tag = "fl2v"
+    elif cam_pose and catalog.get("has_wan_camera") and not end_image_name:
+        wf["16"] = {"class_type": "WanCameraEmbedding", "inputs": {"camera_pose": cam_pose, "width": w, "height": h, "length": length, "speed": float(camera.get("speed", 1.0))}}
+        base_inputs["camera_conditions"] = ["16", 0]
+        wf["6"] = {"class_type": "WanCameraImageToVideo", "inputs": base_inputs}
+        mode_tag = f"cam:{cam_pose}"
+    else:
+        wf["6"] = {"class_type": "WanImageToVideo", "inputs": base_inputs}
+
     wf["7"] = {
         "class_type": "KSampler",
         "inputs": {
@@ -256,8 +398,8 @@ def build_live_video_workflow(
     }
     wf["8"] = {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}}
     wf["9"] = {"class_type": "CreateVideo", "inputs": {"images": ["8", 0], "fps": float(fps)}}
-    wf["10"] = {"class_type": "SaveVideo", "inputs": {"video": ["9", 0], "filename_prefix": "video/narralume_wan22", "format": "auto", "codec": "auto"}}
-    return wf, wan_unet
+    wf["10"] = {"class_type": "SaveVideo", "inputs": {"video": ["9", 0], "filename_prefix": f"video/narralume_wan22_{mode_tag.replace(':', '_')}", "format": "auto", "codec": "auto"}}
+    return wf, f"{wan_unet}:{mode_tag}"
 
 
 def submit_and_wait_comfyui(
@@ -292,14 +434,14 @@ def submit_and_wait_comfyui(
                     outputs = entry.get("outputs") or {}
                     artifacts: list[dict[str, Any]] = []
                     for _nid, out_block in outputs.items():
-                        for bucket in ("videos", "gifs", "images"):
+                        for bucket in ("videos", "gifs", "images", "audio"):
                             for item in out_block.get(bucket) or []:
                                 fname = item.get("filename")
-                                if not fname:
+                                if not fname or item.get("type", "output") != "output":
                                     continue
                                 vr = client.get(
                                     f"{root}/view",
-                                    params={"filename": fname, "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")},
+                                    params={"filename": fname, "subfolder": item.get("subfolder", ""), "type": "output"},
                                     timeout=120.0,
                                 )
                                 vr.raise_for_status()

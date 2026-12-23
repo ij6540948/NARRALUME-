@@ -1,4 +1,4 @@
-"""Localized time-range & masked video retake adapter preserving unedited frames and original audio."""
+"""Localized time-range & masked video retake adapter with First-Last-Frame continuity and feathered spatial blending."""
 from __future__ import annotations
 
 import hashlib
@@ -35,7 +35,8 @@ def execute_localized_video_retake(
     work_dir: Path,
     on_progress=None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Replace ONLY `[edit_start_s, edit_end_s]` (and optional spatial mask/bbox) while preserving unedited video & original audio."""
+    """Replace ONLY `[edit_start_s, edit_end_s]` using WanFirstLastFrameToVideo seamless start+end anchoring & feathered mask blending."""
+    work_dir.mkdir(parents=True, exist_ok=True)
     ffmpeg = _find_binary("ffmpeg")
     ffprobe = _find_binary("ffprobe")
     orig_video = next((p for p in input_files if p.suffix.lower() in {".mp4", ".mov", ".webm"}), None)
@@ -51,12 +52,12 @@ def execute_localized_video_retake(
     fps = float(params.get("fps", 16.0))
     seed = int(params.get("seed", 42))
 
-    # 1. Extract original audio stream cleanly (if present) so audio is strictly preserved
+    # 1. Extract original audio stream cleanly so non-edited & edited timeline audio stays intact
     orig_audio = work_dir / "orig_audio.m4a"
     r_aud = subprocess.run([ffmpeg, "-y", "-i", str(orig_video), "-vn", "-c:a", "aac", "-ar", "48000", str(orig_audio)], capture_output=True, text=True, check=False)
     has_audio = r_aud.returncode == 0 and orig_audio.is_file() and orig_audio.stat().st_size > 100
 
-    # 2. Extract untouched before/after segments + anchor frame at edit_start_s
+    # 2. Extract untouched before/after segments + BOTH start & end boundary frames for FL2V continuity
     parts: list[Path] = []
     vf_norm = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={fps:.2f},format=yuv420p"
     if start_s > 0.05:
@@ -67,16 +68,26 @@ def execute_localized_video_retake(
     orig_window = work_dir / "retake_orig_win.mp4"
     _run_ff([ffmpeg, "-y", "-ss", f"{start_s:.3f}", "-t", f"{win_dur:.3f}", "-i", str(orig_video), "-vf", vf_norm, "-c:v", "libx264", "-an", str(orig_window)])
 
-    anchor_png = work_dir / "retake_anchor.png"
-    _run_ff([ffmpeg, "-y", "-ss", f"{start_s:.3f}", "-i", str(orig_video), "-frames:v", "1", str(anchor_png)])
-    start_img_name = upload_image_to_comfyui(comfy["url"], anchor_png.name, anchor_png.read_bytes())
+    anchor_start = work_dir / "retake_anchor_start.png"
+    _run_ff([ffmpeg, "-y", "-ss", f"{start_s:.3f}", "-i", str(orig_video), "-frames:v", "1", str(anchor_start)])
+    start_img_name = upload_image_to_comfyui(comfy["url"], anchor_start.name, anchor_start.read_bytes())
 
-    # 3. Generate replacement edit window via ComfyUI Wan 2.2 anchored to exact start frame
+    end_img_name: str | None = None
+    if total_s - end_s > 0.05 and comfy.get("has_wan_fl2v"):
+        anchor_end = work_dir / "retake_anchor_end.png"
+        _run_ff([ffmpeg, "-y", "-ss", f"{max(0.0, end_s - 0.04):.3f}", "-i", str(orig_video), "-frames:v", "1", str(anchor_end)])
+        if anchor_end.is_file():
+            end_img_name = upload_image_to_comfyui(comfy["url"], anchor_end.name, anchor_end.read_bytes())
+
+    # 3. Generate replacement edit window via ComfyUI WanFirstLastFrameToVideo (or I2V if tail edit)
     win_frames = max(17, ((int(round(win_dur * fps)) - 1) // 4) * 4 + 1)
     wf, model_used = build_live_video_workflow(
         prompt=enrich_prompt_with_camera(prompt, params.get("camera")),
         catalog=comfy,
         start_image_name=start_img_name,
+        end_image_name=end_img_name,
+        camera=params.get("camera"),
+        lora_name=params.get("lora_name"),
         width=w,
         height=h,
         frames=win_frames,
@@ -90,20 +101,23 @@ def execute_localized_video_retake(
     gen_win = work_dir / "retake_gen_win.mp4"
     gen_win.write_bytes(gen_arts[0]["bytes"])
 
-    # 4. If spatial mask or bbox provided, composite ONLY the masked region over orig_window (non-edited pixels strictly preserved!)
+    # 4. Feathered spatial mask or feathered bbox compositing (soft Gaussian boundary, non-edited pixels preserved!)
     edited_win = work_dir / "retake_edited_win.mp4"
     bbox = params.get("bbox")
+    feather = max(2, int(params.get("feather_sigma", 8)))
     if mask_img and mask_img.is_file():
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win), "-loop", "1", "-t", f"{win_dur:.3f}", "-i", str(mask_img),
-            "-filter_complex", f"[1:v]{vf_norm}[gen];[2:v]scale={w}:{h},format=gray[m];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
+            "-filter_complex", f"[1:v]{vf_norm}[gen];[2:v]scale={w}:{h},format=gray,gblur=sigma={feather}[m];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
             "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),
         ])
     elif isinstance(bbox, dict) and all(k in bbox for k in ("x", "y", "w", "h")):
         bx, by, bw, bh = int(bbox["x"]), int(bbox["y"]), max(16, int(bbox["w"])), max(16, int(bbox["h"]))
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win),
-            "-filter_complex", f"[1:v]{vf_norm},crop={bw}:{bh}:{bx}:{by}[fg];[0:v][fg]overlay={bx}:{by}:shortest=1,format=yuv420p[out]",
+            "-filter_complex",
+            f"color=black:s={w}x{h}:d={win_dur:.3f},format=gray,drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=white:t=fill,gblur=sigma={feather}[m];"
+            f"[1:v]{vf_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
             "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),
         ])
     else:
@@ -115,7 +129,7 @@ def execute_localized_video_retake(
         _run_ff([ffmpeg, "-y", "-ss", f"{end_s:.3f}", "-i", str(orig_video), "-vf", vf_norm, "-c:v", "libx264", "-an", str(after_mp4)])
         parts.append(after_mp4)
 
-    # 5. Stitch preserved before + localized edited window + preserved after, and re-mux original audio intact
+    # 5. Stitch preserved before + seamless FL2V edited window + preserved after, and re-mux original audio intact
     concat_txt = work_dir / "retake_concat.txt"
     concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in parts), encoding="utf-8")
     video_only = work_dir / "retake_video_only.mp4"

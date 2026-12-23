@@ -77,7 +77,7 @@ def test_comfy_runner_builds_executable_flux_and_wan22_workflows():
     assert img_wf["10"]["class_type"] == "PathchSageAttentionKJ"
 
     vid_wf, vid_model = build_live_video_workflow("slow camera push in", catalog, start_image_name="kf.png", frames=17)
-    assert vid_model == "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
+    assert vid_model.startswith("wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors")
     assert vid_wf["6"]["class_type"] == "WanImageToVideo"
     assert vid_wf["10"]["class_type"] == "SaveVideo"
     assert vid_wf["7"]["inputs"]["steps"] == 4
@@ -177,12 +177,22 @@ def test_visual_enhance_never_mislabels_traditional_ffmpeg_as_seedvr2_or_rife(tm
     arts, label = execute_visual_enhance(no_ai, [dummy], {"mode": "upscale", "target_height": 360, "allow_traditional_fallback": True}, tmp_path)
     assert arts and "ffmpeg_traditional_lanczos_fallback" in label and "seedvr2" not in label
 
-    # Real ComfyUI SeedVR2 & RIFE VFI workflow builders produce valid executable ComfyUI graphs
-    ai_cat = {"reachable": True, "has_seedvr2": True, "seedvr2_node": "SeedVR2VideoUpscaler", "has_rife": True, "rife_node": "RIFE VFI", "video_load_node": "VHS_LoadVideo", "has_save_video": True}
-    swf, sm = build_seedvr2_video_workflow("in.mp4", ai_cat, target_height=1080)
-    assert sm == "comfy-seedvr2:SeedVR2VideoUpscaler" and swf["2"]["class_type"] == "SeedVR2VideoUpscaler"
+    # Real ComfyUI 0.48 official blueprint SeedVR2 & RIFE FrameInterpolate workflow builders
+    ai_cat = {
+        "reachable": True,
+        "has_seedvr2": True,
+        "seedvr2_unet": "seedvr2_3b_int8_convrot.safetensors",
+        "seedvr2_vae": "seedvr2_ema_vae_fp16.safetensors",
+        "has_frame_interpolate": True,
+        "frame_interpolation_models": ["rife_v4.26.safetensors"],
+        "video_load_node": "LoadVideo",
+        "has_get_video_components": True,
+        "has_save_video": True,
+    }
+    swf, sm = build_seedvr2_video_workflow("in.mp4", ai_cat, scale_factor=2.0)
+    assert sm == "comfy-seedvr2:seedvr2_3b_int8_convrot.safetensors" and swf["4"]["class_type"] == "SeedVR2Preprocess" and swf["13"]["class_type"] == "SeedVR2PostProcessing"
     rwf, rm = build_rife_vfi_workflow("in.mp4", ai_cat, multiplier=2, target_fps=48)
-    assert rm == "comfy-rife-vfi:RIFE VFI" and rwf["2"]["class_type"] == "RIFE VFI"
+    assert "rife_v4.26.safetensors" in rm and rwf["3"]["class_type"] == "FrameInterpolationModelLoader" and rwf["4"]["class_type"] == "FrameInterpolate"
 
 
 

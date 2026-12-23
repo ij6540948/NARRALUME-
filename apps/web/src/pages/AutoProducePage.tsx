@@ -29,6 +29,7 @@ import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
+import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -68,8 +69,10 @@ export const AutoProducePage: React.FC = () => {
   const pid = projectId || activeProjectId || projects[0]?.id || 'coast-light';
   const project = projects.find((p) => p.id === pid) || projects[0];
 
-  // Clean in-page sub-tabs: Pipeline Panorama | Batch Variants (SVML) | Quality & Feedback
-  const [subTab, setSubTab] = useState<'pipeline' | 'variants' | 'quality'>('pipeline');
+  // Clean in-page sub-tabs: Pipeline Panorama | Free DAG Canvas | Batch Variants (SVML) | Quality & Feedback
+  const [subTab, setSubTab] = useState<'pipeline' | 'dag' | 'variants' | 'quality'>('pipeline');
+  const [consistencyResult, setConsistencyResult] = useState<Record<string, unknown> | null>(null);
+  const [consistencyAutoFix, setConsistencyAutoFix] = useState(false);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
   const [inspectedStageId, setInspectedStageId] = useState<string | null>(null);
   const [editingShot, setEditingShot] = useState<ShotItem | null>(null);
@@ -395,6 +398,7 @@ export const AutoProducePage: React.FC = () => {
           <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
             {[
               { id: 'pipeline', label: '流水线全景', icon: Layers },
+              { id: 'dag', label: '可视化自由编排', icon: SlidersHorizontal },
               { id: 'variants', label: '批量变体实验', icon: FlaskConical },
               { id: 'quality', label: '质检与数据回流', icon: BarChart3 },
             ].map((t) => {
@@ -405,7 +409,7 @@ export const AutoProducePage: React.FC = () => {
                   key={t.id}
                   type="button"
                   data-testid={`auto-subtab-${t.id}`}
-                  onClick={() => setSubTab(t.id as 'pipeline' | 'variants' | 'quality')}
+                  onClick={() => setSubTab(t.id as 'pipeline' | 'dag' | 'variants' | 'quality')}
                   className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition-all ${
                     active ? 'btn-iris text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
@@ -1197,15 +1201,54 @@ export const AutoProducePage: React.FC = () => {
           </div>
         )}
 
+        {/* SUB-TAB 1B: VISUAL INTERACTIVE DAG WORKFLOW CANVAS (@xyflow/react) */}
+        {subTab === 'dag' && <WorkflowDagCanvas projectId={project.id} />}
+
         {/* SUB-TAB 3: QUALITY CHECKS & POST-PUBLISH FEEDBACK LOOP */}
         {subTab === 'quality' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Quality Audit + Human Review */}
+            {/* Quality Audit + Cross-Shot Face/Costume Consistency + Human Review */}
             <section className="surface-card space-y-4 p-5">
-              <div className="flex items-center gap-2 text-[17px] font-semibold">
-                <ShieldCheck className="h-4.5 w-4.5 text-[var(--accent)]" />
-                <span>技术与语义质检 + 人工签核</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[17px] font-semibold">
+                  <ShieldCheck className="h-4.5 w-4.5 text-[var(--accent)]" />
+                  <span>技术与人脸一致性质检 + 人工签核</span>
+                </div>
+                <div className="flex items-center gap-2 text-[11.5px]">
+                  <StudioSwitch checked={consistencyAutoFix} onCheckedChange={setConsistencyAutoFix} ariaLabel="偏离自动重拍" />
+                  <span className="text-[var(--muted)]">偏离自动重拍</span>
+                  <button
+                    type="button"
+                    data-testid="auto-consistency-check-btn"
+                    onClick={async () => {
+                      if (!backendOnline) {
+                        setToast('连接主控端后执行多帧人脸与服装一致性核验');
+                        return;
+                      }
+                      try {
+                        const res = await narralumeApi.checkProjectConsistency(project.id, 0.55, consistencyAutoFix);
+                        setConsistencyResult(res);
+                        setToast(`跨镜人物一致性核验完成：状态 ${String(res.status)}（引擎 ${String(res.engine || 'YuNet+SFace')}）`);
+                      } catch (err) {
+                        setToast(`一致性核验失败：${String(err)}`);
+                      }
+                    }}
+                    className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 font-medium text-[var(--accent)]"
+                  >
+                    执行跨镜人脸核验
+                  </button>
+                </div>
               </div>
+              {consistencyResult && (
+                <div data-testid="auto-consistency-result" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/70 p-3 text-[12px]">
+                  <div className="font-medium text-[var(--text)]">
+                    跨镜角色核验结果：{String(consistencyResult.status)} · 引擎：{String(consistencyResult.engine || 'opencv')}
+                  </div>
+                  {typeof consistencyResult.reason === 'string' && (
+                    <div className="mt-1 text-[var(--muted)]">{consistencyResult.reason}</div>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-2.5">
                 {qualityChecks.map((q, idx) => (

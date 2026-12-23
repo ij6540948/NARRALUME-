@@ -1,0 +1,440 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Background,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  addEdge,
+  useEdgesState,
+  useNodesState,
+  type Connection,
+  type Edge,
+  type Node,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { Clock, FolderSearch, Play, Plus, RefreshCw, Save, Sparkles, Wand2 } from 'lucide-react';
+
+import { StudioSelect } from '@/components/StudioControls';
+import { narralumeApi } from '@/lib/api';
+import { useStudioStore } from '@/store/useStudioStore';
+import type { WorkflowRunState } from '@/lib/types';
+
+interface DagNodeData extends Record<string, unknown> {
+  label: string;
+  kind: string;
+  state?: string;
+  config?: Record<string, unknown>;
+}
+
+const NODE_KIND_PALETTE: Array<{ kind: string; title: string; defaultCfg: Record<string, unknown> }> = [
+  { kind: 'script', title: '剧本与分镜', defaultCfg: {} },
+  { kind: 'condition', title: '条件分支', defaultCfg: { expression: "inputs.get('quality', 'high') == 'high'" } },
+  { kind: 'loop', title: '批量循环扇出', defaultCfg: { over: 'inputs.items', capability: '' } },
+  { kind: 'approval', title: '人工审批门禁', defaultCfg: {} },
+  { kind: 'video_gen', title: '视频批量生成', defaultCfg: {} },
+  { kind: 'qc', title: '自动质量审核', defaultCfg: {} },
+  { kind: 'export', title: '母版合成导出', defaultCfg: { preset: '1080p_h264' } },
+  { kind: 'plugin', title: '外部插件扩展', defaultCfg: { plugin_id: '' } },
+];
+
+const INITIAL_NODES: Node<DagNodeData>[] = [
+  { id: 'n_script', position: { x: 40, y: 120 }, data: { label: '剧本与分镜', kind: 'script', state: 'QUEUED', config: {} } },
+  { id: 'n_cond', position: { x: 260, y: 120 }, data: { label: '画质条件分支', kind: 'condition', state: 'QUEUED', config: { expression: "inputs.get('mode', 'pro') == 'pro'" } } },
+  { id: 'n_video', position: { x: 490, y: 60 }, data: { label: '视频批量生成', kind: 'video_gen', state: 'QUEUED', config: {} } },
+  { id: 'n_qc', position: { x: 720, y: 60 }, data: { label: '自动质量审核', kind: 'qc', state: 'QUEUED', config: {} } },
+  { id: 'n_export', position: { x: 940, y: 60 }, data: { label: '成片合成导出', kind: 'export', state: 'QUEUED', config: { preset: '1080p_h264' } } },
+];
+
+const INITIAL_EDGES: Edge[] = [
+  { id: 'e1', source: 'n_script', target: 'n_cond', animated: true },
+  { id: 'e2', source: 'n_cond', target: 'n_video', label: '命中主路', data: { when: "nodes['n_cond']['matched'] == True" } },
+  { id: 'e3', source: 'n_video', target: 'n_qc' },
+  { id: 'e4', source: 'n_qc', target: 'n_export' },
+];
+
+function stateBorder(st?: string): string {
+  if (st === 'SUCCEEDED') return '#45A978';
+  if (st === 'FAILED') return '#E0607E';
+  if (st === 'WAITING_APPROVAL' || st === 'WAITING_DEVICE') return '#D99B4E';
+  if (st === 'RUNNING') return '#6D85F7';
+  return '#3B4252';
+}
+
+export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }) => {
+  const { backendOnline, setToast } = useStudioStore();
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<DagNodeData>>(INITIAL_NODES);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(INITIAL_EDGES);
+
+  const [workflowId, setWorkflowId] = useState<string | null>(null);
+  const [workflowName, setWorkflowName] = useState('短剧工业化编排图');
+  const [nlPrompt, setNlPrompt] = useState('先生成剧本和分镜，按画质条件分支生成视频，执行自动质检后导出 1080p 母版');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>('n_cond');
+  const [activeDagRun, setActiveDagRun] = useState<WorkflowRunState | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Real Cron / File-Watch Triggers
+  const [triggerType, setTriggerType] = useState<'cron' | 'file_watch'>('cron');
+  const [triggerValue, setTriggerValue] = useState('0 9 * * *');
+  const [triggers, setTriggers] = useState<Array<Record<string, unknown>>>([]);
+
+  const onConnect = useCallback(
+    (conn: Connection) => setEdges((eds) => addEdge({ ...conn, id: `e-${Date.now().toString(36)}` }, eds)),
+    [setEdges],
+  );
+
+  const serializeDagSchema = () => ({
+    nodes: nodes.map((n) => ({
+      id: n.id,
+      kind: String(n.data.kind || 'transform'),
+      title: String(n.data.label || n.id),
+      config: n.data.config || {},
+      position: n.position,
+    })),
+    edges: edges.map((e) => ({
+      from: e.source,
+      to: e.target,
+      ...((e.data as Record<string, unknown> | undefined)?.when ? { when: String((e.data as Record<string, unknown>).when) } : {}),
+    })),
+  });
+
+  const applySchemaToCanvas = (schema: Record<string, unknown>) => {
+    const rawNodes = Array.isArray(schema.nodes) ? (schema.nodes as Array<Record<string, unknown>>) : [];
+    const rawEdges = Array.isArray(schema.edges) ? (schema.edges as Array<Record<string, unknown>>) : [];
+    if (rawNodes.length === 0) return;
+    setNodes(
+      rawNodes.map((n, idx) => {
+        const pos = (n.position as { x: number; y: number } | undefined) ?? { x: 50 + idx * 220, y: 110 + (idx % 2) * 70 };
+        return {
+          id: String(n.id),
+          position: pos,
+          data: {
+            label: String(n.title || n.id),
+            kind: String(n.kind || 'transform'),
+            state: 'QUEUED',
+            config: (n.config as Record<string, unknown>) || {},
+          },
+        };
+      }),
+    );
+    setEdges(
+      rawEdges.map((e, idx) => ({
+        id: `e-nl-${idx}`,
+        source: String(e.from),
+        target: String(e.to),
+        label: e.when ? String(e.when) : undefined,
+        data: e.when ? { when: String(e.when) } : undefined,
+      })),
+    );
+  };
+
+  useEffect(() => {
+    if (!workflowId || !backendOnline) return;
+    narralumeApi
+      .listWorkflowTriggers(workflowId)
+      .then((res) => setTriggers(res.items || []))
+      .catch(() => {});
+  }, [workflowId, backendOnline]);
+
+  const handleCompileNl = async () => {
+    if (!nlPrompt.trim()) return;
+    setBusy(true);
+    try {
+      if (backendOnline) {
+        const res = await narralumeApi.compileNlWorkflow(nlPrompt.trim(), projectId);
+        setWorkflowName(res.name || workflowName);
+        applySchemaToCanvas(res.schema);
+        setToast(`已由自然语言编译可视化工作流（${res.route_source || 'DAG'}）`);
+      } else {
+        setToast('已载入自然语言模板结构，连接主控端后可实时编译保存');
+      }
+    } catch (err) {
+      setToast(`自然语言编译失败：${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveWorkflow = async (): Promise<string | null> => {
+    const schema = serializeDagSchema();
+    if (!backendOnline) {
+      setToast('当前离线预览模式：连接主控端后可持久化保存自定义工作流');
+      return null;
+    }
+    setBusy(true);
+    try {
+      if (workflowId) {
+        await narralumeApi.updateWorkflow(workflowId, { name: workflowName, schema });
+        setToast(`已更新工作流「${workflowName}」拓扑（${nodes.length} 个步骤 / ${edges.length} 条连线）`);
+        return workflowId;
+      }
+      const created = await narralumeApi.createWorkflow({ name: workflowName, description: nlPrompt, schema });
+      const wid = String(created.id);
+      setWorkflowId(wid);
+      setToast(`已保存新工作流「${workflowName}」（校验无环通过）`);
+      return wid;
+    } catch (err) {
+      setToast(`保存拓扑失败（可能存在环路或校验错误）：${String(err)}`);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunDag = async () => {
+    const wid = workflowId || (await handleSaveWorkflow());
+    if (!wid || !backendOnline) return;
+    setBusy(true);
+    try {
+      const run = await narralumeApi.startCustomWorkflowRun(wid, projectId, { auto_approve: true, mode: 'pro', items: ['镜头A', '镜头B'] });
+      setActiveDagRun(run);
+      const ns = ((run.outputs || {}).node_states || {}) as Record<string, string>;
+      setNodes((prev) =>
+        prev.map((n) => ({
+          ...n,
+          style: { border: `2px solid ${stateBorder(ns[n.id])}`, borderRadius: 12, background: '#1F232B', color: '#ECEEF2', fontSize: 12 },
+          data: { ...n.data, state: ns[n.id] || n.data.state },
+        })),
+      );
+      setToast(`自定义工作流已启动（当前状态：${run.state}）`);
+    } catch (err) {
+      setToast(`运行自定义工作流失败：${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInvalidateSelected = async () => {
+    if (!activeDagRun || !selectedNodeId || !backendOnline) return;
+    try {
+      const res = await narralumeApi.invalidateRun(activeDagRun.id, [selectedNodeId]);
+      setToast(`已触发局部重算：仅失效受影响的 ${res.affected_nodes.length} 个下游步骤`);
+    } catch (err) {
+      setToast(`局部重算失败：${String(err)}`);
+    }
+  };
+
+  const handleAddTrigger = async () => {
+    const wid = workflowId || (await handleSaveWorkflow());
+    if (!wid || !backendOnline) return;
+    try {
+      const cfg = triggerType === 'cron' ? { cron: triggerValue } : { watch_dir: triggerValue };
+      await narralumeApi.createWorkflowTrigger(wid, { project_id: projectId, trigger_type: triggerType, config: cfg, enabled: true });
+      const list = await narralumeApi.listWorkflowTriggers(wid);
+      setTriggers(list.items || []);
+      setToast(`已注册${triggerType === 'cron' ? '定时计划' : '目录监听'}触发器（后台守护自动巡检）`);
+    } catch (err) {
+      setToast(`创建触发器失败：${String(err)}`);
+    }
+  };
+
+  const handleAddNode = (kind: string, title: string, defaultCfg: Record<string, unknown>) => {
+    const nid = `n_${kind}_${Date.now().toString(36).slice(-4)}`;
+    setNodes((prev) => [
+      ...prev,
+      {
+        id: nid,
+        position: { x: 140 + (prev.length % 4) * 210, y: 240 + Math.floor(prev.length / 4) * 90 },
+        data: { label: title, kind, state: 'QUEUED', config: { ...defaultCfg } },
+      },
+    ]);
+    setSelectedNodeId(nid);
+  };
+
+  const selectedNode = nodes.find((n) => n.id === selectedNodeId);
+
+  return (
+    <div data-testid="workflow-dag-canvas" className="space-y-4">
+      {/* Top Bar: NL-to-DAG + Save + Run */}
+      <section className="surface-card space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Wand2 className="h-4.5 w-4.5 text-[var(--accent)]" />
+            <input
+              type="text"
+              value={workflowName}
+              onChange={(e) => setWorkflowName(e.target.value)}
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1 text-[14px] font-semibold text-[var(--text)]"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="dag-save-btn"
+              disabled={busy}
+              onClick={handleSaveWorkflow}
+              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)]"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>保存编排</span>
+            </button>
+            <button
+              type="button"
+              data-testid="dag-run-btn"
+              disabled={busy}
+              onClick={handleRunDag}
+              className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>按当前连线执行</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={nlPrompt}
+            onChange={(e) => setNlPrompt(e.target.value)}
+            placeholder="用一句话描述自动化流程（例如：先写分镜，满足条件时批量生成，再质检导出）"
+            className="min-w-[280px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12.5px] text-[var(--text)]"
+          />
+          <button
+            type="button"
+            data-testid="dag-compile-nl-btn"
+            disabled={busy}
+            onClick={handleCompileNl}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-2 text-[12px] font-medium text-[var(--accent)]"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>自然语言生成编排</span>
+          </button>
+        </div>
+
+        {/* Add Node Palette */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+          <span className="text-[var(--muted)]">添加步骤：</span>
+          {NODE_KIND_PALETTE.map((item) => (
+            <button
+              key={item.kind}
+              type="button"
+              onClick={() => handleAddNode(item.kind, item.title, item.defaultCfg)}
+              className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)] hover:border-[var(--accent)]"
+            >
+              <Plus className="h-3 w-3 text-[var(--accent)]" />
+              <span>{item.title}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Interactive React Flow Canvas + Right Inspector & Triggers */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
+        <div className="surface-card h-[460px] overflow-hidden rounded-2xl">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={(_, n) => setSelectedNodeId(n.id)}
+            fitView
+          >
+            <Background gap={18} size={1} color="#2C323F" />
+            <Controls />
+            <MiniMap pannable zoomable nodeColor={(n) => stateBorder((n.data as DagNodeData)?.state)} />
+          </ReactFlow>
+        </div>
+
+        <aside className="space-y-4">
+          {/* Selected Node Config + Partial Recompute */}
+          <div className="surface-card space-y-2.5 p-4 text-[12px]">
+            <div className="flex items-center justify-between font-semibold text-[var(--text)]">
+              <span>步骤属性</span>
+              {activeDagRun && selectedNode && (
+                <button
+                  type="button"
+                  onClick={handleInvalidateSelected}
+                  className="flex items-center gap-1 text-[11px] font-normal text-[var(--accent)] hover:underline"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>仅重算此步及下游</span>
+                </button>
+              )}
+            </div>
+            {selectedNode ? (
+              <div className="space-y-2">
+                <div className="text-[11px] text-[var(--muted)]">
+                  类型：{selectedNode.data.kind} · 状态：{selectedNode.data.state || 'QUEUED'}
+                </div>
+                <input
+                  type="text"
+                  value={String(selectedNode.data.label || '')}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNodes((prev) => prev.map((n) => (n.id === selectedNode.id ? { ...n, data: { ...n.data, label: val } } : n)));
+                  }}
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                />
+                {selectedNode.data.kind === 'condition' && (
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[var(--muted)]">分支判断表达式</span>
+                    <input
+                      type="text"
+                      value={String((selectedNode.data.config || {}).expression || '')}
+                      onChange={(e) => {
+                        const expr = e.target.value;
+                        setNodes((prev) =>
+                          prev.map((n) =>
+                            n.id === selectedNode.id ? { ...n, data: { ...n.data, config: { ...(n.data.config || {}), expression: expr } } } : n,
+                          ),
+                        );
+                      }}
+                      className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
+                    />
+                  </label>
+                )}
+              </div>
+            ) : (
+              <div className="text-[var(--muted)]">点击左侧画布中任意步骤即可编辑条件或触发局部重算。</div>
+            )}
+          </div>
+
+          {/* Cron & File-Watch Automated Triggers */}
+          <div className="surface-card space-y-2.5 p-4 text-[12px]">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
+              {triggerType === 'cron' ? <Clock className="h-4 w-4 text-[var(--accent)]" /> : <FolderSearch className="h-4 w-4 text-[var(--accent)]" />}
+              <span>定时与目录自动触发器</span>
+            </div>
+            <StudioSelect
+              value={triggerType}
+              onValueChange={(v) => {
+                const next = v as 'cron' | 'file_watch';
+                setTriggerType(next);
+                setTriggerValue(next === 'cron' ? '0 9 * * *' : 'C:\\Narralume\\Inbox');
+              }}
+              className="w-full"
+              options={[
+                { value: 'cron', label: '定时触发（Cron 计划）' },
+                { value: 'file_watch', label: '文件夹新素材到达触发' },
+              ]}
+            />
+            <input
+              type="text"
+              value={triggerValue}
+              onChange={(e) => setTriggerValue(e.target.value)}
+              placeholder={triggerType === 'cron' ? '0 9 * * *' : '监听目录路径'}
+              className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+            />
+            <button
+              type="button"
+              data-testid="dag-add-trigger-btn"
+              onClick={handleAddTrigger}
+              className="btn-iris w-full rounded-lg py-1.5 text-center text-[12px] font-medium"
+            >
+              启用自动触发器
+            </button>
+            {triggers.length > 0 && (
+              <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
+                {triggers.map((t, idx) => (
+                  <div key={idx} className="rounded-lg bg-[var(--bg)]/70 px-2.5 py-1.5 text-[var(--muted)]">
+                    {String(t.trigger_type)} · {JSON.stringify(t.config)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+};

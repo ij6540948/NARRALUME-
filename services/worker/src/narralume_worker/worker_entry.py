@@ -32,6 +32,7 @@ from adapters.comfy_advanced import (
 from adapters.comfy_runner import (
     build_live_image_workflow,
     build_live_video_workflow,
+    build_minimax_h3_video_workflow,
     discover_comfyui,
     submit_and_wait_comfyui,
     upload_image_to_comfyui,
@@ -341,10 +342,14 @@ class NarralumeWorkerAgent:
                     elif kind == "video.extend":
                         artifacts, model_used = execute_video_extend(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
                     elif kind in {"video.generate", "video.retake"}:
+                        img_inputs = [p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}]
                         start_img_name: str | None = None
-                        if input_files and input_files[0].suffix in {".png", ".jpg", ".jpeg", ".webp"}:
-                            start_img_name = upload_image_to_comfyui(comfy["url"], input_files[0].name, input_files[0].read_bytes())
-                        elif comfy.get("checkpoints") or comfy.get("unets"):
+                        end_img_name: str | None = None
+                        if img_inputs:
+                            start_img_name = upload_image_to_comfyui(comfy["url"], img_inputs[0].name, img_inputs[0].read_bytes())
+                            if len(img_inputs) > 1:
+                                end_img_name = upload_image_to_comfyui(comfy["url"], img_inputs[1].name, img_inputs[1].read_bytes())
+                        elif requested_engine != "minimax_h3" and (comfy.get("checkpoints") or comfy.get("unets")):
                             _progress(0.08, "自动先由 FLUX/主图模型生成首帧关键帧，再送入 Wan 2.2 视频模型...")
                             kf_wf, _ = build_live_image_workflow(
                                 prompt=prompt_text,
@@ -355,21 +360,39 @@ class NarralumeWorkerAgent:
                             )
                             kf_out = submit_and_wait_comfyui(comfy["url"], kf_wf, on_progress=_progress, timeout_s=300.0)
                             start_img_name = upload_image_to_comfyui(comfy["url"], kf_out[0]["filename"], kf_out[0]["bytes"])
-                        wf, model_used = build_live_video_workflow(
-                            prompt=prompt_text,
-                            catalog=comfy,
-                            start_image_name=start_img_name,
-                            width=int(params.get("width", 832)),
-                            height=int(params.get("height", 480)),
-                            frames=int(params.get("frames", 33)),
-                            fps=float(params.get("fps", 16.0)),
-                            seed=seed,
-                        )
+
+                        if requested_engine == "minimax_h3" and comfy.get("has_minimax_h3"):
+                            ref_names = [start_img_name] if (start_img_name and params.get("character_ref")) else None
+                            wf, model_used = build_minimax_h3_video_workflow(
+                                prompt=prompt_text,
+                                catalog=comfy,
+                                start_image_name=None if ref_names else start_img_name,
+                                end_image_name=end_img_name,
+                                ref_image_names=ref_names,
+                                width=int(params.get("width", 832)),
+                                height=int(params.get("height", 480)),
+                                duration_seconds=float(params.get("target_duration_seconds", 5.0)),
+                                seed=seed,
+                            )
+                        else:
+                            wf, model_used = build_live_video_workflow(
+                                prompt=prompt_text,
+                                catalog=comfy,
+                                start_image_name=start_img_name,
+                                end_image_name=end_img_name,
+                                camera=params.get("camera"),
+                                lora_name=params.get("lora_name"),
+                                width=int(params.get("width", 832)),
+                                height=int(params.get("height", 480)),
+                                frames=int(params.get("frames", 33)),
+                                fps=float(params.get("fps", 16.0)),
+                                seed=seed,
+                            )
                         missing_nodes = validate_workflow_against_object_info(comfy["url"], wf)
                         if missing_nodes:
                             raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
                         artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
-                        if params.get("extend_segments"):
+                        if params.get("extend_segments") and requested_engine != "minimax_h3":
                             artifacts, ext_tag = execute_multi_segment_video(comfy, artifacts, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
                             if ext_tag:
                                 model_used = ext_tag

@@ -208,7 +208,7 @@ def test_viral_factory_real_breakdown_adaptation_similarity_and_svml_batch(v2_cl
 
     ref = client.post("/api/v3/references", json={"project_id": proj["id"], "permission": "owned", "source_asset_id_or_metadata": {"asset_id": vid_asset["id"]}}).json()
     anl = client.post(f"/api/v3/references/{ref['reference_id']}/analyze", json={}).json()
-    assert "format: videomd" in anl["video_md"]
+    assert "videomd: 1" in anl["video_md"] or "format: videomd" in anl["video_md"]
     assert len(anl["staged_results"]["shots"][0]["keyframe_asset_ids"]) >= 1
     assert anl["staged_results"]["audio_features"] is not None
     assert "asr" in anl["aux_jobs"]

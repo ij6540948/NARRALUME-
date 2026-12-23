@@ -427,12 +427,18 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
     analysis["media_observed"] = media_obs
+    analysis["rea_video_executed"] = bool(decomposed.get("rea_video_executed"))
     analysis["keyframe_dhashes"] = decomposed.get("keyframe_dhashes") or []
     analysis["audio_features"] = decomposed["audio_features"]
     analysis["aux_jobs"] = aux_jobs
     analysis["narrative_summary"] = decomposed["narrative_summary"]
+    analysis["shot_forensics"] = [
+        {"shot_id": s["shot_id"], "transition_in": s.get("transition_in"), "rea_forensics": s.get("rea_forensics")}
+        for s in shots
+        if s.get("rea_forensics")
+    ]
     ref.analysis_data = analysis
-    ref.video_md = render_video_md_blueprint(ref.id, analysis)
+    ref.video_md = decomposed.get("rea_video_md") or render_video_md_blueprint(ref.id, analysis)
     db.commit()
     return {"run_id": f"anl-{ref.id[:8]}", "staged_results": analysis, "video_md": ref.video_md, "aux_jobs": aux_jobs}
 

@@ -1,21 +1,22 @@
-"""Extended RTX 3050 8GB auxiliary audio/vision execution bridges.
+"""Extended RTX 3050 8GB auxiliary audio/vision execution bridges using REAL checked-in engine_runners/.
 
 Covers the complete locked audio/ASR/OCR/lip-sync/SFX suite:
-- Qwen3-TTS & OpenMOSS MOSS-TTS (`audio.tts`)
-- ACE-Step 1.5 (`audio.music`, <4GB VRAM)
-- MMAudio (`audio.sfx`, video-synchronized foley/ambience)
-- MuseTalk (`audio.lip`, character lip-sync)
+- Qwen3-TTS (`audio.tts` -> `engine_runners/run_qwen3_tts.py`)
+- OpenMOSS MOSS-TTS (`audio.tts` engine=moss -> `engine_runners/run_moss_tts.py`)
+- ACE-Step 1.5 (`audio.music`, <4GB VRAM -> `engine_runners/run_acestep.py`)
+- MMAudio (`audio.sfx`, video-synchronized foley -> `mmaudio/demo.py`)
+- MuseTalk (`audio.lip`, character lip-sync -> `engine_runners/run_musetalk.py`)
 - adefossez/demucs & python-audio-separator BS-RoFormer/MDX (`audio.mix` mode=separate/roformer)
 - DeepFilterNet (`audio.mix` mode=denoise)
-- faster-whisper / WhisperX + pyannote (`asr.transcribe`, `asr.diarize`)
+- faster-whisper / WhisperX (`asr.transcribe`, `asr.diarize`)
 - PaddleOCR (`ocr.extract`)
 """
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -30,12 +31,25 @@ def _engines_root() -> Path:
     return Path.home() / ".narralume" / "engines"
 
 
+def _runner_script(name: str) -> Path:
+    """Resolve checked-in runner script both from source tree and inside PyInstaller frozen bundle."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        cand = Path(meipass) / "engine_runners" / name
+        if cand.is_file():
+            return cand
+    return Path(__file__).resolve().parents[1] / "engine_runners" / name
+
+
 def _venv_python(folder: str, env_key: str) -> str | None:
     raw = os.getenv(env_key)
     if raw and Path(raw).is_file():
         return raw
-    cand = _engines_root() / folder / ".venv" / "Scripts" / "python.exe"
-    return str(cand) if cand.is_file() else None
+    for rel in (".venv/Scripts/python.exe", ".venv/bin/python"):
+        cand = _engines_root() / folder / rel
+        if cand.is_file():
+            return str(cand)
+    return None
 
 
 def discover_extended_aux_engines() -> dict[str, str | None]:
@@ -70,7 +84,7 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
     if kind in {"asr.transcribe", "asr.diarize"}:
         py = eng["whisper_python"]
         if not py or not input_files:
-            raise RuntimeError("尚未在 3050 节点安装 faster-whisper/WhisperX，请运行 scripts/install_aux_3050_engines.ps1")
+            raise RuntimeError("尚未在辅助节点安装 faster-whisper/WhisperX，请运行 scripts/install_aux_3050_engines.ps1")
         out_json = work_dir / f"{input_files[0].stem}_asr.json"
         out_srt = work_dir / f"{input_files[0].stem}.srt"
         code = (
@@ -88,7 +102,7 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
     if kind == "ocr.extract":
         py = eng["ocr_python"]
         if not py or not input_files:
-            raise RuntimeError("尚未在 3050 节点安装 PaddleOCR，请运行 scripts/install_aux_3050_engines.ps1")
+            raise RuntimeError("尚未在辅助节点安装 PaddleOCR，请运行 scripts/install_aux_3050_engines.ps1")
         out = work_dir / f"{input_files[0].stem}_ocr.json"
         code = (
             "import json, sys; from paddleocr import PaddleOCR; "
@@ -105,30 +119,35 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
             raise RuntimeError("audio.tts 缺少配音文本 text")
         if "moss" in engine_choice and eng["moss_tts_python"]:
             out = work_dir / "moss_tts_output.wav"
-            _run([eng["moss_tts_python"], str(eroot / "moss_tts" / "run_moss_tts.py"), "--text", text, "--out", str(out)])
+            _run([eng["moss_tts_python"], str(_runner_script("run_moss_tts.py")), "--repo-dir", str(eroot / "moss_tts"), "--text", text, "--out", str(out)])
             return [_pack(out, "audio/wav")]
         py = eng["tts_python"]
         if not py:
-            raise RuntimeError("尚未在 3050 节点安装 Qwen3-TTS / MOSS-TTS，请运行 scripts/install_aux_3050_engines.ps1")
+            raise RuntimeError("尚未在辅助节点安装 Qwen3-TTS / MOSS-TTS，请运行 scripts/install_aux_3050_engines.ps1")
         out = work_dir / "qwen3_tts_output.wav"
-        _run([py, str(eroot / "tts" / "run_tts.py"), "--text", text, "--out", str(out)])
+        cmd = [py, str(_runner_script("run_qwen3_tts.py")), "--text", text, "--out", str(out), "--language", str(params.get("language_name", "Chinese"))]
+        if params.get("speaker"):
+            cmd.extend(["--speaker", str(params["speaker"])])
+        ref_wav = next((p for p in input_files if p.suffix.lower() in {".wav", ".mp3", ".flac"}), None)
+        if ref_wav:
+            cmd.extend(["--ref-audio", str(ref_wav)])
+        _run(cmd)
         return [_pack(out, "audio/wav")]
 
     if kind == "audio.music":
         py = eng["music_python"]
         prompt = str(params.get("prompt") or "cinematic ambient score").strip()
         if not py:
-            raise RuntimeError("尚未在 3050 节点安装 ACE-Step 1.5，请运行 scripts/install_aux_3050_engines.ps1")
+            raise RuntimeError("尚未在辅助节点安装 ACE-Step 1.5，请运行 scripts/install_aux_3050_engines.ps1 -AllOptional")
         out = work_dir / "acestep_music.wav"
-        _run([py, str(eroot / "acestep" / "run_music.py"), "--prompt", prompt, "--out", str(out)])
+        _run([py, str(_runner_script("run_acestep.py")), "--prompt", prompt, "--out", str(out), "--duration", str(float(params.get("duration_seconds", 30.0)))])
         return [_pack(out, "audio/wav")]
 
     if kind == "audio.sfx":
         py = eng["mmaudio_python"]
         prompt = str(params.get("prompt") or "natural ambient foley sound").strip()
         if not py:
-            raise RuntimeError("尚未在 3050 节点安装 MMAudio，请运行 scripts/install_aux_3050_engines.ps1")
-        out = work_dir / "mmaudio_sfx.wav"
+            raise RuntimeError("尚未在辅助节点安装 MMAudio，请运行 scripts/install_aux_3050_engines.ps1 -AllOptional")
         args = [py, str(eroot / "mmaudio" / "demo.py"), "--prompt", prompt, "--output", str(work_dir)]
         if input_files:
             args.extend(["--video", str(input_files[0])])
@@ -141,9 +160,9 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
     if kind == "audio.lip":
         py = eng["musetalk_python"]
         if not py or len(input_files) < 2:
-            raise RuntimeError("MuseTalk 口型同步需要 3050 节点安装 MuseTalk 并提供视频与配音两个输入文件")
+            raise RuntimeError("MuseTalk 口型同步需要辅助节点安装 MuseTalk 并提供视频与配音两个输入文件")
         out = work_dir / "musetalk_synced.mp4"
-        _run([py, str(eroot / "musetalk" / "run_musetalk.py"), "--video", str(input_files[0]), "--audio", str(input_files[1]), "--out", str(out)])
+        _run([py, str(_runner_script("run_musetalk.py")), "--repo-dir", str(eroot / "musetalk"), "--video", str(input_files[0]), "--audio", str(input_files[1]), "--out", str(out)])
         return [_pack(out, "video/mp4")]
 
     if kind == "audio.mix":

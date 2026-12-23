@@ -34,6 +34,10 @@ if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
 
+RUNNERS_DIR = ROOT / "services" / "worker" / "engine_runners"
+if RUNNERS_DIR.is_dir():
+    datas.append((str(RUNNERS_DIR), "engine_runners"))
+
 for pkg in ("temporalio", "certifi", "imageio_ffmpeg"):
     try:
         p_datas, p_bins, p_hidden = collect_all(pkg)

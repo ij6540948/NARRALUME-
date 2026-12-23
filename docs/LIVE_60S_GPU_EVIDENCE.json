@@ -1,6 +1,6 @@
 {
   "started_at": "2026-12-23T12:18:17.932044+00:00",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "shots": [
     {
       "shot_index": 1,
@@ -204,6 +204,81 @@
       "detected_shot_count": 17,
       "keyframe_dhash_count": 17,
       "audio_bpm": 0.0
+    },
+    "v31_full_feature_commercial_master": {
+      "encoder": "h264_nvenc",
+      "render_elapsed_s": 28.8,
+      "duration_s": 56.458,
+      "video": {
+        "index": 0,
+        "type": "video",
+        "codec": "h264",
+        "time_base": "1/12288",
+        "width": 1920,
+        "height": 1080,
+        "fps": "24/1",
+        "frames": 1354
+      },
+      "audio": {
+        "index": 1,
+        "type": "audio",
+        "codec": "aac",
+        "time_base": "1/48000",
+        "sample_rate": 48000,
+        "channels": 2
+      },
+      "features_applied": {
+        "v1_segments": 12,
+        "v2_overlays": 1,
+        "xfade_transitions": 11,
+        "speed_or_reverse_clips": 0,
+        "keyframed_clips": 4,
+        "burn_subtitles": true,
+        "dialogue_clips": 1,
+        "music_clips": 1,
+        "sfx_clips": 1,
+        "sidechain_ducking": true,
+        "dialogue_eq": true,
+        "loudness_lufs": -14.0
+      },
+      "spoken_tts_audio": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-60s-gpu\\real_chinese_narration.wav",
+      "mlt_path": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-60s-gpu\\narralume_v31_commercial_full_master.mlt",
+      "bytes": 73366286,
+      "path": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-60s-gpu\\narralume_v31_commercial_full_master.mp4"
+    },
+    "live_rtx5070ti_engines_v31": {
+      "rife_v426_2x": {
+        "input_fps": 16.0,
+        "output_fps": 32.0,
+        "frames": 47,
+        "elapsed_s": 2.3
+      },
+      "gpu_neural_video_upscale_2x": {
+        "model": "RealESRGAN_x2plus.pth",
+        "input": "640x384",
+        "output": "1280x768",
+        "elapsed_s": 6.3
+      },
+      "qwen_image_edit_2511_4step": {
+        "model": "qwen_image_edit_2511_fp8mixed.safetensors",
+        "elapsed_s": 32.7
+      },
+      "wan_fl2v_localized_retake": {
+        "model": "wan2.2_i2v_low_noise_14B_fp8_scaled:fl2v",
+        "window": "0.5s-2.0s",
+        "elapsed_s": 19.3
+      },
+      "upstream_rea_video_decompose": {
+        "rea_video_executed": true,
+        "shots": 9,
+        "video_md_bytes": 3240,
+        "elapsed_s": 10.7
+      },
+      "yunet_sface_128d_face_consistency": {
+        "engine": "opencv_yunet+sface_128d",
+        "same_face": 1.0,
+        "diff_face": 0.0004
+      }
     }
   },
   "hardware": {

@@ -202,7 +202,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "schema_version": settings.schema_version,
         "offline_mode": settings.offline_mode,
         "mode": settings.mode,
@@ -1567,9 +1567,15 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
         for trk in tracks:
             for clip in trk.get("clips", []):
                 if clip.get("id") == cid:
-                    for field in ("timeline_start_frame", "timeline_duration_frames", "source_pts", "speed", "effects", "transitions", "keyframes", "transform", "pip", "gain", "fade_in_s", "fade_out_s", "color_config", "loop"):
+                    for field in ("timeline_start_frame", "timeline_duration_frames", "source_pts", "speed", "effects", "transitions", "keyframes", "transform", "pip", "gain", "fade_in_s", "fade_out_s", "color_config", "loop", "text", "label"):
                         if field in p:
                             clip[field] = p[field]
+    elif req.command == "update_audio_config":
+        ac = dict(tl.get("audio_config") or {})
+        for k in ("loudness_lufs", "sidechain_ducking", "dialogue_eq"):
+            if k in p:
+                ac[k] = p[k]
+        tl["audio_config"] = ac
 
     tl["tracks"] = tracks
     rev = record_revision(db, proj, f"timeline.{req.command}", p)
@@ -1726,6 +1732,7 @@ class ExportReq(BaseModel):
     color_space: str = "Rec.709"
     loudness_lufs: float = -14.0
     burn_subtitles: bool = False
+    execution_mode: str = "auto"  # auto | worker | local
     idempotency_key: str | None = None
 
 
@@ -1773,6 +1780,29 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         payload["download_mime"] = "text/vtt;charset=utf-8" if fmt == "vtt" else "text/plain;charset=utf-8"
         payload["download_content"] = sub_text
         return payload
+    if fmt == "mlt":
+        from adapters.timeline_filters import export_mlt_xml
+
+        assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
+        resolver = {a.id: vault.object_path(a.sha256) for a in assets}
+        out_mlt = vault.exports_dir / f"{project_id}.mlt"
+        export_mlt_xml(proj.timeline_data or {}, resolver, out_mlt, title=proj.title)
+        mlt_text = out_mlt.read_text(encoding="utf-8") if out_mlt.exists() else ""
+        job = JobModel(
+            project_id=project_id,
+            kind="render.final",
+            params={"format": "mlt", "preset": req.preset, "path": str(out_mlt), "engine": "shotcut-mlt-xml"},
+            state="succeeded",
+            progress=1.0,
+            idempotency_key=req.idempotency_key or str(uuid.uuid4()),
+        )
+        db.add(job)
+        db.commit()
+        payload = _serialize_job(job)
+        payload["download_filename"] = f"{project_id}.mlt"
+        payload["download_mime"] = "application/xml;charset=utf-8"
+        payload["download_content"] = mlt_text
+        return payload
     container = fmt if fmt in {"mp4", "mov", "webm"} else "mp4"
     return await create_render(
         project_id,
@@ -1782,6 +1812,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
             container=container,
             loudness_lufs=req.loudness_lufs,
             burn_subtitles=req.burn_subtitles,
+            execution_mode=req.execution_mode,
             idempotency_key=req.idempotency_key,
         ),
         db=db,
@@ -2016,6 +2047,29 @@ class WorkflowCreateReq(BaseModel):
     workflow_schema: dict[str, Any] = Field(default_factory=dict, alias="schema")
     version: str = "1.0.0"
     idempotency_key: str | None = None
+
+
+@router.get("/workflows")
+def list_workflows(db: Session = Depends(get_db)):
+    rows = db.scalars(select(WorkflowDefModel).order_by(desc(WorkflowDefModel.created_at))).all()
+    return {"items": [{"id": r.id, "version": r.version, "schema": r.schema_data, "digest": r.digest} for r in rows], "total": len(rows)}
+
+
+@router.patch("/workflows/{workflow_id}")
+def update_workflow(workflow_id: str, req: WorkflowCreateReq, db: Session = Depends(get_db)):
+    wf = db.get(WorkflowDefModel, workflow_id)
+    if not wf:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "工作流定义不存在"})
+    if req.workflow_schema.get("nodes"):
+        try:
+            validate_and_toposort_dag(req.workflow_schema)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={"code": "invalid_dag", "message": str(exc)})
+    wf.schema_data = req.workflow_schema
+    wf.version = req.version
+    wf.digest = canonical_sha256(req.workflow_schema)
+    db.commit()
+    return {"id": wf.id, "version": wf.version, "schema": wf.schema_data, "digest": wf.digest}
 
 
 @router.post("/workflows")
