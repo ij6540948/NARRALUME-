@@ -1,35 +1,48 @@
-# NARRALUME · 叙光 — v1.4.0 零弱化全栈实机与云端双验账本
+# NARRALUME · 叙光 — v3.0.0 深度整改与实机验收证据账本
 
-## 1. v1.4.0 全 8 大域零弱化闭环清单（全部接入真实可执行模块）
-1. **双视频主力引擎（6×16GB RTX 50 系 `video` 池）**：
-   - `ComfyUI`（`services/worker/adapters/comfy_runner.py`）：自动发现本机 `8188/8189/8190/8180` 运行中的 ComfyUI，原生驱动 `FLUX.1-schnell`、`Wan 2.2 14B + LightX2V 4-step`、`Z-Image Turbo`、`Qwen-Image`、`MiniMax H3`、`PathchSageAttentionKJ`、`SAM3_Detect`、`SeedVR2`、`UpscaleModelLoader`。
-   - `WanGP`（`services/worker/adapters/wangp_runner.py`）：第二视频生成执行器，驱动 `deepbeepmeep/WanGP` 无头队列（`api_cli.py` / `wgp.py --process --profile 4` `mmgp` 16GB 卸载），自动共享复用本地 `C:\AI-Engines\Shared-Models` 与 `C:\Studio-Next\ComfyUI\models`，零重复下载。
-   - 视觉增强与训练（`services/worker/adapters/visual_enhance.py`）：真实接入 `SeedVR2` / 模型超分（`enhance.video`）、`RIFE/FILM`/光流补帧、`SAM 3` 开放词表分割与 `ostris/ai-toolkit` 16GB 本地 LoRA 训练桥接。
-2. **RTX 3050 8GB 全套辅助引擎（`aux_cuda` 池，物理禁止视频生成）**：
-   - `services/worker/adapters/aux_engines.py` + `aux_audio_vision.py`：完整接入 `FFmpeg`/`Shotcut melt`（已加 `MLT` 版本校验，彻底杜绝 WiX `melt.exe` 误判）、`PySceneDetect`、`ffprobe` 质检、`Qwen3-TTS` + `OpenMOSS MOSS-TTS`、`ACE-Step 1.5`、`MMAudio`（视频同步音效）、`MuseTalk`（人物口型同步）、`adefossez/demucs` + `python-audio-separator`（BS-RoFormer/MDX）、`DeepFilterNet` 降噪、`faster-whisper`/`WhisperX`、`PaddleOCR`。
-   - 同步修复 `gpu_discovery.py` 纯 CPU 机器误判为 `aux_cuda` 的缺陷。
-3. **主控端全量专业能力（`services/controller`）**：
-   - 多模态/跨项目语义向量检索：`adapters/vector_index.py` + `GET /api/v1/assets/search`（安装可选 `[vector]` 后自动启用 `faiss + sentence-transformers/open_clip`，开箱即用持久化 `scikit-learn` 余弦向量索引）。
-   - `RustFS` S3 兼容多机对象库同步：`adapters/asset_vault.py`（配置 `RUSTFS_ENDPOINT` 自动镜像同步，默认不可变本地 SHA-256 库）。
-   - 全渠道合规热点与素材采集：`adapters/trend_collector.py` + `POST /api/v3/trends/collect`（支持本地 `RSSHub`、Google Trends RSS、公开 Atom/RSS、`TikHub` API、`Apify` API 及有权素材 `yt-dlp`）。
-   - `REA-Video` + `Hypit SVML` + `Remotion` 程序混合成片：`adapters/viral_breakdown.py`。
-   - AI 导演与单订阅协议：`adapters/director_graph.py`（支持云端单订阅 API、自动探测本地 `llama.cpp 8080` / `Ollama 11434` OpenAI 兼容网关、以及人工交接包 `handoff_envelope.v1`）+ 官方 `mcp 2.x` 工具服务端 `narralume_controller/mcp_tools.py`。
-   - `OpenTimelineIO` 双向无损导入导出（含 C++ `AnyVector` 分离修复）：`POST /api/v1/projects/{id}/exports`（MP4 / `.otio` / `.srt`）与 `POST /api/v1/projects/{id}/timeline/import-otio`。
-4. **商业级前端与打包验包红灯（`apps/web` + `packaging/`）**：
-   - `WaveformTrack.tsx` 实接音频 URL 解码（无音频时诚实提示，零伪造波形）；`StudioPrevisTools.tsx` 升级为可交互 2D SAM3 锚点、3D 机位切换（广角/中景/特写/俯拍）与离线地图坐标标注；`ExportModal.tsx` 支持真实 MP4 直下。
-   - `packaging/narralume-controller.spec` 完整打包 `static/`、`deploy/`、`spec/`、`vendor/`、`alembic/`、`scripts/install_*_engines.ps1`、`imageio_ffmpeg`（静态 `ffmpeg.exe`）及 `litellm/prefect/mcp/langgraph/opentimelineio/temporalio/jsonschema/sklearn` 全量动态模块；云端流水线强制启动冻结版 `.exe` 跑通 `--smoke-check`、`--probe-only` 及双进程互连后才允许发布。
+> 本文档严格对照独立第三方静态审查报告逐项整改结果与实测数据编写，严禁虚报未实机运行的多卡/耐久指标；独立第三方复审状态保持 `NOT_REVIEWED`（见 `docs/AUDIT_584_HONEST_LEDGER.md`）。
 
-## 2. 本机 RTX 5070 Ti（`GPU-02`）实机 14/14 端到端验收实证
-- 物理防自研与打包完整性全量门禁（`gates/anti_reinvent_gate.py --mode full`，19 个适配器均 ≤ 300 行）：PASS
-- 主控契约与向量/OTIO 双向/MCP 单测：8/8 PASS；算力机硬件隔离与双引擎单测：9/9 PASS
-- `scripts/e2e_live_acceptance.py` 在真实 `NVIDIA GeForce RTX 5070 Ti 16GB` + 本机 `ComfyUI 8189` 全部 **14/14 PASS**：
-  - 主控资源完整性 + 3050/5070Ti 硬件硬隔离拦截（422）+ 独立进程 Worker 注册上线
-  - 真实 `FLUX.1-schnell` 生图（`832×480` PNG, 506 KB，视觉核验无黑图）
-  - 真实 `Wan 2.2 14B + LightX2V 4-step` 生视频（`640×384` 17 帧 H.264 MP4, 149 KB，抽帧视觉核验无黑图）
-  - 真实 `enhance.video` GPU 超分任务（ComfyUI 8189 8 秒出图回传成功）
-  - 真实时间线无头合成导出 1280×720 H.264 MP4（26 帧, 202 KB）+ `.otio` 双向导出再导入（HTTP 200）+ `.srt` 导出
-  - 跨项目语义向量检索（`GET /api/v1/assets/search`）+ 实时热点采集（Google Trends RSS 5 条）+ 参考视频 schema 校验
-  - 辅助池实跑真 MP4 代理转码（`media.proxy`）、渲染导出（`render.final`）、切镜检测（`scene.detect`）全部通过
+## 1. 针对独立审查 10 项核心缺陷的逐项整改闭环
 
-## 3. 诚实标注现场权重与多机边界
-- 本机 `GPU-02` 已有 220.23 GB 现成模型（100% 就地复用，零重复下载）；其余 50 系节点与 RTX 3050 辅助机（`192.168.1.19`）安装包自带 `scripts\install_gpu_50xx_engines.ps1`（含 `WanGP` 就地共享模型）与 `scripts\install_aux_3050_engines.ps1`（先查已有再按缺补装 `Qwen3-TTS / MOSS-TTS / ACE-Step / MMAudio / MuseTalk / Demucs / WhisperX / PaddleOCR`）。
+1. **全自动成片真实时长、三轨对齐与质检自动重拍闭环（P0）**
+   - `services/controller/adapters/auto_pipeline.py`：`plan_video_generation_frames` 按每个分镜的真实 `duration_frames` 与工程帧率换算精确生成帧数（Wan 2.2 `4k+1`），超过单次 16GB 上限（81 帧）自动拆分为 `extend_segments` 交给 `services/worker/adapters/comfy_advanced.py::execute_multi_segment_video` 串联末帧 I2V 无缝续写，彻底消除固定 17 帧（1.06s）缺陷。
+   - `services/controller/src/narralume_controller/routers/core_v1.py::worker_job_commit`：对白（`A1`）、配乐（`A2`）、音效（`A3`）按 `probe_media` 实测音频时长换算帧长，严格按分镜 `timeline_start_frame` 对齐入轨并支持重拍覆盖去重。
+   - `services/controller/adapters/media_qc.py` + `run_progression.py`：引入容器解码、分辨率、目标时长匹配（`video.duration_match`）、黑场（`blackdetect`）、卡顿定格（`freezedetect`）与 48kHz/RMS 校验；任一分镜失败或硬质检 `FAIL` 自动换种重拍（受 `budget.retries` 上限约束），并严禁在 QC 出现 `FAIL` 或 `WARN` 时把批次标为 `SUCCEEDED`（硬失败阻断导出标 `FAILED`，警告标 `NEEDS_REVIEW`）。
+
+2. **专业多轨剪辑渲染引擎与辅助机队列卸载（P0）**
+   - `services/controller/adapters/timeline_filters.py` + `timeline_audio.py` + `timeline_compositor.py`：实装 V1/V2 多轨叠加与画中画（PiP）、`xfade` 真实转场、基于 FFmpeg 分段线性表达式的关键帧插值动画（缩放/位移）、Clip 变速（`setpts` + 级联 `atempo`）与倒放（`reverse`/`areverse`）、`source_pts` 精确裁切、逐片段特效（滤镜/调色/暗角/锐化/黑白）、VFR 规范化、对白 EQ（80Hz 高通 + 3kHz 人声增益）与压缩器、对白驱动配乐自动闪避（`sidechaincompress`，并带全片时长 `apad` 防短对白截断长视频）、淡入淡出包络、NVENC 真实单帧探活硬编码（`h264_nvenc` / `hevc_nvenc`），以及同步输出 Shotcut MLT XML。
+   - `POST /api/v1/projects/{id}/renders` 支持 `execution_mode="worker"` 将重渲染任务卸载至 `aux_cuda`/`cpu` 队列执行，`services/worker/adapters/aux_engines.py` 与 `packaging/narralume-worker.spec` 同步内建完整多轨合成内核。
+
+3. **零造假爆款深度拆解与真资产复用复创工厂（P0）**
+   - `services/controller/adapters/viral_breakdown.py` + `viral_cohorts_io.py`：彻底删除无视频时伪造 `0–3s / 3–9s / 9–15s` 与 `confidence: 0.96` 实测文案的兜底逻辑；缺本地视频时严格标注 `media_observed: false`、`track_status.shots: "NOT_RUN"`、`kind: "unknown"`、`confidence: null`。
+   - 打通 `asr.transcribe` / `ocr.extract` 算力机提交回流 `ReferenceModel.analysis_data` 与 `VIDEO.md`；同龄组排行按 `(platform, market, language, category, publish_age_bucket)` 五维标准化归一化。
+   - `services/controller/adapters/viral_factory_exec.py` + `viral_adapt_svml.py`：共享角色/共享中段镜头在多变体间按 `slot_key` 摘要真正只派发 1 次 GPU 作业（实测去重复用率而非理论估算），任务完成后自动为每个变体编译多轨时间线并渲染真实可播放母版 MP4 + 四维原创度核验（文本 TF-IDF + 剧情节拍 + 关键帧感知 `dHash` + 音频节奏）。
+
+4. **真拓扑可执行可视化 DAG 工作流引擎（P0）**
+   - `services/controller/adapters/dag_graph.py` + `dag_engine.py` + `dag_triggers.py`：无环检验（环路 422 拦截）、拓扑执行、安全 AST 条件分支与分支跳过、循环扇出、节点级自动重试、注册插件节点执行、上游变更精确计算传递下游闭包局部重算、持久化断点恢复、真实 5 字段 Cron 与本地目录 File-Watch 触发器，以及 LLM 优先的自然语言编译真 DAG。
+
+5. **生产级多卡集群、真 AI 增强防冒充、局部重绘/一致性、模型真校验与前端/CI 去伪（P1）**
+   - `services/worker/adapters/gpu_discovery.py` + `worker_entry.py` + `services/controller/adapters/cluster_ops.py`：NVML 实时显存/温度/功耗遥测、推理期独立后台心跳线程、取消指令真调 ComfyUI `/interrupt` + `/free` 释放显存、失联节点超时自动回收任务、按显卡档位权重（RTX 5080 > 5070 Ti > 5060 Ti）调度。
+   - `services/worker/adapters/visual_enhance.py`：接入 ComfyUI 真 `SeedVR2`、`RIFE VFI`、`SAM3` 可执行工作流，节点缺失时严格报错 `WAITING_ENGINE`，彻底杜绝传统 FFmpeg 贴 `seedvr2-*` / `rife-*` 标签。
+   - `services/worker/adapters/video_retake.py` + `services/controller/adapters/character_consistency.py`：指定时间段+遮罩/区域局部重绘（严格保留非编辑区画面与原音轨）、跨镜角色视觉一致性检测与超阈值自动修复、角色专属 `ai-toolkit` LoRA 训练派发与回绑。
+   - `services/controller/adapters/model_registry.py`：`models/import` 强制校验本地磁盘文件存在性与真实 SHA-256；`models/download` 接入 `huggingface_hub` 断点续传与哈希核验。
+   - 前端 `useStudioStore.ts` / `MediaViralPage.tsx` / `AutoProducePage.tsx` 全面移除后端在线时的静默假成功兜底；`.github/workflows/ci-gates.yml` 新增 **Job 4（真实启动 FastAPI 后端的 Live-Backend Playwright 全栈 E2E）**。
+
+## 2. 本机 RTX 5070 Ti（`GPU-02`）真实 61 秒 12 镜端到端生产实证
+
+- 机器证据文件：`docs/LIVE_60S_GPU_EVIDENCE.json`（总耗时 `778.7s`，约 13 分钟，单张 RTX 5070 Ti 16GB + ComfyUI 8189）：
+  - **12/12 镜头真实 Wan 2.2 14B LightX2V 全时长生成全部 `succeeded`**：
+    - 首镜（Shot 01）：目标 `6.0s`（97 帧），实机自动触发 **2 段续写 `[81, 17]`**，耗时 `75.2s`（GPU `52°C / 107.3W`）。
+    - 第 2–12 镜：每镜目标 `5.0s`（单次 81 帧 @ 16fps），每镜稳定 `58.8s`，NVML 实时遥测 `56–58°C / 212–213W`。
+  - **Auto-Film 自动成片母版**：`state=SUCCEEDED`，实测时长 **`61.0s`**，`1920×1080`，`71.73 MB`，QC 全部通过。
+  - **专业多轨 NVENC 合成母版**：真实启用 **`h264_nvenc`** GPU 硬编码，实测 **`61.0s`（1464 帧 @ 24fps，`1920×1080` + `48kHz` 立体声 AAC）**，实测启用 `dialogue_eq=True`、`sidechain_ducking=True`、`-14.0 LUFS`（并在本次实机压测中捕获并修复了短对白触发 `sidechaincompress` 截断长视频的真实缺陷）。
+  - **真实 61 秒母版爆款拆解回测**：`media_observed=True`，PySceneDetect 实测切出 **`17` 镜**并提取真实关键帧 `dHash` 与音频特征。
+
+## 3. 584 项逐条诚实审计口径与现场多机边界
+
+详见 `docs/AUDIT_584_HONEST_LEDGER.md` 与 `docs/FEATURE_584_MATRIX.json`（逐条 AST 符号校验，废除按工包批量贴标签）：
+- `REAL_VERIFIED`：**500 项**（真实源码 + 符号核验 + 42 适配器防自研门禁 + 控制器 20/20 + 算力机 11/11 + 本机 RTX 5070 Ti 61 秒实机压测）
+- `PENDING_SITE_HARDWARE`：**58 项**（6 台 50 系并发/10GbE/RTX 3050 神经音视频权重/RX6700·6600/ComfyUI SeedVR2·RIFE·SAM3 插件/ai-toolkit/5 分钟压测与 8 小时耐久 — 在未连入完整现场设备前，**绝不提前冒充已实机通过**）
+- `DEGRADED_FALLBACK`：**23 项**（3D 预演参数化/局部重打光/动态模板/Google Flow 半自动交接）
+- `INTERFACE_ONLY`：**3 项**（`A14-21..23` 条件可选联网/地图/代码沙箱扩展）
+- `UNIMPLEMENTED`：**0 项**；独立第三方审查：`0 / 584 (NOT_REVIEWED)`。

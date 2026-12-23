@@ -119,10 +119,38 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
     if kind in {"render.final", "color.grade"}:
         if not input_files:
             raise RuntimeError(f"{kind} 需要至少一个真实媒体输入文件")
-        out = work_dir / "rendered_output.mp4"
+        ext = str(params.get("container", "mp4")).lower()
+        ext = ext if ext in {"mp4", "mov", "webm"} else "mp4"
+        mime_map = {"mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"}
+        out = work_dir / f"rendered_output.{ext}"
+        if kind == "render.final" and isinstance(params.get("render_plan"), dict) and ffmpeg:
+            id_order = list(params.get("asset_id_order") or [])
+            resolver = {aid: input_files[idx] for idx, aid in enumerate(id_order) if idx < len(input_files)}
+            # Execute full multi-track compositor on the auxiliary worker node
+            import sys
+
+            ctrl_root = Path(__file__).resolve().parents[2] / "controller"
+            if ctrl_root.is_dir() and str(ctrl_root) not in sys.path:
+                sys.path.insert(0, str(ctrl_root))
+            try:
+                from adapters.timeline_compositor import composite_multitrack_ffmpeg
+
+                composite_multitrack_ffmpeg(
+                    ffmpeg,
+                    params["render_plan"],
+                    [],
+                    resolver,
+                    out,
+                    preset=str(params.get("preset", "1080p_h264")),
+                    loudness_lufs=float(params.get("loudness_lufs", -14.0)),
+                    burn_subtitles=bool(params.get("burn_subtitles", False)),
+                )
+                return [_pack_artifact(out, mime_map[ext])]
+            except ImportError:
+                pass
         if engines["melt"] and kind == "render.final":
             _run_checked([engines["melt"], *[str(p) for p in input_files], "-consumer", f"avformat:{out}", "vcodec=libx264", "acodec=aac", "ar=48000"])
-            return [_pack_artifact(out, "video/mp4")]
+            return [_pack_artifact(out, mime_map[ext])]
         if not ffmpeg:
             raise RuntimeError("未找到 melt.exe 或 ffmpeg")
         if len(input_files) == 1:
@@ -133,7 +161,7 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
             concat = work_dir / "concat.txt"
             concat.write_text("\n".join(f"file '{p.as_posix()}'" for p in input_files), encoding="utf-8")
             _run_checked([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(out)])
-        return [_pack_artifact(out, "video/mp4")]
+        return [_pack_artifact(out, mime_map[ext])]
 
     if kind == "scene.detect":
         if not input_files:

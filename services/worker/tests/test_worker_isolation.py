@@ -144,4 +144,46 @@ def test_comfy_advanced_image_edit_camera_and_last_frame(tmp_path):
         pass
 
 
+def test_visual_enhance_never_mislabels_traditional_ffmpeg_as_seedvr2_or_rife(tmp_path):
+    import subprocess
+    import pytest
+    from adapters.gpu_discovery import probe_live_gpu_telemetry
+    from adapters.visual_enhance import (
+        build_rife_vfi_workflow,
+        build_seedvr2_video_workflow,
+        execute_sam3_segmentation,
+        execute_visual_enhance,
+    )
+    from adapters.video_retake import execute_localized_video_retake
+
+    assert callable(execute_localized_video_retake)
+    telem = probe_live_gpu_telemetry()
+    assert "vram_free_bytes" in telem and "temp_celsius" in telem and "power_watts" in telem
+
+    # Missing SeedVR2 / RIFE / SAM3 nodes MUST fail honestly with WAITING_ENGINE (never fake seedvr2-* / rife-*)
+    dummy = tmp_path / "clip.mp4"
+    import imageio_ffmpeg
+
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=320x240:rate=12", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(dummy)], check=True, capture_output=True)
+    no_ai = {"reachable": False, "has_seedvr2": False, "has_rife": False, "has_sam3": False}
+    with pytest.raises(RuntimeError, match="WAITING_ENGINE"):
+        execute_visual_enhance(no_ai, [dummy], {"mode": "upscale"}, tmp_path)
+    with pytest.raises(RuntimeError, match="WAITING_ENGINE"):
+        execute_visual_enhance(no_ai, [dummy], {"mode": "interpolate"}, tmp_path)
+    with pytest.raises(RuntimeError, match="WAITING_ENGINE"):
+        execute_sam3_segmentation(no_ai, dummy, "person")
+
+    # Explicit opt-in traditional fallback must carry honest `ffmpeg_traditional_*` label (NEVER seedvr2/rife)
+    arts, label = execute_visual_enhance(no_ai, [dummy], {"mode": "upscale", "target_height": 360, "allow_traditional_fallback": True}, tmp_path)
+    assert arts and "ffmpeg_traditional_lanczos_fallback" in label and "seedvr2" not in label
+
+    # Real ComfyUI SeedVR2 & RIFE VFI workflow builders produce valid executable ComfyUI graphs
+    ai_cat = {"reachable": True, "has_seedvr2": True, "seedvr2_node": "SeedVR2VideoUpscaler", "has_rife": True, "rife_node": "RIFE VFI", "video_load_node": "VHS_LoadVideo", "has_save_video": True}
+    swf, sm = build_seedvr2_video_workflow("in.mp4", ai_cat, target_height=1080)
+    assert sm == "comfy-seedvr2:SeedVR2VideoUpscaler" and swf["2"]["class_type"] == "SeedVR2VideoUpscaler"
+    rwf, rm = build_rife_vfi_workflow("in.mp4", ai_cat, multiplier=2, target_fps=48)
+    assert rm == "comfy-rife-vfi:RIFE VFI" and rwf["2"]["class_type"] == "RIFE VFI"
+
+
+
 

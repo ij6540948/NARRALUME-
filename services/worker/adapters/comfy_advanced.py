@@ -53,6 +53,19 @@ def enrich_prompt_with_camera(prompt: str, camera: dict[str, Any] | None) -> str
     return f"{prompt}, {', '.join(tags)}"
 
 
+def interrupt_and_free_comfyui(base_url: str) -> dict[str, bool]:
+    """Cancel active ComfyUI inference via `/interrupt` and reclaim GPU VRAM via `/free`."""
+    root = base_url.rstrip("/")
+    ok_int, ok_free = False, False
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            ok_int = client.post(f"{root}/interrupt").status_code == 200
+            ok_free = client.post(f"{root}/free", json={"unload_models": False, "free_memory": True}).status_code == 200
+    except Exception:
+        pass
+    return {"interrupted": ok_int, "vram_freed": ok_free}
+
+
 def validate_workflow_against_object_info(base_url: str, workflow: dict[str, Any]) -> list[str]:
     """Verify every node `class_type` in workflow exists in live ComfyUI `/object_info` (A27-02)."""
     try:
@@ -144,18 +157,28 @@ def extract_last_frame(video_path: Path, out_png: Path) -> Path:
     return out_png
 
 
-def stitch_extended_video(orig_mp4: Path, ext_mp4: Path, out_mp4: Path) -> Path:
-    """Concatenate original video and seamless extension into one playable H.264 MP4."""
+def stitch_extended_video(
+    orig_mp4: Path,
+    ext_mp4: Path,
+    out_mp4: Path,
+    *,
+    width: int = 832,
+    height: int = 480,
+    fps: float = 16.0,
+) -> Path:
+    """Concatenate original video and seamless extension into one playable H.264 MP4 preserving target dims & fps."""
     ffmpeg = discover_aux_engines().get("ffmpeg")
     if not ffmpeg:
         return ext_mp4
-    seg1 = out_mp4.parent / "ext_part1.mp4"
-    seg2 = out_mp4.parent / "ext_part2.mp4"
+    seg1 = out_mp4.parent / f"{out_mp4.stem}_part1.mp4"
+    seg2 = out_mp4.parent / f"{out_mp4.stem}_part2.mp4"
+    vf = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
+    fps_s = f"{max(1, int(round(fps)))}"
     for src, dst in ((orig_mp4, seg1), (ext_mp4, seg2)):
-        subprocess.run([ffmpeg, "-y", "-i", str(src), "-vf", "scale=832:480:force_original_aspect_ratio=decrease,pad=832:480:(ow-iw)/2:(oh-ih)/2,format=yuv420p", "-r", "16", "-c:v", "libx264", "-an", str(dst)], capture_output=True, text=True, check=False)
+        subprocess.run([ffmpeg, "-y", "-i", str(src), "-vf", vf, "-r", fps_s, "-c:v", "libx264", "-an", str(dst)], capture_output=True, text=True, check=False)
     if not (seg1.is_file() and seg2.is_file()):
         return ext_mp4
-    lst = out_mp4.parent / "ext_concat.txt"
+    lst = out_mp4.parent / f"{out_mp4.stem}_concat.txt"
     lst.write_text(f"file '{seg1.as_posix()}'\nfile '{seg2.as_posix()}'\n", encoding="utf-8")
     res = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy", str(out_mp4)], capture_output=True, text=True, check=False)
     return out_mp4 if res.returncode == 0 and out_mp4.is_file() else ext_mp4
@@ -178,15 +201,16 @@ def execute_video_extend(
     elif input_files and input_files[0].suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
         start_img_name = upload_image_to_comfyui(comfy["url"], input_files[0].name, input_files[0].read_bytes())
 
+    w, h, fps = int(params.get("width", 832)), int(params.get("height", 480)), float(params.get("fps", 16.0))
     full_prompt = enrich_prompt_with_camera(prompt, params.get("camera"))
     wf, model_used = build_live_video_workflow(
         prompt=full_prompt,
         catalog=comfy,
         start_image_name=start_img_name,
-        width=int(params.get("width", 832)),
-        height=int(params.get("height", 480)),
+        width=w,
+        height=h,
         frames=int(params.get("frames", 33)),
-        fps=float(params.get("fps", 16.0)),
+        fps=fps,
         seed=int(params.get("seed", 42)),
     )
     missing = validate_workflow_against_object_info(comfy["url"], wf)
@@ -196,7 +220,45 @@ def execute_video_extend(
     if orig_video and artifacts and artifacts[0]["filename"].endswith(".mp4") and params.get("stitch", True):
         ext_path = work_dir / "extension_only.mp4"
         ext_path.write_bytes(artifacts[0]["bytes"])
-        stitched = stitch_extended_video(orig_video, ext_path, work_dir / "extended_stitched.mp4")
+        stitched = stitch_extended_video(orig_video, ext_path, work_dir / "extended_stitched.mp4", width=w, height=h, fps=fps)
         raw = stitched.read_bytes()
         artifacts[0] = {**artifacts[0], "filename": "narralume_extended.mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}
     return artifacts, f"{model_used}:extend"
+
+
+def execute_multi_segment_video(
+    comfy: dict[str, Any],
+    base_artifacts: list[dict[str, Any]],
+    prompt: str,
+    params: dict[str, Any],
+    work_dir: Path,
+    on_progress=None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Automatically chain I2V `video.extend` segments until shot target_duration_seconds is reached."""
+    ext_segs = [int(f) for f in (params.get("extend_segments") or []) if int(f) >= 17]
+    if not ext_segs or not base_artifacts:
+        return base_artifacts, ""
+    w, h, fps = int(params.get("width", 832)), int(params.get("height", 480)), float(params.get("fps", 16.0))
+    base_seed = int(params.get("seed", 42))
+    cur_path = work_dir / "seg_accum_0.mp4"
+    cur_path.write_bytes(base_artifacts[0]["bytes"])
+    last_model = ""
+    for idx, seg_frames in enumerate(ext_segs, start=1):
+        if on_progress:
+            on_progress(min(0.92, 0.45 + 0.45 * (idx / (len(ext_segs) + 1))), f"按目标时长自动续写第 {idx + 1}/{len(ext_segs) + 1} 段（{seg_frames} 帧）...")
+        seg_arts, last_model = execute_video_extend(
+            comfy,
+            [cur_path],
+            prompt,
+            {**params, "frames": seg_frames, "width": w, "height": h, "fps": fps, "seed": base_seed + idx * 101, "stitch": True},
+            work_dir / f"seg_{idx}",
+            on_progress=on_progress,
+        )
+        if not seg_arts:
+            break
+        next_path = work_dir / f"seg_accum_{idx}.mp4"
+        next_path.write_bytes(seg_arts[0]["bytes"])
+        cur_path = next_path
+    raw = cur_path.read_bytes()
+    out = [{**base_artifacts[0], "filename": "narralume_full_shot.mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}]
+    return out, f"{last_model}:multi_seg({len(ext_segs) + 1})"

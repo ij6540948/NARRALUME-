@@ -1,6 +1,6 @@
 ; NARRALUME · 叙光 — 算力机 Windows 一键安装脚本 (6x16GB RTX 50系 / RTX 3050 8GB)
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "3.0.0"
 #endif
 
 [Setup]

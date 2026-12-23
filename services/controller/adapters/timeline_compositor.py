@@ -1,17 +1,18 @@
-"""Multi-track deterministic timeline compositor (video + audio mix + color + subtitles + multi-container).
-
-Wraps Shotcut MLT `melt` and FFmpeg/PyAV to render true studio masters respecting:
-- Aspect & resolution presets (1080p, 4K, 9:16 vertical, 1:1 square, 720p)
-- Color grading config (`exposure`, `contrast`, `saturation`, optional `.cube` LUT)
-- Multi-track audio mixing (`A1` Dialogue + `A2` Music, mute flags, gain, fade, 48kHz stereo, LUFS loudnorm)
-- Subtitle export (`.srt` & `.vtt`) and optional FFmpeg subtitle burn-in
-- Multi-container masters (`mp4`, `mov`, `webm`) + arbitrary frame extraction (`A07-21`)
-"""
+"""Professional multi-track deterministic timeline compositor (V1/V2 PiP, xfade, keyframes, speed/reverse, pro audio & NVENC)."""
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from adapters.timeline_audio import build_pro_audio_filtergraph, container_codec_args
+from adapters.timeline_filters import (
+    apply_overlay_tracks_ffmpeg,
+    build_color_filter,
+    export_mlt_xml,
+    normalize_v1_segment,
+    stitch_v1_with_transitions,
+)
 
 PRESET_GEOMETRY: dict[str, tuple[int, int]] = {
     "4k": (3840, 2160),
@@ -24,6 +25,18 @@ PRESET_GEOMETRY: dict[str, tuple[int, int]] = {
     "720": (1280, 720),
 }
 
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+
+
+def _is_img(path: Path) -> bool:
+    if path.suffix.lower() in IMAGE_EXTS:
+        return True
+    try:
+        head = path.read_bytes()[:12]
+        return head.startswith(b"\x89PNG\r\n\x1a\n") or head.startswith(b"\xff\xd8\xff") or head.startswith(b"RIFF")
+    except Exception:
+        return False
+
 
 def resolve_preset_geometry(preset: str, timeline: dict[str, Any] | None = None) -> tuple[int, int]:
     low = (preset or "").lower()
@@ -31,25 +44,6 @@ def resolve_preset_geometry(preset: str, timeline: dict[str, Any] | None = None)
         if key in low:
             return dims
     return (1280, 720)
-
-
-def build_color_filter(color_cfg: dict[str, Any] | None) -> str | None:
-    if not isinstance(color_cfg, dict):
-        return None
-    exp = float(color_cfg.get("exposure", 0.0) or 0.0)
-    con = float(color_cfg.get("contrast", 0.0) or 0.0)
-    sat = float(color_cfg.get("saturation", 0.0) or 0.0)
-    parts: list[str] = []
-    if abs(exp) > 0.005 or abs(con) > 0.005 or abs(sat) > 0.005:
-        b_val = max(-0.5, min(0.5, exp * 0.25))
-        c_val = max(0.5, min(2.0, 1.0 + con * 0.5))
-        s_val = max(0.0, min(2.5, 1.0 + sat))
-        parts.append(f"eq=brightness={b_val:.3f}:contrast={c_val:.3f}:saturation={s_val:.3f}")
-    lut = color_cfg.get("lut_path")
-    if isinstance(lut, str) and lut.strip() and Path(lut).is_file():
-        esc = Path(lut).as_posix().replace(":", "\\:")
-        parts.append(f"lut3d='{esc}'")
-    return ",".join(parts) if parts else None
 
 
 def frames_to_timestamp(frames: int, fps: float = 24.0, vtt: bool = False) -> str:
@@ -76,35 +70,47 @@ def build_subtitle_text(timeline: dict[str, Any], fallback_title: str = "NARRALU
         txt = str(clip.get("text") or clip.get("label") or fallback_title)
         t0 = frames_to_timestamp(sf, fps, vtt=use_vtt)
         t1 = frames_to_timestamp(sf + df, fps, vtt=use_vtt)
-        if use_vtt:
-            lines.append(f"{t0} --> {t1}\n{txt}\n")
-        else:
-            lines.append(f"{idx}\n{t0} --> {t1}\n{txt}\n")
+        lines.append(f"{t0} --> {t1}\n{txt}\n" if use_vtt else f"{idx}\n{t0} --> {t1}\n{txt}\n")
     return "\n".join(lines), len(items)
 
 
-def _collect_audio_entries(render_plan: dict[str, Any], asset_resolver: dict[str, Path], fps: float) -> list[dict[str, Any]]:
-    entries: list[dict[str, Any]] = []
-    for trk in render_plan.get("tracks", []):
-        if trk.get("kind") != "audio" or trk.get("muted"):
-            continue
-        is_music = str(trk.get("id", "")).upper() == "A2" or "音乐" in str(trk.get("name", ""))
-        for clip in trk.get("clips", []):
+def _extract_visual_layers(
+    render_plan: dict[str, Any],
+    asset_resolver: dict[str, Path],
+    fps: float,
+) -> tuple[list[tuple[dict[str, Any], Path, bool]], list[dict[str, Any]]]:
+    """Split visual tracks into bottom V1 primary track + stacked V2+/graphic/PiP overlay clips."""
+    vis_tracks = [t for t in render_plan.get("tracks", []) if t.get("kind") in {"video", "graphic"} and not t.get("muted")]
+    # Highest order number or id=='V1' is bottom primary track; lower order (V2, V3...) overlays on top
+    v1_track = next((t for t in vis_tracks if str(t.get("id", "")).upper() == "V1"), None)
+    if v1_track is None:
+        v1_track = next((t for t in sorted(vis_tracks, key=lambda x: x.get("order", 99), reverse=True) if t.get("kind") == "video"), None)
+    v1_entries: list[tuple[dict[str, Any], Path, bool]] = []
+    if v1_track:
+        for clip in sorted(v1_track.get("clips", []), key=lambda c: int(c.get("timeline_start_frame", 0))):
             p = asset_resolver.get(str(clip.get("asset_id", "")))
             if p and p.is_file():
-                start_ms = max(0, int(round((int(clip.get("timeline_start_frame", 0)) / max(1.0, fps)) * 1000)))
-                gain = float(clip.get("gain", 0.45 if is_music else 1.0))
-                entries.append({"path": p, "start_ms": start_ms, "gain": gain, "is_music": is_music})
-    return entries
+                v1_entries.append((clip, p, _is_img(p)))
 
-
-def _container_codec_args(output_path: Path) -> list[str]:
-    ext = output_path.suffix.lower()
-    if ext == ".webm":
-        return ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-c:a", "libopus", "-ar", "48000"]
-    if ext == ".mov":
-        return ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
-    return ["-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+    overlays: list[dict[str, Any]] = []
+    overlay_tracks = [t for t in sorted(vis_tracks, key=lambda x: x.get("order", 0), reverse=True) if t is not v1_track]
+    for trk in overlay_tracks:
+        for clip in sorted(trk.get("clips", []), key=lambda c: int(c.get("timeline_start_frame", 0))):
+            p = asset_resolver.get(str(clip.get("asset_id", "")))
+            if not p or not p.is_file():
+                continue
+            overlays.append({
+                "clip": clip,
+                "path": p,
+                "is_image": _is_img(p),
+                "start_s": max(0.0, float(clip.get("timeline_start_frame", 0)) / max(1.0, fps)),
+                "duration_s": max(0.1, float(clip.get("timeline_duration_frames", 72)) / max(1.0, fps)),
+                "src_in_s": max(0.0, float(clip.get("source_pts", 0)) / max(1.0, fps)),
+                "transform": clip.get("transform") or {},
+                "pip": clip.get("pip"),
+                "keyframes": clip.get("keyframes") or [],
+            })
+    return v1_entries, overlays
 
 
 def composite_multitrack_ffmpeg(
@@ -117,37 +123,38 @@ def composite_multitrack_ffmpeg(
     preset: str = "1080p_rec709",
     loudness_lufs: float = -14.0,
     burn_subtitles: bool = False,
-) -> Path:
-    """Render full multi-track master: normalized video clips + color grade + optional subs + A1/A2 audio mix."""
+    prefer_nvenc: bool = True,
+) -> dict[str, Any]:
+    """Render full commercial multi-track master: V1+xfade+V2 PiP+keyframes+speed/reverse+pro audio+NVENC."""
     width, height = resolve_preset_geometry(preset, render_plan)
     fps_obj = render_plan.get("fps") or {"num": 24, "den": 1}
     fps = max(1.0, float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1)))) if isinstance(fps_obj, dict) else 24.0
     color_f = build_color_filter(render_plan.get("color_config"))
+    v1_entries, overlays = _extract_visual_layers(render_plan, asset_resolver, fps)
 
-    vf_base = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
-    if color_f:
-        vf_base = f"{vf_base},{color_f}"
+    # Support callers that pass direct clip_entries without track metadata
+    if not v1_entries and clip_entries:
+        v1_entries = [({"timeline_duration_frames": int(round(d * fps)), "source_pts": 0}, p, is_i) for p, d, is_i in clip_entries]
 
-    normalized_segments: list[Path] = []
-    for idx, (clip_path, dur_s, is_img) in enumerate(clip_entries):
-        seg = output_path.parent / f"{output_path.stem}_seg_{idx:03d}.mp4"
-        if is_img:
-            cmd = [ffmpeg, "-y", "-loop", "1", "-t", f"{dur_s:.2f}", "-i", str(clip_path), "-vf", vf_base, "-r", f"{fps:.0f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(seg)]
-        else:
-            cmd = [ffmpeg, "-y", "-i", str(clip_path), "-vf", vf_base, "-r", f"{fps:.0f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", "-ac", "2", str(seg)]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode != 0:
-            raise RuntimeError(f"ffmpeg segment normalize failed: {res.stderr[-400:]}")
-        normalized_segments.append(seg)
+    seg_meta: list[dict[str, Any]] = []
+    for idx, (clip, cpath, is_i) in enumerate(v1_entries):
+        seg_out = output_path.parent / f"{output_path.stem}_seg_{idx:03d}.mp4"
+        seg_meta.append(normalize_v1_segment(ffmpeg, clip, cpath, is_i, width, height, fps, color_f, seg_out))
 
-    concat_file = output_path.with_suffix(".concat.txt")
-    concat_file.write_text("\n".join(f"file '{c.as_posix()}'" for c in normalized_segments), encoding="utf-8")
-    merged_video = output_path.parent / f"{output_path.stem}_video_merged.mp4"
-    res = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file), "-c", "copy", str(merged_video)], capture_output=True, text=True, check=False)
-    if res.returncode != 0:
-        raise RuntimeError(f"ffmpeg concat failed: {res.stderr[-400:]}")
+    merged_v1, xfade_count = stitch_v1_with_transitions(ffmpeg, seg_meta, output_path.parent / f"{output_path.stem}_v1.mp4", fps)
+    comp_video, overlay_count = apply_overlay_tracks_ffmpeg(ffmpeg, merged_v1, overlays, width, height, fps, output_path.parent / f"{output_path.stem}_vcomp.mp4")
 
-    audio_entries = _collect_audio_entries(render_plan, asset_resolver, fps)
+    total_dur_s = sum(float(s["duration_s"]) for s in seg_meta)
+    try:
+        import av
+
+        with av.open(str(comp_video)) as _vc:
+            if _vc.duration:
+                total_dur_s = float(_vc.duration) / 1_000_000.0
+    except Exception:
+        pass
+    audio_paths, audio_fg, audio_meta = build_pro_audio_filtergraph(render_plan, asset_resolver, fps, loudness_lufs, total_dur_s)
+
     sub_vf: list[str] = []
     if burn_subtitles:
         srt_text, _ = build_subtitle_text(render_plan, fmt="srt")
@@ -156,38 +163,49 @@ def composite_multitrack_ffmpeg(
         esc_srt = srt_path.as_posix().replace(":", "\\:")
         sub_vf = ["-vf", f"subtitles='{esc_srt}'"]
 
-    if not audio_entries and not sub_vf and output_path.suffix.lower() == ".mp4":
-        output_path.write_bytes(merged_video.read_bytes())
-        return output_path
+    codec_args, encoder_used = container_codec_args(ffmpeg, output_path, preset=preset, prefer_nvenc=prefer_nvenc)
+    cmd = [ffmpeg, "-y", "-i", str(comp_video)]
+    for ap in audio_paths:
+        cmd.extend(["-i", str(ap)])
 
-    cmd = [ffmpeg, "-y", "-i", str(merged_video)]
-    for ae in audio_entries:
-        cmd.extend(["-i", str(ae["path"])])
-
-    if audio_entries:
-        filter_parts: list[str] = []
-        mix_labels: list[str] = []
-        for idx, ae in enumerate(audio_entries, start=1):
-            lbl = f"a{idx}"
-            delay = ae["start_ms"]
-            gain = ae["gain"]
-            filter_parts.append(f"[{idx}:a]aresample=48000,volume={gain:.2f},adelay={delay}|{delay}[{lbl}]")
-            mix_labels.append(f"[{lbl}]")
-        if len(mix_labels) == 1:
-            filter_parts.append(f"{mix_labels[0]}loudnorm=I={loudness_lufs:.1f}:TP=-1.0:LRA=11[aout]")
-        else:
-            filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=longest:dropout_transition=2,loudnorm=I={loudness_lufs:.1f}:TP=-1.0:LRA=11[aout]")
-        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "0:v:0", "-map", "[aout]"])
+    if audio_fg:
+        cmd.extend(["-filter_complex", audio_fg, "-map", "0:v:0", "-map", "[aout]"])
     else:
         cmd.extend(["-map", "0:v:0", "-map", "0:a?"])
-
     cmd.extend(sub_vf)
-    cmd.extend(_container_codec_args(output_path))
+    cmd.extend(codec_args)
     cmd.extend(["-shortest", str(output_path)])
+
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0 and encoder_used.endswith("_nvenc"):
+        # Clean fallback if NVENC fails mid-encode (e.g. session limit or driver quirk)
+        fb_args, encoder_used = container_codec_args(ffmpeg, output_path, preset=preset, prefer_nvenc=False)
+        cmd_fb = cmd[: -len(codec_args) - 2] + fb_args + ["-shortest", str(output_path)]
+        res = subprocess.run(cmd_fb, capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"ffmpeg final composite failed: {res.stderr[-400:]}")
-    return output_path
+
+    # Also write sidecar Shotcut MLT XML manifest for Shotcut/Resolve round-trip
+    mlt_path = output_path.with_suffix(".mlt")
+    try:
+        export_mlt_xml(render_plan, asset_resolver, mlt_path, width, height, fps)
+    except Exception:
+        mlt_path = None
+
+    return {
+        "output_path": str(output_path),
+        "mlt_path": str(mlt_path) if mlt_path else None,
+        "encoder": encoder_used,
+        "features_applied": {
+            "v1_segments": len(seg_meta),
+            "v2_overlays": overlay_count,
+            "xfade_transitions": xfade_count,
+            "speed_or_reverse_clips": sum(1 for s in seg_meta if abs(s["speed"] - 1.0) > 0.005 or s["reverse"]),
+            "keyframed_clips": sum(1 for s in seg_meta if s["has_keyframes"]) + sum(1 for o in overlays if o["keyframes"]),
+            "burn_subtitles": burn_subtitles,
+            **audio_meta,
+        },
+    }
 
 
 def extract_frame_png(ffmpeg: str, video_path: Path, timestamp_s: float, out_png: Path) -> Path:
@@ -198,3 +216,14 @@ def extract_frame_png(ffmpeg: str, video_path: Path, timestamp_s: float, out_png
     if res.returncode != 0 or not out_png.is_file():
         raise RuntimeError(f"frame extract failed: {res.stderr[-300:]}")
     return out_png
+
+
+__all__ = [
+    "resolve_preset_geometry",
+    "build_color_filter",
+    "frames_to_timestamp",
+    "build_subtitle_text",
+    "composite_multitrack_ffmpeg",
+    "extract_frame_png",
+    "export_mlt_xml",
+]

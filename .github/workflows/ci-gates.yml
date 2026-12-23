@@ -106,3 +106,58 @@ jobs:
           name: commercial-ui-visual-audit
           path: test-results/visual-audit/
           if-no-files-found: ignore
+
+  live-backend-fullstack-e2e:
+    name: 4. Live-Backend Full-Stack Playwright E2E (Real FastAPI + SQLite)
+    needs: [backend-tests, frontend-and-commercial-ui-gate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install FFmpeg & pull locked vendor repos
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          bash scripts/setup_vendor_repos.sh
+
+      - name: Build Frontend SPA & Sync Controller Environment
+        run: |
+          pnpm install
+          pnpm --filter @narralume/web build
+          pnpm --filter @narralume/web exec playwright install chromium
+          cd services/controller && uv sync --extra dev
+
+      - name: Boot Real FastAPI Controller & Run Live-Backend Playwright E2E
+        run: |
+          export NARRALUME_DATA_DIR="${RUNNER_TEMP}/narralume_live_e2e"
+          export NARRALUME_STATIC_DIR="${GITHUB_WORKSPACE}/apps/web/dist"
+          export NARRALUME_LIVE_URL="http://127.0.0.1:18099"
+          mkdir -p "$NARRALUME_DATA_DIR"
+          (cd services/controller && uv run uvicorn narralume_controller.main:app --host 127.0.0.1 --port 18099) &
+          CTRL_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf "${NARRALUME_LIVE_URL}/api/v1/health" > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf "${NARRALUME_LIVE_URL}/api/v1/health"
+          pnpm --filter @narralume/web test:e2e:live
+          STATUS=$?
+          kill $CTRL_PID || true
+          exit $STATUS

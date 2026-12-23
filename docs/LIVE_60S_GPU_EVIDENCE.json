@@ -1,0 +1,233 @@
+{
+  "started_at": "2026-12-23T12:18:17.932044+00:00",
+  "version": "3.0.0",
+  "shots": [
+    {
+      "shot_index": 1,
+      "job_id": "cd7b5779-3652-4aeb-bafd-bbda2ea0ec24",
+      "state": "succeeded",
+      "target_duration_s": 6.0,
+      "target_frames": 97,
+      "extend_segments": [
+        17
+      ],
+      "elapsed_s": 75.2,
+      "gpu_temp_c": 52,
+      "gpu_power_w": 107.3,
+      "vram_free_gb": 0.39
+    },
+    {
+      "shot_index": 2,
+      "job_id": "e60d8f1a-7ef9-4059-809a-a4cc23eb02b8",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.9,
+      "gpu_temp_c": 57,
+      "gpu_power_w": 213.5,
+      "vram_free_gb": 2.54
+    },
+    {
+      "shot_index": 3,
+      "job_id": "feddf5c9-1e36-49d4-8901-296edcb39b44",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 59.0,
+      "gpu_temp_c": 57,
+      "gpu_power_w": 213.2,
+      "vram_free_gb": 2.07
+    },
+    {
+      "shot_index": 4,
+      "job_id": "bf2e9cce-d421-43c5-b9ff-c06996035080",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.9,
+      "gpu_temp_c": 57,
+      "gpu_power_w": 212.8,
+      "vram_free_gb": 2.23
+    },
+    {
+      "shot_index": 5,
+      "job_id": "c41ca128-2e69-467c-b945-9e08bac548b1",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.8,
+      "gpu_temp_c": 57,
+      "gpu_power_w": 212.8,
+      "vram_free_gb": 2.22
+    },
+    {
+      "shot_index": 6,
+      "job_id": "a0906211-392a-4b46-adf6-be3348b7eb38",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.9,
+      "gpu_temp_c": 57,
+      "gpu_power_w": 212.3,
+      "vram_free_gb": 2.66
+    },
+    {
+      "shot_index": 7,
+      "job_id": "aa072e6c-86e0-4981-b8a4-28c30a2d9e96",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.7,
+      "gpu_temp_c": 56,
+      "gpu_power_w": 212.5,
+      "vram_free_gb": 2.74
+    },
+    {
+      "shot_index": 8,
+      "job_id": "52e85876-3929-4ad9-811b-8851d2da20d9",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.8,
+      "gpu_temp_c": 56,
+      "gpu_power_w": 212.7,
+      "vram_free_gb": 2.14
+    },
+    {
+      "shot_index": 9,
+      "job_id": "ae0d601a-ab97-4250-8fe3-561e8f9e0482",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.8,
+      "gpu_temp_c": 58,
+      "gpu_power_w": 213.0,
+      "vram_free_gb": 2.57
+    },
+    {
+      "shot_index": 10,
+      "job_id": "4b3193bd-862a-4905-81e7-58d2944d64bc",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.8,
+      "gpu_temp_c": 58,
+      "gpu_power_w": 213.1,
+      "vram_free_gb": 2.76
+    },
+    {
+      "shot_index": 11,
+      "job_id": "39cb6f58-b171-47f5-824e-da25bed91677",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 58.9,
+      "gpu_temp_c": 56,
+      "gpu_power_w": 212.5,
+      "vram_free_gb": 2.7
+    },
+    {
+      "shot_index": 12,
+      "job_id": "54dfcf5d-8185-4c46-8dbe-37a6f6269d9a",
+      "state": "succeeded",
+      "target_duration_s": 5.0,
+      "target_frames": 81,
+      "extend_segments": [],
+      "elapsed_s": 73.9,
+      "gpu_temp_c": 41,
+      "gpu_power_w": 32.1,
+      "vram_free_gb": 5.26
+    }
+  ],
+  "checks": {
+    "autofilm_60s_master": {
+      "run_state": "SUCCEEDED",
+      "qc_passed": true,
+      "qc_count": 36,
+      "master_qc_count": 4,
+      "duration_s": 61.0,
+      "width": 1920,
+      "height": 1080,
+      "bytes": 71728766,
+      "path": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-60s-gpu\\narralume_60s_autofilm_master.mp4"
+    },
+    "pro_multitrack_60s_master": {
+      "encoder": "h264_nvenc",
+      "features_applied": {
+        "v1_segments": 1,
+        "v2_overlays": 0,
+        "xfade_transitions": 0,
+        "speed_or_reverse_clips": 0,
+        "keyframed_clips": 0,
+        "burn_subtitles": false,
+        "dialogue_clips": 1,
+        "music_clips": 1,
+        "sfx_clips": 1,
+        "sidechain_ducking": true,
+        "dialogue_eq": true,
+        "loudness_lufs": -14.0
+      },
+      "duration_s": 61.0,
+      "video": {
+        "index": 0,
+        "type": "video",
+        "codec": "h264",
+        "time_base": "1/12288",
+        "width": 1920,
+        "height": 1080,
+        "fps": "24/1",
+        "frames": 1464
+      },
+      "audio": {
+        "index": 1,
+        "type": "audio",
+        "codec": "aac",
+        "time_base": "1/48000",
+        "sample_rate": 48000,
+        "channels": 2
+      },
+      "bytes": 70721754,
+      "path": "test-results\\live-60s-gpu\\narralume_60s_pro_multitrack_master.mp4"
+    },
+    "viral_breakdown_on_60s_master": {
+      "media_observed": true,
+      "detected_shot_count": 17,
+      "keyframe_dhash_count": 17,
+      "audio_bpm": 0.0
+    }
+  },
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_bytes": 17094934528,
+    "pool": "video",
+    "telemetry": {
+      "cpu_util_pct": 3.4,
+      "ram_total_bytes": 68447981568,
+      "ram_free_bytes": 40818761728,
+      "ram_used_pct": 40.4,
+      "vram_total_bytes": 17094934528,
+      "vram_used_bytes": 11760447488,
+      "vram_free_bytes": 5334487040,
+      "gpu_util_pct": 1,
+      "temp_celsius": 36,
+      "power_watts": 15.7,
+      "power_limit_watts": 300.0,
+      "nvml_telemetry_live": true
+    },
+    "comfy_url": "http://127.0.0.1:8189",
+    "comfy_reachable": true
+  },
+  "finished_at": "2026-12-23T12:31:16.628464+00:00",
+  "total_wall_seconds": 778.7,
+  "overall_status": "PASS"
+}

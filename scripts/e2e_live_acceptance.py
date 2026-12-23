@@ -87,12 +87,12 @@ def main() -> int:
         base = f"http://127.0.0.1:{port}"
         try:
             with httpx.Client(timeout=60.0) as client:
-                # 1. Health & bundled resources (v2.0.0)
+                # 1. Health & bundled resources (v3.0.0)
                 h = client.get(f"{base}/api/v1/health").json()
                 br = h.get("bundled_resources", {})
                 record(
-                    "controller_health_and_resources_v2",
-                    h.get("status") == "ok" and h.get("version") == "2.0.2" and br.get("route_guard_ok") and br.get("route_policy_ok") and br.get("domain_schema_ok"),
+                    "controller_health_and_resources_v3",
+                    h.get("status") == "ok" and h.get("version") == "3.0.0" and br.get("route_guard_ok") and br.get("route_policy_ok") and br.get("domain_schema_ok"),
                     {"version": h.get("version"), "cognition": h.get("cognition", {}).get("capabilities"), **br},
                 )
 
@@ -291,7 +291,7 @@ def main() -> int:
                         {"state": af_final.get("state"), "master_asset_id": af_final.get("outputs", {}).get("master_asset_id"), "qc_count": len(af_final.get("outputs", {}).get("qc_findings") or [])},
                     )
 
-                print("\n=== ALL LIVE v2.0.0 END-TO-END ACCEPTANCE CHECKS PASSED ===")
+                print("\n=== ALL LIVE v3.0.0 END-TO-END ACCEPTANCE CHECKS PASSED ===")
                 return 0
         finally:
             server.should_exit = True

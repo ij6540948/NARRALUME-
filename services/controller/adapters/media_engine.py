@@ -17,6 +17,7 @@ import librosa
 import numpy as np
 from scenedetect import ContentDetector, detect
 
+from adapters.media_qc import technical_qc
 from adapters.timeline_compositor import composite_multitrack_ffmpeg, extract_frame_png
 
 
@@ -217,7 +218,7 @@ def render_timeline_headless(
         }
 
     if ffmpeg:
-        composite_multitrack_ffmpeg(
+        comp_meta = composite_multitrack_ffmpeg(
             ffmpeg,
             render_plan,
             clip_entries,
@@ -227,13 +228,26 @@ def render_timeline_headless(
             loudness_lufs=loudness_lufs,
             burn_subtitles=burn_subtitles,
         )
-        return {"status": "SUCCEEDED", "engine": "ffmpeg-multitrack", "output_path": str(output_path), "probe": probe_media(output_path)}
+        return {
+            "status": "SUCCEEDED",
+            "engine": f"ffmpeg-multitrack({comp_meta['encoder']})",
+            "encoder": comp_meta["encoder"],
+            "features_applied": comp_meta["features_applied"],
+            "mlt_path": comp_meta.get("mlt_path"),
+            "output_path": str(output_path),
+            "probe": probe_media(output_path),
+        }
 
     if melt and all(not is_img for _, _, is_img in clip_entries):
-        cmd = [melt, *[str(c) for c, _, _ in clip_entries], "-consumer", f"avformat:{output_path}", "vcodec=libx264", "acodec=aac", "ar=48000"]
+        from adapters.timeline_compositor import export_mlt_xml, resolve_preset_geometry
+
+        w, h = resolve_preset_geometry(preset, render_plan)
+        mlt_file = output_path.with_suffix(".mlt")
+        export_mlt_xml(render_plan, asset_resolver, mlt_file, w, h, fps)
+        cmd = [melt, str(mlt_file), "-consumer", f"avformat:{output_path}", "vcodec=libx264", "acodec=aac", "ar=48000"]
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if res.returncode == 0 and output_path.is_file():
-            return {"status": "SUCCEEDED", "engine": "mlt-melt", "output_path": str(output_path), "probe": probe_media(output_path)}
+            return {"status": "SUCCEEDED", "engine": "mlt-melt", "mlt_path": str(mlt_file), "output_path": str(output_path), "probe": probe_media(output_path)}
 
     # Pure PyAV fallback when neither ffmpeg nor melt CLI is present
     try:
@@ -267,24 +281,12 @@ def render_timeline_headless(
     raise RuntimeError("No frames written during headless render")
 
 
-def technical_qc(path: Path) -> list[dict[str, Any]]:
-    """Deterministic technical QC check via PyAV + FFmpeg black/freeze detection (A24-04)."""
-    probe = probe_media(path)
-    findings: list[dict[str, Any]] = []
-    if probe.get("probe_error"):
-        findings.append({"check": "container.decodable", "status": "FAIL", "detail": probe["probe_error"], "engine_lock": probe["engine"]})
-        return findings
-    findings.append({"check": "container.decodable", "status": "PASS", "detail": json.dumps(probe.get("video") or probe.get("audio") or {}), "engine_lock": probe["engine"]})
-    if probe.get("video"):
-        v = probe["video"]
-        ok_res = int(v.get("width") or 0) >= 256 and int(v.get("height") or 0) >= 256
-        findings.append({"check": "video.resolution_valid", "status": "PASS" if ok_res else "FAIL", "detail": f"{v.get('width')}x{v.get('height')} @ {v.get('fps')}", "engine_lock": probe["engine"]})
-        ffmpeg = find_ffmpeg_binary("ffmpeg")
-        if ffmpeg and path.suffix.lower() in {".mp4", ".mov", ".webm"} and path.stat().st_size > 1024:
-            r = subprocess.run([ffmpeg, "-i", str(path), "-vf", "blackdetect=d=0.5:pix_th=0.08", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=15, check=False)
-            has_black = "black_start:" in (r.stderr or "")
-            findings.append({"check": "video.black_frame_scan", "status": "WARN" if has_black else "PASS", "detail": "检测到连续黑场片段" if has_black else "无异常黑场", "engine_lock": "ffmpeg-blackdetect"})
-    if probe.get("audio"):
-        sr = probe["audio"].get("sample_rate")
-        findings.append({"check": "audio.sample_rate_48k", "status": "PASS" if sr == 48000 else "FAIL", "detail": f"sample_rate={sr}", "engine_lock": probe["engine"]})
-    return findings
+__all__ = [
+    "find_ffmpeg_binary",
+    "probe_media",
+    "detect_shot_boundaries",
+    "analyze_audio_features",
+    "transcode_proxy",
+    "render_timeline_headless",
+    "technical_qc",
+]

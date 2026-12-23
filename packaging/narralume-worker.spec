@@ -20,10 +20,14 @@ hiddenimports = [
     "adapters.comfy_runner",
     "adapters.comfy_advanced",
     "adapters.wangp_runner",
+    "adapters.video_retake",
     "adapters.visual_enhance",
     "adapters.aux_engines",
     "adapters.aux_audio_vision",
     "adapters.temporal_worker",
+    "adapters.timeline_audio",
+    "adapters.timeline_compositor",
+    "adapters.timeline_filters",
 ]
 
 if SCRIPTS_DIR.is_dir():
@@ -41,7 +45,7 @@ for pkg in ("temporalio", "certifi", "imageio_ffmpeg"):
 
 a = Analysis(
     [str(ROOT / "services" / "worker" / "src" / "narralume_worker" / "worker_entry.py")],
-    pathex=[str(ROOT / "services" / "worker" / "src"), str(ROOT / "services" / "worker")],
+    pathex=[str(ROOT / "services" / "worker" / "src"), str(ROOT / "services" / "worker"), str(ROOT / "services" / "controller")],
     binaries=binaries,
     datas=datas,
     hiddenimports=sorted(set(hiddenimports)),

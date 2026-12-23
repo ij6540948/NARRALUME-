@@ -96,8 +96,9 @@ export const MediaViralPage: React.FC = () => {
         setTrendTitle('');
         setToast('已合规导入真实趋势样本并由 scikit-learn 完成同龄组统计');
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        setToast(`导入趋势样本失败（主控端报错）：${String(err)}`);
+        return;
       }
     }
     setCandidates((prev) => [{ id: `tr-${Date.now()}`, ...row }, ...prev]);
@@ -182,9 +183,14 @@ export const MediaViralPage: React.FC = () => {
         setProdRunId(run.run_id);
         setToast(`已完成 AI 本土原创改编与相似度核验，并展开 ${prev.variants.length} 组 Hypit SVML 批量变体`);
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        setToast(`跨文化原创改编与批量变体失败（主控端报错）：${String(err)}`);
+        return;
       }
+    }
+    if (backendOnline) {
+      setToast('请先完成「双片逐镜拆解」生成有效参考配方，再执行原创改编与批量变体');
+      return;
     }
     setVariants([
       { variant_id: 'v001', assignments: { hook: '视觉悬念开场', ending: '留白反转' }, svml_template: "<svml hook='visual_mystery' />" },

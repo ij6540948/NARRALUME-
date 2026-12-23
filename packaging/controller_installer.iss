@@ -1,6 +1,6 @@
 ; NARRALUME · 叙光 — 主控端 Windows 一键安装脚本 (Inno Setup)
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "3.0.0"
 #endif
 
 [Setup]

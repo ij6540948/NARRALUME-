@@ -13,7 +13,10 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
-from adapters.auto_pipeline import sync_shots_to_timeline
+from adapters.auto_pipeline import plan_video_generation_frames, sync_shots_to_timeline
+from adapters.character_consistency import dispatch_character_lora_training, run_cross_shot_consistency_check
+from adapters.dag_engine import execute_dag_frontier
+from adapters.dag_triggers import compile_nl_to_dag, evaluate_due_triggers, list_workflow_triggers, register_workflow_trigger
 from adapters.media_engine import find_ffmpeg_binary
 from adapters.route_admission import is_gpu_only_task
 from adapters.script_storyboard import (
@@ -323,7 +326,8 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
             seed = int(uuid.uuid4().int % 2_000_000_000)
             full_prompt = f"{sh.prompt}" + (f" | 角色锁：{char_ctx}" if char_ctx and char_ctx not in sh.prompt else "")
             state = "queued" if workers or not is_gpu_only_task(req.capability) else "WAITING_DEVICE"
-            params = {"shot_id": sh.id, "prompt": full_prompt, "engine": req.engine, "width": w, "height": h, "seed": seed, "camera": sh.camera or {}}
+            fplan = plan_video_generation_frames(sh.duration_frames)
+            params = {"shot_id": sh.id, "prompt": full_prompt, "engine": req.engine, "width": w, "height": h, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": sh.duration_frames, "seed": seed, "camera": sh.camera or {}}
             job = JobModel(
                 project_id=project_id,
                 kind=req.capability,
@@ -559,19 +563,66 @@ class WorkflowFromPromptReq(BaseModel):
 
 @router.post("/workflows/from-prompt")
 def create_workflow_from_prompt(req: WorkflowFromPromptReq, db: Session = Depends(get_db)):
-    low = req.prompt.lower()
-    base = WORKFLOW_TEMPLATES[2] if any(k in low for k in ("广告", "商品", "品牌")) else (WORKFLOW_TEMPLATES[3] if any(k in low for k in ("音乐", "mv", "节拍")) else WORKFLOW_TEMPLATES[0])
-    dag = {
-        "name": f"自定义流 · {req.prompt[:18]}",
-        "prompt": req.prompt,
-        "base_template": base["id"],
-        "nodes": [{"id": n, "depends_on": [base["nodes"][i - 1]] if i > 0 else []} for i, n in enumerate(base["nodes"])],
-        "acyclic_verified": True,
-    }
+    dag = compile_nl_to_dag(req.prompt, active_provider=_active_provider(db))
     wf = WorkflowDefModel(version=req.version, schema_data=dag, digest=canonical_sha256(dag))
     db.add(wf)
     db.commit()
     return {"id": wf.id, "version": wf.version, "digest": wf.digest, "schema": wf.schema_data}
+
+
+class WorkflowTriggerReq(BaseModel):
+    project_id: str
+    trigger_type: str  # cron | file_watch
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/workflows/{workflow_id}/triggers")
+def create_workflow_trigger(workflow_id: str, req: WorkflowTriggerReq, db: Session = Depends(get_db)):
+    wf = db.get(WorkflowDefModel, workflow_id)
+    if not wf:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "工作流定义不存在"})
+    try:
+        trig = register_workflow_trigger(workflow_id, req.project_id, req.trigger_type, req.config)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_trigger", "message": str(exc)}) from exc
+    return trig
+
+
+@router.get("/workflows/triggers")
+def get_workflow_triggers():
+    items = list_workflow_triggers()
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/workflows/triggers/poll")
+def poll_workflow_triggers(db: Session = Depends(get_db)):
+    from ..models import WorkflowRunModel
+
+    fired_specs = evaluate_due_triggers()
+    spawned: list[dict[str, Any]] = []
+    for spec in fired_specs:
+        wf = db.get(WorkflowDefModel, spec["workflow_id"])
+        proj = db.get(ProjectModel, spec["project_id"])
+        if not wf or not proj:
+            continue
+        run = WorkflowRunModel(
+            workflow_id=wf.id,
+            project_id=proj.id,
+            version=wf.version,
+            state="RUNNING",
+            inputs=spec["inputs"],
+            budget={"gpu_seconds": 600, "retries": 2},
+            steps=[],
+            logs=[{"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"由触发器 {spec['trigger_id']} 自动拉起 DAG 执行"}],
+            outputs={},
+            orchestrator_meta={"engine": "dag_trigger_scheduler", "trigger_id": spec["trigger_id"]},
+        )
+        db.add(run)
+        db.flush()
+        execute_dag_frontier(db, proj, wf, run)
+        spawned.append({"trigger_id": spec["trigger_id"], "run_id": run.id, "state": run.state})
+    db.commit()
+    return {"fired_count": len(spawned), "runs": spawned}
 
 
 @router.get("/plugins")
@@ -595,3 +646,35 @@ def register_plugin(manifest: dict[str, Any]):
     items.append({**manifest, "registered_at": datetime.now(timezone.utc).isoformat()})
     fp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"registered": True, "plugin": manifest}
+
+
+class ConsistencyCheckReq(BaseModel):
+    threshold: float = 0.55
+    auto_fix: bool = False
+
+
+@router.post("/projects/{project_id}/consistency/check")
+def check_project_consistency(project_id: str, req: ConsistencyCheckReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    res = run_cross_shot_consistency_check(db, proj, threshold=req.threshold, auto_fix=req.auto_fix)
+    db.commit()
+    return res
+
+
+class TrainLoraReq(BaseModel):
+    steps: int = 500
+
+
+@router.post("/characters/{character_id}/train-lora")
+def train_character_lora(character_id: str, req: TrainLoraReq, db: Session = Depends(get_db)):
+    char = db.get(CharacterBibleModel, character_id)
+    if not char:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "角色不存在"})
+    try:
+        res = dispatch_character_lora_training(db, char, steps=req.steps)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "missing_references", "message": str(exc)}) from exc
+    db.commit()
+    return res

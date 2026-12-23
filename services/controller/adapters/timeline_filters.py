@@ -1,0 +1,294 @@
+"""Multi-track video filtergraph, xfade transitions, keyframe interpolation, PiP overlays & MLT XML builder."""
+from __future__ import annotations
+
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+EFFECT_FILTER_MAP: dict[str, str] = {
+    "blur": "gblur=sigma=4",
+    "gaussian_blur": "gblur=sigma=4",
+    "sharpen": "unsharp=5:5:1.0:5:5:0.0",
+    "vignette": "vignette=PI/4",
+    "bw": "hue=s=0",
+    "grayscale": "hue=s=0",
+    "noir": "hue=s=0,eq=contrast=1.18",
+    "sepia": "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+    "cinematic_warm": "colorbalance=rs=.08:gs=.02:bs=-.06",
+    "cinematic_cool": "colorbalance=rs=-.06:gs=.02:bs=.08",
+    "film_grain": "noise=alls=8:allf=t+u",
+    "flip_h": "hflip",
+    "flip_v": "vflip",
+    "optical_flare": "eq=brightness=0.06:contrast=1.08:saturation=1.12",
+}
+
+VALID_XFADES = {
+    "fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight",
+    "wipeup", "wipedown", "slideleft", "slideright", "smoothleft", "smoothright",
+    "circleopen", "circleclose", "radial", "pixelize", "diagtl", "diagtr",
+}
+
+
+def build_color_filter(color_cfg: dict[str, Any] | None) -> str | None:
+    if not isinstance(color_cfg, dict):
+        return None
+    exp = float(color_cfg.get("exposure", 0.0) or 0.0)
+    con = float(color_cfg.get("contrast", 0.0) or 0.0)
+    sat = float(color_cfg.get("saturation", 0.0) or 0.0)
+    parts: list[str] = []
+    if abs(exp) > 0.005 or abs(con) > 0.005 or abs(sat) > 0.005:
+        b_val = max(-0.5, min(0.5, exp * 0.25))
+        c_val = max(0.5, min(2.0, 1.0 + con * 0.5))
+        s_val = max(0.0, min(2.5, 1.0 + sat))
+        parts.append(f"eq=brightness={b_val:.3f}:contrast={c_val:.3f}:saturation={s_val:.3f}")
+    lut = color_cfg.get("lut_path")
+    if isinstance(lut, str) and lut.strip() and Path(lut).is_file():
+        esc = Path(lut).as_posix().replace(":", "\\:")
+        parts.append(f"lut3d='{esc}'")
+    return ",".join(parts) if parts else None
+
+
+def build_clip_effects(clip: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for ef in clip.get("effects") or []:
+        key = str(ef.get("type") if isinstance(ef, dict) else ef).lower().strip()
+        if key in EFFECT_FILTER_MAP:
+            out.append(EFFECT_FILTER_MAP[key])
+    c_cfg = build_color_filter(clip.get("color_config"))
+    if c_cfg:
+        out.append(c_cfg)
+    return out
+
+
+def parse_clip_speed(clip: dict[str, Any]) -> tuple[float, bool]:
+    sp = clip.get("speed")
+    if isinstance(sp, dict):
+        num = float(sp.get("num", 1) or 1)
+        den = max(0.01, float(sp.get("den", 1) or 1))
+        ratio = max(0.25, min(4.0, num / den))
+        return ratio, bool(sp.get("reverse", False))
+    if isinstance(sp, (int, float)) and sp > 0:
+        return max(0.25, min(4.0, float(sp))), False
+    return 1.0, False
+
+
+def build_atempo_chain(speed: float) -> list[str]:
+    """Decompose arbitrary 0.25..4.0 speed into valid FFmpeg atempo (0.5..2.0) stages."""
+    chain: list[str] = []
+    rem = max(0.25, min(4.0, speed))
+    while rem > 2.0:
+        chain.append("atempo=2.0")
+        rem /= 2.0
+    while rem < 0.5:
+        chain.append("atempo=0.5")
+        rem /= 0.5
+    if abs(rem - 1.0) > 0.005:
+        chain.append(f"atempo={rem:.4f}")
+    return chain
+
+
+def build_keyframe_expr(keyframes: list[dict[str, Any]], prop: str, default_val: float, fps: float) -> str:
+    """Compile piecewise-linear FFmpeg expression from clip keyframes for a numeric property."""
+    pts: list[tuple[float, float]] = []
+    for kf in keyframes or []:
+        if not isinstance(kf, dict):
+            continue
+        if prop in kf:
+            t_s = float(kf.get("time_s")) if kf.get("time_s") is not None else float(kf.get("frame", 0)) / max(1.0, fps)
+            pts.append((max(0.0, t_s), float(kf[prop])))
+        elif kf.get("property") == prop and kf.get("value") is not None:
+            t_s = float(kf.get("time_s")) if kf.get("time_s") is not None else float(kf.get("frame", 0)) / max(1.0, fps)
+            pts.append((max(0.0, t_s), float(kf["value"])))
+    if not pts:
+        return f"{default_val:.3f}"
+    pts.sort(key=lambda x: x[0])
+    if len(pts) == 1:
+        return f"{pts[0][1]:.3f}"
+    expr = f"{pts[-1][1]:.3f}"
+    for i in range(len(pts) - 2, -1, -1):
+        t0, v0 = pts[i]
+        t1, v1 = pts[i + 1]
+        dt = max(0.001, t1 - t0)
+        seg = f"({v0:.3f}+({v1 - v0:.3f})*(t-{t0:.3f})/{dt:.3f})"
+        expr = f"if(lt(t,{t1:.3f}),{seg},{expr})"
+    return f"if(lt(t,{pts[0][0]:.3f}),{pts[0][1]:.3f},{expr})"
+
+
+def normalize_v1_segment(
+    ffmpeg: str,
+    clip: dict[str, Any],
+    clip_path: Path,
+    is_image: bool,
+    width: int,
+    height: int,
+    fps: float,
+    global_color: str | None,
+    out_seg: Path,
+) -> dict[str, Any]:
+    """Render one V1 clip with exact source_pts trim, VFR normalization, speed/reverse, effects & keyframes."""
+    dur_s = max(0.2, float(clip.get("timeline_duration_frames", 72)) / max(1.0, fps))
+    src_in_s = max(0.0, float(clip.get("source_pts", 0)) / max(1.0, fps))
+    speed, is_rev = parse_clip_speed(clip)
+    raw_src_dur = max(0.2, dur_s * speed)
+
+    vf_parts = [f"fps={fps:.3f}", "settb=AVTB", "setpts=PTS-STARTPTS"]
+    if abs(speed - 1.0) > 0.005:
+        vf_parts.append(f"setpts={1.0 / speed:.5f}*PTS")
+    if is_rev and not is_image:
+        vf_parts.append("reverse")
+    vf_parts.append(f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")
+    vf_parts.extend(build_clip_effects(clip))
+    if global_color:
+        vf_parts.append(global_color)
+    # Keyframed zoom on V1 clip via centered scale+crop when scale keyframes exist
+    kfs = clip.get("keyframes") or []
+    has_scale_kf = any((isinstance(k, dict) and ("scale" in k or k.get("property") == "scale")) for k in kfs)
+    if has_scale_kf:
+        sc_expr = build_keyframe_expr(kfs, "scale", 1.0, fps)
+        vf_parts.append(f"scale=w='trunc(iw*max(1.0,{sc_expr})/2)*2':h='trunc(ih*max(1.0,{sc_expr})/2)*2':eval=frame,crop={width}:{height}")
+    vf_parts.append("format=yuv420p")
+
+    if is_image:
+        cmd = [ffmpeg, "-y", "-loop", "1", "-t", f"{dur_s:.3f}", "-i", str(clip_path), "-vf", ",".join(vf_parts), "-r", f"{fps:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-an", str(out_seg)]
+    else:
+        cmd = [ffmpeg, "-y"]
+        if src_in_s > 0.001:
+            cmd.extend(["-ss", f"{src_in_s:.3f}"])
+        cmd.extend(["-t", f"{raw_src_dur:.3f}", "-i", str(clip_path), "-vf", ",".join(vf_parts), "-t", f"{dur_s:.3f}", "-r", f"{fps:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"])
+        af_parts = build_atempo_chain(speed)
+        if is_rev:
+            af_parts.append("areverse")
+        if af_parts:
+            cmd.extend(["-af", ",".join(af_parts)])
+        cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", str(out_seg)])
+
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"V1 segment normalize failed: {res.stderr[-400:]}")
+    trans_list = clip.get("transitions") or []
+    t_info = trans_list[0] if (trans_list and isinstance(trans_list[0], dict)) else ({"type": str(trans_list[0])} if trans_list else None)
+    return {"path": out_seg, "duration_s": dur_s, "transition": t_info, "speed": speed, "reverse": is_rev, "has_keyframes": bool(kfs), "effects": list(clip.get("effects") or [])}
+
+
+def stitch_v1_with_transitions(ffmpeg: str, segments: list[dict[str, Any]], out_mp4: Path, fps: float) -> tuple[Path, int]:
+    """Join normalized V1 segments using real FFmpeg `xfade` transitions when specified, else clean concat."""
+    if len(segments) == 1:
+        out_mp4.write_bytes(segments[0]["path"].read_bytes())
+        return out_mp4, 0
+    has_trans = any(s.get("transition") for s in segments[:-1])
+    if not has_trans:
+        lst = out_mp4.with_suffix(".concat.txt")
+        lst.write_text("\n".join(f"file '{s['path'].as_posix()}'" for s in segments), encoding="utf-8")
+        res = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(out_mp4)], capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            raise RuntimeError(f"ffmpeg concat failed: {res.stderr[-400:]}")
+        return out_mp4, 0
+
+    cmd = [ffmpeg, "-y"]
+    for s in segments:
+        cmd.extend(["-i", str(s["path"])])
+    filters: list[str] = []
+    for idx in range(len(segments)):
+        filters.append(f"[{idx}:v]fps={fps:.3f},settb=AVTB,format=yuv420p[v{idx}]")
+    prev_lbl = "v0"
+    running_dur = float(segments[0]["duration_s"])
+    trans_count = 0
+    for idx in range(1, len(segments)):
+        t_cfg = segments[idx - 1].get("transition") or {}
+        t_type = str(t_cfg.get("type") or "fade").lower()
+        if t_type not in VALID_XFADES:
+            t_type = "fade"
+        t_dur = float(t_cfg.get("duration_s") or (float(t_cfg.get("duration_frames", 12)) / max(1.0, fps)))
+        t_dur = max(0.1, min(t_dur, running_dur * 0.45, float(segments[idx]["duration_s"]) * 0.45))
+        offset = max(0.0, running_dur - t_dur)
+        out_lbl = f"vx{idx}"
+        filters.append(f"[{prev_lbl}][v{idx}]xfade=transition={t_type}:duration={t_dur:.3f}:offset={offset:.3f}[{out_lbl}]")
+        prev_lbl = out_lbl
+        running_dur = offset + float(segments[idx]["duration_s"])
+        trans_count += 1
+    cmd.extend(["-filter_complex", ";".join(filters), "-map", f"[{prev_lbl}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-an", str(out_mp4)])
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg xfade stitch failed: {res.stderr[-400:]}")
+    return out_mp4, trans_count
+
+
+def apply_overlay_tracks_ffmpeg(
+    ffmpeg: str,
+    base_video: Path,
+    overlays: list[dict[str, Any]],
+    width: int,
+    height: int,
+    fps: float,
+    out_video: Path,
+) -> tuple[Path, int]:
+    """Composite V2+ overlay / graphic / Picture-in-Picture tracks with opacity & keyframe animation."""
+    if not overlays:
+        return base_video, 0
+    cmd = [ffmpeg, "-y", "-i", str(base_video)]
+    for ov in overlays:
+        if ov["is_image"]:
+            cmd.extend(["-loop", "1", "-t", f"{ov['duration_s']:.3f}", "-i", str(ov["path"])])
+        else:
+            if ov["src_in_s"] > 0.001:
+                cmd.extend(["-ss", f"{ov['src_in_s']:.3f}"])
+            cmd.extend(["-t", f"{ov['duration_s']:.3f}", "-i", str(ov["path"])])
+
+    filters: list[str] = ["[0:v]format=rgba[base0]"]
+    prev = "base0"
+    for idx, ov in enumerate(overlays, start=1):
+        tr = ov.get("transform") or {}
+        scale = max(0.05, min(2.0, float(tr.get("scale", 0.35 if ov.get("pip") else 1.0))))
+        ow = max(16, int(tr.get("width") or round(width * scale))) // 2 * 2
+        oh = max(16, int(tr.get("height") or round(height * scale))) // 2 * 2
+        opacity = max(0.05, min(1.0, float(tr.get("opacity", 1.0))))
+        pip = str(ov.get("pip") or tr.get("pip") or "").lower()
+        def_x = width - ow - 24 if pip in {"tr", "br", "pip_tr", "pip_br"} else (24 if pip in {"tl", "bl", "pip_tl", "pip_bl"} else float(tr.get("x", 0)))
+        def_y = height - oh - 24 if pip in {"bl", "br", "pip_bl", "pip_br"} else (24 if pip in {"tl", "tr", "pip_tl", "pip_tr"} else float(tr.get("y", 0)))
+        x_expr = build_keyframe_expr(ov.get("keyframes") or [], "x", def_x, fps)
+        y_expr = build_keyframe_expr(ov.get("keyframes") or [], "y", def_y, fps)
+        start_s, end_s = ov["start_s"], ov["start_s"] + ov["duration_s"]
+        ov_chain = [f"fps={fps:.3f}", f"scale={ow}:{oh}:force_original_aspect_ratio=decrease", "format=rgba"]
+        if opacity < 0.995:
+            ov_chain.append(f"colorchannelmixer=aa={opacity:.3f}")
+        ov_chain.extend(build_clip_effects(ov["clip"]))
+        ov_chain.append(f"setpts=PTS-STARTPTS+{start_s:.3f}/TB")
+        filters.append(f"[{idx}:v]{','.join(ov_chain)}[ov{idx}]")
+        nxt = f"base{idx}"
+        filters.append(f"[{prev}][ov{idx}]overlay=x='{x_expr}':y='{y_expr}':enable='between(t,{start_s:.3f},{end_s:.3f})':shortest=0[{nxt}]")
+        prev = nxt
+    filters.append(f"[{prev}]format=yuv420p[vcomp]")
+    cmd.extend(["-filter_complex", ";".join(filters), "-map", "[vcomp]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", str(out_video)])
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"V2 overlay composite failed: {res.stderr[-400:]}")
+    return out_video, len(overlays)
+
+
+def export_mlt_xml(render_plan: dict[str, Any], asset_resolver: dict[str, Path], out_mlt: Path, width: int, height: int, fps: float) -> Path:
+    """Serialize multi-track render plan to Shotcut MLT XML for native `melt` execution."""
+    root = ET.Element("mlt", version="7.0.0", title=str(render_plan.get("id", "narralume")))
+    ET.SubElement(root, "profile", width=str(width), height=str(height), frame_rate_num=str(int(round(fps))), frame_rate_den="1", sample_aspect_num="1", sample_aspect_den="1")
+    tractor = ET.SubElement(root, "tractor", id="tractor0")
+    multitrack = ET.SubElement(tractor, "multitrack")
+    p_idx = 0
+    for trk in sorted(render_plan.get("tracks", []), key=lambda t: t.get("order", 0), reverse=True):
+        if trk.get("muted"):
+            continue
+        pl = ET.SubElement(root, "playlist", id=f"playlist_{trk.get('id', p_idx)}")
+        for clip in sorted(trk.get("clips", []), key=lambda c: int(c.get("timeline_start_frame", 0))):
+            p = asset_resolver.get(str(clip.get("asset_id", "")))
+            if not p or not p.is_file():
+                continue
+            p_idx += 1
+            pid = f"producer_{p_idx}"
+            prod = ET.SubElement(root, "producer", id=pid)
+            ET.SubElement(prod, "property", name="resource").text = str(p)
+            src_in = max(0, int(clip.get("source_pts", 0)))
+            src_out = src_in + max(1, int(clip.get("timeline_duration_frames", 72))) - 1
+            ET.SubElement(pl, "entry", producer=pid, **{"in": str(src_in), "out": str(src_out)})
+        ET.SubElement(multitrack, "track", producer=pl.attrib["id"])
+    out_mlt.parent.mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(root).write(out_mlt, encoding="utf-8", xml_declaration=True)
+    return out_mlt

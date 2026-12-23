@@ -22,6 +22,7 @@ from adapters.viral_breakdown import (
     expand_svml_variants,
     render_video_md_blueprint,
 )
+from adapters.viral_factory_exec import dispatch_batch_factory_jobs
 
 from ..config import settings
 from ..db import get_db
@@ -291,7 +292,18 @@ def create_trend_snapshot(req: TrendSnapshotReq, db: Session = Depends(get_db)):
 def get_trend_cohorts(filters: str | None = None, binning: str = "age_24h", metric: str = "views", db: Session = Depends(get_db)):
     rows = db.scalars(select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded")).all()
     payload = [
-        {"id": c.id, "platform": c.platform, "market": c.market, "category": c.category, "title": c.title, "metrics": c.metrics, "source_receipt": (c.provenance or {}).get("source_receipt")}
+        {
+            "id": c.id,
+            "platform": c.platform,
+            "market": c.market,
+            "language": c.language,
+            "category": c.category,
+            "title": c.title,
+            "metrics": c.metrics,
+            "published_at": (c.provenance or {}).get("published_at") or (c.metrics or {}).get("published_at"),
+            "observed_at": c.observed_at.isoformat() if c.observed_at else None,
+            "source_receipt": (c.provenance or {}).get("source_receipt"),
+        }
         for c in rows
     ]
     ranking = compute_cohort_ranking(payload, metric=metric)
@@ -389,13 +401,15 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
                 db.flush()
                 aux_jobs[track_key] = aj.id
 
+    media_obs = bool(decomposed.get("media_observed"))
+    sem_st = str(decomposed.get("semantics_status") or "NOT_RUN")
     track_status = {
-        "shots": "COMPLETE",
-        "keyframes": "COMPLETE" if decomposed["keyframe_files"] else "NOT_APPLICABLE",
-        "audio_rhythm": "COMPLETE" if decomposed["audio_features"] else "NOT_APPLICABLE",
+        "shots": "COMPLETE" if media_obs else "NOT_RUN",
+        "keyframes": "COMPLETE" if decomposed["keyframe_files"] else ("NOT_APPLICABLE" if media_obs else "NOT_RUN"),
+        "audio_rhythm": "COMPLETE" if decomposed["audio_features"] else ("NOT_APPLICABLE" if media_obs else "NOT_RUN"),
         "asr": "WAITING" if "asr" in aux_jobs else "NOT_RUN",
         "ocr": "WAITING" if "ocr" in aux_jobs else "NOT_RUN",
-        "semantics": "COMPLETE" if decomposed["semantics_status"] == "COMPLETE" else "WAITING",
+        "semantics": sem_st if sem_st in {"COMPLETE", "NOT_RUN", "BLOCKED", "WAITING", "NOT_APPLICABLE"} else "WAITING",
     }
     schema_shots = [{"shot_id": s["shot_id"], "start_tick": s["start_tick"], "end_tick": s["end_tick"], "keyframe_asset_ids": s["keyframe_asset_ids"]} for s in shots]
     analysis = {
@@ -412,6 +426,8 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
     errs = validate_domain_def("Analysis", analysis)
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
+    analysis["media_observed"] = media_obs
+    analysis["keyframe_dhashes"] = decomposed.get("keyframe_dhashes") or []
     analysis["audio_features"] = decomposed["audio_features"]
     analysis["aux_jobs"] = aux_jobs
     analysis["narrative_summary"] = decomposed["narrative_summary"]
@@ -610,11 +626,16 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
     active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
     active_dict = {"provider_id": active_conn.provider_id, "official_flow_id": active_conn.official_flow_id} if active_conn else None
     src_texts: list[str] = []
+    src_dhashes: list[str] = []
+    src_audio: dict[str, Any] | None = None
     for ref_id in rec.analysis_revision_ids or []:
         r_obj = db.get(ReferenceModel, ref_id)
         if r_obj and isinstance(r_obj.analysis_data, dict):
-            src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []))
-    adapted = adapt_recipe_cross_market(rec.traits or [], src_texts, brief, active_provider=active_dict)
+            src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []) if e.get("kind") != "unknown")
+            src_dhashes.extend(r_obj.analysis_data.get("keyframe_dhashes") or [])
+            if not src_audio and r_obj.analysis_data.get("audio_features"):
+                src_audio = r_obj.analysis_data["audio_features"]
+    adapted = adapt_recipe_cross_market(rec.traits or [], src_texts, brief, active_provider=active_dict, source_dhashes=src_dhashes, source_audio=src_audio)
     script = {
         "script_id": f"scr-{adapt_id[:8]}",
         "revision": 1,
@@ -758,46 +779,16 @@ def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
     plan = db.get(ProductionPlanModel, req.plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批量生产计划不存在"})
-    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
-    base_logline = (adapt.script or {}).get("logline", "") if adapt else ""
-    base_aspect = (adapt.brief or {}).get("aspect", "9:16") if adapt else "9:16"
-    w, h = (480, 832) if base_aspect == "9:16" else (832, 480)
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="RUNNING" if workers else "WAITING_DEVICE", job_ids=[])
     db.add(run)
     db.flush()
 
-    job_ids: list[str] = []
-    for v in plan.variants or []:
-        assigns = v.get("assignments") or {}
-        prompt_text = f"{base_logline or '短剧原创变体'}；变体设定：{', '.join(f'{k}={val}' for k, val in assigns.items())}"
-        j_state = "queued" if workers else "WAITING_DEVICE"
-        j = JobModel(
-            project_id=plan.project_id,
-            kind="video.generate",
-            input_digest=canonical_sha256({"plan_id": plan.id, "variant": v, "prompt": prompt_text}),
-            params={
-                "production_run_id": run.id,
-                "variant_id": v.get("variant_id"),
-                "variant": v,
-                "prompt": prompt_text,
-                "width": w,
-                "height": h,
-                "approval_id": req.approval_id,
-            },
-            model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
-            budget=plan.budget,
-            state=j_state,
-            wait_reason=None if workers else "等待 6×16GB RTX 50 系算力机上线执行批量变体",
-            idempotency_key=f"prod-{plan.id}-{v['variant_id']}",
-        )
-        db.add(j)
-        db.flush()
-        job_ids.append(j.id)
-    run.job_ids = job_ids
-    ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": job_ids}, project_id=plan.project_id)
+    dispatched = dispatch_batch_factory_jobs(db, plan, run, req.approval_id)
+    job_ids = dispatched["job_ids"]
+    ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": job_ids, "measured_reuse": dispatched["measured_reuse"]}, project_id=plan.project_id)
     db.commit()
-    return {"run_id": run.id, "state": run.state, "job_ids": job_ids, "event_cursor": ev.id}
+    return {"run_id": run.id, "state": run.state, "job_ids": job_ids, "measured_reuse": dispatched["measured_reuse"], "event_cursor": ev.id}
 
 
 # 81. POST /api/v3/production/runs/{run_id}/commands

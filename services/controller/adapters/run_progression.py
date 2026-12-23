@@ -1,4 +1,4 @@
-"""Automatic progression hook for WorkflowRun & ProductionRun upon worker job commits."""
+"""Automatic progression, real QC validation & failed-shot auto-regeneration hook for WorkflowRun & ProductionRun."""
 from __future__ import annotations
 
 import uuid
@@ -18,6 +18,8 @@ from narralume_controller.models import (
     ProductionRunModel,
     ProjectModel,
     ShotModel,
+    TakeModel,
+    WorkerModel,
     WorkflowRunModel,
 )
 
@@ -27,7 +29,7 @@ def _now_iso() -> str:
 
 
 def sync_shots_to_timeline(proj: ProjectModel, shots: list[ShotModel]) -> dict[str, Any]:
-    """Keep ProjectModel.timeline_data V1 & T1 tracks synchronized with current shots."""
+    """Keep ProjectModel.timeline_data V1 & T1 tracks synchronized with current shots while preserving A1/A2/A3."""
     base = default_timeline(proj.id, proj.current_revision, proj.title, shots)
     existing = proj.timeline_data if isinstance(proj.timeline_data, dict) else {}
     if existing.get("color_config"):
@@ -40,7 +42,7 @@ def sync_shots_to_timeline(proj: ProjectModel, shots: list[ShotModel]) -> dict[s
             cursor = 0
             sub_clips: list[dict[str, Any]] = []
             for idx, s in enumerate(shots, start=1):
-                dlg = next((c.get("text") for c in (s.sound_cues or []) if isinstance(c, dict) and c.get("text")), None)
+                dlg = next((c.get("text") for c in (s.sound_cues or []) if isinstance(c, dict) and c.get("type", "dialogue") != "sfx" and c.get("text")), None)
                 if dlg:
                     sub_clips.append({"id": f"sub-{idx:02d}", "shot_id": s.id, "asset_id": f"sub-{idx:02d}", "label": str(dlg), "text": str(dlg), "timeline_start_frame": cursor, "timeline_duration_frames": s.duration_frames, "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
                 cursor += s.duration_frames
@@ -73,32 +75,135 @@ def control_run_child_jobs(db: Session, job_ids: list[str], action: str) -> int:
     return touched
 
 
+def _queue_shot_regeneration(db: Session, run: WorkflowRunModel, failed_job: JobModel, reason: str, attempt_no: int) -> JobModel:
+    """Create a targeted regeneration job with a fresh seed for a QC-failed or errored shot."""
+    params = dict(failed_job.params or {})
+    new_seed = (int(params.get("seed") or 42) + attempt_no * 9973 + uuid.uuid4().int) % 2_000_000_000
+    params.update({"seed": new_seed, "qc_retry_attempt": attempt_no, "qc_retry_reason": reason})
+    video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    is_audio = failed_job.kind.startswith("audio.")
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all() if is_audio else []
+    ready = bool(aux_workers) if is_audio else bool(video_workers)
+    j_state = "queued" if ready else "WAITING_DEVICE"
+    retry_job = JobModel(
+        project_id=failed_job.project_id,
+        kind=failed_job.kind,
+        input_digest=canonical_sha256({"retry_of": failed_job.id, "attempt": attempt_no, "seed": new_seed}),
+        input_assets=list(failed_job.input_assets or []),
+        model_ids=list(failed_job.model_ids or []),
+        params=params,
+        budget=failed_job.budget or {"gpu_seconds": 600, "retries": 2},
+        state=j_state,
+        wait_reason=None if ready else "质检自动重拍等待对应算力机上线",
+        idempotency_key=f"qc-retry-{run.id}-{failed_job.id[:8]}-{attempt_no}-{uuid.uuid4().hex[:4]}",
+        events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"质检不通过自动重拍 #{attempt_no}：{reason}"}],
+    )
+    db.add(retry_job)
+    db.flush()
+    shot_id = params.get("shot_id")
+    if shot_id and not is_audio:
+        db.add(TakeModel(shot_id=shot_id, job_id=retry_job.id, input_digest=retry_job.input_digest, params=params, actual_seed=new_seed, model_lock_ids=retry_job.model_ids))
+        sh = db.get(ShotModel, shot_id)
+        if sh:
+            sh.status = "queued" if ready else "waiting_device"
+    return retry_job
+
+
+def _active_run_jobs(db: Session, run: WorkflowRunModel) -> list[JobModel]:
+    """Return only the active (latest per-shot + non-superseded) jobs for a WorkflowRun."""
+    outs = run.outputs or {}
+    superseded = set(outs.get("superseded_job_ids") or [])
+    jids = [jid for jid in (outs.get("dispatched_job_ids") or []) if jid not in superseded]
+    return [j for jid in jids if (j := db.get(JobModel, jid)) is not None]
+
+
+def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, vault: AssetVault) -> bool:
+    """Evaluate a just-finished job; if failed or hard-QC FAIL and retries remain, enqueue regeneration."""
+    outs = dict(run.outputs or {})
+    max_retries = int((run.budget or {}).get("retries", 2))
+    shot_retries = dict(outs.get("shot_retries") or {})
+    retry_key = str((job.params or {}).get("shot_id") or job.id)
+    used = int(shot_retries.get(retry_key, 0))
+
+    fail_reasons: list[str] = []
+    if job.state == "failed":
+        fail_reasons.append(job.wait_reason or "算力机推理执行失败")
+    elif job.state == "succeeded" and job.outputs:
+        exp_dur = (job.params or {}).get("target_duration_seconds")
+        # Only enforce duration match when caller did not explicitly force a short smoke override
+        exp_arg = float(exp_dur) if (exp_dur and not (run.inputs or {}).get("frames")) else None
+        for aid in job.outputs:
+            asset = db.get(AssetModel, aid)
+            if asset and (p := vault.object_path(asset.sha256)).is_file():
+                for f in technical_qc(p, expected_duration_s=exp_arg):
+                    if f.get("status") == "FAIL":
+                        fail_reasons.append(f"{f['check']}: {f['detail']}")
+
+    if not fail_reasons or used >= max_retries:
+        return False
+
+    new_job = _queue_shot_regeneration(db, run, job, "; ".join(fail_reasons), used + 1)
+    shot_retries[retry_key] = used + 1
+    superseded = list(outs.get("superseded_job_ids") or [])
+    if job.id not in superseded:
+        superseded.append(job.id)
+    dispatched = list(outs.get("dispatched_job_ids") or [])
+    dispatched.append(new_job.id)
+    shot_latest = dict(outs.get("shot_latest_job") or {})
+    if (job.params or {}).get("shot_id") and not job.kind.startswith("audio."):
+        shot_latest[str(job.params["shot_id"])] = new_job.id
+    outs.update({"shot_retries": shot_retries, "superseded_job_ids": superseded, "dispatched_job_ids": dispatched, "shot_latest_job": shot_latest})
+    run.outputs = outs
+    run.state = "RUNNING" if new_job.state == "queued" else "WAITING_DEVICE"
+    run.steps = [{**st, "state": "RETRYING", "subtitle": f"自动重拍第 {used + 1}/{max_retries} 次"} if st.get("step_id") == "qc" else st for st in (run.steps or [])]
+    run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "warn", "step": "qc", "message": f"作业 {job.id[:8]} 未通过质检（{'; '.join(fail_reasons)}），已自动触发第 {used + 1} 次重拍 -> {new_job.id[:8]}"}]
+    emit_event(db, "workflow.shot.qc_retry", {"run_id": run.id, "failed_job_id": job.id, "retry_job_id": new_job.id, "reasons": fail_reasons}, project_id=run.project_id)
+    return True
+
+
 def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
-    """Automatically progress WorkflowRun & ProductionRun when any child job finishes."""
+    """Automatically progress WorkflowRun & ProductionRun when any child job finishes or fails."""
     vault = AssetVault(settings.resolved_data_dir() / "vault")
 
     wf_run_id = (job.params or {}).get("workflow_run_id")
     if wf_run_id:
         run = db.get(WorkflowRunModel, wf_run_id)
         if run and run.state not in {"CANCELED", "SUCCEEDED"}:
-            jids = list((run.outputs or {}).get("dispatched_job_ids") or [])
-            jobs = [j for jid in jids if (j := db.get(JobModel, jid)) is not None]
+            if (run.outputs or {}).get("dag_mode"):
+                from adapters.dag_engine import resume_dag_on_job_event
+
+                if resume_dag_on_job_event(db, run, job):
+                    return
+            if _maybe_retry_single_job(db, run, job, vault):
+                return
+            jobs = _active_run_jobs(db, run)
+            terminal_states = {"succeeded", "failed", "cancelled"}
             done_cnt = sum(1 for j in jobs if j.state == "succeeded")
-            fail_cnt = sum(1 for j in jobs if j.state == "failed")
+            fail_jobs = [j for j in jobs if j.state == "failed"]
+            still_running = [j for j in jobs if j.state not in terminal_states]
             total = max(1, len(jobs))
-            if done_cnt < total:
-                run.steps = [{**st, "state": "RUNNING" if fail_cnt == 0 else "FAILED", "subtitle": f"{done_cnt}/{total} 镜已完成"} if st.get("step_id") == "video_gen" else st for st in (run.steps or [])]
+            if still_running:
+                run.steps = [{**st, "state": "RUNNING", "subtitle": f"{done_cnt}/{total} 作业已完成（失败 {len(fail_jobs)}）"} if st.get("step_id") == "video_gen" else st for st in (run.steps or [])]
             else:
                 proj = db.get(ProjectModel, run.project_id)
                 qc_findings: list[dict[str, Any]] = []
                 for j in jobs:
+                    if j.state != "succeeded":
+                        qc_findings.append({"job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "check": "job.execution", "status": "FAIL", "detail": j.wait_reason or "任务执行失败且重试耗尽", "engine_lock": "narralume-qc"})
+                        continue
+                    exp_dur = (j.params or {}).get("target_duration_seconds")
+                    exp_arg = float(exp_dur) if (exp_dur and not (run.inputs or {}).get("frames") and not j.kind.startswith("audio.")) else None
                     for aid in j.outputs or []:
                         asset = db.get(AssetModel, aid)
                         if asset and (p := vault.object_path(asset.sha256)).is_file():
-                            qc_findings.extend(technical_qc(p))
-                qc_ok = all(f.get("status") == "PASS" for f in qc_findings) if qc_findings else True
-                export_state, master_asset_id = "SUCCEEDED", None
-                if proj:
+                            for item in technical_qc(p, expected_duration_s=exp_arg):
+                                qc_findings.append({**item, "job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id})
+
+                has_hard_fail = bool(fail_jobs) or any(f.get("status") == "FAIL" for f in qc_findings)
+                has_warn = any(f.get("status") == "WARN" for f in qc_findings)
+                export_state, master_asset_id, master_qc = "BLOCKED_BY_QC", None, []
+
+                if not has_hard_fail and proj:
                     assets = db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()
                     resolver = {a.id: vault.object_path(a.sha256) for a in assets}
                     out_mp4 = vault.exports_dir / f"auto_{run.id[:8]}.mp4"
@@ -106,26 +211,45 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                     res = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver, preset=preset)
                     if res.get("status") == "SUCCEEDED" and out_mp4.is_file():
                         _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
-                        m_asset = AssetModel(project_id=proj.id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "auto_film_master", "workflow_run_id": run.id})
+                        master_qc = technical_qc(out_mp4)
+                        m_asset = AssetModel(project_id=proj.id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "auto_film_master", "workflow_run_id": run.id, "engine": res.get("engine")})
                         db.add(m_asset)
                         db.flush()
                         master_asset_id = m_asset.id
+                        export_state = "SUCCEEDED"
                     else:
                         export_state = "WAITING_MEDIA"
+
+                master_hard_fail = any(f.get("status") == "FAIL" for f in master_qc)
+                master_warn = any(f.get("status") == "WARN" for f in master_qc)
+                final_hard_fail = has_hard_fail or master_hard_fail
+                final_warn = has_warn or master_warn
+
                 outs = dict(run.outputs or {})
-                outs.update({"qc_findings": qc_findings, "master_asset_id": master_asset_id, "download_url": f"/api/v1/assets/{master_asset_id}/content" if master_asset_id else None})
+                outs.update({"qc_findings": qc_findings, "master_qc_findings": master_qc, "qc_passed": not final_hard_fail and not final_warn, "master_asset_id": master_asset_id, "download_url": f"/api/v1/assets/{master_asset_id}/content" if master_asset_id else None})
                 run.outputs = outs
-                run.state = "SUCCEEDED" if master_asset_id else "PARTIAL_COMPLETED"
+                if final_hard_fail:
+                    run.state = "FAILED"
+                elif not master_asset_id:
+                    run.state = "PARTIAL_COMPLETED"
+                elif final_warn:
+                    run.state = "NEEDS_REVIEW"
+                else:
+                    run.state = "SUCCEEDED"
+
+                qc_step_state = "FAILED" if final_hard_fail else ("WARNING" if final_warn else "SUCCEEDED")
                 run.steps = [
-                    {**st, "state": "SUCCEEDED", "subtitle": f"{done_cnt}/{total} 全部完成"} if st.get("step_id") == "video_gen" else (
-                        {**st, "state": "SUCCEEDED" if qc_ok else "WARNING", "subtitle": f"{len(qc_findings)} 项实测通过"} if st.get("step_id") == "qc" else (
-                            {**st, "state": export_state, "subtitle": "母版 MP4 已生成" if master_asset_id else "等待媒体"} if st.get("step_id") == "export" else st
+                    {**st, "state": "FAILED" if fail_jobs else "SUCCEEDED", "subtitle": f"{done_cnt}/{total} 作业完成"} if st.get("step_id") == "video_gen" else (
+                        {**st, "state": "SUCCEEDED" if outs.get("audio_jobs") else st.get("state", "SKIPPED")} if st.get("step_id") == "audio_post" else (
+                            {**st, "state": qc_step_state, "subtitle": f"{sum(1 for x in qc_findings if x.get('status')=='PASS')}/{len(qc_findings)} 项通过"} if st.get("step_id") == "qc" else (
+                                {**st, "state": export_state, "subtitle": "母版 MP4 已生成" if master_asset_id else ("质检未过已阻断导出" if has_hard_fail else "等待媒体")} if st.get("step_id") == "export" else st
+                            )
                         )
                     )
                     for st in (run.steps or [])
                 ]
-                run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "step": "export", "message": f"自动制片闭环完成：QC {len(qc_findings)} 项，母版资产={master_asset_id}"}]
-                emit_event(db, "workflow.run.completed", {"run_id": run.id, "master_asset_id": master_asset_id}, project_id=run.project_id)
+                run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "error" if final_hard_fail else ("warn" if final_warn else "info"), "step": "export", "message": f"自动制片闭环结束（state={run.state}）：镜头QC {len(qc_findings)} 项，母版QC {len(master_qc)} 项，母版资产={master_asset_id}"}]
+                emit_event(db, "workflow.run.completed", {"run_id": run.id, "state": run.state, "master_asset_id": master_asset_id, "qc_passed": outs["qc_passed"]}, project_id=run.project_id)
 
     prod_run_id = (job.params or {}).get("production_run_id")
     if prod_run_id:
@@ -135,10 +259,21 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
             for aid in job.outputs or []:
                 asset = db.get(AssetModel, aid)
                 if asset:
-                    arts.append({"asset_id": asset.id, "sha256": asset.sha256, "mime": asset.mime, "variant_id": (job.params or {}).get("variant_id"), "download_url": f"/api/v1/assets/{asset.id}/content"})
+                    arts.append({"asset_id": asset.id, "sha256": asset.sha256, "mime": asset.mime, "variant_id": (job.params or {}).get("variant_id"), "shot_key": (job.params or {}).get("shot_key"), "download_url": f"/api/v1/assets/{asset.id}/content"})
                     if (p := vault.object_path(asset.sha256)).is_file():
                         for qc in technical_qc(p):
                             findings.append({"finding_id": f"qc-{uuid.uuid4().hex[:8]}", "revision_id": str(prun.revision), "artifact_sha256": asset.sha256, "shot_id": (job.params or {}).get("shot_id"), "check": qc["check"], "status": qc["status"], "detail": qc["detail"], "evidence_ids": [asset.id], "reviewer_kind": "technical", "engine_lock": qc.get("engine_lock")})
             prun.artifacts, prun.quality_findings = arts, findings
             all_jobs = [j for jid in (prun.job_ids or []) if (j := db.get(JobModel, jid)) is not None]
-            prun.state = "SUCCEEDED" if (all_jobs and all(j.state == "succeeded" for j in all_jobs)) else ("PARTIAL_FAILED" if any(j.state == "failed" for j in all_jobs) else "RUNNING")
+            if all_jobs and all(j.state in {"succeeded", "failed", "cancelled"} for j in all_jobs):
+                if not any(j.state == "failed" for j in all_jobs):
+                    from adapters.viral_factory_exec import compile_variant_masters_on_complete
+
+                    compile_variant_masters_on_complete(db, prun, vault)
+                has_fail_qc = any(f.get("status") == "FAIL" for f in (prun.quality_findings or []))
+                if any(j.state == "failed" for j in all_jobs) or has_fail_qc:
+                    prun.state = "PARTIAL_FAILED"
+                else:
+                    prun.state = "SUCCEEDED"
+            else:
+                prun.state = "RUNNING"

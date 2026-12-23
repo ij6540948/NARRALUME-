@@ -137,9 +137,11 @@ def test_auto_film_e2e_dag_progresses_to_qc_and_real_multitrack_master(v2_client
     mp4, wav = _make_sample_mp4_and_wav(tmp_path)
     proj = client.post("/api/v1/projects", json={"title": "全自动实跑验证", "prompt": "山巅观星台重启信号", "settings": {"duration_seconds": 12, "aspect": "16:9", "confirm_storyboard_before_generate": True}}).json()
 
-    # Keep 2 shots for fast deterministic test
+    # Keep 2 shots matched to the 2.0s synthetic sample MP4 (48 frames @ 24fps)
     for sh in proj["shots"][2:]:
         client.post(f"/api/v1/projects/{proj['id']}/commands", json={"command": "delete_shot", "payload": {"shot_id": sh["id"]}})
+    for sh in proj["shots"][:2]:
+        client.post(f"/api/v1/projects/{proj['id']}/commands", json={"command": "update_shot", "payload": {"shot_id": sh["id"], "duration_frames": 48}})
 
     # Register an online 50xx video worker + qualification
     reg = client.post(
@@ -226,7 +228,7 @@ def test_viral_factory_real_breakdown_adaptation_similarity_and_svml_batch(v2_cl
 
     prun = client.post("/api/v3/production/runs", json={"plan_id": prev["plan_id"], "approval_id": "ok"}).json()
     paused = client.post(f"/api/v3/production/runs/{prun['run_id']}/commands", json={"command": "pause"}).json()
-    assert paused["state"] == "WAITING_MANUAL" and paused["affected_jobs"] == 4
+    assert paused["state"] == "WAITING_MANUAL" and paused["affected_jobs"] == len(prun["job_ids"]) and len(prun["job_ids"]) == 5
 
 
 def test_backup_duplicate_templates_and_plugins(v2_client):

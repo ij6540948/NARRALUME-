@@ -152,7 +152,19 @@ def run_smoke_check() -> int:
 
             af = client.post("/api/v1/workflows/auto-film-v1/runs", json={"project_id": pid})
             if af.status_code != 200 or af.json().get("state") not in {"WAITING_APPROVAL", "RUNNING", "WAITING_DEVICE"}:
-                failures.append(f"v2 Auto-Film DAG start failed in frozen bundle: {af.status_code} {af.text[:200]}")
+                failures.append(f"v3 Auto-Film DAG start failed in frozen bundle: {af.status_code} {af.text[:200]}")
+
+            # v3.0.0 Deep Frozen-Binary Verification (Custom DAG + Zero-Fake Reference + Disk SHA-256 Model Guard)
+            dag_wf = client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "n1", "kind": "transform", "config": {"ok": True}}]}, "version": "3.0.0"})
+            if dag_wf.status_code != 200:
+                failures.append(f"v3 DAG create failed in frozen bundle: {dag_wf.status_code}")
+            else:
+                dag_run = client.post(f"/api/v1/workflows/{dag_wf.json()['id']}/runs", json={"project_id": pid})
+                if dag_run.status_code != 200 or dag_run.json().get("state") != "SUCCEEDED":
+                    failures.append(f"v3 DAG run failed in frozen bundle: {dag_run.status_code} {dag_run.text[:200]}")
+            mod_chk = client.post("/api/v1/models/import", json={"registered_source_id": "smoke", "revision": "v3", "sha256": "0" * 64, "files": []})
+            if mod_chk.status_code != 200 or mod_chk.json().get("offline_ready") is not False:
+                failures.append(f"v3 Model SHA-256 honesty guard failed in frozen bundle: {mod_chk.text[:200]}")
     except Exception as exc:
         logger.exception("Smoke check raised unhandled exception")
         failures.append(f"Unhandled exception: {type(exc).__name__}: {exc}")

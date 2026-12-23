@@ -22,11 +22,15 @@ from adapters.auto_pipeline import (
     control_run_child_jobs,
     dispatch_auto_generation_jobs,
     execute_auto_preproduction,
+    plan_video_generation_frames,
     sync_shots_to_timeline,
 )
+from adapters.cluster_ops import rank_candidates_for_worker, reap_stale_workers_and_leases, worker_tier_score
 from adapters.cognition_router import probe_provider_capabilities
+from adapters.dag_engine import compute_downstream_nodes, execute_dag_frontier, validate_and_toposort_dag
 from adapters.director_graph import list_screenwriting_skills, run_director_turn
 from adapters.media_engine import find_ffmpeg_binary, probe_media, render_timeline_headless, transcode_proxy
+from adapters.model_registry import merge_catalog_with_live_workers, verify_imported_model
 from adapters.orchestrator_bridge import dispatch_durable_workflow, probe_orchestrator_health, resolve_task_queue
 from adapters.timeline_compositor import build_subtitle_text
 from adapters.route_admission import (
@@ -39,7 +43,7 @@ from adapters.route_admission import (
 )
 from adapters.timeline_exchange import export_otio_file, import_otio_file
 from adapters.vector_index import SemanticVectorIndex, vector_backend_status
-from adapters.viral_breakdown import vendor_engine_status
+from adapters.viral_breakdown import merge_reference_aux_result, render_video_md_blueprint, vendor_engine_status
 
 from ..config import settings
 from ..db import get_db
@@ -198,7 +202,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "2.0.2",
+        "version": "3.0.0",
         "schema_version": settings.schema_version,
         "offline_mode": settings.offline_mode,
         "mode": settings.mode,
@@ -883,8 +887,9 @@ def list_capabilities(engine: str | None = None, device: str | None = None, qual
 
 # 16. GET /api/v1/models
 @router.get("/models")
-def list_models(capability: str | None = None, device: str | None = None, query: str | None = None):
-    models = default_commercial_models()
+def list_models(capability: str | None = None, device: str | None = None, query: str | None = None, db: Session = Depends(get_db)):
+    workers = db.scalars(select(WorkerModel)).all()
+    models = merge_catalog_with_live_workers(default_commercial_models(), workers)
     if device:
         models = [m for m in models if m.get("device_pool") == device]
     if query:
@@ -904,15 +909,7 @@ class ModelImportReq(BaseModel):
 
 @router.post("/models/import")
 def import_model(req: ModelImportReq, db: Session = Depends(get_db)):
-    manifest = {
-        "id": f"imported-{req.registered_source_id}-{req.revision[:8]}",
-        "family": req.registered_source_id,
-        "provider": "registered_local_import",
-        "revision": req.revision,
-        "sha256": req.sha256,
-        "files": req.files,
-        "offline_ready": True,
-    }
+    manifest = verify_imported_model(req.registered_source_id, req.revision, req.sha256, req.files)
     emit_event(db, "model.imported", manifest)
     db.commit()
     return manifest
@@ -921,20 +918,32 @@ def import_model(req: ModelImportReq, db: Session = Depends(get_db)):
 # 18. POST /api/v1/models/download
 class ModelDownloadReq(BaseModel):
     approved_manifest_id: str
+    repo_id: str | None = None
+    filename: str | None = None
+    local_dir: str | None = None
     idempotency_key: str | None = None
 
 
 @router.post("/models/download")
 def download_model(req: ModelDownloadReq, db: Session = Depends(get_db)):
+    online_workers = db.scalars(select(WorkerModel).where(WorkerModel.health == "online")).all()
+    j_state = "queued" if online_workers else "WAITING_DEVICE"
     job = JobModel(
         project_id="system",
         kind="media.ingest",
-        model_ids=[req.approved_manifest_id],
-        params={"approved_manifest_id": req.approved_manifest_id, "downloader": "huggingface_hub"},
+        model_ids=["default"],
+        params={
+            "approved_manifest_id": req.approved_manifest_id,
+            "repo_id": req.repo_id or req.approved_manifest_id,
+            "filename": req.filename or "model.safetensors",
+            "local_dir": req.local_dir,
+            "downloader": "huggingface_hub",
+            "resumable": True,
+        },
         budget={"retries": 3},
         idempotency_key=req.idempotency_key or str(uuid.uuid4()),
-        state="WAITING_DEVICE",
-        wait_reason="等待目标算力节点认领权重下载（权重不重复下到主控机）",
+        state=j_state,
+        wait_reason=None if online_workers else "等待目标算力节点认领权重断点下载（权重不重复下到主控机）",
     )
     db.add(job)
     db.commit()
@@ -992,10 +1001,16 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
     w.active_attempt = req.active_attempt
     w.health = "online"
     w.last_seen = datetime.now(timezone.utc)
+    commands: list[dict[str, Any]] = []
+    if req.active_attempt:
+        cancelled_job = db.scalar(select(JobModel).where(JobModel.attempt_id == req.active_attempt, JobModel.state == "cancelled"))
+        if cancelled_job:
+            commands.append({"type": "cancel_attempt", "attempt_id": req.active_attempt, "job_id": cancelled_job.id})
+            w.active_attempt = None
     db.commit()
     return {
-        "lease_renewals": [req.active_attempt] if req.active_attempt else [],
-        "commands": [],
+        "lease_renewals": [req.active_attempt] if (req.active_attempt and not commands) else [],
+        "commands": commands,
         "lease_seconds": settings.lease_seconds,
     }
 
@@ -1009,6 +1024,7 @@ class WorkerLeaseReq(BaseModel):
 
 @router.post("/workers/{worker_id}/lease")
 def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_db)):
+    reap_stale_workers_and_leases(db, lease_timeout_s=settings.lease_seconds * 2)
     w = db.get(WorkerModel, worker_id)
     if not w:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
@@ -1021,6 +1037,7 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     candidates = db.scalars(
         select(JobModel).where(JobModel.state.in_(["queued", "WAITING_DEVICE"])).order_by(desc(JobModel.priority), JobModel.created_at)
     ).all()
+    candidates = rank_candidates_for_worker(db, w, list(candidates))
     for job in candidates:
         model_sha = job.model_ids[0] if job.model_ids else "default"
         try:
@@ -1183,6 +1200,8 @@ def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: S
             w.active_attempt = None
         if req.state == "failed":
             job.wait_reason = req.log_delta
+            db.flush()
+            advance_runs_on_job_complete(db, job)
     emit_event(db, "job.progress", {"job_id": job.id, "state": job.state, "progress": job.progress}, project_id=job.project_id)
     db.commit()
     return {"ack": True, "seq": req.seq}
@@ -1233,27 +1252,64 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
         proj = db.get(ProjectModel, job.project_id)
         if proj and isinstance(proj.timeline_data, dict):
             tl = json.loads(json.dumps(proj.timeline_data))
+            fps_obj = tl.get("fps") or {"num": 24, "den": 1}
+            tl_fps = max(1.0, float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1)))) if isinstance(fps_obj, dict) else 24.0
+            probed_dur_s: float | None = None
+            if first_asset:
+                probed_dur_s = (first_asset.media_info or {}).get("duration_s")
+                if probed_dur_s is None:
+                    asset_file = _vault().object_path(first_asset.sha256)
+                    if asset_file.is_file():
+                        p_info = probe_media(asset_file)
+                        probed_dur_s = p_info.get("duration_s")
+                        if p_info and not first_asset.media_info:
+                            first_asset.media_info = p_info
             updated = False
             if job.kind.startswith("audio."):
-                target_tid = (job.params or {}).get("track_id") or ("A1" if job.kind in {"audio.tts", "audio.lip"} else "A2")
+                target_tid = (job.params or {}).get("track_id") or ("A1" if job.kind in {"audio.tts", "audio.lip"} else ("A3" if job.kind == "audio.sfx" else "A2"))
+                if not any(t.get("id") == target_tid for t in tl.get("tracks", [])):
+                    tname = "音效轨" if target_tid == "A3" else ("音乐轨" if target_tid == "A2" else "对话轨")
+                    tl.setdefault("tracks", []).append({"id": target_tid, "name": tname, "kind": "audio", "order": len(tl.get("tracks", [])), "locked": False, "muted": False, "clips": []})
+                shot_start_frame = (job.params or {}).get("timeline_start_frame")
+                shot_dur_frames = (job.params or {}).get("target_duration_frames")
+                if shot_start_frame is None and shot_id:
+                    for vtrk in tl.get("tracks", []):
+                        if vtrk.get("kind") == "video":
+                            vclip = next((c for c in vtrk.get("clips", []) if c.get("shot_id") == shot_id), None)
+                            if vclip:
+                                shot_start_frame = int(vclip.get("timeline_start_frame", 0))
+                                shot_dur_frames = shot_dur_frames or int(vclip.get("timeline_duration_frames", 144))
+                                break
+                actual_frames = max(1, int(round(float(probed_dur_s) * tl_fps))) if (probed_dur_s and float(probed_dur_s) > 0) else int(shot_dur_frames or 144)
                 for trk in tl.get("tracks", []):
-                    if trk.get("id") == target_tid or (trk.get("kind") == "audio" and not updated):
-                        tail = max((c.get("timeline_start_frame", 0) + c.get("timeline_duration_frames", 120) for c in trk.get("clips", [])), default=0)
-                        trk.setdefault("clips", []).append(
+                    if trk.get("id") == target_tid:
+                        clips = list(trk.get("clips") or [])
+                        if shot_id:
+                            clips = [c for c in clips if not (c.get("shot_id") == shot_id and c.get("kind", job.kind) == job.kind)]
+                        elif job.kind == "audio.music":
+                            clips = [c for c in clips if c.get("kind") != "audio.music"]
+                        tail = max((c.get("timeline_start_frame", 0) + c.get("timeline_duration_frames", 0) for c in clips), default=0)
+                        start_f = 0 if job.kind == "audio.music" else (int(shot_start_frame) if shot_start_frame is not None else tail)
+                        clips.append(
                             {
                                 "id": f"clip-{target_tid}-{job.id[:6]}",
                                 "shot_id": shot_id,
+                                "kind": job.kind,
                                 "asset_id": first_asset_id,
                                 "label": (first_asset.original_name if first_asset else job.kind),
-                                "timeline_start_frame": 0 if job.kind == "audio.music" else tail,
-                                "timeline_duration_frames": 144,
+                                "timeline_start_frame": start_f,
+                                "timeline_duration_frames": actual_frames,
+                                "actual_duration_s": probed_dur_s,
                                 "source_pts": 0,
+                                "loop": bool((job.params or {}).get("loop", False)),
                                 "preview_url": preview_url,
                                 "effects": [],
                                 "transitions": [],
                                 "keyframes": [],
                             }
                         )
+                        clips.sort(key=lambda c: int(c.get("timeline_start_frame", 0)))
+                        trk["clips"] = clips
                         updated = True
                         break
             elif not job.kind.startswith(("asr.", "ocr.")):
@@ -1263,6 +1319,8 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                             if (shot_id and clip.get("shot_id") == shot_id) or (not shot_id and not updated):
                                 clip["asset_id"] = first_asset_id
                                 clip["preview_url"] = preview_url
+                                if probed_dur_s is not None:
+                                    clip["actual_duration_s"] = probed_dur_s
                                 updated = True
                                 break
             if updated:
@@ -1270,6 +1328,37 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                 proj.timeline_data = tl
                 if not proj.cover_url and not job.kind.startswith("audio."):
                     proj.cover_url = preview_url
+
+    # Merge committed ASR / OCR analysis back into ReferenceModel.analysis_data & VIDEO.md
+    ref_id = (job.params or {}).get("reference_id")
+    if ref_id and job.kind in {"asr.transcribe", "ocr.extract"} and req.output_asset_ids:
+        from ..models import ReferenceModel
+
+        ref_obj = db.get(ReferenceModel, ref_id)
+        out_asset = db.get(AssetModel, req.output_asset_ids[0])
+        if ref_obj and out_asset:
+            out_file = _vault().object_path(out_asset.sha256)
+            if out_file.is_file():
+                try:
+                    aux_payload = json.loads(out_file.read_text(encoding="utf-8"))
+                except Exception:
+                    aux_payload = {"text": out_file.read_text(encoding="utf-8", errors="ignore")}
+                merged = merge_reference_aux_result(ref_obj.analysis_data or {}, job.kind, aux_payload, out_asset.id)
+                ref_obj.analysis_revision = (ref_obj.analysis_revision or 1) + 1
+                merged["revision"] = ref_obj.analysis_revision
+                ref_obj.analysis_data = merged
+                ref_obj.video_md = render_video_md_blueprint(ref_obj.id, merged)
+
+    # Bind trained Character LoRA back to CharacterBibleModel upon lora.train commit
+    if job.kind == "lora.train" and (job.params or {}).get("character_id") and req.output_asset_ids:
+        char = db.get(CharacterBibleModel, job.params["character_id"])
+        out_a = db.get(AssetModel, req.output_asset_ids[0])
+        if char and out_a and (p := _vault().object_path(out_a.sha256)).is_file():
+            try:
+                lmeta = json.loads(p.read_text(encoding="utf-8"))
+                char.lora_lock_id = str(lmeta.get("lora_path") or (job.params or {}).get("trigger_word") or out_a.id)
+            except Exception:
+                char.lora_lock_id = str((job.params or {}).get("trigger_word") or out_a.id)
 
     db.flush()
     advance_runs_on_job_complete(db, job)
@@ -1332,7 +1421,8 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
     if char_ctx and char_ctx not in enriched_prompt:
         enriched_prompt = f"{enriched_prompt} | 角色一致：{char_ctx}"
     seed = int(req.params.get("seed") or (uuid.uuid4().int % 2_000_000_000))
-    merged_params = {"shot_id": shot_id, "prompt": enriched_prompt, "width": w, "height": h, "camera": shot.camera or {}, "seed": seed, **({"lora_name": lora_locks[0]} if lora_locks else {}), **req.params}
+    fplan = plan_video_generation_frames(shot.duration_frames, explicit_frames=int(req.params["frames"]) if req.params.get("frames") else None)
+    merged_params = {"shot_id": shot_id, "prompt": enriched_prompt, "width": w, "height": h, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": shot.duration_frames, "camera": shot.camera or {}, "seed": seed, **({"lora_name": lora_locks[0]} if lora_locks else {}), **req.params}
 
     job_resp = await create_job(
         JobCreateReq(
@@ -1472,6 +1562,14 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
                     trk["muted"] = bool(p["muted"])
                 if "locked" in p:
                     trk["locked"] = bool(p["locked"])
+    elif req.command == "update_clip":
+        cid = p.get("clip_id")
+        for trk in tracks:
+            for clip in trk.get("clips", []):
+                if clip.get("id") == cid:
+                    for field in ("timeline_start_frame", "timeline_duration_frames", "source_pts", "speed", "effects", "transitions", "keyframes", "transform", "pip", "gain", "fade_in_s", "fade_out_s", "color_config", "loop"):
+                        if field in p:
+                            clip[field] = p[field]
 
     tl["tracks"] = tracks
     rev = record_revision(db, proj, f"timeline.{req.command}", p)
@@ -1514,21 +1612,66 @@ class RenderReq(BaseModel):
     loudness_lufs: float = -14.0
     burn_subtitles: bool = False
     range: dict[str, int] | None = None
+    execution_mode: str = "auto"  # auto | worker | local
     idempotency_key: str | None = None
 
 
 @router.post("/projects/{project_id}/renders")
-def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
+async def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     vault = _vault()
     assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
+    asset_map = {a.id: a for a in assets}
     resolver = {a.id: vault.object_path(a.sha256) for a in assets}
     ext = req.container.lower() if req.container.lower() in {"mp4", "mov", "webm"} else "mp4"
     mime_map = {"mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"}
+
+    # Collect ordered real timeline asset IDs for aux-worker render offload
+    tl_asset_ids: list[str] = []
+    for trk in (proj.timeline_data or {}).get("tracks", []):
+        if trk.get("muted"):
+            continue
+        for clip in trk.get("clips", []):
+            aid = str(clip.get("asset_id", ""))
+            if aid in asset_map and aid not in tl_asset_ids:
+                tl_asset_ids.append(aid)
+
+    aux_render_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(["aux_cuda", "cpu"]), WorkerModel.health == "online")).all()
+    if req.execution_mode == "worker" and tl_asset_ids:
+        j_state = "queued" if aux_render_workers else "WAITING_DEVICE"
+        job = JobModel(
+            project_id=project_id,
+            kind="render.final",
+            input_digest=canonical_sha256({"tl": (proj.timeline_data or {}).get("render_hash"), "preset": req.preset, "container": ext, "lufs": req.loudness_lufs, "burn": req.burn_subtitles}),
+            input_assets=tl_asset_ids,
+            model_ids=["default"],
+            params={
+                "preset": req.preset,
+                "container": ext,
+                "loudness_lufs": req.loudness_lufs,
+                "burn_subtitles": req.burn_subtitles,
+                "range": req.range,
+                "render_plan": proj.timeline_data or {},
+                "asset_id_order": tl_asset_ids,
+                "offloaded_to_aux_queue": True,
+            },
+            budget={"gpu_seconds": 0, "retries": 2},
+            state=j_state,
+            wait_reason=None if aux_render_workers else "等待 RTX 3050 / 辅助渲染节点上线承接多轨合成导出",
+            idempotency_key=req.idempotency_key or str(uuid.uuid4()),
+            events=[{"seq": 0, "state": j_state, "ts": datetime.now(timezone.utc).isoformat(), "detail": "已卸载至辅助机多轨渲染队列"}],
+        )
+        db.add(job)
+        db.commit()
+        emit_event(db, "render.queued_aux", {"job_id": job.id, "project_id": project_id, "preset": req.preset}, project_id=project_id)
+        db.commit()
+        return _serialize_job(job)
+
     out_file = vault.exports_dir / f"{project_id}_{req.preset}.{ext}"
-    result = render_timeline_headless(
+    result = await asyncio.to_thread(
+        render_timeline_headless,
         proj.timeline_data or {},
         out_file,
         resolver,
@@ -1548,7 +1691,7 @@ def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)
             mime=mime_map[ext],
             original_name=out_file.name,
             media_info=result.get("probe") or {},
-            source={"origin": "headless_export", "engine": result.get("engine"), "preset": req.preset},
+            source={"origin": "headless_export", "engine": result.get("engine"), "preset": req.preset, "features_applied": result.get("features_applied")},
         )
         db.add(export_asset)
         db.flush()
@@ -1587,7 +1730,7 @@ class ExportReq(BaseModel):
 
 
 @router.post("/projects/{project_id}/exports")
-def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)):
+async def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
@@ -1631,7 +1774,7 @@ def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)
         payload["download_content"] = sub_text
         return payload
     container = fmt if fmt in {"mp4", "mov", "webm"} else "mp4"
-    return create_render(
+    return await create_render(
         project_id,
         RenderReq(
             timeline_revision=req.timeline_revision,
@@ -1832,14 +1975,15 @@ def apply_agent_plan(plan_id: str, req: PlanApplyReq, db: Session = Depends(get_
             cap = str(op.get("capability") or "video.generate")
             sh = db.get(ShotModel, sid) if sid else None
             if sh:
+                fplan = plan_video_generation_frames(sh.duration_frames)
                 j_state = "queued" if video_workers or not is_gpu_only_task(cap) else "WAITING_DEVICE"
                 job = JobModel(
                     project_id=proj.id,
                     kind=cap,
-                    input_digest=canonical_sha256({"shot_id": sh.id, "cap": cap, "prompt": op.get("prompt") or sh.prompt}),
+                    input_digest=canonical_sha256({"shot_id": sh.id, "cap": cap, "prompt": op.get("prompt") or sh.prompt, "target_frames": fplan["target_frames"]}),
                     input_assets=list(sh.ref_asset_ids or []),
                     model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
-                    params={"shot_id": sh.id, "prompt": str(op.get("prompt") or sh.prompt), "camera": sh.camera or {}},
+                    params={"shot_id": sh.id, "prompt": str(op.get("prompt") or sh.prompt), "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "camera": sh.camera or {}},
                     budget={"gpu_seconds": 300, "retries": 3},
                     state=j_state,
                     wait_reason=None if j_state == "queued" else "等待 6×16GB RTX 50 系算力机上线",
@@ -1876,6 +2020,11 @@ class WorkflowCreateReq(BaseModel):
 
 @router.post("/workflows")
 def create_workflow(req: WorkflowCreateReq, db: Session = Depends(get_db)):
+    if req.workflow_schema.get("nodes"):
+        try:
+            validate_and_toposort_dag(req.workflow_schema)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={"code": "invalid_dag", "message": str(exc)}) from exc
     wf = WorkflowDefModel(version=req.version, schema_data=req.workflow_schema, digest=canonical_sha256(req.workflow_schema))
     db.add(wf)
     db.commit()
@@ -1917,14 +2066,19 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
     db.add(run)
     db.flush()
 
-    # Execute REAL Idea -> AI Script -> AI Storyboard pre-production
-    steps = execute_auto_preproduction(db, proj, run)
-    run.steps = steps
-    if confirm_before:
-        run.state = "WAITING_APPROVAL"
-        run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": "分镜已生成完毕，按人工门禁等待创作者审批后派发算力机"}]
+    wf_def = db.get(WorkflowDefModel, workflow_id)
+    if wf_def and (wf_def.schema_data or {}).get("nodes"):
+        # Execute REAL arbitrary user-authored DAG topology (branches, loops, plugins, retries)
+        execute_dag_frontier(db, proj, wf_def, run)
     else:
-        dispatch_auto_generation_jobs(db, proj, run)
+        # Execute REAL Idea -> AI Script -> AI Storyboard pre-production for built-in auto-film-v1
+        steps = execute_auto_preproduction(db, proj, run)
+        run.steps = steps
+        if confirm_before:
+            run.state = "WAITING_APPROVAL"
+            run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": "分镜已生成完毕，按人工门禁等待创作者审批后派发算力机"}]
+        else:
+            dispatch_auto_generation_jobs(db, proj, run)
 
     emit_event(db, "workflow.run.started", {"run_id": run.id, "state": run.state}, project_id=req.project_id)
     resp = {
@@ -1989,6 +2143,13 @@ def resume_run(run_id: str, req: RunResumeReq, db: Session = Depends(get_db)):
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
     resumed_cnt = control_run_child_jobs(db, list((run.outputs or {}).get("dispatched_job_ids") or []), "resume")
+    if (run.outputs or {}).get("dag_mode"):
+        wf_def = db.get(WorkflowDefModel, run.workflow_id)
+        proj = db.get(ProjectModel, run.project_id)
+        if wf_def and proj:
+            execute_dag_frontier(db, proj, wf_def, run)
+            db.commit()
+            return {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "resumed_jobs": resumed_cnt}
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     run.state = "RUNNING" if workers else "WAITING_DEVICE"
     run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"恢复执行（释放 {resumed_cnt} 个暂停作业）-> {run.state}"}]
@@ -2010,6 +2171,24 @@ def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
     proj = db.get(ProjectModel, run.project_id)
+    if (run.outputs or {}).get("dag_mode") and proj:
+        wf_def = db.get(WorkflowDefModel, run.workflow_id)
+        outs = dict(run.outputs or {})
+        nstates = dict(outs.get("node_states") or {})
+        if req.decision == "approve" and wf_def:
+            nstates[req.step_id] = "SUCCEEDED"
+            outs["node_states"] = nstates
+            run.outputs = outs
+            execute_dag_frontier(db, proj, wf_def, run)
+        else:
+            control_run_child_jobs(db, list(outs.get("dispatched_job_ids") or []), "cancel")
+            nstates[req.step_id] = "CANCELED"
+            outs["node_states"] = nstates
+            run.outputs = outs
+            run.state = "CANCELED"
+        db.commit()
+        return {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "logs": run.logs}
+
     if req.decision == "approve" and proj:
         dispatch_auto_generation_jobs(db, proj, run)
     else:
@@ -2033,6 +2212,26 @@ def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
     proj = db.get(ProjectModel, run.project_id)
+    if (run.outputs or {}).get("dag_mode") and proj:
+        wf_def = db.get(WorkflowDefModel, run.workflow_id)
+        if wf_def:
+            raw_changed = [x.split("node:", 1)[1] if x.startswith("node:") else x for x in req.changed_inputs]
+            affected = compute_downstream_nodes(wf_def.schema_data or {}, raw_changed)
+            outs = dict(run.outputs or {})
+            nstates = dict(outs.get("node_states") or {})
+            nouts = dict(outs.get("node_outputs") or {})
+            natt = dict(outs.get("node_attempts") or {})
+            for nid in affected:
+                nstates[nid] = "QUEUED"
+                nouts.pop(nid, None)
+                natt.pop(nid, None)
+            outs.update({"node_states": nstates, "node_outputs": nouts, "node_attempts": natt})
+            run.outputs = outs
+            run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"DAG 局部失效重算：{raw_changed} -> 仅重算下游 {affected}，保留未受影响节点缓存"}]
+            execute_dag_frontier(db, proj, wf_def, run)
+            db.commit()
+            return {"run_id": run.id, "affected_nodes": affected, "requeued_job_ids": [], "state": run.state, "node_states": (run.outputs or {}).get("node_states")}
+
     changed_shot_ids = [x.split("shot:", 1)[1] for x in req.changed_inputs if x.startswith("shot:")]
     affected = ["video_gen", "qc", "export"] if req.changed_inputs else ["export"]
     requeued: list[str] = []
@@ -2043,13 +2242,14 @@ def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get
             if not sh or sh.project_id != proj.id or sh.locked:
                 continue
             j_state = "queued" if workers else "WAITING_DEVICE"
+            fplan = plan_video_generation_frames(sh.duration_frames)
             new_job = JobModel(
                 project_id=proj.id,
                 kind="video.generate",
-                input_digest=canonical_sha256({"shot_id": sh.id, "prompt": sh.prompt, "re": True}),
+                input_digest=canonical_sha256({"shot_id": sh.id, "prompt": sh.prompt, "target_frames": fplan["target_frames"], "re": True}),
                 input_assets=list(sh.ref_asset_ids or []),
                 model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
-                params={"shot_id": sh.id, "workflow_run_id": run.id, "prompt": sh.prompt, "camera": sh.camera or {}},
+                params={"shot_id": sh.id, "workflow_run_id": run.id, "prompt": sh.prompt, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "camera": sh.camera or {}},
                 budget=run.budget or {"gpu_seconds": 300, "retries": 3},
                 state=j_state,
                 wait_reason=None if j_state == "queued" else "局部重跑等待 50 系算力机上线",
@@ -2088,6 +2288,9 @@ def provider_import(req: ProviderImportReq, db: Session = Depends(get_db)):
 # 49. GET /api/v1/cluster
 @router.get("/cluster")
 def get_cluster(db: Session = Depends(get_db)):
+    reap_info = reap_stale_workers_and_leases(db, lease_timeout_s=settings.lease_seconds * 2)
+    if reap_info["reaped_workers"]:
+        db.commit()
     workers = db.scalars(select(WorkerModel)).all()
     active_jobs = db.scalars(select(JobModel).where(JobModel.state.in_(["queued", "leased", "running", "WAITING_DEVICE"]))).all()
     return {
@@ -2103,11 +2306,14 @@ def get_cluster(db: Session = Depends(get_db)):
                 "driver": w.driver,
                 "version": w.version,
                 "health": w.health,
+                "tier_score": worker_tier_score(w),
+                "metrics": w.metrics or {},
                 "active_attempt": w.active_attempt,
                 "last_seen": w.last_seen.isoformat() if w.last_seen else None,
             }
             for w in workers
         ],
+        "reaper": reap_info,
         "metrics": {
             "total_workers": len(workers),
             "online_video_50xx": len([w for w in workers if w.pool == "video" and w.health == "online"]),

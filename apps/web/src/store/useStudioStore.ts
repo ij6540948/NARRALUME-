@@ -540,7 +540,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         activeMode: mode,
       }));
       return created;
-    } catch {
+    } catch (err) {
+      if (get().backendOnline) {
+        set({ toastMessage: `创建项目失败（主控端报错）：${String(err)}` });
+        throw err;
+      }
       const id = `proj-${Date.now().toString(36)}`;
       const template = buildLocalStarterProjects()[0];
       const localProj: ProjectRecord = {
@@ -613,8 +617,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           toastMessage: `已添加镜头：${newTitle}`,
         }));
         return;
-      } catch {
-        // fallback local update
+      } catch (err) {
+        set({ toastMessage: `添加镜头失败（主控端报错）：${String(err)}` });
+        return;
       }
     }
     const newShot: ShotItem = {
@@ -753,8 +758,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           },
         }));
         return;
-      } catch {
-        // fallback below
+      } catch (err) {
+        set((s) => ({
+          directorMessages: {
+            ...s.directorMessages,
+            [projectId]: [
+              ...(s.directorMessages[projectId] ?? []),
+              { role: 'director', text: `导演服务请求失败（严禁伪造方案）：${String(err)}。请检查配置后重试。` },
+            ],
+          },
+          toastMessage: `AI 导演请求失败：${String(err)}`,
+        }));
+        return;
       }
     }
     const localReply: DirectorMessage = {
@@ -813,8 +828,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         await get().selectProject(projectId);
         set({ toastMessage: '已采纳导演方案并写入新版本（随时可一键撤销回滚）' });
         return;
-      } catch {
-        // fallback local
+      } catch (err) {
+        set({ toastMessage: `采纳导演方案失败（主控端报错）：${String(err)}` });
+        return;
       }
     }
     await get().addShot(projectId, optionId === 'opt-a' ? '方案一 · 中景跟随' : '方案二 · 侧面推进');
@@ -906,8 +922,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           toastMessage: st === 'WAITING_DEVICE' ? `${capZh}任务已入队：等待算力机上线执行` : `${capZh}已提交至本地 50 系算力队列`,
         }));
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        set({ toastMessage: `提交生成任务失败（主控端报错）：${String(err)}` });
+        return;
       }
     }
     set((s) => ({
@@ -1152,8 +1169,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           toastMessage: run.state === 'WAITING_DEVICE' ? '自动成片已持久化排队：等待算力机上线' : '自动成片流水线已启动',
         }));
         return;
-      } catch {
-        // fallback below
+      } catch (err) {
+        set({ toastMessage: `启动自动成片失败（主控端报错）：${String(err)}` });
+        return;
       }
     }
     const localRun: WorkflowRunState = {
@@ -1188,8 +1206,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         const updated = paused ? await narralumeApi.resumeRun(cur.id) : await narralumeApi.pauseRun(cur.id);
         set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: { ...cur, ...updated } } }));
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        set({ toastMessage: `暂停/恢复自动成片失败：${String(err)}` });
+        return;
       }
     }
     set((s) => ({
@@ -1211,8 +1230,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           toastMessage: '已批准分镜方案，等待算力机执行视频渲染',
         }));
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        set({ toastMessage: `批准分镜失败（主控端报错）：${String(err)}` });
+        return;
       }
     }
     set((s) => ({
@@ -1249,8 +1269,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         await narralumeApi.exportProject(projectId, 'otio', '1080p_rec709');
         set({ toastMessage: '已导出标准专业时间线工程文件（可导入剪辑软件继续精剪）' });
         return 'otio_exported';
-      } catch {
-        // fallback
+      } catch (err) {
+        set({ toastMessage: `导出工程文件失败：${String(err)}` });
+        throw err;
       }
     }
     set({ toastMessage: '已生成标准时间线导出计划（连接主控端后落盘工程文件）' });

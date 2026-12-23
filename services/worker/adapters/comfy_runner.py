@@ -49,14 +49,23 @@ def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
                 stats = r.json()
                 info_r = client.get(f"{url}/object_info", timeout=6.0)
                 obj_info = info_r.json() if info_r.status_code == 200 else {}
+                seedvr2_node = next((k for k in obj_info if "seedvr2" in k.lower()), None)
+                rife_node = next((k for k in obj_info if "rife" in k.lower() and "vfi" in k.lower()), None) or next((k for k in obj_info if "rife" in k.lower()), None)
+                sam3_node = next((k for k in obj_info if "sam3" in k.lower()), None)
+                vload_node = next((k for k in ("VHS_LoadVideo", "LoadVideo") if k in obj_info), None)
                 return {
                     "reachable": True,
                     "url": url,
                     "stats": stats,
                     "node_count": len(obj_info),
                     "has_sage_kj": "PathchSageAttentionKJ" in obj_info,
-                    "has_seedvr2": any("seedvr2" in k.lower() for k in obj_info),
-                    "has_sam3": "SAM3_Detect" in obj_info,
+                    "has_seedvr2": bool(seedvr2_node),
+                    "seedvr2_node": seedvr2_node,
+                    "has_rife": bool(rife_node),
+                    "rife_node": rife_node,
+                    "has_sam3": bool(sam3_node),
+                    "sam3_node": sam3_node,
+                    "video_load_node": vload_node,
                     "has_wan_i2v": "WanImageToVideo" in obj_info,
                     "has_minimax_h3": "MiniMaxH3ImageToVideo" in obj_info,
                     "has_save_video": "SaveVideo" in obj_info,
@@ -84,14 +93,14 @@ def _pick(items: list[str], patterns: tuple[str, ...]) -> str | None:
 def upload_image_to_comfyui(base_url: str, filename: str, raw_bytes: bytes) -> str:
     """Upload a reference/start image to ComfyUI `/upload/image` and return its server name."""
     with httpx.Client(timeout=30.0) as client:
-        r = client.post(
-            f"{base_url.rstrip('/')}/upload/image",
-            files={"image": (filename, raw_bytes, mimetypes.guess_type(filename)[0] or "image/png")},
-            data={"overwrite": "true"},
-        )
+        r = client.post(f"{base_url.rstrip('/')}/upload/image", files={"image": (filename, raw_bytes, mimetypes.guess_type(filename)[0] or "image/png")}, data={"overwrite": "true"})
         r.raise_for_status()
-        data = r.json()
-        return str(data.get("name", filename))
+        return str(r.json().get("name", filename))
+
+
+def upload_video_to_comfyui(base_url: str, filename: str, raw_bytes: bytes) -> str:
+    """Upload an input video clip to ComfyUI `/upload/image` input folder for VHS_LoadVideo / SeedVR2 / RIFE."""
+    return upload_image_to_comfyui(base_url, filename, raw_bytes)
 
 
 def build_live_image_workflow(

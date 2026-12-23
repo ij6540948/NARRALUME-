@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,9 @@ from adapters.aux_engines import discover_aux_engines, execute_aux_task
 from adapters.comfy_advanced import (
     build_image_edit_workflow,
     enrich_prompt_with_camera,
+    execute_multi_segment_video,
     execute_video_extend,
+    interrupt_and_free_comfyui,
     validate_workflow_against_object_info,
 )
 from adapters.comfy_runner import (
@@ -33,8 +36,9 @@ from adapters.comfy_runner import (
     submit_and_wait_comfyui,
     upload_image_to_comfyui,
 )
-from adapters.gpu_discovery import probe_local_hardware
-from adapters.visual_enhance import execute_visual_enhance
+from adapters.gpu_discovery import probe_live_gpu_telemetry, probe_local_hardware
+from adapters.video_retake import execute_localized_video_retake
+from adapters.visual_enhance import execute_visual_enhance, run_lora_train_job
 from adapters.wangp_runner import discover_wangp, execute_wangp_video
 
 
@@ -82,7 +86,7 @@ class NarralumeWorkerAgent:
             f"{self.controller_url}/api/v1/workers/register",
             json={
                 "worker_id": self.worker_id,
-                "version": "2.0.2",
+                "version": "3.0.0",
                 "capability_manifest": {
                     "pool": self.hardware["pool"],
                     "allow_tasks": self.hardware["allow_tasks"],
@@ -190,11 +194,17 @@ class NarralumeWorkerAgent:
             },
         )
 
-    def poll_once(self, client: httpx.Client) -> dict[str, Any] | None:
-        client.post(
+    def _send_heartbeat(self, client: httpx.Client, active_attempt: str | None = None) -> list[dict[str, Any]]:
+        telem = probe_live_gpu_telemetry()
+        r = client.post(
             f"{self.controller_url}/api/v1/workers/{self.worker_id}/heartbeat",
-            json={"version": "2.0.2", "metrics": {"ram_free_bytes": self.hardware["ram_free_bytes"]}, "available_models": []},
+            json={"version": "3.0.0", "active_attempt": active_attempt, "metrics": telem, "available_models": []},
+            timeout=10.0,
         )
+        return list((r.json() or {}).get("commands") or []) if r.status_code == 200 else []
+
+    def poll_once(self, client: httpx.Client) -> dict[str, Any] | None:
+        self._send_heartbeat(client, active_attempt=None)
         r = client.post(f"{self.controller_url}/api/v1/workers/{self.worker_id}/lease", json={})
         if r.status_code != 200 or r.json() is None:
             return None
@@ -206,6 +216,27 @@ class NarralumeWorkerAgent:
         if not is_task_permitted_on_hardware(self.hardware, kind):
             self._emit_event(client, lease, 1, "failed", None, f"Hardware pool {self.hardware['pool']} refuses {kind}")
             raise PermissionError(f"Hardware pool `{self.hardware['pool']}` strictly refuses task `{kind}`")
+
+        # Background heartbeat & cancel-abort monitor thread during long GPU/Aux inference
+        hb_stop = threading.Event()
+        cancelled_flag = threading.Event()
+        comfy_url_ref = [self.comfy_url or "http://127.0.0.1:8189"]
+
+        def _hb_loop() -> None:
+            with httpx.Client(timeout=10.0) as hb_cli:
+                while not hb_stop.wait(10.0):
+                    try:
+                        cmds = self._send_heartbeat(hb_cli, active_attempt=lease["attempt_id"])
+                        if any(c.get("type") == "cancel_attempt" and c.get("attempt_id") == lease["attempt_id"] for c in cmds):
+                            cancelled_flag.set()
+                            if self.hardware["pool"] == "video":
+                                interrupt_and_free_comfyui(comfy_url_ref[0])
+                            break
+                    except Exception:
+                        pass
+
+        hb_thread = threading.Thread(target=_hb_loop, daemon=True)
+        hb_thread.start()
 
         seq = 1
         self._emit_event(client, lease, seq, "running", 0.05, f"节点 {self.worker_id} 已开始执行 {kind}")
@@ -226,8 +257,24 @@ class NarralumeWorkerAgent:
                     seq += 1
                     self._emit_event(client, lease, seq, "running", pct, msg)
 
-                if self.hardware["pool"] == "video":
+                if kind == "media.ingest" and params.get("downloader") == "huggingface_hub":
+                    from huggingface_hub import hf_hub_download  # type: ignore
+
+                    repo_id = str(params.get("repo_id") or params.get("approved_manifest_id") or "")
+                    filename = str(params.get("filename") or "model.safetensors")
+                    dest_dir = Path(str(params.get("local_dir") or (work_dir / "models")))
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    local_file = Path(hf_hub_download(repo_id=repo_id, filename=filename, local_dir=str(dest_dir), resume_download=True))
+                    h = hashlib.sha256()
+                    with local_file.open("rb") as fh:
+                        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                            h.update(chunk)
+                    receipt = json.dumps({"status": "VERIFIED", "path": str(local_file), "sha256": h.hexdigest(), "bytes": local_file.stat().st_size}, ensure_ascii=False).encode("utf-8")
+                    artifacts = [{"filename": "model_download_receipt.json", "mime": "application/json", "bytes": receipt, "sha256": hashlib.sha256(receipt).hexdigest(), "size": len(receipt)}]
+                    model_used = f"hf_hub_download:{repo_id}/{filename}"
+                elif self.hardware["pool"] == "video":
                     comfy = discover_comfyui(self.comfy_url)
+                    comfy_url_ref[0] = comfy.get("url") or comfy_url_ref[0]
                     wangp = discover_wangp()
                     requested_engine = str(params.get("engine", "auto")).lower()
                     prompt_text = enrich_prompt_with_camera(
@@ -235,8 +282,19 @@ class NarralumeWorkerAgent:
                         params.get("camera"),
                     )
                     seed = int(job.get("seed") or params.get("seed") or 42)
-                    if kind == "enhance.video":
+                    if kind == "lora.train":
+                        ds_dir = work_dir / "lora_dataset"
+                        ds_dir.mkdir(parents=True, exist_ok=True)
+                        for f in input_files:
+                            (ds_dir / f.name).write_bytes(f.read_bytes())
+                        res_lora = run_lora_train_job(ds_dir, work_dir / "lora_out", str(params.get("trigger_word") or "char_trigger"), steps=int(params.get("steps", 500)))
+                        raw_meta = json.dumps(res_lora, ensure_ascii=False).encode("utf-8")
+                        artifacts = [{"filename": "lora_train_result.json", "mime": "application/json", "bytes": raw_meta, "sha256": hashlib.sha256(raw_meta).hexdigest(), "size": len(raw_meta)}]
+                        model_used = "ostris/ai-toolkit"
+                    elif kind == "enhance.video":
                         artifacts, model_used = execute_visual_enhance(comfy, input_files, params, work_dir)
+                    elif kind == "video.retake" and any(p.suffix.lower() in {".mp4", ".mov", ".webm"} for p in input_files) and comfy["reachable"]:
+                        artifacts, model_used = execute_localized_video_retake(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
                     elif kind in {"video.generate", "video.extend", "video.retake"} and (requested_engine == "wangp" or (not comfy["reachable"] and wangp["installed"])):
                         artifacts = execute_wangp_video(
                             prompt=prompt_text,
@@ -311,6 +369,10 @@ class NarralumeWorkerAgent:
                         if missing_nodes:
                             raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
                         artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
+                        if params.get("extend_segments"):
+                            artifacts, ext_tag = execute_multi_segment_video(comfy, artifacts, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
+                            if ext_tag:
+                                model_used = ext_tag
                     else:
                         raise RuntimeError(f"当前 50 系节点不支持任务类型 {kind}")
                 else:
@@ -324,6 +386,11 @@ class NarralumeWorkerAgent:
                     uploaded_ids.append(saved["id"])
                     uploaded_hashes.append(art["sha256"])
 
+                if cancelled_flag.is_set():
+                    seq += 1
+                    self._emit_event(client, lease, seq, "cancelled", None, "任务已收到主控端取消指令并释放显存")
+                    return {"lease": lease, "cancelled": True}
+
                 commit = client.post(
                     f"{self.controller_url}/api/v1/workers/{self.worker_id}/jobs/{lease['job_id']}/commit",
                     json={
@@ -331,7 +398,7 @@ class NarralumeWorkerAgent:
                         "fence": lease["fence"],
                         "output_asset_ids": uploaded_ids,
                         "output_hashes": uploaded_hashes,
-                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids)},
+                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "telemetry": probe_live_gpu_telemetry()},
                     },
                 )
                 commit.raise_for_status()
@@ -340,6 +407,9 @@ class NarralumeWorkerAgent:
             seq += 1
             self._emit_event(client, lease, seq, "failed", None, f"{type(exc).__name__}: {exc}")
             return {"lease": lease, "error": str(exc)}
+        finally:
+            hb_stop.set()
+            hb_thread.join(timeout=1.0)
 
 
 def main() -> None:

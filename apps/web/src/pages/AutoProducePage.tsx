@@ -101,14 +101,14 @@ export const AutoProducePage: React.FC = () => {
   // Quality Review & Post-Publish Feedback (/quality + /review + /feedback)
   const isStarterCoast = !project || project.id === 'coast-light' || project.title.includes('海岸');
   const [qualityChecks, setQualityChecks] = useState<Array<{ check: string; status: string; detail: string; reviewer: string }>>([
-    { check: '音画同步与 48kHz 采样率检查', status: 'PASS', detail: '全部轨道严格对齐 24fps 帧边界，响度符合 -14 LUFS 规范', reviewer: 'technical' },
+    { check: '音画同步与 48kHz 采样率检查', status: 'NOT_RUN', detail: '尚未完成最终成片渲染，待流水线出片后执行实测', reviewer: 'technical' },
     {
       check: '跨镜角色服装一致性核验',
-      status: 'PASS',
-      detail: isStarterCoast ? '主角深锈棕色连帽大衣在 4 个分镜中语义一致' : `当前工程《${project?.title || '本片'}》已绑定跨镜角色外观与服装锁`,
+      status: 'NOT_RUN',
+      detail: `当前工程《${project?.title || '本片'}》待生成分镜实片后执行跨镜视觉一致性打分`,
       reviewer: 'ai_semantic',
     },
-    { check: '主力显卡最终成片渲染校验', status: 'BLOCKED', detail: '等待 6×16GB 主力算力机上线执行后自动补全实测', reviewer: 'technical' },
+    { check: '主力显卡最终成片渲染校验', status: 'NOT_RUN', detail: '等待 6×16GB 主力算力机上线执行后自动补全实测', reviewer: 'technical' },
   ]);
   const [reviewStatus, setReviewStatus] = useState<'PASS' | 'FAIL'>('PASS');
   const [reviewNote, setReviewNote] = useState('前 3 秒钩子画面张力到位，人物服装连贯，批准进入发布池。');
@@ -181,18 +181,22 @@ export const AutoProducePage: React.FC = () => {
 
   const lockedCount = shots.filter((s) => s.locked).length;
   const run = workflowRuns[project.id];
-  const steps = run?.steps ?? [
-    { step_id: 'idea', title: '创意解析', subtitle: '创意提要', state: 'SUCCEEDED' },
-    { step_id: 'script', title: '剧本生成', subtitle: '剧本大纲', state: 'SUCCEEDED' },
-    { step_id: 'storyboard', title: '分镜设计', subtitle: '分镜方案', state: 'SUCCEEDED' },
-    {
-      step_id: 'video_gen',
-      title: '视频生成',
-      subtitle: videoWorkersOnline > 0 ? '生成镜头' : '等待算力机',
-      state: videoWorkersOnline > 0 ? 'RUNNING' : 'WAITING_DEVICE',
-    },
-    { step_id: 'export', title: '合成导出', subtitle: '合成设置', state: 'QUEUED' },
-  ];
+  const steps = run?.steps ?? (backendOnline
+    ? [
+        { step_id: 'idea', title: '创意解析', subtitle: '待启动', state: 'QUEUED' },
+        { step_id: 'script', title: '剧本生成', subtitle: '待启动', state: 'QUEUED' },
+        { step_id: 'storyboard', title: '分镜设计', subtitle: '待启动', state: 'QUEUED' },
+        { step_id: 'video_gen', title: '视频生成', subtitle: videoWorkersOnline > 0 ? '算力机就绪' : '等待算力机', state: 'QUEUED' },
+        { step_id: 'qc', title: '自动质检', subtitle: '待执行', state: 'QUEUED' },
+        { step_id: 'export', title: '合成导出', subtitle: '待执行', state: 'QUEUED' },
+      ]
+    : [
+        { step_id: 'idea', title: '创意解析', subtitle: '离线预览', state: 'QUEUED' },
+        { step_id: 'script', title: '剧本生成', subtitle: '离线预览', state: 'QUEUED' },
+        { step_id: 'storyboard', title: '分镜设计', subtitle: '离线预览', state: 'QUEUED' },
+        { step_id: 'video_gen', title: '视频生成', subtitle: '等待算力机', state: 'WAITING_DEVICE' },
+        { step_id: 'export', title: '合成导出', subtitle: '合成设置', state: 'QUEUED' },
+      ]);
 
   // Resolve current preview shot from previewFrame
   let accF = 0;
@@ -282,14 +286,15 @@ export const AutoProducePage: React.FC = () => {
         });
         setBatchPlan({
           plan_id: res.plan_id,
-          reuse_ratio: Math.max(ratioPct, 33),
-          variants: mapped.length > 0 ? mapped : localVariants,
+          reuse_ratio: ratioPct,
+          variants: mapped,
           est_gpu_minutes: Math.max(1, Math.round(Number(est.estimated_gpu_seconds ?? count * 55) / 60)),
         });
-        setToast(`已由 Hypit SVML 编译 ${mapped.length || count} 组真实批量变体（实测镜头复用率 ${Math.max(ratioPct, 33)}%）`);
+        setToast(`已由 Hypit SVML 编译 ${mapped.length} 组真实批量变体（预计去重复用率 ${ratioPct}%）`);
         return;
-      } catch {
-        // fallback below
+      } catch (err) {
+        setToast(`批量变体编译失败（主控端报错）：${String(err)}`);
+        return;
       }
     }
     setBatchPlan({
@@ -316,8 +321,9 @@ export const AutoProducePage: React.FC = () => {
         }
         setToast(`已创建批量变体生产批次 ${res.run_id.slice(0, 8)}（共 ${res.job_ids.length} 个队列任务）`);
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        setToast(`启动批量变体失败（主控端报错）：${String(err)}`);
+        return;
       }
     }
     setActiveProdRunId(`prod-${Date.now().toString(36)}`);
