@@ -1,12 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, MoreHorizontal, Paperclip, Plus, X } from 'lucide-react';
+import { ArrowRight, FileText, Paperclip, Plus, X } from 'lucide-react';
 
+import { MoreButton, RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { OpticalModeArt } from '@/components/OpticalModeIcons';
 import { narralumeApi } from '@/lib/api';
-import { editedAgo, useStudioStore } from '@/store/useStudioStore';
+import { useProjectActions } from '@/lib/useProjectActions';
+import { useStudioStore } from '@/store/useStudioStore';
+import { projectState } from './ProjectsPage';
 import type { CreationMode } from '@/lib/types';
 
 const ENTRY_CARDS: Array<{ mode: CreationMode; title: string; subtitle: string }> = [
@@ -21,20 +24,14 @@ export const HomePage: React.FC = () => {
   const { projects, createProjectFromPrompt, selectProject, setToast, theme } = useStudioStore();
   const [prompt, setPrompt] = useState('');
   const [selectedMode, setSelectedMode] = useState<CreationMode>('guided');
-  const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const mediaRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<HTMLInputElement>(null);
 
-  const filteredProjects = projects.filter((p) => {
-    if (!search.trim()) return true;
-    const q = search.trim().toLowerCase();
-    return p.title.toLowerCase().includes(q) || (p.prompt || '').toLowerCase().includes(q);
-  });
-
-  const recentShowcase = filteredProjects.slice(0, 3);
+  const actions = useProjectActions();
+  const recentShowcase = projects.filter((p) => !p.settings.workbench).slice(0, 3);
 
   const handleStart = async () => {
     if (busy) return;
@@ -75,7 +72,7 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <AppShell searchValue={search} onSearchChange={setSearch}>
+    <AppShell>
       <div className="relative min-h-full">
         {/* Subtle atmospheric coastal hero backdrop matching reference 01_创作首页.png */}
         <div
@@ -170,7 +167,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* 4 Optical-Glass Entry Cards */}
-          <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div data-tour="modes" className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {ENTRY_CARDS.map((card) => {
               const active = selectedMode === card.mode;
               return (
@@ -218,14 +215,14 @@ export const HomePage: React.FC = () => {
           <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
             {recentShowcase.length === 0 && (
               <p className="col-span-full rounded-2xl border border-dashed border-[var(--border)] px-6 py-10 text-center text-[13.5px] text-[var(--muted)]">
-                {search.trim() ? '没有找到匹配的项目。' : '还没有项目。在上面写下想法，点“开始创作”，第一部作品就会出现在这里。'}
+                还没有项目。在上面写下想法，点“开始创作”，第一部作品就会出现在这里。
               </p>
             )}
             {recentShowcase.map((proj) => {
               const completed = proj.status === 'completed';
               return (
+                <RightClick key={proj.id} actions={actions.of(proj)}>
                 <div
-                  key={proj.id}
                   role="button"
                   tabIndex={0}
                   onClick={() => handleOpenProject(proj.id, proj.active_mode || 'guided')}
@@ -253,15 +250,13 @@ export const HomePage: React.FC = () => {
                         >
                           {completed ? '已完成' : '进行中'}
                         </span>
-                        <span>·</span>
-                        <span>{editedAgo(proj.updated_at)}</span>
+                        <span>{projectState(proj).text}</span>
                       </div>
                     </div>
-                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/35 text-[#F2F4F8]/80">
-                      <MoreHorizontal className="h-4 w-4" />
-                    </span>
+                    <MoreButton label={`《${proj.title}》的操作`} actions={actions.of(proj)} className="bg-black/35 text-[#F2F4F8]/80 hover:bg-black/60" />
                   </div>
                 </div>
+                </RightClick>
               );
             })}
           </div>

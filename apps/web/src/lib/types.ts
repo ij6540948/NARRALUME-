@@ -148,6 +148,7 @@ export interface WorkflowRunState {
 
 export interface JobRecord {
   id: string;
+  project_id: string;
   kind: string;
   state: string;
   wait_reason?: string | null;
@@ -441,4 +442,32 @@ export interface KitStage {
 }
 export interface KitStageDetail extends KitStage {
   builtin: { prompt: string; skills: Array<{ name: string; body: string }>; workflows: Array<{ template: string; model: string }> };
+}
+
+export interface SearchHits {
+  projects: Array<{ id: string; title: string; mode: CreationMode; cover_url: string | null }>;
+  shots: Array<{ id: string; title: string; project_id: string; project: string; preview_url: string | null }>;
+  assets: Array<{ id: string; name: string; mime: string }>;
+  cast: Array<{ id: string; name: string; kind: CastKind; kind_name: string }>;
+}
+/** 工作台里直接能做的一种东西。 */
+export interface MakeKind {
+  id: 'image' | 'video' | 'voice' | 'music';
+  name: string;
+  capability: string;
+  with_files?: string;
+  accept?: string;
+  max_files?: number;
+  hint: string;
+  sizes?: Record<string, number>;
+  seconds?: number[];
+  negative?: boolean;
+  say?: string;
+  lyrics?: string;
+  max_count: number;
+}
+export interface SeriesRecord {
+  id: string;
+  title: string;
+  logline: string;
 }

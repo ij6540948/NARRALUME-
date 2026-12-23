@@ -126,21 +126,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "NarralumeWorker.exe --probe-only FAILED!" }
 
           Write-Host "=== 3. Live Frozen Controller <-> Live Frozen Worker E2E Registration & API Check ==="
-          $proc = Start-Process -FilePath $ctrlExe -ArgumentList "--no-browser --host 127.0.0.1 --port 18080" -PassThru
+          $proc = Start-Process -FilePath $ctrlExe -ArgumentList "--no-browser --host 127.0.0.1 --port 8000" -PassThru
           try {
             $ready = $false
             for ($i = 0; $i -lt 40; $i++) {
               try {
-                $h = Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/health" -TimeoutSec 2
+                $h = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/health" -TimeoutSec 2
                 if ($h.status -eq "ok") { $ready = $true; break }
               } catch { Start-Sleep -Milliseconds 500 }
             }
-            if (-not $ready) { throw "Live NarralumeController.exe failed to bind port 18080!" }
-            $spa = Invoke-WebRequest -Uri "http://127.0.0.1:18080/" -UseBasicParsing -TimeoutSec 5
+            if (-not $ready) { throw "Live NarralumeController.exe failed to bind port 8000!" }
+            $spa = Invoke-WebRequest -Uri "http://127.0.0.1:8000/" -UseBasicParsing -TimeoutSec 5
             if ($spa.StatusCode -ne 200 -or $spa.Content -notmatch "<!doctype html>") { throw "Bundled SPA failed to serve!" }
-            & $workerExe --controller-url "http://127.0.0.1:18080" --pairing-code (Invoke-RestMethod "http://127.0.0.1:18080/api/v1/pairing/code").pairing_code --register-only
+            & $workerExe --controller-url "http://127.0.0.1:8000" --pairing-code (Invoke-RestMethod "http://127.0.0.1:8000/api/v1/pairing/code").pairing_code --register-only
             if ($LASTEXITCODE -ne 0) { throw "Live NarralumeWorker.exe registration FAILED!" }
-            $cluster = Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/cluster" -TimeoutSec 5
+            $cluster = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/cluster" -TimeoutSec 5
             if ($cluster.workers.Count -lt 1) { throw "Worker did not register into live Controller!" }
             Write-Host "LIVE .EXE ACCEPTANCE GATE PASSED! Registered workers: $($cluster.workers.Count)" -ForegroundColor Green
           } finally {

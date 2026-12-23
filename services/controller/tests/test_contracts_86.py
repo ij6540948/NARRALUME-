@@ -6,9 +6,10 @@ import io
 import json
 import os
 import subprocess
-import zipfile
 import threading
 import time
+import zipfile
+from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -631,8 +632,11 @@ def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
 
 def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_path):
     """每个环节各存各的：提示词有版本能恢复，技能能传，工作流由显卡电脑认过才能用，片子可以单独设置。"""
+    from sqlalchemy import update
+
     from adapters.ai_director import Director
-    from narralume_controller import production
+    from narralume_controller import db, production
+    from narralume_controller.models import WorkerModel
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
@@ -671,6 +675,9 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     # 工作流：先存着，显卡电脑认过才能选；做任务时绑定那一版
     assert client.post(f"{box}/stages/image.generate/upload", files={"file": ("接口.json", b'{"3": {}}')}).status_code == 422
+    with db.SessionLocal() as s:  # 前面检查里登记过的电脑都算离线
+        s.execute(update(WorkerModel).values(last_seen=datetime(2020, 1, 1, tzinfo=timezone.utc)))
+        s.commit()
     flow = client.post(f"{box}/stages/image.generate/upload", files={"file": ("我的出图.json", b'{"nodes": [{"id": 6}]}')}).json()
     assert client.put(f"{box}/stages/image.generate/choice", json={"workflow": flow["id"]}).json()["detail"]["code"] == "not_checked"
     assert client.post(f"{box}/items/{flow['id']}/recognize").status_code == 409
@@ -696,3 +703,42 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
     assert sent["graph"] == {"nodes": [{"id": 6}]} and sent["slots"]["prompt"] == "7.text"
     client.put(f"{box}/stages/image.generate/choice", json={})
     assert client.delete(f"{box}/items/{flow['id']}").status_code == 200
+
+
+def test_project_wall_and_search(client: TestClient):
+    """项目墙：整部复制互不影响，回收站能拿回来，彻底删只在回收站里做；一处搜到项目、镜头和素材。"""
+    a = client.post("/api/v1/projects", json={"title": "潮汐信", "prompt": "守塔人"}).json()
+    made = client.post(f"/api/v1/projects/{a['id']}/commands", json={"command": "add_shot", "payload": {"title": "礁石远景", "prompt": "浪"}}).json()["project"]
+    copy = client.post(f"/api/v1/projects/{a['id']}/duplicate").json()
+    assert copy["title"] == "潮汐信（副本）" and copy["shots"][0]["title"] == "礁石远景" and copy["shots"][0]["id"] != made["shots"][0]["id"]
+    clip = next(t for t in copy["timeline_data"]["tracks"] if t["id"] == "V1")["clips"][0]
+    assert clip["shot_id"] == copy["shots"][0]["id"]
+    found = client.get("/api/v1/search?q=礁石").json()
+    assert {s["project"] for s in found["shots"]} == {"潮汐信", "潮汐信（副本）"}
+
+    series = client.post("/api/v1/series", json={"title": "海边三部曲"}).json()["id"]
+    assert client.post("/api/v1/projects/arrange", json={"project_ids": [a["id"], copy["id"]], "series_id": series}).json()["items"][0]["series_id"] == series
+    assert client.delete(f"/api/v1/series/{series}").status_code == 200 and client.get(f"/api/v1/projects/{a['id']}").json()["series_id"] is None
+
+    ids = [copy["id"]]
+    assert client.post("/api/v1/projects/purge", json={"project_ids": ids}).status_code == 409
+    client.post("/api/v1/projects/trash", json={"project_ids": ids})
+    listed = lambda f="": {p["id"] for p in client.get(f"/api/v1/projects?filters={f}").json()["items"]}  # noqa: E731
+    assert copy["id"] not in listed() and copy["id"] in listed("trash")
+    assert len(client.get("/api/v1/search?q=礁石").json()["shots"]) == 1
+    client.post("/api/v1/projects/trash", json={"project_ids": ids, "on": False})
+    assert copy["id"] in listed()
+    client.post("/api/v1/projects/trash", json={"project_ids": ids})
+    assert client.post("/api/v1/projects/purge", json={"project_ids": ids}).status_code == 200
+    assert client.get(f"/api/v1/projects/{copy['id']}").status_code == 404 and len(client.get(f"/api/v1/projects/{a['id']}").json()["shots"]) == 1
+
+
+def test_make_things_without_a_project(client: TestClient):
+    """工作台直接做：给了参考图就走改图，一次几份随机数各不相同，画幅换算成宽高。"""
+    assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "voice", "music"]
+    jobs = client.post("/api/v1/make", json={"kind": "image", "text": "雨夜老街", "ratio": "9:16", "size": "高清", "count": 3, "negative": "文字"}).json()["items"]
+    assert len({j["params"]["seed"] for j in jobs}) == 3 and jobs[0]["kind"] == "image.generate" and jobs[0]["params"]["height"] > jobs[0]["params"]["width"]
+    assert client.post("/api/v1/make", json={"kind": "voice", "text": "你好", "say": "低沉"}).json()["items"][0]["params"]["control"] == "低沉"
+    assert client.post("/api/v1/make", json={"kind": "video", "text": "跑", "count": 8}).status_code == 422
+    assert client.post("/api/v1/make", json={"kind": "image", "text": "改", "asset_ids": ["没有"]}).status_code == 404
+    assert len(client.get("/api/v1/make").json()["items"]) == 4

@@ -26,6 +26,13 @@ def _json_part(text: str) -> str:
     return text[text.index("{") : text.rindex("}") + 1]
 
 
+def _shot_title(frame: str, first: bool) -> str:
+    """分镜描述的开头就是景别和地点，拿来当镜头名字，比编号好认。"""
+    parts = [p for p in re.split(r"[，。,.；;]", frame) if p.strip()]
+    size, rest = (parts[0], parts[1:]) if len(parts) > 1 and len(parts[0]) <= 4 else ("", parts)
+    return "，".join(x for x in ("开场" if first else "", rest[0].strip()[:18], size) if x)
+
+
 class Director:
     def __init__(self, config: dict[str, Any], skills: Path, styles: Path, montage: Path, watch: Callable[[str, str | None], None]) -> None:
         self.cfg, self.skills, self.style_dir, self.montage = config, skills, styles, montage
@@ -252,7 +259,7 @@ class Director:
             lines = [{"at": x["start_seconds"] - start, "seconds": x["end_seconds"] - x["start_seconds"], "text": x["text"]} for x in sections if start <= x["start_seconds"] < end]
             given = any(a["source"] in ("provided", "record") for a in s.get("required_assets", []))
             source = "own" if given else self.cfg["montage"]["scene_sources"][s["type"]]
-            shots.append({"id": s["id"], "scene": s.get("script_section_id", ""), "seconds": end - start, "prompt": build_shot_prompt(s), "summary": s["description"], "cuts": [s], "references": [], "lines": lines, "source": source})
+            shots.append({"id": s["id"], "scene": s.get("script_section_id", ""), "seconds": end - start, "title": _shot_title(s["description"], not shots), "place": next((x.get("label", "") for x in sections if x["id"] == s.get("script_section_id")), ""), "people": [], "prompt": build_shot_prompt(s), "summary": s["description"], "cuts": [s], "references": [], "lines": lines, "source": source})
         return shots
 
     def shots(self, cwd: Path) -> list[dict[str, Any]]:
@@ -263,6 +270,8 @@ class Director:
         refs = {m["segment"]: [a["label"] for a in m["attachments"]] for m in json.loads((cwd / "manifest.json").read_text(encoding="utf-8"))}
         board, script = (json.loads((cwd / f).read_text(encoding="utf-8")) for f in ("storyboard.json", "script.json"))
         scenes = {e["ep"]: e["scenes"] for e in script["episodes"]}
+        outline, art = (json.loads((cwd / f).read_text(encoding="utf-8")) for f in ("outline.json", "art.json"))
+        names = {x["id"]: x["name"] for x in (*outline["characters"], *art["scenes"])}
         shots = []
         for episode in board["episodes"]:
             for seg in episode["segments"]:
@@ -273,7 +282,7 @@ class Director:
                     share = cut["seconds"] / max(1, len(spoken))
                     lines += [{"at": at + i * share, "seconds": share, "text": text} for i, text in enumerate(spoken)]
                     at += cut["seconds"]
-                shots.append({"id": seg["id"], "scene": f"E{episode['ep']:02d}-S{seg['sceneIndex']:02d}", "seconds": at, "prompt": seg["h3Prompt"], "summary": seg["cuts"][0]["frame"], "cuts": seg["cuts"], "references": refs[seg["id"]], "lines": lines, "source": "generate", "aspect_ratio": board.get("aspectRatio")})
+                shots.append({"id": seg["id"], "scene": f"E{episode['ep']:02d}-S{seg['sceneIndex']:02d}", "seconds": at, "prompt": seg["h3Prompt"], "title": _shot_title(seg["cuts"][0]["frame"], not shots), "place": names.get(scenes[episode["ep"]][seg["sceneIndex"] - 1]["sceneId"], ""), "people": list(dict.fromkeys(names[c] for cut in seg["cuts"] for c in cut["characters"] if c in names)), "summary": seg["cuts"][0]["frame"], "cuts": seg["cuts"], "references": refs[seg["id"]], "lines": lines, "source": "generate", "aspect_ratio": board.get("aspectRatio")})
         return shots
 
     def sheets(self, cwd: Path) -> dict[str, dict[str, str]]:

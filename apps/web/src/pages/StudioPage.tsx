@@ -1,0 +1,260 @@
+import React, { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Box, ImagePlus, Paperclip, RotateCcw, Sparkles, Square, WandSparkles, X } from 'lucide-react';
+import { useDropzone } from 'react-dropzone';
+import { Link, useNavigate } from 'react-router-dom';
+
+import { RightClick } from '@/components/Actions';
+import { AppShell } from '@/components/AppShell';
+import { Frame } from '@/components/Frame';
+import { StageKit } from '@/components/StageKit';
+import { Waveform } from '@/components/WaveformTrack';
+import { narralumeApi } from '@/lib/api';
+import type { JobRecord, MakeKind } from '@/lib/types';
+import { usePlatformOptions } from '@/lib/usePlatformOptions';
+import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
+import { Choice, HoverVideo, Option, PILL, PRIMARY, Ring, Spin } from './media/ui';
+
+/** 不用先建项目：直接做一张图、一段视频、一句配音或一首音乐。 */
+const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onMade }) => {
+  const setToast = useStudioStore((s) => s.setToast);
+  const aspects = usePlatformOptions().data?.aspects ?? [];
+  const [id, setId] = useState<MakeKind['id']>('image');
+  const kind = kinds.find((k) => k.id === id)!;
+  const [text, setText] = useState('');
+  const [more, setMore] = useState('');
+  const [ratio, setRatio] = useState('16:9');
+  const [size, setSize] = useState('');
+  const [seconds, setSeconds] = useState(0);
+  const [count, setCount] = useState(1);
+  const [files, setFiles] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const sizes = Object.keys(kind.sizes ?? {});
+  const level = sizes.includes(size) ? size : sizes[0];
+  const long = kind.seconds?.includes(seconds) ? seconds : (kind.seconds?.[2] ?? 0);
+  const many = Math.min(count, kind.max_count);
+  const attempt = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await work();
+    } catch (err) {
+      setToast((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const drop = useDropzone({
+    accept: kind.accept ? { [kind.accept]: [] } : {},
+    disabled: !kind.max_files,
+    noClick: true,
+    noKeyboard: true,
+    onDrop: (added) =>
+      void attempt(async () => {
+        for (const f of added) {
+          const { id: asset } = (await narralumeApi.uploadAssetFile(f)) as unknown as { id: string };
+          setFiles((now) => [...now, asset].slice(-kind.max_files!));
+        }
+      }),
+  });
+  const start = () =>
+    attempt(async () => {
+      const extra = kind.id === 'voice' ? { say: more } : kind.id === 'music' ? { lyrics: more } : { negative: more };
+      await narralumeApi.make({ kind: kind.id, text, ratio, size: level, seconds: kind.seconds ? long : null, count: many, asset_ids: files, ...extra });
+      onMade();
+    });
+  const side = kind.say ?? kind.lyrics ?? (kind.negative ? '不想出现什么？可以不写' : '');
+  return (
+    <form
+      {...drop.getRootProps()}
+      data-tour="make"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void start();
+      }}
+      className={`rounded-3xl border bg-[var(--surface)] p-5 focus-within:border-[var(--accent)] ${drop.isDragActive ? 'border-[var(--accent)]' : 'border-[var(--border)]'}`}
+    >
+      <input {...drop.getInputProps()} />
+      <div role="tablist" aria-label="做什么" className="mb-3 flex gap-6 text-[15px]">
+        {kinds.map((k) => (
+          <button key={k.id} type="button" role="tab" data-testid={`make-${k.id}`} aria-selected={k.id === id} onClick={() => (setId(k.id), setFiles([]), setMore(''))} className={`border-b-2 pb-2 ${k.id === id ? 'border-[var(--accent)] text-[var(--text)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'}`}>
+            {k.name}
+          </button>
+        ))}
+      </div>
+      <textarea data-testid="make-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[15.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
+      {side && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={side} placeholder={side} className="mb-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-3 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}
+      {files.length > 0 && (
+        <ul className="mb-3 flex flex-wrap gap-2.5">
+          {files.map((f) => (
+            <li key={f} className="relative">
+              {kind.accept === 'audio/*' ? <span className={PILL}>参考声音</span> : <img src={`/api/v1/assets/${f}/thumbnail`} alt="参考图" className="h-16 w-16 rounded-xl object-cover" />}
+              <button type="button" aria-label="拿掉" onClick={() => setFiles(files.filter((x) => x !== f))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white">
+                <X className="h-3 w-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {kind.max_files && (
+          <button type="button" onClick={drop.open} className={PILL}>
+            {kind.accept === 'audio/*' ? <Paperclip className="h-3.5 w-3.5" /> : <ImagePlus className="h-3.5 w-3.5" />}
+            {kind.accept === 'audio/*' ? '照着这个声音' : '参考图'}
+          </button>
+        )}
+        {sizes.length > 0 && (
+          <Choice label="画幅" value={ratio}>
+            {(close) => aspects.map((a) => <Option key={a.id} on={a.id === ratio} onClick={() => (setRatio(a.id), close())}>{a.id}</Option>)}
+          </Choice>
+        )}
+        {sizes.length > 0 && (
+          <Choice label="清晰度" value={level}>
+            {(close) => sizes.map((s) => <Option key={s} on={s === level} onClick={() => (setSize(s), close())}>{s}</Option>)}
+          </Choice>
+        )}
+        {kind.seconds && (
+          <Choice label="多长" value={`${long} 秒`}>
+            {(close) => kind.seconds!.map((s) => <Option key={s} on={s === long} onClick={() => (setSeconds(s), close())}>{s} 秒</Option>)}
+          </Choice>
+        )}
+        <Choice label="做几份" value={`${many} 份`}>
+          {(close) => Array.from({ length: kind.max_count }, (_, i) => i + 1).map((n) => <Option key={n} on={n === many} onClick={() => (setCount(n), close())}>{n} 份</Option>)}
+        </Choice>
+        <StageKit key={kind.capability} stage={files.length && kind.with_files ? kind.with_files : kind.capability} className={PILL} />
+        <button type="submit" data-testid="make-go" disabled={busy || !text.trim()} className={`${PRIMARY} ml-auto`}>
+          {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
+          开始做
+        </button>
+      </div>
+    </form>
+  );
+};
+
+/** 做出来的一份：能看能听，右键能接着改、再来一份、停掉。 */
+const Made: React.FC<{ job: JobRecord; onChange: () => void }> = ({ job, onChange }) => {
+  const navigate = useNavigate();
+  const { setToast, projects, createProjectFromPrompt } = useStudioStore();
+  const out = job.outputs?.[0];
+  const said = String(job.params.original_prompt ?? job.params.prompt ?? job.params.text ?? '');
+  const sound = ['voice', 'music'].includes(String(job.params.made));
+  const shape = job.params.width ? { aspectRatio: `${job.params.width} / ${job.params.height}` } : { aspectRatio: '16 / 9' };
+  const act = (work: () => Promise<unknown>) => void work().then(onChange, (err: Error) => setToast(err.message));
+  const retouch = async () => {
+    const bench = projects.find((p) => p.settings.workbench) ?? (await createProjectFromPrompt('修改素材', 'guided', { workbench: true }));
+    if (bench) navigate(`/projects/${bench.id}/canvas?asset=${out}`);
+  };
+  const ended = JOB_ENDED.includes(job.state);
+  return (
+    <RightClick
+      actions={[
+        { label: '拿去修改', icon: WandSparkles, off: !out || sound, run: () => void retouch() },
+        { label: '在我的素材里看', icon: ImagePlus, off: !out, run: () => navigate('/media?at=library') },
+        ...(ended ? [{ label: '再做一次', icon: RotateCcw, run: () => act(() => narralumeApi.retryJob(job.id)) }] : [{ label: '停掉', icon: Square, run: () => act(() => narralumeApi.cancelJob(job.id)) }]),
+      ]}
+    >
+      <li data-testid="made" className="mb-5 break-inside-avoid">
+        {out && sound ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+            <div className="h-12">
+              <Waveform url={`/api/v1/assets/${out}/content`} color="#8295e8" label={said} />
+            </div>
+            <audio controls src={`/api/v1/assets/${out}/content`} className="mt-2 h-8 w-full" />
+          </div>
+        ) : out ? (
+          job.params.made === 'video' ? <HoverVideo assetId={out} className="w-full rounded-2xl" /> : <img src={`/api/v1/assets/${out}/content`} alt={said} loading="lazy" style={shape} className="w-full rounded-2xl object-cover" />
+        ) : (
+          <div style={sound ? { height: 110 } : shape} className="flex w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-center text-[12.5px] text-[var(--muted)]">
+            {job.state === 'failed' ? (
+              <>
+                <span className="line-clamp-3">没做成：{job.wait_reason}</span>
+                <button type="button" onClick={() => act(() => narralumeApi.retryJob(job.id))} className={PILL}>
+                  再试一次
+                </button>
+              </>
+            ) : (
+              <>
+                {job.state !== 'WAITING_DEVICE' && <Ring value={job.progress ? Math.round(job.progress * 100) : null} label="做到哪了" />}
+                {job.state === 'WAITING_DEVICE' ? '等能做这件事的电脑上线' : job.state === 'queued' ? '排队中' : '正在做'}
+              </>
+            )}
+          </div>
+        )}
+        <p className="mt-2 line-clamp-2 text-[12.5px] leading-relaxed text-[var(--muted)]">{said}</p>
+      </li>
+    </RightClick>
+  );
+};
+
+const Tool: React.FC<{ to: string; name: string; what: string; pictures: Array<string | null | undefined>; children?: React.ReactNode }> = ({ to, name, what, pictures, children }) => {
+  const real = pictures.filter(Boolean).slice(0, 3);
+  return (
+    <Link to={to} data-testid={`tool-${name}`} className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--accent)]">
+      <span className="flex h-[118px] gap-0.5 overflow-hidden bg-[var(--surface-raised)]">
+        {real.map((p, i) => (
+          <img key={i} src={p!} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover object-top" />
+        ))}
+        {real.length === 0 && <span className="flex w-full items-center justify-center text-[var(--muted-dim)]">{children}</span>}
+      </span>
+      <span className="px-4 py-3.5">
+        <span className="block text-[15px] font-medium text-[var(--text)]">{name}</span>
+        <span className="mt-1 block text-[12.5px] leading-relaxed text-[var(--muted)]">{what}</span>
+      </span>
+    </Link>
+  );
+};
+
+const small = (id?: string | null) => id && `/api/v1/assets/${id}/thumbnail`;
+
+/** 工作台：完整工具都在这里，不用先建项目也能直接做东西。 */
+export const StudioPage: React.FC = () => {
+  const cache = useQueryClient();
+  const { projects, activeProjectId } = useStudioStore();
+  const options = useQuery({ queryKey: ['make-options'], queryFn: narralumeApi.makeOptions, staleTime: Infinity });
+  const made = useQuery({ queryKey: ['made'], queryFn: narralumeApi.listMade, refetchInterval: (q) => (q.state.data?.items.some((j) => !JOB_ENDED.includes(j.state)) ? 3000 : false) }).data?.items ?? [];
+  const trends = useQuery({ queryKey: ['studio-trends'], queryFn: () => narralumeApi.listTrends({ platform: 'YouTube', sort: 'views', limit: '3' }) }).data?.items ?? [];
+  const refs = useQuery({ queryKey: ['references'], queryFn: narralumeApi.listReferences }).data?.items ?? [];
+  const cast = useQuery({ queryKey: ['cast', ''], queryFn: () => narralumeApi.listCast() }).data?.items ?? [];
+  const runs = useQuery({ queryKey: ['productions'], queryFn: narralumeApi.runsAttention }).data?.items ?? [];
+  const latest = projects.find((p) => p.id === activeProjectId) ?? projects[0];
+  const reload = () => void cache.invalidateQueries({ queryKey: ['made'] });
+  return (
+    <AppShell>
+      <div className="mx-auto max-w-[1480px] space-y-9 px-8 py-7">
+        {options.error && <p role="alert">{(options.error as Error).message}</p>}
+        {options.data && <Maker kinds={options.data.kinds} onMade={reload} />}
+
+        <section data-tour="tools" className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+          <Tool to="/media?at=radar" name="灵感雷达" what="国内外正在爆的片子，按播放和涨势找" pictures={trends.map((t) => t.provenance.thumbnail)}>
+            还没有采过热点
+          </Tool>
+          <Tool to="/media?at=radar" name="参考拆解" what="贴个链接或传一段片子，逐镜拆开看它怎么拍" pictures={refs.map((r) => small(r.cover))}>
+            还没有拆过片子
+          </Tool>
+          <Tool to={latest ? `/projects/${latest.id}/stage` : '/'} name="三维预演台" what={latest ? `给《${latest.title}》搭布景、排走位、试镜头` : '搭布景、排走位、试镜头，先开一部片子'} pictures={[]}>
+            <Box className="h-9 w-9" />
+          </Tool>
+          <Tool to="/media?at=cast" name="角色造型室" what="一句话或一张照片，做出能反复用的角色、场景、道具" pictures={cast.map((c) => small(c.cover))}>
+            还没有做过造型
+          </Tool>
+          <Tool to="/media?topic=" name="复刻与变体" what="照着爆款的路子写你的版本，一次出好几条" pictures={runs.filter((r) => r.in_batch).map((r) => small(r.cover))}>
+            还没有做过
+          </Tool>
+          <Tool to="/media?at=production" name="效果回流" what="发出去之后的播放和转化记回来，下次写得更准" pictures={runs.filter((r) => r.outputs.length).map((r) => small(r.outputs[0]))}>
+            还没有发布过
+          </Tool>
+        </section>
+
+        {made.length > 0 && (
+          <section className="space-y-4">
+            <h2 className="text-[17px] font-semibold text-[var(--text)]">刚做的</h2>
+            <ul className="columns-2 gap-5 md:columns-3 xl:columns-5">
+              {made.map((j) => (
+                <Made key={j.id} job={j} onChange={reload} />
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </AppShell>
+  );
+};

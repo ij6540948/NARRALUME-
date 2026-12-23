@@ -55,9 +55,9 @@ def _wait_and_open_browser(port: int) -> None:
             time.sleep(0.35)
 
 
-def run_smoke_check() -> dict[str, object]:
+def run_smoke_check(port: int) -> dict[str, object]:
     """Verify every bundled runtime asset and core API inside the packaged executable."""
-    from fastapi.testclient import TestClient
+    import httpx
 
     from narralume_controller.main import create_app
 
@@ -65,7 +65,12 @@ def run_smoke_check() -> dict[str, object]:
     if static_dir:
         os.environ["NARRALUME_STATIC_DIR"] = str(static_dir)
 
-    app = create_app()
+    # 真开着端口才算数：调度服务要到这个地址取公钥，核对令牌是不是这台主控发的
+    server = uvicorn.Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_config=None))
+    threading.Thread(target=server.run, daemon=True).start()
+    deadline = time.time() + 60
+    while not server.started and time.time() < deadline:
+        time.sleep(0.2)
     failures: list[str] = []
     report: dict[str, object] = {
         "frozen": bool(getattr(sys, "frozen", False)),
@@ -79,7 +84,7 @@ def run_smoke_check() -> dict[str, object]:
         "vendor_hypit": bool(find_vendor_dir("hypit")),
     }
 
-    with TestClient(app) as client:
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=60, trust_env=False) as client:
         h = client.get("/api/v1/health")
         if h.status_code != 200:
             failures.append(f"/api/v1/health status={h.status_code}")
@@ -120,14 +125,17 @@ def run_smoke_check() -> dict[str, object]:
         if otio.status_code != 200 or "OTIO_SCHEMA" not in client.get(otio.json()["download_url"]).text:
             failures.append(f"OTIO export failed in frozen bundle: {otio.status_code} {otio.text[:200]}")
 
-        ref = client.post("/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"title": "smoke"}})
+        ref = client.post("/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"title": "smoke", "url": "https://example.com/smoke.mp4"}})
         if ref.status_code != 200:
             failures.append(f"POST /api/v3/references failed: {ref.status_code}")
         else:
             anl = client.post(f"/api/v3/references/{ref.json()['reference_id']}/analyze", json={})
             if anl.status_code != 200:
                 failures.append(f"Reference analyze schema validation failed: {anl.status_code} {anl.text[:200]}")
+            else:
+                client.post(f"/api/v1/jobs/{anl.json()['run_id']}/cancel", json={})
 
+    server.should_exit = True
     report["failures"] = failures
     report["ok"] = len(failures) == 0
     return report
@@ -150,7 +158,7 @@ def main() -> None:
 
     if args.smoke_check:
         try:
-            report = run_smoke_check()
+            report = run_smoke_check(args.port)
         except Exception:
             report = {"ok": False, "failures": [traceback.format_exc()]}
         text = json.dumps(report, ensure_ascii=False, indent=2, default=str)

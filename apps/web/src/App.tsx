@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
+import { Toaster } from 'sonner';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -13,6 +14,7 @@ import { ManualEditorPage } from './pages/ManualEditorPage';
 import { MediaPage } from './pages/MediaPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsComputePage } from './pages/SettingsComputePage';
+import { StudioPage } from './pages/StudioPage';
 import { applyThemeToDom, useStudioStore } from './store/useStudioStore';
 
 const queryClient = new QueryClient();
@@ -29,7 +31,12 @@ const AppBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     bootstrap();
   }, [bootstrap]);
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <Toaster theme={theme} position="bottom-right" offset={20} toastOptions={{ style: { background: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 14, fontSize: 13.5 }, actionButtonStyle: { background: 'var(--accent)', color: '#fff', borderRadius: 999 } }} />
+    </>
+  );
 };
 
 /** 哪一页出了错只影响那一页：说明情况，能重试，换到别的页就恢复。 */
@@ -66,6 +73,7 @@ export const App: React.FC = () => (
           <Route path="/projects/:projectId/stage" element={<ProjectRoute><BoardPage key="stage" view="stage" /></ProjectRoute>} />
           <Route path="/projects/:projectId/auto" element={<ProjectRoute><AutoProducePage /></ProjectRoute>} />
           <Route path="/media" element={<MediaPage />} />
+          <Route path="/studio" element={<StudioPage />} />
           <Route path="/settings" element={<SettingsComputePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

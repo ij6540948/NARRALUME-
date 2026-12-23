@@ -320,7 +320,7 @@ def list_projects(
     db: Session = Depends(get_db),
 ):
     stmt = select(ProjectModel).order_by(desc(ProjectModel.updated_at))
-    rows = db.scalars(stmt).all()
+    rows = [r for r in db.scalars(stmt) if ("trashed_at" in (r.settings or {})) == (filters == "trash")]
     if query:
         ql = query.lower()
         rows = [r for r in rows if ql in r.title.lower() or ql in (r.prompt or "").lower()]
@@ -1147,6 +1147,9 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
         proj = db.get(ProjectModel, job.project_id)
         if proj and (job.params or {}).get("sheet"):
             production.set_sheet(db, proj, job.params["sheet"], first_asset_id)
+        if proj and job.kind == "render.final":
+            proj.status = "completed"
+            proj.settings = {**(proj.settings or {}), "film": {"asset_id": first_asset_id, "seconds": (db.get(AssetModel, first_asset_id).media_info or {}).get("duration_s")}}
 
     if (job.params or {}).get("cast"):
         casting.on_job_done(db, job)

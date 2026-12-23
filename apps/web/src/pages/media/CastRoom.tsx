@@ -112,11 +112,11 @@ const Maker: React.FC<{ options: CastOptions; kind: CastKind; onMade: (id: strin
 };
 
 /** 造型室：角色、场景、道具在这里做好，哪部片子都能用。 */
-export const CastRoom: React.FC<{ kind: CastKind; onKind: (kind: CastKind) => void }> = ({ kind, onKind }) => {
+export const CastRoom: React.FC<{ kind: CastKind; first?: string; onKind: (kind: CastKind) => void }> = ({ kind, first = '', onKind }) => {
   const cache = useQueryClient();
   const { data: options, error } = useQuery({ queryKey: ['cast-options'], queryFn: narralumeApi.castOptions, staleTime: Infinity });
   const list = useQuery({ queryKey: ['cast', kind], queryFn: () => narralumeApi.listCast(kind) });
-  const [open, setOpen] = useState('');
+  const [open, setOpen] = useState(first);
   const [query, setQuery] = useState('');
   if (error) return <p role="alert">{(error as Error).message}</p>;
   if (!options) return <Spin className="mx-auto h-5 w-5" />;

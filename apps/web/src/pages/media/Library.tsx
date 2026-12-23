@@ -59,13 +59,13 @@ const Sound: React.FC<{ asset: AssetRecord }> = ({ asset }) => {
 };
 
 /** 我的素材：自己传的、生成出来的都在一面墙上，拖进来就上传，选几个就能放进片子或另开一部。 */
-export const Library: React.FC<{ onStudy: (referenceId: string) => void }> = ({ onStudy }) => {
+export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) => void }> = ({ find = '', onStudy }) => {
   const { projects, setToast, createProjectFromPrompt } = useStudioStore();
   const cache = useQueryClient();
   const navigate = useNavigate();
   const { data, error, isLoading } = useQuery({ queryKey: ['assets'], queryFn: () => narralumeApi.listAssets() });
   const [kind, setKind] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(find);
   const [chosen, setChosen] = useState<string[]>([]);
   const [viewing, setViewing] = useState(-1);
   const [at, setAt] = useState(0);

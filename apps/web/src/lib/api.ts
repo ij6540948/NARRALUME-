@@ -1,4 +1,4 @@
-import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
+import type { AssetRecord, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -202,7 +202,7 @@ export const narralumeApi = {
   collectCanvas: (projectId: string) => apiFetch<{ added: number; changed: number }>(`/api/v1/projects/${projectId}/canvas/collect`, { method: 'POST' }),
   canvasLook: (theme: string) => apiFetch<{ theme: string }>('/api/v1/canvas/look', { method: 'PUT', body: JSON.stringify({ theme }) }),
   createAssetProxy: (assetId: string) => apiFetch<{ job: JobRecord; proxy_ids: string[] }>(`/api/v1/assets/${assetId}/proxy`, { method: 'POST', body: '{}' }),
-  listSeries: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/series'),
+  listSeries: () => apiFetch<{ items: SeriesRecord[] }>('/api/v1/series'),
   createSeries: (payload: { title: string; logline: string; genre?: string }) =>
     apiFetch<Record<string, unknown>>('/api/v1/series', { method: 'POST', body: JSON.stringify(payload) }),
   listCharacters: (projectId?: string) =>
@@ -285,4 +285,14 @@ export const narralumeApi = {
   downloadForKitItem: (id: string) => apiFetch<{ job_id: string }>(`/api/v1/toolbox/items/${id}/download`, { method: 'POST', body: '{}' }),
   deleteKitItem: (id: string) => apiFetch<{ deleted: string }>(`/api/v1/toolbox/items/${id}`, { method: 'DELETE' }),
   polishPrompt: (stage: string, body: string, want: string) => apiFetch<{ text: string; why: string }>(`/api/v1/toolbox/stages/${stage}/polish`, { method: 'POST', body: JSON.stringify({ body, want }) }),
+  search: (q: string) => apiFetch<SearchHits>(`/api/v1/search?q=${encodeURIComponent(q)}`),
+  makeOptions: () => apiFetch<{ kinds: MakeKind[] }>('/api/v1/make/options'),
+  make: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/make', { method: 'POST', body: JSON.stringify(body) }),
+  listMade: () => apiFetch<{ items: JobRecord[] }>('/api/v1/make'),
+  listTrash: () => apiFetch<{ items: ProjectRecord[] }>('/api/v1/projects?filters=trash'),
+  trashProjects: (project_ids: string[], on = true) => apiFetch<unknown>('/api/v1/projects/trash', { method: 'POST', body: JSON.stringify({ project_ids, on }) }),
+  purgeProjects: (project_ids: string[]) => apiFetch<unknown>('/api/v1/projects/purge', { method: 'POST', body: JSON.stringify({ project_ids }) }),
+  duplicateProject: (id: string) => apiFetch<ProjectRecord>(`/api/v1/projects/${id}/duplicate`, { method: 'POST', body: '{}' }),
+  arrangeProjects: (project_ids: string[], change: { series_id?: string; cover_asset_id?: string }) => apiFetch<unknown>('/api/v1/projects/arrange', { method: 'POST', body: JSON.stringify({ project_ids, ...change }) }),
+  deleteSeries: (id: string) => apiFetch<unknown>(`/api/v1/series/${id}`, { method: 'DELETE' }),
 };

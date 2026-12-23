@@ -1,29 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
-import {
-  Bell,
-  Box,
-  Clapperboard,
-  FolderOpen,
-  History,
-  Home,
-  Layers,
-  LayoutGrid,
-  Moon,
-  Search,
-  Settings,
-  SlidersHorizontal,
-  Sparkles,
-  Sun,
-  Upload,
-  User,
-  Waypoints,
-  X,
-} from 'lucide-react';
+import { Box, Clapperboard, FolderOpen, History, Home, Layers, LayoutGrid, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
 
 import { BrandLogo } from './BrandLogo';
 import { ExportModal } from './ExportModal';
 import { RevisionList } from './RevisionList';
+import { AccountMenu, GlobalSearch, ProjectSwitch, TopBell } from './TopBar';
+import { startTour, tourSeen } from '@/lib/tour';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
 
@@ -34,8 +17,6 @@ interface AppShellProps {
   actions?: React.ReactNode;
   /** 当前页自己有导出窗口时用它的 */
   onExport?: () => void;
-  searchValue?: string;
-  onSearchChange?: (v: string) => void;
 }
 
 const MODE_TABS: Array<{ id: CreationMode; testId: string; label: string; icon: React.ReactNode }> = [
@@ -50,15 +31,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   inWorkspace = false,
   actions,
   onExport,
-  searchValue = '',
-  onSearchChange,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const params = useParams<{ projectId?: string }>();
   const {
-    theme,
-    toggleTheme,
     ready,
     bootstrap,
     backendOnline,
@@ -66,8 +43,6 @@ export const AppShell: React.FC<AppShellProps> = ({
     activeProjectId,
     activeMode,
     setActiveMode,
-    toastMessage,
-    setToast,
   } = useStudioStore();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -75,16 +50,15 @@ export const AppShell: React.FC<AppShellProps> = ({
   const currentProjectId = params.projectId || activeProjectId;
   const currentProject = projects.find((p) => p.id === currentProjectId);
 
+  const online = ready && backendOnline;
   useEffect(() => {
-    if (!toastMessage) return;
-    const t = window.setTimeout(() => setToast(null), 3600);
-    return () => window.clearTimeout(t);
-  }, [toastMessage, setToast]);
+    if (online && location.pathname === '/' && !tourSeen()) startTour();
+  }, [online, location.pathname]);
 
   const isStudioRoute =
     inWorkspace ||
     location.pathname.startsWith('/projects/') ||
-    ['/guided', '/assisted', '/manual', '/auto', '/studio'].includes(location.pathname);
+    ['/guided', '/assisted', '/manual', '/auto'].includes(location.pathname);
 
   const currentModeFromPath: CreationMode = location.pathname.includes('assisted')
     ? 'assisted'
@@ -102,15 +76,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   const navItems = [
-    { to: '/', label: '首页', icon: Home, active: location.pathname === '/' },
-    { to: '/projects', label: '项目', icon: FolderOpen, active: location.pathname === '/projects' },
-    { to: '/media', label: '素材', icon: Layers, active: location.pathname === '/media' },
-    {
-      to: currentProjectId ? `/projects/${currentProjectId}/${currentModeFromPath}` : `/${currentModeFromPath}`,
-      label: '工作台',
-      icon: LayoutGrid,
-      active: isStudioRoute,
-    },
+    { to: '/', id: 'home', label: '首页', icon: Home, active: location.pathname === '/' },
+    { to: '/projects', id: 'projects', label: '项目', icon: FolderOpen, active: isStudioRoute || location.pathname === '/projects' },
+    { to: '/media', id: 'media', label: '素材', icon: Layers, active: location.pathname === '/media' },
+    { to: '/studio', id: 'studio', label: '工作台', icon: LayoutGrid, active: location.pathname === '/studio' },
   ];
 
   return (
@@ -124,14 +93,12 @@ export const AppShell: React.FC<AppShellProps> = ({
           {isStudioRoute && currentProject && (
             <>
               <span className="h-4 w-px bg-[var(--border)]" />
-              <span className="truncate text-[14px] font-medium text-[var(--text)]">
-                {currentProject.title}
-              </span>
+              <ProjectSwitch project={currentProject} place={location.pathname.split('/')[3] ?? 'guided'} />
             </>
           )}
         </div>
 
-        {/* Center 4-Mode Switcher inside workspace OR Search Bar on home */}
+        {/* 项目里：四种做法随时切换 */}
         {isStudioRoute ? (
           <div
             role="tablist"
@@ -160,19 +127,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               );
             })}
           </div>
-        ) : (
-          <div className="relative hidden w-full max-w-[340px] md:block">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-dim)]" />
-            <input
-              type="search"
-              value={searchValue}
-              onChange={(e) => onSearchChange?.(e.target.value)}
-              placeholder="搜索项目、素材或创意..."
-              aria-label="搜索项目、素材或创意"
-              className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] py-1.5 pl-10 pr-4 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:border-[var(--accent)]"
-            />
-          </div>
-        )}
+        ) : null}
 
         {/* Right Action Controls */}
         <div className="flex shrink-0 items-center gap-2.5">
@@ -204,7 +159,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 data-testid="topbar-export-btn"
                 onClick={() => (onExport ? onExport() : setExportOpen(true))}
-                className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+                className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium"
               >
                 <Upload className="h-3.5 w-3.5" />
                 <span>导出</span>
@@ -212,36 +167,9 @@ export const AppShell: React.FC<AppShellProps> = ({
             </>
           )}
 
-          <button
-            type="button"
-            data-testid="theme-toggle"
-            onClick={toggleTheme}
-            title={theme === 'dark' ? '切换霜瓷白主题' : '切换矿物黑主题'}
-            aria-label="切换深浅主题"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/settings')}
-            title="任务与通知"
-            aria-label="通知"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]"
-          >
-            <Bell className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/settings')}
-            title="创作者空间"
-            aria-label="创作者空间"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text)]"
-          >
-            <User className="h-4 w-4" />
-          </button>
+          <GlobalSearch small={isStudioRoute} />
+          <TopBell />
+          <AccountMenu onTour={() => (navigate('/'), window.setTimeout(startTour, 400))} />
         </div>
       </header>
 
@@ -263,6 +191,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               return (
                 <Link
                   key={item.label}
+                  data-testid={`nav-${item.id}`}
                   to={item.to}
                   className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-colors ${
                     item.active
@@ -280,6 +209,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="border-t border-[var(--border-subtle)] pt-3">
             <Link
               to="/settings"
+              data-testid="nav-settings"
               className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-colors ${
                 location.pathname === '/settings'
                   ? 'bg-[var(--surface-raised)] text-[var(--text)]'
@@ -316,15 +246,6 @@ export const AppShell: React.FC<AppShellProps> = ({
             <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={currentProject} />
           )}
 
-          {toastMessage && (
-            <div
-              role="status"
-              className="fixed bottom-5 right-6 z-50 flex items-center gap-2 rounded-xl border border-[var(--accent)] bg-[var(--surface-raised)] px-4 py-2.5 text-[13px] text-[var(--text)] shadow-xl"
-            >
-              <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
-              <span>{toastMessage}</span>
-            </div>
-          )}
         </main>
       </div>
     </div>

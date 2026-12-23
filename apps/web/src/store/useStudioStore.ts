@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { toast } from 'sonner';
 import { ApiError, narralumeApi } from '@/lib/api';
 import type {
   ColorConfig,
@@ -51,11 +52,10 @@ interface StudioState {
   directorBusy: Record<string, boolean>;
   workflowRuns: Record<string, WorkflowRunState>;
   jobs: Record<string, JobRecord[]>;
-  toastMessage: string | null;
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
-  setToast: (msg: string | null) => void;
+  setToast: (msg: string) => void;
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
   setActiveMode: (mode: CreationMode) => void;
@@ -84,6 +84,7 @@ interface StudioState {
   setCheckpoint: (projectId: string, stepId: string, on: boolean) => Promise<void>;
   restartFromStep: (projectId: string, stepId: string) => Promise<void>;
   useOwnSheet: (projectId: string, name: string, file: File) => Promise<void>;
+  updateProjectTitle: (projectId: string, title: string) => Promise<void>;
   updateIdea: (projectId: string, prompt: string, settings: Record<string, unknown>) => Promise<boolean>;
   updateProjectSettings: (projectId: string, patch: Record<string, unknown>) => Promise<void>;
 }
@@ -103,7 +104,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
       return await action();
     } catch (err) {
       const offline = !(err instanceof ApiError);
-      set({ toastMessage: `${what}没有成功：${offline ? '主控没有连接' : (err as ApiError).message}`, ...(offline ? { backendOnline: false } : {}) });
+      toast(`${what}没有成功：${offline ? '主控没有连接' : (err as ApiError).message}`);
+      if (offline) set({ backendOnline: false });
       if (projectId && !offline) await refresh(projectId);
       return undefined;
     }
@@ -158,9 +160,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     directorBusy: {},
     workflowRuns: {},
     jobs: {},
-    toastMessage: null,
 
-    setToast: (msg) => set({ toastMessage: msg }),
+    setToast: (msg) => void toast(msg),
     setTheme: (theme) => {
       window.localStorage.setItem(THEME_KEY, theme);
       applyThemeToDom(theme);
@@ -212,18 +213,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
     updateGuidedStep: async (projectId, step) => void (await command(projectId, '切换步骤', 'update_meta', { guided_step: step })),
     updateProjectSettings: async (projectId, change) => void (await command(projectId, '保存设置', 'update_meta', { settings: change })),
     updateScriptOutline: async (projectId, logline, outline) => {
-      if (await command(projectId, '保存剧本', 'update_script', { logline, outline })) set({ toastMessage: '剧本已保存' });
+      if (await command(projectId, '保存剧本', 'update_script', { logline, outline })) toast('剧本已保存');
     },
     addShot: async (projectId, title, prompt) => {
       const n = (find(projectId)?.shots?.length ?? 0) + 1;
-      if (await command(projectId, '添加镜头', 'add_shot', { title: title || `镜头 ${n}`, prompt: prompt ?? '' })) set({ toastMessage: '已添加镜头' });
+      if (await command(projectId, '添加镜头', 'add_shot', { title: title || `镜头 ${n}`, prompt: prompt ?? '' })) toast('已添加镜头');
     },
     updateShot: async (projectId, shotId, change) => {
       patch(projectId, { shots: find(projectId)?.shots?.map((s) => (s.id === shotId ? { ...s, ...change } : s)) });
       await command(projectId, '修改镜头', 'update_shot', { shot_id: shotId, ...change });
     },
     deleteShot: async (projectId, shotId) => {
-      if (await command(projectId, '删除镜头', 'delete_shot', { shot_id: shotId })) set({ toastMessage: '镜头已删除，可在版本历史里恢复' });
+      if (await command(projectId, '删除镜头', 'delete_shot', { shot_id: shotId })) toast('镜头已删除，可在版本历史里恢复');
     },
     reorderShots: async (projectId, orderedIds) => {
       const byId = new Map(find(projectId)?.shots?.map((s) => [s.id, s]));
@@ -255,7 +256,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const done = await attempt('采用方案', () => enqueue(projectId, () => narralumeApi.applyAgentPlan(planId, optionId, find(projectId)?.current_revision)), projectId);
       if (done) {
         await refresh(projectId);
-        set({ toastMessage: '已采用这个方案，可在版本历史里撤回' });
+        toast('已采用这个方案，可在版本历史里撤回');
       }
     },
     /** 给方案先画一张草图，看过再决定。 */
@@ -271,7 +272,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const done = await attempt('恢复版本', () => enqueue(projectId, () => narralumeApi.restoreProject(projectId, targetRevision, find(projectId)?.current_revision)), projectId);
       if (done) {
         await refresh(projectId);
-        set({ toastMessage: '已恢复到所选版本' });
+        toast('已恢复到所选版本');
       }
     },
 
@@ -280,7 +281,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (!res) return;
       await refresh(projectId);
       void get().watchRun(projectId);
-      set({ toastMessage: res.job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线后自动开始' : '已开始出片' });
+      toast(res.job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线后自动开始' : '已开始出片');
     },
     useOwnMedia: async (projectId, shotId, file) => {
       const done = await attempt('使用自己的素材', async () => {
@@ -289,14 +290,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }, projectId);
       if (done) {
         await refresh(projectId);
-        set({ toastMessage: '这个镜头已换成你的素材' });
+        toast('这个镜头已换成你的素材');
       }
     },
 
     runAudioJob: async (projectId, kind, params, assetIds) => {
       const job = await attempt('提交声音任务', () => narralumeApi.createJob(projectId, kind, params, assetIds));
       if (!job) return;
-      set({ toastMessage: job.state === 'WAITING_DEVICE' ? '已排队，等能做声音的电脑上线后自动开始' : '已开始，做好后会出现在剪辑页的素材里' });
+      toast(job.state === 'WAITING_DEVICE' ? '已排队，等能做声音的电脑上线后自动开始' : '已开始，做好后会出现在剪辑页的素材里');
       void get().watchRun(projectId);
     },
 
@@ -352,6 +353,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
       if (done) await refresh(projectId);
     },
+    updateProjectTitle: async (projectId, title) => void (await command(projectId, '改名', 'update_meta', { title })),
     updateIdea: async (projectId, prompt, settings) => Boolean(await command(projectId, '保存创意', 'update_meta', { prompt, settings })),
   };
 });

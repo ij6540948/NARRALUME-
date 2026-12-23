@@ -24,7 +24,7 @@ export const MediaPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const from = useStudioStore((s) => s.projects.find((p) => p.id === params.get('from')));
   const { data: options, error } = useQuery({ queryKey: ['viral-options'], queryFn: narralumeApi.viralOptions, staleTime: Infinity });
-  const [seed, setSeed] = useState<StudioSeed | null>(from ? { references: [], idea: from.prompt } : params.get('topic') ? { references: [], idea: params.get('topic')! } : null);
+  const [seed, setSeed] = useState<StudioSeed | null>(from ? { references: [], idea: from.prompt } : params.has('topic') ? { references: [], idea: params.get('topic')! } : null);
   const place = PLACES.some(([id]) => id === params.get('at')) ? params.get('at') : 'radar';
   const go = (at: string) => setParams({ at });
   return (
@@ -39,8 +39,8 @@ export const MediaPage: React.FC = () => {
         </div>
         {error && <p role="alert">{(error as Error).message}</p>}
         {place === 'radar' && options && <Radar options={options} onOpen={setSeed} />}
-        {place === 'cast' && <CastRoom kind={(params.get('kind') ?? 'character') as CastKind} onKind={(kind) => setParams({ at: 'cast', kind })} />}
-        {place === 'library' && <Library onStudy={(id) => setSeed({ references: [id] })} />}
+        {place === 'cast' && <CastRoom first={params.get('open') ?? ''} kind={(params.get('kind') ?? 'character') as CastKind} onKind={(kind) => setParams({ at: 'cast', kind })} />}
+        {place === 'library' && <Library find={params.get('q') ?? ''} onStudy={(id) => setSeed({ references: [id] })} />}
         {place === 'production' && <Production onStart={() => go('radar')} />}
       </div>
       {seed && options && (

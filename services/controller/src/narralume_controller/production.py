@@ -374,16 +374,16 @@ def apply_storyboard(db: Session, project: ProjectModel) -> list[ShotModel]:
     kept = {}
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id)).all():
         if shot.locked:
-            kept[shot.title] = shot
+            kept[shot.camera.get("code") or shot.title] = shot
         else:
             drop_shot(db, shot)
     shots = []
     for i, spec in enumerate(result["shots"], 1):
         shot = kept.get(spec["id"])
         if shot is None:
-            camera = {k: spec.get(k) for k in ("summary", "cuts", "references", "aspect_ratio", "source")}
+            camera = {k: spec.get(k) for k in ("summary", "cuts", "references", "aspect_ratio", "source", "place", "people")} | {"code": spec["id"]}
             shot = ShotModel(
-                project_id=project.id, scene_id=spec["scene"], title=spec["id"], duration_frames=round(spec["seconds"] * project_fps(project)),
+                project_id=project.id, scene_id=spec["scene"], title=spec["title"], duration_frames=round(spec["seconds"] * project_fps(project)),
                 prompt=spec["prompt"], camera=camera, sound_cues=spec["lines"],
                 status={"own": "needs_media", "design": "needs_design"}.get(spec["source"], "storyboard_ready"),
             )

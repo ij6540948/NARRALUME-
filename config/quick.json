@@ -1,0 +1,74 @@
+{
+  "说明": "工作台里直接做一张图、一段视频、一句配音、一首音乐。with_files 是给了参考素材时改用的能力；sizes 是清晰度（百万像素）。",
+  "kinds": [
+    {
+      "id": "image",
+      "name": "图片",
+      "capability": "image.generate",
+      "with_files": "image.edit",
+      "accept": "image/*",
+      "max_files": 4,
+      "hint": "想要什么画面？比如：雨夜的老街，橘色路灯，一个撑伞的背影",
+      "sizes": {
+        "标准": 1.05,
+        "高清": 2.07,
+        "超清": 4.19
+      },
+      "negative": true,
+      "max_count": 8
+    },
+    {
+      "id": "video",
+      "name": "视频",
+      "capability": "video.generate",
+      "with_files": "video.generate",
+      "accept": "image/*",
+      "max_files": 9,
+      "hint": "镜头里发生什么？比如：女孩抱着皮箱在雾里跑，镜头从背后跟着",
+      "sizes": {
+        "480p": 0.41,
+        "720p": 0.92,
+        "1080p": 2.07
+      },
+      "seconds": [
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ],
+      "negative": false,
+      "max_count": 4
+    },
+    {
+      "id": "voice",
+      "name": "配音",
+      "capability": "audio.tts",
+      "with_files": "audio.tts",
+      "accept": "audio/*",
+      "max_files": 1,
+      "hint": "要说的话写在这里",
+      "say": "声音是什么样的？比如：四十岁男声，低沉，慢",
+      "max_count": 4
+    },
+    {
+      "id": "music",
+      "name": "音乐",
+      "capability": "audio.music",
+      "hint": "什么样的音乐？比如：慢速钢琴，雨声，孤独",
+      "lyrics": "歌词，不写就是纯音乐",
+      "seconds": [
+        15,
+        30,
+        60,
+        90,
+        120,
+        180
+      ],
+      "max_count": 4
+    }
+  ]
+}

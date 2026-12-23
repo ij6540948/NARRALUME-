@@ -191,3 +191,25 @@ select:focus-visible {
   white-space: pre-wrap;
   color: var(--muted);
 }
+
+/* 新手引导的气泡跟着平台配色走 */
+.driver-popover.narralume-tour {
+  background: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  font-family: inherit;
+}
+.driver-popover.narralume-tour .driver-popover-description,
+.driver-popover.narralume-tour .driver-popover-progress-text {
+  color: var(--muted);
+}
+.driver-popover.narralume-tour .driver-popover-footer button {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 14px;
+  text-shadow: none;
+}
+.driver-popover.narralume-tour .driver-popover-arrow { display: none; }

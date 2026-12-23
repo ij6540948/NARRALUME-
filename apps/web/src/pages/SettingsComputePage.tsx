@@ -144,7 +144,7 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, 
         )}
       </div>
       {job && <JobLine name="正在下载" job={job} />}
-      {worker.models.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">这台电脑还没有报告过模型，装好 ComfyUI 并开着就能看到。</p>}
+      {worker.models.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">这台电脑还没有报告过模型。装好“叙光算力机”并开着，就能看到。</p>}
       <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
         {worker.models.map((m) => (
           <li key={m.template} className="px-5 py-3.5 text-[13.5px] text-[var(--text)]">

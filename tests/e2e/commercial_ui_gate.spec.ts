@@ -26,6 +26,11 @@ const clip = (name: string, hue: string) => {
   return file;
 };
 
+/** 新手引导只在第一次打开时出现，这里当作已经看过；引导本身另有一条检查。 */
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('narralume.tour.seen', 'yes'));
+});
+
 /** 方法库自带的样例《渡口》：十个镜头，前两个配上真视频。 */
 test.beforeAll(async ({ request }) => {
   const skills = path.join(ROOT, 'vendor/shuohao-skills/skills');
@@ -72,6 +77,9 @@ test('每一页：只有一个品牌标志、没有技术词、不横向溢出�
     ['/media?at=library', '08-我的素材'],
     ['/media?at=production', '09-生产'],
     ['/settings', '10-设置'],
+    ['/studio', '11-工作台'],
+    ['/media?at=cast', '12-造型室'],
+    ['/settings?at=stages', '13-各环节'],
   ];
   for (const [route, name] of pages) {
     await page.goto(route);
@@ -91,7 +99,8 @@ test('深浅两套外观可切换，刷新后还在', async ({ page }) => {
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await page.goto('/');
   await expect.poll(background).toBe('rgb(23, 24, 27)');
-  await page.getByTestId('theme-toggle').click();
+  await page.getByTestId('account-menu').click();
+  await page.getByTestId('theme-light').click();
   await page.reload();
   await expect.poll(background).toBe('rgb(242, 244, 248)');
   await page.screenshot({ path: path.join(SHOTS_DIR, '00-首页浅色.png') });
@@ -184,9 +193,80 @@ test('设置：配对码能换，新项目默认画幅会存下来', async ({ pa
   const old = await code.innerText();
   await page.getByTestId('settings-generate-pair-btn').click();
   await expect(code).not.toHaveText(old);
+  await page.getByTestId('settings-defaults').click();
   await page.getByRole('combobox', { name: '画幅' }).click();
   await page.getByRole('option', { name: '9:16' }).click();
   await expect.poll(async () => (await page.request.get('/api/v1/platform/preferences')).text()).toContain('9:16');
+});
+
+test('第一次打开有人带着走一遍', async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.removeItem('narralume.tour.seen'));
+  await page.goto('/');
+  await expect(page.getByText('从一句话开始')).toBeVisible();
+  await page.getByRole('button', { name: '下一步' }).click();
+  await expect(page.getByText('选一种做法', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('选一种做法', { exact: true })).toBeHidden();
+});
+
+test('哪一页都能搜：搜到镜头，点了就停在那个镜头上', async ({ page }) => {
+  const shot = (await (await page.request.get(`/api/v1/projects/${projectId}`)).json()).shots[2];
+  await page.goto('/settings');
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder(/搜项目、镜头/).fill(shot.title);
+  await page.getByRole('option', { name: shot.title }).click();
+  await page.waitForURL(new RegExp(`shot=${shot.id}`));
+  await expect(page.locator('main')).toContainText(shot.title);
+});
+
+test('项目墙：右键复制，多选删除能撤回，网格列表切换不丢选中', async ({ page }) => {
+  await page.goto('/projects');
+  const cards = page.getByTestId('project-card');
+  await cards.filter({ hasText: '渡口' }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '复制一份' }).click();
+  await expect(cards.filter({ hasText: '渡口（副本）' })).toHaveCount(1);
+  await page.getByRole('checkbox', { name: '选中《渡口（副本）》' }).click();
+  await page.getByRole('button', { name: '列表' }).click();
+  await expect(page.getByRole('checkbox', { name: '选中《渡口（副本）》' })).toBeChecked();
+  await page.getByTestId('trash-chosen').click();
+  await expect(cards.filter({ hasText: '渡口（副本）' })).toHaveCount(0);
+  await page.getByRole('button', { name: '撤回' }).click();
+  await expect(cards.filter({ hasText: '渡口（副本）' })).toHaveCount(1);
+});
+
+test('工作台：不建项目直接出图，几份一起排队，进度就在下面', async ({ page }) => {
+  await page.goto('/studio');
+  await page.getByTestId('make-text').fill('雨夜的老街，一个撑伞的背影');
+  await page.getByRole('button', { name: /^做几份/ }).click();
+  await page.getByRole('button', { name: '3 份' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('make-go').click();
+  await expect(page.getByTestId('made')).toHaveCount(3);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '14-工作台排队.png') });
+});
+
+test('每个环节各存各的提示词：新建、改、恢复旧版、选用，只影响这一部片子', async ({ page }) => {
+  await page.goto(`/projects/${projectId}/guided`);
+  await page.getByTestId('guided-step-3').click();
+  await page.getByTestId('kit-storyboard').click();
+  await page.getByRole('radio', { name: '只这部片子' }).click();
+  await page.getByTestId('kit-tab-prompt').click();
+  await page.getByTestId('kit-new').click();
+  const text = page.getByTestId('kit-text');
+  const first = await text.inputValue();
+  await text.fill(`${first}多用特写。`);
+  await page.getByTestId('kit-save').click();
+  await expect(page.getByText('改过的每一版（2）')).toBeVisible();
+  await page.getByText('改过的每一版（2）').click();
+  await page.getByRole('button', { name: '回到这版' }).click();
+  await expect(text).toHaveValue(first);
+  await page.getByTestId('kit-use').click();
+  await expect(page.getByTestId('kit-use')).toHaveText('不用它了');
+  const own = await (await page.request.get(`/api/v1/toolbox/stages/storyboard?project_id=${projectId}`)).json();
+  const shared = await (await page.request.get('/api/v1/toolbox/stages/storyboard')).json();
+  expect(own.choice.prompt).toBeTruthy();
+  expect(shared.choice.prompt).toBeFalsy();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '15-分镜的提示词.png') });
 });
 
 for (const [width, height] of [

@@ -1,0 +1,213 @@
+"""项目墙和全站搜索：复制、放进回收站、恢复、彻底删除、归到系列、换封面，以及一处搜遍项目、镜头、素材、造型。"""
+from __future__ import annotations
+
+import json
+import random
+import shutil
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, desc, or_, select, update
+from sqlalchemy.orm import Session
+
+from .. import production
+from ..config import settings
+from ..db import get_db
+from ..helpers import load_config, record_revision
+from ..models import AssetModel, Base, CastModel, CharacterBibleModel, JobModel, ProjectModel, SeriesModel, ShotModel, TakeModel, WorkflowRunModel
+from .core_v1 import _serialize_job, _serialize_project, _stop_run
+
+router = APIRouter(prefix="/api/v1", tags=["desk"])
+
+
+DESK = "desk"
+
+
+def _kinds() -> list[dict[str, Any]]:
+    return load_config("quick.json")["kinds"]
+
+
+@router.get("/make/options")
+def make_options():
+    return {"kinds": _kinds()}
+
+
+class MakeReq(BaseModel):
+    kind: str
+    text: str = Field(min_length=1, max_length=20000)
+    negative: str = ""
+    say: str = ""
+    lyrics: str = ""
+    ratio: str = Field(default="16:9", pattern=r"^\d{1,2}:\d{1,2}$")
+    size: str = ""
+    seconds: float | None = Field(default=None, gt=0, le=600)
+    count: int = Field(default=1, ge=1, le=8)
+    asset_ids: list[str] = Field(default_factory=list, max_length=9)
+
+
+@router.post("/make")
+async def make(req: MakeReq, db: Session = Depends(get_db)):
+    """不用先建项目，直接做一张图、一段视频、一句配音或一首音乐。每一份的随机数不同，做好进我的素材。"""
+    kind = next((k for k in _kinds() if k["id"] == req.kind), None)
+    if kind is None or req.count > kind["max_count"] or len(req.asset_ids) > kind.get("max_files", 0):
+        raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这种做法，或者一次要的太多"})
+    if any(db.get(AssetModel, a) is None for a in req.asset_ids):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考素材不存在"})
+    params: dict[str, Any] = {"text": req.text} if req.kind == "voice" else {"prompt": req.text}
+    extra = {"negative_prompt": req.negative if kind.get("negative") else "", "control": req.say, "lyrics": req.lyrics, "duration_s": req.seconds if "seconds" in kind else None}
+    params |= {k: v for k, v in extra.items() if v}
+    if "sizes" in kind:
+        params |= production.frame(req.ratio, kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
+    capability = kind["with_files"] if req.asset_ids else kind["capability"]
+    jobs = [production.add_job(db, DESK, capability, {**params, "seed": random.randrange(2**31), "made": req.kind}, asset_ids=req.asset_ids) for _ in range(req.count)]
+    db.commit()
+    for job in jobs:
+        await production.launch_job(db, job)
+    return {"items": [_serialize_job(j) for j in jobs]}
+
+
+@router.get("/make")
+def made(limit: int = 60, db: Session = Depends(get_db)):
+    jobs = db.scalars(select(JobModel).where(JobModel.project_id == DESK, JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(max(1, min(limit, 200))))
+    return {"items": [_serialize_job(j) for j in jobs]}
+
+
+def _projects(db: Session, ids: list[str]) -> list[ProjectModel]:
+    found = [p for i in dict.fromkeys(ids) if (p := db.get(ProjectModel, i))]
+    if len(found) != len(set(ids)):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    return found
+
+
+class ProjectsReq(BaseModel):
+    project_ids: list[str] = Field(min_length=1, max_length=200)
+
+
+class TrashReq(ProjectsReq):
+    on: bool = True
+
+
+@router.post("/projects/trash")
+async def trash_projects(req: TrashReq, db: Session = Depends(get_db)):
+    """放进回收站或拿回来。放进去时正在做的任务都停下，作品本身一点不动。"""
+    projects = _projects(db, req.project_ids)
+    if req.on:
+        for run in db.scalars(select(WorkflowRunModel).where(WorkflowRunModel.project_id.in_(req.project_ids), WorkflowRunModel.state.not_in(production.RUN_ENDED))).all():
+            await _stop_run(db, run)
+        for job in db.scalars(select(JobModel).where(JobModel.project_id.in_(req.project_ids), JobModel.state.in_(production.ACTIVE_JOB_STATES))).all():
+            await production.cancel_job(db, job, "项目放进了回收站")
+    for p in projects:
+        rest = {k: v for k, v in (p.settings or {}).items() if k != "trashed_at"}
+        p.settings = {**rest, "trashed_at": datetime.now(timezone.utc).isoformat()} if req.on else rest
+    db.commit()
+    return {"project_ids": req.project_ids, "trashed": req.on}
+
+
+@router.post("/projects/purge")
+def purge_projects(req: ProjectsReq, db: Session = Depends(get_db)):
+    """彻底删掉回收站里的项目。素材文件留在素材库里。"""
+    projects = _projects(db, req.project_ids)
+    if any("trashed_at" not in (p.settings or {}) for p in projects):
+        raise HTTPException(status_code=409, detail={"code": "not_in_trash", "message": "要先放进回收站，才能彻底删掉"})
+    shots = select(ShotModel.id).where(ShotModel.project_id.in_(req.project_ids))
+    db.execute(delete(TakeModel).where(TakeModel.shot_id.in_(shots)).execution_options(synchronize_session=False))
+    db.execute(update(AssetModel).where(AssetModel.project_id.in_(req.project_ids)).values(project_id=None).execution_options(synchronize_session=False))
+    for table in reversed(Base.metadata.sorted_tables):
+        if "project_id" in table.c and table is not AssetModel.__table__:
+            db.execute(table.delete().where(table.c.project_id.in_(req.project_ids)))
+    db.execute(delete(ProjectModel).where(ProjectModel.id.in_(req.project_ids)).execution_options(synchronize_session=False))
+    db.commit()
+    return {"deleted": req.project_ids}
+
+
+@router.post("/projects/{project_id}/duplicate")
+def duplicate_project(project_id: str, db: Session = Depends(get_db)):
+    """连同剧本、分镜、画面、时间线整部复制一份，两部互不影响。"""
+    old = _projects(db, [project_id])[0]
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == old.id).order_by(ShotModel.order_index)).all()
+    takes = db.scalars(select(TakeModel).where(TakeModel.shot_id.in_([s.id for s in shots]))).all()
+    fresh = {x.id: str(uuid.uuid4()) for x in (old, *shots, *takes)}
+
+    def copy(row: Any, **change: Any) -> Any:
+        values = {c.key: getattr(row, c.key) for c in row.__mapper__.column_attrs if c.key not in {"created_at", "updated_at"}}
+        text = json.dumps({k: v for k, v in values.items() if isinstance(v, (dict, list))}, ensure_ascii=False)
+        for before, after in fresh.items():
+            text = text.replace(before, after)
+        return type(row)(**{**values, **json.loads(text), **change})
+
+    mine = [a.id for a in db.scalars(select(AssetModel).where(AssetModel.project_id == old.id))]
+    kept = {k: v for k, v in (old.settings or {}).items() if k not in {"trashed_at", "film"}}
+    linked = list(dict.fromkeys([*kept.get("linked_assets", []), *mine]))
+    new = copy(old, id=fresh[old.id], title=f"{old.title}（副本）", status="in_progress", settings={**kept, "linked_assets": linked})
+    db.add(new)
+    db.flush()
+    rows = [copy(s, id=fresh[s.id], project_id=new.id, selected_take_id=fresh.get(s.selected_take_id or "")) for s in shots]
+    db.add_all([*rows, *(copy(t, id=fresh[t.id], shot_id=fresh[t.shot_id], job_id="") for t in takes)])
+    for c in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == old.id)):
+        db.add(copy(c, id=str(uuid.uuid4()), project_id=new.id))
+    written = settings.resolved_data_dir() / "director" / old.id
+    if written.is_dir():
+        shutil.copytree(written, written.parent / new.id)
+    record_revision(db, new, "project.duplicate", {"from": old.id})
+    db.commit()
+    return _serialize_project(new, rows)
+
+
+class ArrangeReq(ProjectsReq):
+    series_id: str | None = None  # 空字符串表示从系列里拿出来
+    cover_asset_id: str | None = None
+
+
+@router.post("/projects/arrange")
+def arrange_projects(req: ArrangeReq, db: Session = Depends(get_db)):
+    projects = _projects(db, req.project_ids)
+    if req.series_id and db.get(SeriesModel, req.series_id) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个系列"})
+    if req.cover_asset_id is not None:
+        asset = db.get(AssetModel, req.cover_asset_id)
+        if asset is None or not asset.mime.startswith(("image/", "video/")):
+            raise HTTPException(status_code=422, detail={"code": "not_a_picture", "message": "封面要用图片或视频"})
+    for p in projects:
+        if req.series_id is not None:
+            p.series_id = req.series_id or None
+        if req.cover_asset_id is not None:
+            p.cover_url = f"/api/v1/assets/{req.cover_asset_id}/content"
+    db.commit()
+    return {"items": [_serialize_project(p) for p in projects]}
+
+
+@router.delete("/series/{series_id}")
+def delete_series(series_id: str, db: Session = Depends(get_db)):
+    """只拆掉分组，里面的片子都还在。"""
+    series = db.get(SeriesModel, series_id)
+    if series is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个系列"})
+    db.execute(update(ProjectModel).where(ProjectModel.series_id == series_id).values(series_id=None).execution_options(synchronize_session=False))
+    db.execute(update(CharacterBibleModel).where(CharacterBibleModel.series_id == series_id).values(series_id=None).execution_options(synchronize_session=False))
+    db.delete(series)
+    db.commit()
+    return {"deleted": series_id}
+
+
+@router.get("/search")
+def search(q: str, limit: int = 8, db: Session = Depends(get_db)):
+    """顶部搜索：任何页面都能搜到项目、镜头、素材、造型。"""
+    word = q.strip()
+    if not word:
+        return {"projects": [], "shots": [], "assets": [], "cast": []}
+    top, like = max(1, min(limit, 30)), f"%{word}%"
+    alive = [p for p in db.scalars(select(ProjectModel).order_by(desc(ProjectModel.updated_at))) if "trashed_at" not in (p.settings or {})]
+    titles = {p.id: p.title for p in alive}
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id.in_(titles), or_(ShotModel.title.like(like), ShotModel.prompt.like(like))).limit(top)).all()
+    cast = db.scalars(select(CastModel).where(CastModel.name.like(like)).order_by(desc(CastModel.updated_at)).limit(top)).all()
+    assets = db.scalars(select(AssetModel).where(AssetModel.original_name.like(like)).order_by(desc(AssetModel.created_at)).limit(top)).all()
+    kinds = {k["id"]: k["name"] for k in load_config("cast.json")["kinds"]}
+    return {
+        "projects": [{"id": p.id, "title": p.title, "mode": p.active_mode, "cover_url": p.cover_url} for p in alive if word.lower() in f"{p.title}\n{p.prompt}".lower()][:top],
+        "shots": [{"id": s.id, "title": s.title, "project_id": s.project_id, "project": titles[s.project_id], "preview_url": s.preview_url} for s in shots],
+        "assets": [{"id": a.id, "name": a.original_name, "mime": a.mime} for a in assets],
+        "cast": [{"id": c.id, "name": c.name, "kind": c.kind, "kind_name": kinds[c.kind]} for c in cast],
+    }
