@@ -18,10 +18,11 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.director_graph import list_screenwriting_skills, run_director_turn
-from adapters.media_engine import probe_media, render_timeline_headless, transcode_proxy
+from adapters.media_engine import find_ffmpeg_binary, probe_media, render_timeline_headless, transcode_proxy
 from adapters.orchestrator_bridge import dispatch_durable_workflow, probe_orchestrator_health, resolve_task_queue
 from adapters.route_admission import (
     allowed_pools_for_task,
+    bundled_spec_status,
     check_admission,
     default_commercial_models,
     is_gpu_only_task,
@@ -173,15 +174,27 @@ async def get_health(db: Session = Depends(get_db)):
     workers = db.scalars(select(WorkerModel)).all()
     video_workers = [w for w in workers if w.pool == "video" and w.health == "online"]
     aux_workers = [w for w in workers if w.pool in {"aux_cuda", "aux_amd"} and w.health == "online"]
+    from ..helpers import _DOMAIN_SCHEMA
+    from ..paths import find_static_dir
+
+    spec_status = bundled_spec_status()
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
+        "version": "1.3.0",
         "schema_version": settings.schema_version,
         "offline_mode": settings.offline_mode,
         "mode": settings.mode,
         "orchestrator": orch,
         "vendor_engines": vendor_engine_status(),
         "screenwriting_skills_count": len(list_screenwriting_skills()),
+        "bundled_resources": {
+            **spec_status,
+            "domain_schema_ok": bool(_DOMAIN_SCHEMA.get("$defs")),
+            "static_ui_ok": find_static_dir() is not None,
+            "ffmpeg_ok": find_ffmpeg_binary("ffmpeg") is not None,
+            "melt_ok": find_ffmpeg_binary("melt") is not None,
+        },
         "storage": _vault().storage_info(),
         "hardware_honesty": {
             "video_50xx_online": len(video_workers),
@@ -1052,6 +1065,12 @@ def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: S
     if req.progress is not None:
         job.progress = max(0.0, min(1.0, float(req.progress)))
     job.events = [*(job.events or []), req.model_dump()]
+    if req.state in {"failed", "retry_wait", "cancelled", "succeeded"}:
+        w = db.get(WorkerModel, worker_id)
+        if w and w.active_attempt == req.attempt_id:
+            w.active_attempt = None
+        if req.state == "failed":
+            job.wait_reason = req.log_delta
     emit_event(db, "job.progress", {"job_id": job.id, "state": job.state, "progress": job.progress}, project_id=job.project_id)
     db.commit()
     return {"ack": True, "seq": req.seq}
@@ -1078,6 +1097,42 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
     w = db.get(WorkerModel, worker_id)
     if w:
         w.active_attempt = None
+
+    # Automatically link real generated outputs back to Take, Shot, and Project Timeline
+    if req.output_asset_ids:
+        first_asset_id = req.output_asset_ids[0]
+        preview_url = f"/api/v1/assets/{first_asset_id}/content"
+        take = db.scalar(select(TakeModel).where(TakeModel.job_id == job.id))
+        shot_id = (job.params or {}).get("shot_id") or (take.shot_id if take else None)
+        if take:
+            take.output_asset_ids = req.output_asset_ids
+        if shot_id:
+            shot = db.get(ShotModel, shot_id)
+            if shot:
+                shot.preview_url = preview_url
+                shot.status = "generated"
+                if take and not shot.selected_take_id:
+                    shot.selected_take_id = take.id
+                if first_asset_id not in (shot.ref_asset_ids or []):
+                    shot.ref_asset_ids = [first_asset_id, *(shot.ref_asset_ids or [])]
+        proj = db.get(ProjectModel, job.project_id)
+        if proj and isinstance(proj.timeline_data, dict):
+            tl = json.loads(json.dumps(proj.timeline_data))
+            updated = False
+            for trk in tl.get("tracks", []):
+                if trk.get("kind") == "video":
+                    for clip in trk.get("clips", []):
+                        if (shot_id and clip.get("shot_id") == shot_id) or (not shot_id and not updated):
+                            clip["asset_id"] = first_asset_id
+                            clip["preview_url"] = preview_url
+                            updated = True
+                            break
+            if updated:
+                tl["render_hash"] = canonical_sha256(tl)
+                proj.timeline_data = tl
+                if not proj.cover_url:
+                    proj.cover_url = preview_url
+
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
     db.commit()
     return _serialize_job(job)
@@ -1282,10 +1337,30 @@ def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)
     resolver = {a.id: vault.object_path(a.sha256) for a in assets}
     out_mp4 = vault.exports_dir / f"{project_id}_{req.preset}.mp4"
     result = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver)
+    output_asset_ids: list[str] = []
+    download_url: str | None = None
+    download_filename: str | None = None
+    if result["status"] == "SUCCEEDED" and out_mp4.is_file():
+        _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
+        export_asset = AssetModel(
+            project_id=project_id,
+            sha256=fsha,
+            size=fsize,
+            mime="video/mp4",
+            original_name=out_mp4.name,
+            media_info=result.get("probe") or {},
+            source={"origin": "headless_export", "engine": result.get("engine"), "preset": req.preset},
+        )
+        db.add(export_asset)
+        db.flush()
+        output_asset_ids.append(export_asset.id)
+        download_url = f"/api/v1/assets/{export_asset.id}/content"
+        download_filename = out_mp4.name
     job = JobModel(
         project_id=project_id,
         kind="render.final",
         params={"preset": req.preset, "range": req.range, "engine_result": result},
+        outputs=output_asset_ids,
         state="succeeded" if result["status"] == "SUCCEEDED" else "WAITING_DEVICE",
         wait_reason=None if result["status"] == "SUCCEEDED" else result.get("detail"),
         progress=1.0 if result["status"] == "SUCCEEDED" else None,
@@ -1293,7 +1368,12 @@ def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)
     )
     db.add(job)
     db.commit()
-    return _serialize_job(job)
+    payload = _serialize_job(job)
+    if download_url:
+        payload["download_url"] = download_url
+        payload["download_filename"] = download_filename
+        payload["download_mime"] = "video/mp4"
+    return payload
 
 
 # 36. POST /api/v1/projects/{project_id}/exports

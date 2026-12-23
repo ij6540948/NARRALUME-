@@ -55,6 +55,22 @@ export const MediaViralPage: React.FC = () => {
     setToast(`已登记本地素材：${file.name}`);
   };
 
+  const handleCollectLiveTrends = async () => {
+    if (!backendOnline) {
+      setToast('请先启动主控端服务后再拉取实时 RSSHub / 公开热点');
+      return;
+    }
+    try {
+      const res = await narralumeApi.collectLiveTrends(targetMarket, 10);
+      const [list, cohorts] = await Promise.all([narralumeApi.listTrendCandidates(), narralumeApi.getTrendCohorts()]);
+      setCandidates((list.items as Array<Record<string, unknown>>) || []);
+      setCohortSummary(cohorts);
+      setToast(`已实时采集 ${res.collected_count} 条带来源凭证的真实热点样本`);
+    } catch (err) {
+      setToast(`实时采集提示：${String(err)}`);
+    }
+  };
+
   const handleImportTrend = async () => {
     const row = {
       platform: 'YouTube/Shorts',
@@ -262,9 +278,18 @@ export const MediaViralPage: React.FC = () => {
         {tab === 'radar' && (
           <div className="space-y-5">
             <div className="surface-card space-y-4 p-5">
-              <div className="flex items-center gap-2 text-[15px] font-semibold">
-                <Import className="h-4 w-4 text-[var(--accent)]" />
-                <span>合规导入热点观察样本（绝不伪造全网榜单）</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[15px] font-semibold">
+                <div className="flex items-center gap-2">
+                  <Import className="h-4 w-4 text-[var(--accent)]" />
+                  <span>合规采集与导入热点观察样本（绝不伪造全网榜单）</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCollectLiveTrends}
+                  className="rounded-xl border border-[var(--accent)]/60 bg-[var(--accent)]/12 px-4 py-1.5 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
+                >
+                  一键拉取实时热点（RSSHub / 公开源）
+                </button>
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_180px_auto]">
                 <input

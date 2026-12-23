@@ -79,6 +79,43 @@ jobs:
           uv sync --extra packaging
           uv run pyinstaller --noconfirm --clean ../../packaging/narralume-worker.spec
 
+      - name: MANDATORY LIVE .EXE ACCEPTANCE SMOKE GATE (Before Any Packaging/Release)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ctrlExe = (Resolve-Path "services/controller/dist/NarralumeController/NarralumeController.exe").Path
+          $workerExe = (Resolve-Path "services/worker/dist/NarralumeWorker/NarralumeWorker.exe").Path
+          Write-Host "=== 1. Frozen Controller Self-Check (spec/vendor/static/OTIO/schema/jobs) ==="
+          $env:NARRALUME_DATA_DIR = Join-Path $env:TEMP "narralume_smoke_data"
+          & $ctrlExe --smoke-check
+          if ($LASTEXITCODE -ne 0) { throw "NarralumeController.exe --smoke-check FAILED!" }
+
+          Write-Host "=== 2. Frozen Worker Hardware & Engine Probe ==="
+          & $workerExe --probe-only
+          if ($LASTEXITCODE -ne 0) { throw "NarralumeWorker.exe --probe-only FAILED!" }
+
+          Write-Host "=== 3. Live Frozen Controller <-> Live Frozen Worker E2E Registration & API Check ==="
+          $proc = Start-Process -FilePath $ctrlExe -ArgumentList "--no-browser --host 127.0.0.1 --port 18080" -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              try {
+                $h = Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/health" -TimeoutSec 2
+                if ($h.status -eq "ok") { $ready = $true; break }
+              } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ready) { throw "Live NarralumeController.exe failed to bind port 18080!" }
+            $spa = Invoke-WebRequest -Uri "http://127.0.0.1:18080/" -UseBasicParsing -TimeoutSec 5
+            if ($spa.StatusCode -ne 200 -or $spa.Content -notmatch "<!doctype html>") { throw "Bundled SPA failed to serve!" }
+            & $workerExe --controller-url "http://127.0.0.1:18080" --once
+            if ($LASTEXITCODE -ne 0) { throw "Live NarralumeWorker.exe --once registration FAILED!" }
+            $cluster = Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/cluster" -TimeoutSec 5
+            if ($cluster.workers.Count -lt 1) { throw "Worker did not register into live Controller!" }
+            Write-Host "LIVE .EXE ACCEPTANCE GATE PASSED! Registered workers: $($cluster.workers.Count)" -ForegroundColor Green
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+
       - name: Setup .NET 8 & Velopack CLI (vpk) for Auto-Updating One-Click .exe
         uses: actions/setup-dotnet@v4
         with:

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.media_engine import detect_shot_boundaries, technical_qc
+from adapters.trend_collector import collect_live_trends
 from adapters.viral_breakdown import compute_cohort_ranking, expand_svml_variants, render_video_md_blueprint
 
 from ..config import settings
@@ -74,6 +75,61 @@ def create_trend_import(req: TrendImportReq, db: Session = Depends(get_db)):
         "counts": {"accepted": len(accepted), "rejected": len(rejected)},
         "coverage": imp.coverage,
         "errors": rejected,
+    }
+
+
+# 61b. POST /api/v3/trends/collect (Live RSSHub / Public Atom-RSS Trend Collector)
+class TrendCollectReq(BaseModel):
+    market: str = "US"
+    rsshub_routes: list[str] = Field(default_factory=list)
+    custom_feed_urls: list[str] = Field(default_factory=list)
+    limit: int = 10
+
+
+@router.post("/trends/collect")
+def collect_trends_live(req: TrendCollectReq, db: Session = Depends(get_db)):
+    live = collect_live_trends(
+        market=req.market,
+        rsshub_routes=req.rsshub_routes,
+        custom_feed_urls=req.custom_feed_urls,
+        limit=req.limit,
+    )
+    rows = live.get("rows") or []
+    imp = TrendImportModel(
+        source_id="live_rsshub_public_collector",
+        market=req.market,
+        time_range="live",
+        status="committed",
+        rows=rows,
+        rejected_rows=[],
+        coverage={"market": req.market, "sample_count": len(rows), "sources_tried": live.get("sources_tried", [])},
+        provenance={"collected_at": live.get("collected_at"), "errors": live.get("errors", [])},
+    )
+    db.add(imp)
+    db.flush()
+    created_ids: list[str] = []
+    for row in rows:
+        cand = TrendCandidateModel(
+            import_id=imp.id,
+            platform=row.get("platform", "RSSHub"),
+            source_id=str(row.get("source_id", uuid.uuid4())),
+            title=row.get("title", ""),
+            market=row.get("market", req.market),
+            language=row.get("language", "en"),
+            category=row.get("category", "short_drama"),
+            metrics=row.get("metrics", {}),
+            provenance={"source_receipt": row.get("source_receipt"), "collection_scope": row.get("collection_scope", "live_rss")},
+        )
+        db.add(cand)
+        db.flush()
+        created_ids.append(cand.id)
+    db.commit()
+    return {
+        "import_id": imp.id,
+        "collected_count": len(created_ids),
+        "candidate_ids": created_ids,
+        "sources_tried": live.get("sources_tried", []),
+        "errors": live.get("errors", []),
     }
 
 

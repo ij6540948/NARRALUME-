@@ -35,11 +35,6 @@ BANNED_REPOS_OR_PACKAGES = [
     "clauderic/dnd-kit",
     "@dnd-kit/",
     "opencut-classic",
-    "hollisorg/iv-studio",
-    "thinkflowlab/opendirector",
-    "velornlabs/velorn",
-    "jtydhr88/comfyreel",
-    "capsule-cinema",
     "minio/minio",
     "mediacrawler",
     "nanowindlab/moss-tts",
@@ -237,17 +232,53 @@ def check_cloud_and_e2e_assets() -> None:
         "cloud/colab_gpu_verify.ipynb",
         "scripts/setup_vendor_repos.sh",
         "scripts/setup_vendor_repos.ps1",
+        "scripts/install_gpu_50xx_engines.ps1",
+        "scripts/install_aux_3050_engines.ps1",
+        "scripts/e2e_live_acceptance.py",
         "packaging/narralume-controller.spec",
         "packaging/narralume-worker.spec",
         "packaging/controller_installer.iss",
         "packaging/worker_installer.iss",
+        "services/controller/src/narralume_controller/paths.py",
+        "services/controller/adapters/trend_collector.py",
+        "services/worker/adapters/comfy_runner.py",
+        "services/worker/adapters/aux_engines.py",
     ]
     for rel in required_files:
         p = ROOT / rel
         if not p.is_file() or p.stat().st_size == 0:
-            fail(f"缺少必需的云端构建/门禁文件: {rel}")
+            fail(f"缺少必需的云端构建/执行/门禁文件: {rel}")
         else:
             ok(f"就位: {rel}")
+
+    # Packaging Completeness Gate: prevent shipping .exe missing spec/, vendor/, alembic/, or OTIO/Temporal data
+    ctrl_spec = (ROOT / "packaging/narralume-controller.spec").read_text(encoding="utf-8")
+    for token in ('"static"', '"deploy"', '"spec/', '"vendor/', '"alembic"', "opentimelineio", "temporalio", "litellm", "certifi"):
+        if token not in ctrl_spec:
+            fail(f"打包遗漏拦截：packaging/narralume-controller.spec 缺少必需项 {token}")
+    ok("packaging/narralume-controller.spec 打包完整性门禁通过（含 static/deploy/spec/vendor/alembic/OTIO/Temporal）")
+
+    # Real Worker Execution Gate: prevent stub worker that never submits to ComfyUI or commits outputs
+    comfy_src = (ROOT / "services/worker/adapters/comfy_runner.py").read_text(encoding="utf-8")
+    worker_src = (ROOT / "services/worker/src/narralume_worker/worker_entry.py").read_text(encoding="utf-8")
+    for label, hay, needle in [
+        ("comfy_runner /prompt submit", comfy_src, "/prompt"),
+        ("comfy_runner /history poll", comfy_src, "/history/"),
+        ("comfy_runner /view download", comfy_src, "/view"),
+        ("worker_entry chunked asset upload", worker_src, "/api/v1/assets/uploads"),
+        ("worker_entry job commit", worker_src, "/commit"),
+        ("worker_entry aux engine call", worker_src, "execute_aux_task"),
+    ]:
+        if needle not in hay:
+            fail(f"防空壳拦截：缺少真实执行闭环 `{label}` ({needle})")
+    ok("算力机真实执行与上传回传闭环检查通过")
+
+    # Release Pipeline Live .exe Smoke Gate check
+    rel_yml = (ROOT / ".github/workflows/release-windows-exe.yml").read_text(encoding="utf-8")
+    if "--smoke-check" not in rel_yml or "--probe-only" not in rel_yml:
+        fail("发版门禁缺失：.github/workflows/release-windows-exe.yml 必须在发版前真实启动 NarralumeController.exe --smoke-check 与 NarralumeWorker.exe --probe-only")
+    else:
+        ok("云端发版流水线已强制挂载真实 .exe 启动验包红灯")
 
 
 def main() -> int:

@@ -1,44 +1,35 @@
-# NARRALUME · 叙光 — 云端第一阶段交付与实证账本
+# NARRALUME · 叙光 — v1.3.0 实机验收与诚实边界账本
 
-## 1. 交付范围（合体第一步 · 100% 实装）
-- **主控商业前端 (`apps/web`)**：
-  - 1:1 遵循 `spec/验收基线/visual/reference/00..05` 与 `design-tokens.json`（默认矿物黑 `#17181B` / 石墨 `#202328` / 鸢尾蓝 `#8295E8` / 可切换霜瓷白 `#F2F4F8`，严禁装饰金色）。
-  - 完整覆盖四入口（引导制作 / AI 辅助 / 专业手动 / 自动成片）、多集短剧（`Series → Episode → Scene → Shot → Take`）、角色与服装圣经、爆款热点雷达（合规导入 + `scikit-learn` 同龄组排名）、参考视频双片同步逐镜拆解（`VIDEO.md` + `Hypit SVML`）及设置→算力与模型中心。
-  - 普通创作者主界面（`/`, `/guided`, `/assisted`, `/auto`）零技术参数红线已由 Playwright 自动化门禁强校验。
-  - 真实锁定高星开源前端库：`@openreel/core`（`vendor/openreel-video/packages/core`）、`mediabunny`、`wavesurfer.js`、`@atlaskit/pragmatic-drag-and-drop`、`react-konva`、`@react-three/fiber`、`three`、`maplibre-gl`、`@tanstack/react-query`、`zustand`、`@radix-ui/*`。
-- **主控端后端 (`services/controller`)**：
-  - 100% 实装全部 **86 条 REST/SSE 契约**（49 原基线 `/api/v1/*` + 25 V3 增补 `/api/v3/*` + 12 生命周期契约 `/api/v3/*`），外加多集短剧 `/api/v1/series`、`/api/v1/characters`。
-  - 统一 `SQLAlchemy 2.0 + Alembic` 单真源数据库（默认 SQLite WAL 单写者，支持 PostgreSQL + `pgvector`）。
-  - 全部高星开源适配层均严格控制在 300 非空行红线以内：
-    - `adapters/route_admission.py`：直接封装 `spec/验收基线/review/route_guard.py` 与 `route_policy.json`
-    - `adapters/media_engine.py`：`PyAV` (`av`) + `PySceneDetect v0.7.4` + `librosa` + Shotcut `melt` / `FFmpeg`
-    - `adapters/timeline_exchange.py`：`OpenTimelineIO` (`.otio` 双向无损交换) + OCIO 色彩配置
-    - `adapters/orchestrator_bridge.py`：`temporalio`（Docker/PG 生产模式，禁用 `start-dev`）+ `prefect` 3 纯原生 Windows 兜底
-    - `adapters/director_graph.py`：`langgraph` + `litellm` + `mcp` + `vendor/screenwriting-skills` + `handoff_envelope.v1`
-    - `adapters/viral_breakdown.py`：`vendor/rea-video` (`VIDEO.md`) + `vendor/hypit` (`SVML`) + `scikit-learn`
-    - `adapters/asset_vault.py`：不可变 SHA-256 本地对象库 + Range 206 流式传输（可选 RustFS S3）
-- **轻量化算力机节点 (`services/worker`)**：
-  - `adapters/gpu_discovery.py`：`NVML` (`nvidia-ml-py`) + `psutil` 自动识别显卡并物理隔离：
-    - **6×16GB RTX 50 系（5080 / 5070 Ti / 5060 Ti）**：专职 `video` 池（视频生成 + 关键帧 + SeedVR2 超分），Blackwell `sm_120` 经 KJNodes `PathchSageAttentionKJ` (`sageattn_qk_int8_pv_fp16_cuda`) 启用加速，严格拒绝 ASR/OCR/音频/代理杂活。
-    - **RTX 3050 8GB**：专职 `aux_cuda` 池（配音/配乐/ASR/OCR/切镜/分离降噪/代理），严禁任何视频生成任务。
+## 1. 本次 v1.3.0 彻底修复并实机验通的核心能力
+- **打包完整性修复（消除 v1.2.0 漏包缺陷）**：
+  - `packaging/narralume-controller.spec` 现完整打入 `apps/web/dist`（`static/`）、`deploy/`、`spec/验收基线`（含 `route_guard.py`、`route_policy.json`、`domain.schema.json`、`model_matrix.json`）、`spec/规范`、`vendor/`（`screenwriting-skills`、`rea-video`、`hypit`、`openreel-video/packages/core/src`）、`alembic/`、`scripts/install_*_engines.ps1`，以及 `opentimelineio`、`temporalio`、`litellm`、`certifi`、`imageio_ffmpeg`（内置静态 `ffmpeg.exe`）全部运行时插件与二进制。
+  - 新增 `narralume_controller.paths` 打包/源码双态路径解析，彻底修复 frozen `_MEIPASS` 找不到策略与 schema 的问题。
+  - `desktop_entry.py` 默认监听局域网 `0.0.0.0:8000`（本地浏览器自动打开 `127.0.0.1:8000`），写入轮转日志 `~/.narralume/logs/controller.log`，并内置 `--smoke-check` 自检模式。
+  - Inno Setup 默认安装路径改为 `{localappdata}\Narralume\Controller` 与 `{localappdata}\Narralume\Worker`，彻底消除无 `D:` 盘 Windows 机器安装失败问题。
+  - `.github/workflows/release-windows-exe.yml` 强制挂载**打包后真启动 `.exe` 实装验包红灯**（必须真实运行 `NarralumeController.exe --smoke-check`、`NarralumeWorker.exe --probe-only` 及双进程联调注册通过后才允许发布）。
+- **算力机真出图 / 真出视频 / 真辅助执行闭环（消除 v1.2.0 Worker 空壳缺陷）**：
+  - `services/worker/adapters/comfy_runner.py`：自动发现本机 `8188/8189/8190/8180` 运行中的 ComfyUI，动态匹配已安装模型（`flux1-schnell-fp8` / `Wan 2.2 14B + LightX2V 4-step LoRA` / `Z-Image` / `Qwen-Image` / `SeedVR2` / `PathchSageAttentionKJ`），真实提交 `/prompt`、轮询 `/history`、下载 `/view` 二进制产物。
+  - `services/worker/src/narralume_worker/worker_entry.py`：认领租约后真实执行 ComfyUI 或辅助引擎，分片 SHA-256 上传产物至主控端 `/api/v1/assets/uploads`，提交 `/commit` 并自动挂载回 `Take`、`Shot.preview_url` 与项目多轨时间线；异常时自动释放 `active_attempt` 杜绝死锁。
+  - `services/worker/adapters/aux_engines.py`：面向 RTX 3050 8GB 与 CPU 辅助池，严格禁止视频生成任务，真实执行 `ffmpeg`/`melt` 代理转码与导出、`ffprobe` 质检、`PySceneDetect` 切镜、`adefossez-demucs` / `DeepFilterNet` / `faster-whisper` / `PaddleOCR` / `Qwen3-TTS` / `ACE-Step 1.5` 调用，并配套提供一键隔离安装脚本 `scripts/install_gpu_50xx_engines.ps1` 与 `scripts/install_aux_3050_engines.ps1`。
+- **主控端真实能力补全**：
+  - `services/controller/adapters/trend_collector.py` + `POST /api/v3/trends/collect`：真实拉取本地 RSSHub 与公开 Google Trends / RSS 实时热点（附真实来源 URL，不伪造播放量）。
+  - `ExportModal.tsx` + `/api/v1/projects/{id}/renders`：支持真实 MP4 下载链接直下，并支持图像关键帧与视频片段混合无头合成 MP4。
+  - `WaveformTrack.tsx`：移除固定数学假波形，真实加载音频 URL 解码波形（无音频时如实提示等待音轨）。
 
-## 2. 诚实硬件与未实测边界（遵循 R21 / R24）
-- **已验证通过（DEV_TESTED）**：
-  - `gates/anti_reinvent_gate.py --mode full`（含原方案 584 需求、85 源复用门禁、`spec/MANIFEST.sha256`、`route_guard` 27 项测试、全部 12 个适配层 ≤ 300 行）
-  - 原基线全部 9 套规范验证套件
-  - `docs/FEATURE_584_MATRIX.json`：584 项需求（516 原基线 + 68 V3 增补，含 12 项条件项）逐条机器映射至真实源码路径并由 pytest 校验路径存在
-  - `services/controller` 86 契约 + Alembic `0001_initial_narralume` 迁移 + PyAV/FFmpeg 实测探针 + OTIO 导出 + `route_guard` 硬隔离 + LangGraph + 爆款工厂 pytest 全部通过
-  - `services/worker` 50 系 vs 3050 硬隔离 + Temporal 生产任务队列（`narralume-video-50xx` / `narralume-aux-3050`）pytest 全部通过
-  - `apps/web` TypeScript 严检 + Vite 生产打包 + Playwright 11 项商业红线与 6 屏 / 4 分辨率零溢出截图验证（覆盖全部 7 项独立质检精修：单 Logo 统一与 3 张不重复首页作品卡、商业级 Radix `Select/Switch/ExportModal` + MP4/9:16/`.otio`/`.srt` 真实导出下载、专业手动真逐帧播放/3 分栏素材上传与入轨/声音淡入淡出与降噪分轨/字幕实时安全区、引导 5 步各自独立向导、AI 辅助同步播放条/多 Take 对比/故事圣经与版本历史三栏/差异预览与回滚、自动成片 5 阶段内联介入 + SVML 批量变体 + 质检回流、设置页 `/api/v1/pairing/redeem` 配对核销 + `handoff_envelope.v1` 双向校验 + 市场雷达月预算开关）
-- **待现场实机验证（WAITING_HARDWARE / NOT_REVIEWED）**：
-  - 6×16GB RTX 50 系（1×5080、4×5070 Ti、1×5060 Ti）+ RTX 3050 8GB 10GbE 实机推理吞吐、8 小时长稳与真实权重盲评，待安装 GitHub Actions 自动打出的 `Narralume-Controller-Setup.exe` 与 `Narralume-Worker-Setup.exe` 后在现场算力机完成实测。
-  - 无显卡节点在线时，系统如实展示 `WAITING_DEVICE / 等待算力机上线`，绝不伪造视频或进度百分比。
+## 2. RTX 5070 Ti 真机现场实测证据（`GPU-02`, 2026-12-23）
+在真实 Windows 物理机 `GPU-02`（`NVIDIA GeForce RTX 5070 Ti 16GB` + 本机 `ComfyUI v0.48.0 @ 127.0.0.1:8189`）实跑 `scripts/e2e_live_acceptance.py` 全部 12 项通过：
+- 主控健康与打包策略/校验资源检查：PASS（`route_guard_ok=true`, `route_policy_ok=true`, `domain_schema_ok=true`, `ffmpeg_ok=true`）
+- 硬件隔离红线拦截：PASS（RTX 3050 申请 `video.generate` → HTTP 422；RTX 50 系申请 `asr.transcribe` → HTTP 422）
+- 独立进程 Worker 自动识别 `NVIDIA GeForce RTX 5070 Ti` 并发现 `ComfyUI 8189` 注册上线：PASS
+- **真实 GPU 生图（`FLUX.1-schnell FP8`）**：PASS，生成 `832×480` PNG（`506,010 bytes`），PyAV 解码及人工视觉查验均正常无黑图
+- **真实 GPU 生视频（`Wan 2.2 14B + LightX2V 4-step`）**：PASS，生成 `640×384` `17 frames` H.264 MP4（`149,115 bytes`），PyAV 解码及抽帧视觉查验均正常无黑图
+- **真实时间线无头合成导出 MP4**：PASS，输出 `26 frames` 1280×720 H.264 MP4（`202,148 bytes`），可经 `/api/v1/assets/{id}/content` 直接下载播放
+- **真实 `.otio` 与 `.srt` 导出**：PASS（`.otio` `32,853 bytes`，`.srt` `238 bytes`）
+- **真实辅助池任务（`aux_engines.py`）**：PASS，基于上述真机导出 MP4 实测跑通 `media.proxy`（`123,108 bytes`）、`render.final`（`190,707 bytes`）、`scene.detect`
+- **实时热点采集（`POST /api/v3/trends/collect`）**：PASS，实时从 Google Trends RSS 拉取 5 条带真实 URL 凭证的热点样本
+- **参考拆解与 `domain.schema.json` 校验**：PASS
 
-## 3. 6 大商业界面视觉验收归档
-真实 Playwright 1920×1080 渲染截图已归档于 `docs/visual-audit/`：
-- `00-home-light.png`（霜瓷白主题首页 · 单 Logo + 3 张不重复作品卡）
-- `01-home-dark.png`（默认矿物黑创作首页 · 单 Logo + 3 张不重复作品卡）
-- `02-guided.png`（引导制作 5 步各自独立向导与 2×2 可锁分镜工作台）
-- `03-assisted.png`（AI 导演同步播放条、多 Take 对比、故事圣经、差异预览与一键回滚）
-- `04-manual.png`（`@openreel/core` + `wavesurfer.js` 真实逐帧预览、3 分栏素材上传与实时字幕安全区）
-- `05-auto.png`（自动成片 Radix 商业控件、内联 5 阶段介入、SVML 批量变体与质检回流）
+## 3. 诚实未现场跑完边界（绝不虚报）
+- **RTX 3050 8GB 独立节点（`192.168.1.19`）现场权重跑测**：已提供 `aux_engines.py` 真实调用与 `scripts/install_aux_3050_engines.ps1` 一键安装脚本；`Qwen3-TTS`、`ACE-Step 1.5`、`faster-whisper`、`PaddleOCR`、`adefossez-demucs` 需在 3050 机器执行该安装脚本拉取模型权重后进行现场音频/字幕实跑验收。
+- **6×16GB RTX 50 系多机并发长稳压力测试**：单卡 5070 Ti 已真机出图/出视频验通；多机 6 卡并发与 `SeedVR2` 自定义节点安装需在其余节点就位后实测。
+- **外部单订阅大模型深度编剧**：`director_graph.py` 已接入 `LangGraph + LiteLLM + vendor/screenwriting-skills`，配置您的单订阅 API Key / CLI 后自动启用大模型推理，未配置时诚实提示进入人工交接（`handoff_envelope.v1`）或本地结构蓝图。

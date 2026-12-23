@@ -1,6 +1,7 @@
 # Dependencies & Build Outputs
 node_modules/
 .venv/
+.venv_e2e/
 venv/
 __pycache__/
 *.pyc

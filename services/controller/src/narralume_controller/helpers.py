@@ -177,11 +177,11 @@ def assert_expected_revision(project: ProjectModel, expected_revision: str | Non
 
 
 def _load_domain_schema() -> dict[str, Any]:
-    here = Path(__file__).resolve()
-    for p in [here, *here.parents]:
-        cand = p / "spec" / "验收基线" / "specialist" / "domain.schema.json"
-        if cand.is_file():
-            return json.loads(cand.read_text(encoding="utf-8"))
+    from .paths import find_spec_file
+
+    cand = find_spec_file("验收基线", "specialist", "domain.schema.json")
+    if cand and cand.is_file():
+        return json.loads(cand.read_text(encoding="utf-8"))
     return {"$defs": {}}
 
 

@@ -1,25 +1,46 @@
-"""Windows/Desktop One-Click Entrypoint for NarralumeController.exe (PyInstaller + Velopack)."""
+"""Windows/Desktop One-Click Entrypoint for NarralumeController.exe (PyInstaller + Velopack).
+
+Supports:
+- Default LAN-accessible binding (`0.0.0.0:8000`) while opening local browser at `http://127.0.0.1:8000`
+- Rotating file logging to `~/.narralume/logs/controller.log` so `console=False` never fails silently
+- Built-in `--smoke-check` mode for mandatory post-packaging `.exe` verification in CI and on-site.
+"""
 from __future__ import annotations
 
+import argparse
+import json
+import logging
 import os
+import socket
 import sys
 import threading
 import time
 import webbrowser
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import uvicorn
 
+from narralume_controller.config import settings
+from narralume_controller.paths import find_deploy_dir, find_spec_file, find_static_dir, find_vendor_dir
 
-def _resolve_bundled_static() -> str:
-    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        cand = Path(sys._MEIPASS) / "static"
-        if cand.is_dir():
-            return str(cand)
-    repo_dist = Path(__file__).resolve().parents[4] / "apps" / "web" / "dist"
-    if repo_dist.is_dir():
-        return str(repo_dist)
-    return ""
+
+def _setup_logging() -> Path:
+    log_dir = settings.resolved_data_dir().parent / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "controller.log"
+    handlers: list[logging.Handler] = [
+        RotatingFileHandler(str(log_file), maxBytes=5_000_000, backupCount=3, encoding="utf-8")
+    ]
+    if sys.stdout is not None:
+        handlers.append(logging.StreamHandler(sys.stdout))
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=handlers,
+        force=True,
+    )
+    return log_file
 
 
 def _init_velopack() -> None:
@@ -31,24 +52,123 @@ def _init_velopack() -> None:
         pass
 
 
+def _wait_and_open_browser(port: int) -> None:
+    deadline = time.time() + 15.0
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                webbrowser.open(f"http://127.0.0.1:{port}")
+                return
+        except OSError:
+            time.sleep(0.35)
+
+
+def run_smoke_check() -> int:
+    """Verify every bundled runtime asset and core API inside the packaged executable."""
+    from fastapi.testclient import TestClient
+
+    from narralume_controller.main import create_app
+
+    static_dir = find_static_dir()
+    if static_dir:
+        os.environ["NARRALUME_STATIC_DIR"] = str(static_dir)
+
+    app = create_app()
+    failures: list[str] = []
+    report: dict[str, object] = {
+        "frozen": bool(getattr(sys, "frozen", False)),
+        "static_dir": str(static_dir) if static_dir else None,
+        "deploy_dir": str(find_deploy_dir()) if find_deploy_dir() else None,
+        "route_guard": str(find_spec_file("验收基线", "review", "route_guard.py")),
+        "route_policy": str(find_spec_file("验收基线", "spec", "route_policy.json")),
+        "domain_schema": str(find_spec_file("验收基线", "specialist", "domain.schema.json")),
+        "vendor_screenwriting": bool(find_vendor_dir("screenwriting-skills")),
+        "vendor_rea_video": bool(find_vendor_dir("rea-video")),
+        "vendor_hypit": bool(find_vendor_dir("hypit")),
+    }
+
+    with TestClient(app) as client:
+        h = client.get("/api/v1/health")
+        if h.status_code != 200:
+            failures.append(f"/api/v1/health status={h.status_code}")
+        else:
+            hb = h.json()
+            report["health"] = hb
+            if not hb.get("bundled_resources", {}).get("route_guard_ok"):
+                failures.append("route_guard.py missing in bundle")
+            if not hb.get("bundled_resources", {}).get("route_policy_ok"):
+                failures.append("route_policy.json missing in bundle")
+            if not hb.get("bundled_resources", {}).get("domain_schema_ok"):
+                failures.append("domain.schema.json missing in bundle")
+            if hb.get("screenwriting_skills_count", 0) <= 0:
+                failures.append("vendor/screenwriting-skills missing in bundle")
+
+        idx = client.get("/")
+        if getattr(sys, "frozen", False) or static_dir is not None:
+            if idx.status_code != 200 or "<!doctype html>" not in idx.text.lower():
+                failures.append(f"Bundled frontend SPA index.html failed (status={idx.status_code})")
+
+        pools = client.get("/api/v3/cluster/pools")
+        if pools.status_code != 200 or len(pools.json().get("pools", [])) < 3:
+            failures.append(f"/api/v3/cluster/pools empty or failed: {pools.text[:200]}")
+
+        proj = client.post("/api/v1/projects", json={"title": "打包实装验包测试", "prompt": "海边灯塔"}).json()
+        pid = proj["id"]
+
+        job = client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": "test"}})
+        if job.status_code != 200:
+            failures.append(f"POST /api/v1/jobs failed: {job.status_code} {job.text[:200]}")
+
+        otio = client.post(f"/api/v1/projects/{pid}/exports", json={"format": "otio"})
+        if otio.status_code != 200 or "OTIO_SCHEMA" not in otio.json().get("download_content", ""):
+            failures.append(f"OTIO export failed in frozen bundle: {otio.status_code} {otio.text[:200]}")
+
+        ref = client.post("/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"title": "smoke"}})
+        if ref.status_code != 200:
+            failures.append(f"POST /api/v3/references failed: {ref.status_code}")
+        else:
+            anl = client.post(f"/api/v3/references/{ref.json()['reference_id']}/analyze", json={})
+            if anl.status_code != 200:
+                failures.append(f"Reference analyze schema validation failed: {anl.status_code} {anl.text[:200]}")
+
+    report["failures"] = failures
+    report["ok"] = len(failures) == 0
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if not failures else 1
+
+
 def main() -> None:
     _init_velopack()
-    static_dir = os.getenv("NARRALUME_STATIC_DIR") or _resolve_bundled_static()
+    ap = argparse.ArgumentParser(description="NARRALUME Master Controller")
+    ap.add_argument("--host", default=os.getenv("NARRALUME_HOST", "0.0.0.0"))
+    ap.add_argument("--port", type=int, default=int(os.getenv("NARRALUME_PORT", "8000")))
+    ap.add_argument("--no-browser", action="store_true", default=os.getenv("NARRALUME_NO_BROWSER") == "1")
+    ap.add_argument("--smoke-check", action="store_true", help="Verify bundled assets & APIs and exit")
+    args, _ = ap.parse_known_args()
+
+    log_file = _setup_logging()
+    logger = logging.getLogger("narralume.desktop")
+
+    static_dir = find_static_dir()
     if static_dir:
-        os.environ["NARRALUME_STATIC_DIR"] = static_dir
-    host = os.getenv("NARRALUME_HOST", "127.0.0.1")
-    port = int(os.getenv("NARRALUME_PORT", "8000"))
+        os.environ["NARRALUME_STATIC_DIR"] = str(static_dir)
 
-    if os.getenv("NARRALUME_NO_BROWSER") != "1":
-        def _open():
-            time.sleep(1.5)
-            webbrowser.open(f"http://{host}:{port}")
+    if args.smoke_check:
+        sys.exit(run_smoke_check())
 
-        threading.Thread(target=_open, daemon=True).start()
+    logger.info("Starting NARRALUME Controller on %s:%s (static=%s, log=%s)", args.host, args.port, static_dir, log_file)
 
-    from narralume_controller.main import app
+    if not args.no_browser:
+        threading.Thread(target=_wait_and_open_browser, args=(args.port,), daemon=True).start()
 
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    try:
+        from narralume_controller.main import create_app
+
+        app = create_app()
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info", log_config=None)
+    except Exception:
+        logger.exception("NARRALUME Controller crashed on startup")
+        raise
 
 
 if __name__ == "__main__":

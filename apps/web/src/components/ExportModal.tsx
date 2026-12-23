@@ -120,8 +120,18 @@ export const ExportModal: React.FC<{
         });
         const dlName = typeof res.download_filename === 'string' ? res.download_filename : undefined;
         const dlContent = typeof res.download_content === 'string' ? res.download_content : undefined;
+        const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
         const dlMime = typeof res.download_mime === 'string' ? res.download_mime : 'application/octet-stream';
-        if (dlName && dlContent) {
+        if (dlUrl) {
+          const a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = dlName || `${project.id}.mp4`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setLastResult({ filename: dlName || `${project.id}.mp4`, mime: dlMime, summary: `服务端已真实合成并开始下载 ${dlName || `${project.id}.mp4`}（${colorSpace} · ${loudness} LUFS）` });
+          setToast(`真实视频导出完成：已开始下载 ${dlName || `${project.id}.mp4`}`);
+        } else if (dlName && dlContent) {
           triggerBrowserDownload(dlName, dlContent, dlMime);
           setLastResult({ filename: dlName, content: dlContent, mime: dlMime, summary: `已生成并下载 ${dlName}（${colorSpace} · ${loudness} LUFS）` });
           setToast(`导出完成：已自动下载 ${dlName}`);

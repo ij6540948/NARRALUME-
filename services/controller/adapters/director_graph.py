@@ -18,11 +18,24 @@ from langgraph.graph import END, START, StateGraph
 
 
 def _repo_root() -> Path:
+    import sys
+
+    candidates: list[Path] = []
+    env_root = os.getenv("NARRALUME_APP_ROOT")
+    if env_root:
+        candidates.append(Path(env_root))
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.extend([Path(meipass), Path(meipass).parent])
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.extend([exe_dir, exe_dir / "_internal"])
     here = Path(__file__).resolve()
-    for p in [here, *here.parents]:
+    candidates.extend([here, *here.parents, Path.cwd()])
+    for p in candidates:
         if (p / "vendor" / "screenwriting-skills").is_dir():
             return p
-    return here.parents[3]
+    return candidates[0] if candidates else Path.cwd()
 
 
 def list_screenwriting_skills() -> list[dict[str, str]]:

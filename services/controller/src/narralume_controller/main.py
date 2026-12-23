@@ -61,8 +61,10 @@ def create_app() -> FastAPI:
     app.include_router(v3_cluster_cognition.router)
     app.include_router(v3_viral_factory.router)
 
-    static_dir_str = settings.static_dir or os.getenv("NARRALUME_STATIC_DIR", "")
-    static_path = Path(static_dir_str) if static_dir_str else None
+    from .paths import find_static_dir
+
+    static_dir_str = os.getenv("NARRALUME_STATIC_DIR") or settings.static_dir
+    static_path = Path(static_dir_str) if static_dir_str else find_static_dir()
     if static_path and static_path.is_dir():
         assets_dir = static_path / "assets"
         if assets_dir.is_dir():

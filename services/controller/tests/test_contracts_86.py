@@ -118,9 +118,12 @@ def test_project_lifecycle_idempotency_revision_and_otio(client: TestClient, tmp
 
 
 def test_real_chunked_upload_pyav_probe_and_range_stream(client: TestClient, tmp_path: Path):
+    from adapters.media_engine import find_ffmpeg_binary
+
     mp4 = tmp_path / "sample.mp4"
+    ffmpeg_bin = find_ffmpeg_binary("ffmpeg") or "ffmpeg"
     subprocess.run(
-        ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=320x180:rate=24", "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=48000", "-c:v", "libx264", "-c:a", "aac", str(mp4)],
+        [ffmpeg_bin, "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=320x180:rate=24", "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=48000", "-c:v", "libx264", "-c:a", "aac", str(mp4)],
         check=True,
         capture_output=True,
     )

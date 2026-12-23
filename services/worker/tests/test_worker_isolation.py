@@ -54,3 +54,40 @@ def test_temporal_worker_adapter_exports():
     assert NarralumeProductionWorkflow is not None
     assert callable(execute_isolated_job)
 
+
+def test_comfy_runner_builds_executable_flux_and_wan22_workflows():
+    from adapters.comfy_runner import build_live_image_workflow, build_live_video_workflow
+
+    catalog = {
+        "reachable": True,
+        "url": "http://127.0.0.1:8189",
+        "has_sage_kj": True,
+        "has_wan_i2v": True,
+        "has_create_video": True,
+        "has_save_video": True,
+        "checkpoints": ["flux1-schnell-fp8.safetensors"],
+        "unets": ["wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"],
+        "clips": ["umt5_xxl_fp8_e4m3fn_scaled.safetensors"],
+        "vaes": ["Wan2_1_VAE_bf16.safetensors"],
+        "loras": ["wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"],
+    }
+    img_wf, img_model = build_live_image_workflow("lighthouse at dusk", catalog)
+    assert img_model == "flux1-schnell-fp8.safetensors"
+    assert img_wf["7"]["class_type"] == "SaveImage"
+    assert img_wf["10"]["class_type"] == "PathchSageAttentionKJ"
+
+    vid_wf, vid_model = build_live_video_workflow("slow camera push in", catalog, start_image_name="kf.png", frames=17)
+    assert vid_model == "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
+    assert vid_wf["6"]["class_type"] == "WanImageToVideo"
+    assert vid_wf["10"]["class_type"] == "SaveVideo"
+    assert vid_wf["7"]["inputs"]["steps"] == 4
+
+
+def test_aux_engines_strictly_refuses_video_generation(tmp_path):
+    import pytest
+    from adapters.aux_engines import execute_aux_task
+
+    with pytest.raises(PermissionError):
+        execute_aux_task("video.generate", {}, [], tmp_path)
+
+

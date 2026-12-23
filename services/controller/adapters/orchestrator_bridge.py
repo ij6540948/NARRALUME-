@@ -5,8 +5,8 @@ to `narralume-video-50xx` and aux tasks to `narralume-aux-3050`.
 """
 from __future__ import annotations
 
+import asyncio
 import os
-from datetime import timedelta
 from typing import Any
 
 import prefect
@@ -31,10 +31,9 @@ async def probe_orchestrator_health() -> dict[str, Any]:
     temporal_addr = os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233")
     namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
     try:
-        client = await TemporalClient.connect(
-            temporal_addr,
-            namespace=namespace,
-            rpc_timeout=timedelta(seconds=1),
+        client = await asyncio.wait_for(
+            TemporalClient.connect(temporal_addr, namespace=namespace),
+            timeout=1.5,
         )
         return {
             "active_engine": "temporal",

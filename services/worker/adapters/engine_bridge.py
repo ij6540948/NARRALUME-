@@ -7,11 +7,26 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import httpx
 from huggingface_hub import hf_hub_download
+
+from .comfy_runner import discover_comfyui
+
+
+def run_wangp_probe() -> dict[str, Any]:
+    """Probe optional local WanGP installation when NARRALUME_WANGP_DIR is configured."""
+    wangp_dir = os.getenv("NARRALUME_WANGP_DIR")
+    if not wangp_dir or not Path(wangp_dir).is_dir():
+        return {"installed": False, "path": wangp_dir}
+    py = Path(wangp_dir) / ".venv" / "Scripts" / "python.exe"
+    if not py.is_file():
+        return {"installed": False, "path": wangp_dir, "reason": "missing .venv"}
+    res = subprocess.run([str(py), str(Path(wangp_dir) / "wgp.py"), "--help"], capture_output=True, text=True, check=False)
+    return {"installed": res.returncode == 0, "path": wangp_dir}
 
 
 def build_blackwell_comfyui_workflow(

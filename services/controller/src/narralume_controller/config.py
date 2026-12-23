@@ -17,7 +17,7 @@ def _default_data_dir() -> Path:
 class ControllerSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="NARRALUME_", extra="ignore")
 
-    host: str = "127.0.0.1"
+    host: str = "0.0.0.0"
     port: int = 8000
     db_url: str = ""
     data_dir: str = str(_default_data_dir())

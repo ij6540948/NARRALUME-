@@ -3,23 +3,45 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
 def _find_repo_root() -> Path:
+    candidates: list[Path] = []
+    env_root = os.getenv("NARRALUME_APP_ROOT")
+    if env_root:
+        candidates.append(Path(env_root))
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.extend([Path(meipass), Path(meipass).parent])
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.extend([exe_dir, exe_dir / "_internal"])
     here = Path(__file__).resolve()
-    for p in [here, *here.parents]:
+    candidates.extend([here, *here.parents, Path.cwd()])
+    for p in candidates:
         if (p / "spec" / "验收基线" / "review" / "route_guard.py").is_file():
             return p
-    return here.parents[3]
+    return candidates[0] if candidates else Path.cwd()
 
 
 REPO_ROOT = _find_repo_root()
 _ROUTE_GUARD_PATH = REPO_ROOT / "spec" / "验收基线" / "review" / "route_guard.py"
 _ROUTE_POLICY_PATH = REPO_ROOT / "spec" / "验收基线" / "spec" / "route_policy.json"
 _MODEL_MATRIX_PATH = REPO_ROOT / "spec" / "验收基线" / "baseline_snapshot" / "model_matrix.json"
+
+
+def bundled_spec_status() -> dict[str, Any]:
+    return {
+        "repo_root": str(REPO_ROOT),
+        "route_guard_ok": _ROUTE_GUARD_PATH.is_file() and _GUARD_MOD is not None,
+        "route_policy_ok": _ROUTE_POLICY_PATH.is_file(),
+        "model_matrix_ok": _MODEL_MATRIX_PATH.is_file(),
+    }
 
 
 def _load_route_guard():

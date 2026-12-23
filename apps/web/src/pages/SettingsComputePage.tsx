@@ -133,22 +133,18 @@ export const SettingsComputePage: React.FC = () => {
   const handleCreateHandoff = async () => {
     const pid = projects[0]?.id || 'coast-light';
     if (!backendOnline) {
-      const mockId = `hoff-${Date.now().toString(36)}`;
-      setActiveHandoffId(mockId);
       setHandoffEnvelope(
         JSON.stringify(
           {
             envelope_version: 'handoff_envelope.v1',
-            handoff_id: mockId,
-            role: 'script.adapt',
-            schema_id: 'Script',
-            status: 'WAITING_MANUAL',
+            status: 'OFFLINE_PREVIEW_REQUIRES_CONTROLLER',
+            note: '当前为静态预览模式；请启动 NarralumeController.exe 以生成带真实 task_id 与校验回执的人工交接包。',
           },
           null,
           2,
         ),
       );
-      setToast('已生成 handoff_envelope.v1 人工交接包');
+      setToast('当前未连接主控端：已展示 handoff_envelope.v1 协议结构，启动主控端后可真实签发与校验');
       return;
     }
     const task = (await narralumeApi.createCognitionTask(pid, 'script.adapt', 'Script', '生成跨文化短剧剧本大纲')) as {

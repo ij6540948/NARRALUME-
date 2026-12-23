@@ -223,6 +223,11 @@ export const narralumeApi = {
     }),
   listTrendCandidates: () => apiFetch<Record<string, unknown>>('/api/v3/trends/candidates'),
   getTrendCohorts: () => apiFetch<Record<string, unknown>>('/api/v3/trends/cohorts'),
+  collectLiveTrends: (market = 'US', limit = 10) =>
+    apiFetch<{ import_id: string; collected_count: number; sources_tried: string[]; errors: Array<{ url: string; error: string }> }>('/api/v3/trends/collect', {
+      method: 'POST',
+      body: JSON.stringify({ market, limit }),
+    }),
   importTrends: (payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>('/api/v3/trends/imports', { method: 'POST', body: JSON.stringify(payload) }),
   commitTrendImport: (importId: string) =>
