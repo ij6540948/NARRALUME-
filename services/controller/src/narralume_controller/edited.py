@@ -64,21 +64,32 @@ def _keep(film: Path) -> tuple[Path, int, str]:
 
 async def _draw(page: Page, project_id: str, order: dict[str, Any], told: Any) -> Path:
     """在后台打开剪辑器，用它自己的导出队列画完，把文件收回来。"""
-    failed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    loop, patience, said = asyncio.get_running_loop(), production.load_config("render.json")["edited_stuck_s"], []
+    failed: asyncio.Future[None] = loop.create_future()
+    moved = loop.time()
 
     def broken(why: str) -> None:
         if not failed.done():
-            failed.set_exception(RuntimeError(f"剪辑台没有画出来：{why}"))
+            failed.set_exception(RuntimeError(f"剪辑台没有画出来：{why}{'。它自己报的是：' + '；'.join(said[-3:]) if said else ''}"))
+
+    def alive(done: float) -> None:
+        nonlocal moved
+        moved = loop.time()
+        told(done)
 
     await page.expose_function("narralumeOrder", lambda: {k: v for k, v in order.items() if k != "timeline"})
-    await page.expose_function("narralumeDrawing", told)
+    await page.expose_function("narralumeDrawing", alive)
     await page.expose_function("narralumeBroken", broken)
+    page.on("console", lambda m: said.append(m.text[:300]) if m.type in ("error", "warning") else None)
+    page.on("pageerror", lambda e: said.append(str(e)[:300]))
     page.on("crash", lambda _: broken("浏览器退出了"))
     await page.route(re.compile(r"/projects/[^/]+/timeline$"), lambda route: route.fulfill(json=order["timeline"]))
     film = asyncio.ensure_future(page.wait_for_event("download", timeout=0))
     try:
         await page.goto(f"http://127.0.0.1:{settings.port}/editor/?project={project_id}")
-        await asyncio.wait({film, failed}, return_when=asyncio.FIRST_COMPLETED)
+        while not (await asyncio.wait({film, failed}, timeout=5, return_when=asyncio.FIRST_COMPLETED))[0]:
+            if loop.time() - moved > patience:  # 卡住了就停，别把后面排队的都堵住
+                broken(f"{patience // 60} 分钟没有动静")
         if failed.done():
             failed.result()
         return Path(await film.result().path())

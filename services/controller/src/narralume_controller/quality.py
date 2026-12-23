@@ -50,7 +50,15 @@ def look(files: dict[str, str], length: float, wanted: float | None, lines: bool
     return out
 
 
+def verdict(take: TakeModel | None) -> dict[str, Any] | None:
+    """外接 AI 看过画面给的结论。"""
+    return next((s for s in (take.scores or []) if s["id"] == "director"), None) if take else None
+
+
 def passed(take: TakeModel) -> bool | None:
+    """AI 看过的以它说的为准；没看过才按设置里的尺度算。"""
+    if said := verdict(take):
+        return said["ok"] or said["soft"]
     return all(s["ok"] or s.get("soft") for s in take.scores) if take.scores else None
 
 
@@ -59,9 +67,16 @@ def unspoken(take: TakeModel | None) -> bool:
     return any(s["id"] in {"silence", "said"} and not s["ok"] for s in (take.scores or [])) if take else False
 
 
-def _rank(take: TakeModel) -> tuple[int, float]:
-    """毛病少的在前，一样多就看打分。"""
-    return (-sum(not s["ok"] for s in take.scores), sum(s.get("value") or 0 for s in take.scores))
+def _same_picture(take: TakeModel, checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """只换了嘴和声音的版本：画面 AI 看过了，结论跟着走；冒出原来没有的毛病就不算。"""
+    seen = (take.params or {}).get("seen") or []
+    bad = [{s["id"] for s in rows if not s["ok"] and not s.get("soft") and s["id"] != "director"} for rows in (checks, seen)]
+    return [*checks, *(s for s in seen if s["id"] == "director")] if bad[0] <= bad[1] else checks
+
+
+def _rank(take: TakeModel) -> tuple[bool, int, float]:
+    """过了的在前，再看毛病多少，一样多就看打分。"""
+    return (passed(take) is True, -sum(not s["ok"] for s in take.scores), sum(s.get("value") or 0 for s in take.scores))
 
 
 def _film(db: Session, take: TakeModel) -> AssetModel | None:
@@ -81,7 +96,7 @@ def _match(db: Session, take: TakeModel, shot: ShotModel) -> dict[str, Any] | No
     cfg, project = load_config("quality.json")["match"], db.get(ProjectModel, shot.project_id)
     sheets = (project.script_data or {}).get("sheets", {})
     made = take.params.get("made_from") or production.basis(project, shot)
-    designs = [(n, a) for n, a in made["references"].items() if n in sheets and a][:4]
+    designs = [(n, a) for n, a in made["references"].items() if n in sheets and a][: cfg["most"]]
     last = db.scalar(select(ShotModel).where(ShotModel.project_id == shot.project_id, ShotModel.scene_id == shot.scene_id, ShotModel.order_index < shot.order_index).order_by(ShotModel.order_index.desc()).limit(1))
     before = _film(db, db.get(TakeModel, last.selected_take_id)) if last and last.selected_take_id else None
     kinds = {"person" if sheets[n]["kind"] == "character" else "thing" for n, _ in designs} | ({"before"} if before else set())
@@ -168,7 +183,7 @@ def _record(db: Session, job: JobModel) -> list[JobModel]:
         off = found["verdict"] == "may_not_follow"
         take.scores = [*(s for s in take.scores if s["id"] != "lips"), {"id": "lips", "name": load_config("quality.json")["lips"]["name"], "ok": not off, "soft": True, "detail": f"差 {abs(found['best_lag_s']):.2f} 秒" if off else ""}]
     else:
-        take.scores = look(files, length, (db.get(JobModel, take.job_id).params or {}).get("duration_s"), bool(shot.sound_cues))
+        take.scores = _same_picture(take, look(files, length, (db.get(JobModel, take.job_id).params or {}).get("duration_s"), bool(shot.sound_cues)))
     _keep_best(db, shot)
     in_run = (job.idempotency_key or "").count(":") > 0
     return [_check(db, take, job.project_id, k) for k in _more(db, take, shot)] if job.kind == LOOK and not in_run else []
@@ -190,8 +205,8 @@ def chances(project: ProjectModel) -> int:
     return int(project.settings.get("auto_redo", load_config("quality.json")["redo"]["default"]))
 
 
-def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel], remake: Any = None) -> list[JobModel]:
-    """自动成片这一轮出完之后：没查的去查，不合格的按次数重拍；都妥了就返回空的。没给 remake 就只查不拍。"""
+def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel], remake: Any = None, by_ai: bool = False) -> list[JobModel]:
+    """自动成片这一轮出完之后：没查的去查，不合格的按次数重拍；都妥了就返回空的。没给 remake 就只查不拍；by_ai 是等 AI 看过说不行才拍。"""
     most = chances(project)
     todo = []
     mine: dict[str, list[TakeModel]] = defaultdict(list)
@@ -206,7 +221,7 @@ def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[s
             steps = [LOOK] if not t.scores else _more(db, t, shot)
             waiting += [_check(db, t, project.id, k, f"{run_id}:{k}:{t.id}") for k in steps if f"{run_id}:{k}:{t.id}" not in existing]
         now = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
-        if remake and not waiting and not shot.locked and now in takes and not now.approved and passed(now) is False and len(takes) <= most:
+        if remake and (verdict(now) or not by_ai) and not waiting and not shot.locked and now in takes and not now.approved and passed(now) is False and len(takes) <= most:
             waiting = [remake(shot, f"redo{len(takes)}:{shot.id}")]
         todo += waiting
     return todo
@@ -222,12 +237,21 @@ def doubts(db: Session, project_id: str) -> list[dict[str, Any]]:
     return out
 
 
+def found(film: dict[str, Any]) -> list[str]:
+    """工具在整条成片里量到的。"""
+    return [f"{c['name']}（{c['detail']}）" if c["detail"] else c["name"] for c in film.get("check") or [] if not c["ok"]]
+
+
 def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     """这条成片能不能交付，差在哪。"""
     film, must = project.settings.get("film") or {}, load_config("quality.json")["must"]
     if not film.get("asset_id"):
         return None
-    wrong = [f"{c['name']}（{c['detail']}）" if c["detail"] else c["name"] for c in film.get("check") or [] if not c["ok"]]
+    wrong = found(film)
+    last = db.scalar(select(WorkflowRunModel).where(WorkflowRunModel.project_id == project.id).order_by(WorkflowRunModel.created_at.desc()).limit(1))
+    chief = next((s["chief_said"][-1] for s in (last.steps if last else []) if s["step_id"] == "export" and s.get("chief_said")), None)
+    if chief and chief["pass"] is not None:  # 总导演看过整条，量到的那些算不算毛病由它定
+        wrong = [] if chief["pass"] else [f"总导演不放行：{chief['say']}"]
     wrong += [f"镜头 {d['number']}：{d['reason']}" for d in doubts(db, project.id)]
     unchecked = []
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):

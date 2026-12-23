@@ -27,7 +27,7 @@ def _platforms() -> dict[str, dict[str, Any]]:
 
 def _jobs(db: Session, **having: str) -> list[JobModel]:
     q = select(JobModel).where(JobModel.kind == KIND, *(JobModel.params[k].as_string() == v for k, v in having.items()))
-    return list(db.scalars(q.order_by(desc(JobModel.created_at)).limit(200)))
+    return list(db.scalars(q.order_by(desc(JobModel.created_at)).limit(1000)))
 
 
 def _show(db: Session, a: PublishAccountModel) -> dict[str, Any]:
@@ -116,7 +116,7 @@ async def remove_account(account_id: str, db: Session = Depends(get_db)):
 class CopyReq(BaseModel):
     project_id: str
     account_ids: list[str] = Field(default_factory=list)
-    want: str = Field(default="", max_length=2000)
+    want: str = Field(default="", max_length=100_000)
 
 
 @router.post("/copy")

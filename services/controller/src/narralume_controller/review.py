@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -34,7 +35,7 @@ def _in_use(db: Session, project_id: str) -> list[tuple[ShotModel, TakeModel, As
     return out
 
 
-def _moments(film: AssetModel, out: Path, cfg: dict[str, Any]) -> Path:
+def moments(film: AssetModel, out: Path, cfg: dict[str, Any]) -> Path:
     count, columns = cfg["moments"]["count"], cfg["moments"]["columns"]
     length = (film.media_info or {}).get("duration_s") or 1.0
     subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-i", str(production.vault().object_path(film.sha256)), "-vf", f"fps={count / length:.4f}:round=up,scale={cfg['width']}:-2,tile={columns}x{-(-count // columns)}", "-frames:v", "1", "-update", "1", str(out)], check=True, timeout=120)
@@ -47,15 +48,21 @@ def _earlier(db: Session, shot: ShotModel, now: TakeModel) -> list[str]:
     return [c["detail"] for t in past for c in t.scores or [] if c["id"] == "director" and c["detail"]]
 
 
-def watch(project_id: str, stop: threading.Event | None = None) -> dict[str, Any]:
+def unseen(db: Session, project_id: str) -> list[str]:
+    """在用的版本里 AI 还没看过的。"""
+    return [take.id for _, take, _ in _in_use(db, project_id) if quality.verdict(take) is None]
+
+
+def watch(project_id: str, stop: threading.Event | None = None, only_new: bool = False) -> dict[str, Any]:
     """看一遍，逐个镜头记下行不行、为什么、怎么改。用户锁定的和自己定过的也看，但只说不改。"""
     d = production.director(project_id)
     cfg, found, said = d.cfg[STEP], {}, []
     with tempfile.TemporaryDirectory(prefix="narralume-review-") as tmp:
         with dbm.SessionLocal() as db:
-            rows, about = _in_use(db, project_id), production.director_context(db, db.get(ProjectModel, project_id))
+            fresh = unseen(db, project_id)
+            rows, about = [r for r in _in_use(db, project_id) if not only_new or r[1].id in fresh], production.director_context(db, db.get(ProjectModel, project_id))
             takes = {shot.order_index: take.id for shot, take, _ in rows}
-            seen = [(_moments(film, Path(tmp) / f"{s.order_index:03d}.jpg", cfg), {"number": s.order_index, "content": (s.camera or {}).get("summary") or s.title, "prompt": s.prompt, "references": (s.camera or {}).get("references", []), "lines": [x["text"] for x in s.sound_cues or []], "heard": next((c["detail"] for c in t.scores or [] if c["id"] == "said"), ""), "found_by_tools": [c["name"] for c in t.scores or [] if not c["ok"]], "earlier": _earlier(db, s, t)}) for s, t, film in rows]
+            seen = [(moments(film, Path(tmp) / f"{s.order_index:03d}.jpg", cfg), {"number": s.order_index, "content": (s.camera or {}).get("summary") or s.title, "prompt": s.prompt, "references": (s.camera or {}).get("references", []), "lines": [x["text"] for x in s.sound_cues or []], "heard": next((c["detail"] for c in t.scores or [] if c["id"] == "said"), ""), "found_by_tools": [f"{c['name']} {c['detail']}".strip() for c in t.scores or [] if not c["ok"] and c["id"] != "director"], "earlier": _earlier(db, s, t)}) for s, t, film in rows]
         whole = {**{k: about[k] for k in ("title", "idea", "characters", "sheets")}, "all_shots": [f"{x['number']} {x['content']}" for x in about["shots"]]}
         for start in range(0, len(seen), cfg["per_ask"]):  # 问的时候不占着数据库
             part = seen[start : start + cfg["per_ask"]]
@@ -94,8 +101,8 @@ def take_advice(db: Session, project: ProjectModel, shot: ShotModel, take: TakeM
 def in_run(run_id: str, project_id: str, stop: threading.Event) -> None:
     """自动成片里的审片：没登录、额度用完都不耽误成片，但要写明没审成。"""
     try:
-        watch(project_id, stop)
-    except (DirectorError, ValueError, subprocess.SubprocessError) as exc:
+        watch(project_id, stop, only_new=True)
+    except (DirectorError, ValueError, jsonschema.ValidationError, subprocess.SubprocessError) as exc:
         if stop.is_set():
             raise
         with dbm.SessionLocal() as db:

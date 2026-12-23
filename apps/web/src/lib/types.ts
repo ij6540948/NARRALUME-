@@ -96,6 +96,7 @@ export interface ProjectRecord {
     auto_redo?: number;
     /** 自动成片时请外接 AI 看画面，不满意的改了重拍。 */
     auto_review?: boolean;
+    chief_rounds?: number;
     auto_music?: boolean;
     /** 不用画面自带的说话声，全部重新配音再对口型。 */
     auto_dub?: boolean;
@@ -165,6 +166,8 @@ export interface WorkflowStep {
   state: string;
   ai?: boolean;
   needs_approval?: boolean;
+  /** 总导演在这一关说过的话；back_to 有字就是退回给谁重写，pass 为空是没看成。 */
+  chief_said?: Array<{ pass: boolean | null; say: string; back_to: string; change: string; at: string }>;
 }
 
 export interface WorkflowRunState {
@@ -278,6 +281,8 @@ export interface ViralOptions {
   max_variants: number;
   domestic_platforms: string[];
   originality: string[];
+  /** 做同款一开始替用户选好的，和能点选的时长。 */
+  start: { aspect: string; seconds: number; quantity: number; lengths: number[] };
 }
 
 export interface TrendCandidate {

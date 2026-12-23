@@ -18,6 +18,7 @@
     "render_preset": "h264_standard",
     "auto_redo": 1,
     "auto_review": true,
+    "chief_rounds": 1,
     "auto_music": true,
     "auto_dub": false
   },

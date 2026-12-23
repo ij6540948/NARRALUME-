@@ -6,19 +6,22 @@ import json
 import random
 import math
 import re
+import subprocess
+import tempfile
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 from temporalio import activity
 from temporalio.service import RPCError, RPCStatusCode
 
-from adapters.ai_director import Director
+from adapters.ai_director import Director, DirectorError
 from adapters.asset_vault import AssetVault
 from adapters.media_engine import probe_media
 from adapters.mlt_project import MltProject, TimelineNotReady
@@ -402,7 +405,7 @@ def director_dir(project: ProjectModel) -> Path:
     (cwd / "images").mkdir(parents=True, exist_ok=True)
     (cwd / "request.json").write_text(json.dumps({"title": project.title, **request}, ensure_ascii=False, indent=1), encoding="utf-8")
     if references:
-        (cwd / "reference.md").write_text("\n\n".join(r.video_md for r in references), encoding="utf-8")
+        (cwd / "reference.md").write_text("\n\n".join(r.video_md + (f"\n\n## 剧本深拆\n{json.dumps(study, ensure_ascii=False)}" if (study := (r.analysis_data or {}).get("study")) else "") for r in references), encoding="utf-8")
     # 用户自己选定的，就不再让 AI 挑
     for name, chosen in (("production", request["type"]), ("style", request["style_skill"])):
         if chosen and chosen != "auto":
@@ -585,6 +588,15 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     return {"params": params, "asset_ids": refs, "model_ids": models}
 
 
+def review_error(project: ProjectModel) -> str:
+    return (project.settings.get("review") or {}).get("error", "")
+
+
+def judged_by_ai(db: Session, project: ProjectModel) -> bool:
+    """合不合格是不是由外接 AI 来判：没关掉，客户端也装了。"""
+    return bool(project_setting(db, project.id, "auto_review")) and any(c["active"] and c["installed"] for c in director(project.id).clients())
+
+
 def has_film(db: Session, project_id: str) -> bool:
     """有没有自动做出来的镜头可看。"""
     return db.scalar(select(TakeModel.id).join(ShotModel, ShotModel.selected_take_id == TakeModel.id).where(ShotModel.project_id == project_id, TakeModel.job_id.is_not(None)).limit(1)) is not None
@@ -595,33 +607,73 @@ def next_ai_stage(run_id: str, step_id: str, done: list[str]) -> str:
     with dbm.SessionLocal() as db:
         project = db.get(ProjectModel, db.get(WorkflowRunModel, run_id).project_id)
         if step_id == review.STEP:
-            return review.STEP if not done and project_setting(db, project.id, "auto_review") and has_film(db, project.id) else ""
+            broken = done and review_error(project)
+            return review.STEP if judged_by_ai(db, project) and not broken and has_film(db, project.id) and review.unseen(db, project.id) else ""  # 重拍出来的新版本也要看
         cwd = director_dir(project)
     return next((n for n, s in director().stages(cwd).items() if s["step"] == step_id and n not in done), "")
 
 
+async def _alive(work: Any, stop: threading.Event) -> Any:
+    """等外接 AI 的时候一直报平安；用户叫停就让它停干净。"""
+    task = asyncio.create_task(work)
+    try:
+        while not (await asyncio.wait({task}, timeout=5))[0]:
+            activity.heartbeat()
+        return task.result()
+    except asyncio.CancelledError:
+        stop.set()
+        await asyncio.wait({task})
+        raise
+
+
 @activity.defn(name="run_ai_stage")
-async def run_ai_stage(run_id: str, stage: str) -> None:
+async def run_ai_stage(run_id: str, stage: str) -> bool:
+    """写一个岗位的成果；已经有了、不用写的返回 False。"""
     with dbm.SessionLocal() as db:
         project_id = db.get(WorkflowRunModel, run_id).project_id
         cwd = director_dir(db.get(ProjectModel, project_id))
     stop = threading.Event()
     if stage == review.STEP:
-        task = asyncio.create_task(asyncio.to_thread(review.in_run, run_id, project_id, stop))
-    else:
-        d = director(project_id)
-        output = cwd / d.stages(cwd)[stage]["output"]
-        if output.is_file() and not await asyncio.to_thread(d.problems, stage, cwd):
-            return  # 已有且通过检查的成果不重写
-        task = asyncio.create_task(asyncio.to_thread(d.run_stage, stage, cwd, stop))
-    try:
-        while not (await asyncio.wait({task}, timeout=5))[0]:
-            activity.heartbeat()
-        task.result()
-    except asyncio.CancelledError:
-        stop.set()
-        await asyncio.wait({task})
-        raise
+        await _alive(asyncio.to_thread(review.in_run, run_id, project_id, stop), stop)
+        return False
+    d = director(project_id)
+    output = cwd / d.stages(cwd)[stage]["output"]
+    if output.is_file() and not await asyncio.to_thread(d.problems, stage, cwd):
+        return False  # 已有且通过检查的成果不重写
+    await _alive(asyncio.to_thread(d.run_stage, stage, cwd, stop), stop)
+    return True
+
+
+@activity.defn(name="chief_check")
+async def chief_check(run_id: str, step_id: str, wrote: list[str]) -> list[str]:
+    """总导演验收这一关，返回要重写的岗位。退回有上限，超了就放行并写明；没登录或没审成也不耽误往下做。"""
+    with dbm.SessionLocal() as db:
+        run = db.get(WorkflowRunModel, run_id)
+        project, step = db.get(ProjectModel, run.project_id), next(s for s in run.steps if s["step_id"] == step_id)
+        rounds, said, cwd, film = project_setting(db, project.id, "chief_rounds"), step.get("chief_said") or [], director_dir(project), None
+        if step_id == "export":
+            film = db.get(AssetModel, (project.settings.get("film") or {}).get("asset_id", ""))
+        facts = quality.found(project.settings.get("film") or {}) if film else []
+        project_id = project.id
+    if not rounds or not (wrote or film):
+        return []
+    d, stop, again = director(project_id), threading.Event(), []
+    with tempfile.TemporaryDirectory(prefix="narralume-chief-") as tmp:
+        try:
+            pictures = [await asyncio.to_thread(review.moments, film, Path(tmp) / "film.jpg", d.cfg["chief"])] if film else None
+            verdict = await _alive(asyncio.to_thread(d.chief, step_id, wrote, said, cwd, pictures, stop, facts), stop)
+        except (DirectorError, ValueError, jsonschema.ValidationError, subprocess.SubprocessError) as exc:
+            verdict = {"pass": None, "say": f"这一关总导演没有看成：{exc}"[:300], "back_to": "", "change": ""}
+    if verdict["pass"] is False and verdict["back_to"] in wrote and sum(bool(v["back_to"]) for v in said) < rounds:
+        again = d.send_back(verdict["back_to"], verdict["change"], wrote, cwd)
+    names = {n: s["title"] for n, s in d.stages(cwd).items()}
+    with dbm.SessionLocal() as db:
+        run = db.get(WorkflowRunModel, run_id)
+        note = {**verdict, "back_to": names[again[0]] if again else "", "at": datetime.now(timezone.utc).isoformat()}
+        run.steps = [{**s, "chief_said": [*said, note]} if s["step_id"] == step_id else s for s in run.steps]
+        emit_event(db, "workflow.run.step", {"run_id": run_id, "step_id": step_id, "chief": note["say"]}, project_id=project_id)
+        db.commit()
+    return again
 
 
 def new_shot_frames(project: ProjectModel) -> int:
@@ -753,7 +805,7 @@ def prepare_step(run_id: str, step_id: str, again: bool = False) -> list[dict[st
                     jobs.append(_step_job(db, run, existing, f"sheet:{name}", spec["kind"], spec["params"], asset_ids=spec["asset_ids"]))
             extras = sound.cast_voices(db, project, run_id, existing)
         elif step_id == review.STEP:  # 它说不行的，照它改好的再拍
-            extras = quality.next_round(db, project, run_id, existing, film)
+            extras = quality.next_round(db, project, run_id, existing, film, by_ai=judged_by_ai(db, project) and not review_error(project))
         elif step_id == "sound":
             extras = sound.finish(db, project, run_id, existing) or quality.next_round(db, project, run_id, existing)
         elif step_id == "video_gen":
@@ -762,10 +814,10 @@ def prepare_step(run_id: str, step_id: str, again: bool = False) -> list[dict[st
                     continue
                 jobs.append(film(shot, shot.id))
             if not any(jobs):  # 都出完了：检查、不合格的重拍
-                extras = quality.next_round(db, project, run_id, existing, film)
+                extras = quality.next_round(db, project, run_id, existing, None if judged_by_ai(db, project) else film)  # 有 AI 就留给它看过再说
         specs = [*({**job_spec(db, j), "wait_for_user": True} for j in jobs if j is not None), *({**job_spec(db, j), "optional": True} for j in extras)]
         db.commit()
         return specs
 
 
-ACTIVITIES = [edited.draw_edited, find_place, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]
+ACTIVITIES = [edited.draw_edited, chief_check, find_place, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]

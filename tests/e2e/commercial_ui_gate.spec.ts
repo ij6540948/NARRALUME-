@@ -583,6 +583,23 @@ test('深拆剧本：贴一段剧本就能拆，看得到正在写、能停，�
   await page.screenshot({ path: path.join(SHOTS_DIR, '41-深拆剧本-下半.png') });
 });
 
+test('总导演：每一关说了什么、退给谁都看得见，退回几次能调', async ({ page, request }) => {
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '把关', prompt: '灯塔看守人等一条船' } })).json()).id;
+  const steps = [
+    { step_id: 'script', title: '剧本生成', subtitle: '', state: 'SUCCEEDED', chief_said: [{ pass: false, say: '主角在等谁没说清楚，观众会看不懂他为什么不走。', back_to: '大纲', change: '第一集就让他念出要等的船名，灯塔的描写原样保留。', at: '1' }, { pass: true, say: '船名有了，故事立住了。', back_to: '', change: '', at: '2' }] },
+    { step_id: 'storyboard', title: '分镜设计', subtitle: '', state: 'RUNNING' },
+    ...[['idea', '创意解析'], ['references', '角色与场景图'], ['video_gen', '视频生成'], ['review', 'AI 审片'], ['sound', '配音、音效和配乐'], ['export', '合成导出']].map(([step_id, title]) => ({ step_id, title, subtitle: '', state: step_id === 'idea' ? 'SUCCEEDED' : 'QUEUED' })),
+  ];
+  await page.route(`**/api/v1/projects/${id}/runs/latest`, (r) => r.fulfill({ json: { id: 'r', workflow_id: 'auto-produce', project_id: id, state: 'RUNNING', steps, logs: [], outputs: [] } }));
+  await page.goto(`/projects/${id}/auto`);
+  const chief = page.getByTestId('chief');
+  await expect(chief).toContainText('退回重写');
+  await expect(chief).toContainText('让“大纲”改');
+  await expect(chief).toContainText('放行');
+  await chief.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '43-总导演.png') });
+});
+
 test('自动工作流：工作台能进，工作流服务没开时说清楚，能再试', async ({ page }) => {
   await page.goto('/studio');
   await page.getByTestId('tool-自动工作流').click();

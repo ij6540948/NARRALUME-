@@ -114,9 +114,9 @@ def _resolve(db: Session, project: ProjectModel, m: Mention) -> dict[str, Any]:
 
 # 38. POST /api/v1/agent/sessions/{session_id}/messages
 class AgentMessageReq(BaseModel):
-    text: str = Field(min_length=1, max_length=20000)
+    text: str = Field(min_length=1, max_length=100_000)
     after_shot_id: str | None = None
-    mentions: list[Mention] = Field(default_factory=list, max_length=30)
+    mentions: list[Mention] = Field(default_factory=list, max_length=500)
     idempotency_key: str | None = None
 
 

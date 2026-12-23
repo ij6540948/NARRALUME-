@@ -46,6 +46,35 @@ export const Choice: React.FC<{ label: string; value: string; children: (close: 
     </Popover.Root>
   );
 };
+/** 选数量：常用的点一下，要很多就直接填。 */
+export const Amount: React.FC<{ label: string; unit: string; value: number; max: number; onPick: (n: number) => void }> = ({ label, unit, value, max, onPick }) => (
+  <Choice label={label} value={`${value} ${unit}`}>
+    {(close) => (
+      <>
+        {[1, 2, 3, 4, 6, 8, 12, 20].filter((n) => n <= max).map((n) => (
+          <Option key={n} on={n === value} onClick={() => (onPick(n), close())}>
+            {n} {unit}
+          </Option>
+        ))}
+        <form
+          className="mt-1 space-y-2 border-t border-[var(--border-subtle)] px-3 pb-1 pt-2.5 text-[13px]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onPick(Number(new FormData(e.currentTarget).get('n')));
+            close();
+          }}
+        >
+          <span className="block text-[12.5px] text-[var(--muted)]">自己填，最多 {max} {unit}</span>
+          <span className="flex items-center justify-between gap-2">
+            <input name="n" type="number" required min={1} max={max} defaultValue={value} aria-label={`${label}，自己填`} className="h-8 w-24 rounded-lg border border-[var(--border)] bg-transparent px-2 tabular-nums" />
+            <button type="submit" className="px-2 py-1 text-[var(--accent)]">用这个</button>
+          </span>
+        </form>
+      </>
+    )}
+  </Choice>
+);
 export const Option: React.FC<{ on: boolean; onClick: () => void; disabled?: boolean; children: React.ReactNode; hint?: string }> = ({ on, onClick, disabled, children, hint }) => (
   <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-[13px] hover:bg-[var(--accent-soft)] disabled:opacity-45">
     <span className="min-w-0">

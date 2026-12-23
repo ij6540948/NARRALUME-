@@ -92,8 +92,8 @@ class ChoiceReq(BaseModel):
     model: str = Field(default="", max_length=80, pattern=r"^[\w.:/\[\]-]*$")
     prompt: str = ""
     workflow: str = ""
-    skills: list[str] = Field(default_factory=list, max_length=10)
-    loras: list[str] = Field(default_factory=list, max_length=3)
+    skills: list[str] = Field(default_factory=list, max_length=500)
+    loras: list[str] = Field(default_factory=list, max_length=500)
     only_mine: bool = False
     engine: str = Field(default="", max_length=20)
 
@@ -163,9 +163,9 @@ def get_item(item_id: str, db: Session = Depends(get_db)):
 class EditItemReq(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     body: str | None = None
-    note: str = Field(default="改了内容", max_length=80)
-    words: str | None = Field(default=None, max_length=400)
-    strength: float | None = Field(default=None, ge=-2, le=2)
+    note: str = Field(default="改了内容", max_length=100_000)
+    words: str | None = Field(default=None, max_length=100_000)
+    strength: float | None = Field(default=None, ge=-100, le=100)
     slots: dict[str, str] | None = None
     inputs: dict[str, list[str]] = Field(default_factory=dict)
 
@@ -242,7 +242,7 @@ def delete_item(item_id: str, db: Session = Depends(get_db)):
 
 class PolishReq(BaseModel):
     body: str = Field(min_length=1)
-    want: str = Field(min_length=1, max_length=2000)
+    want: str = Field(min_length=1, max_length=100_000)
 
 
 @router.post("/stages/{stage_id}/polish")

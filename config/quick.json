@@ -15,7 +15,7 @@
         "超清": 4.19
       },
       "negative": true,
-      "max_count": 8
+      "max_count": 100
     },
     {
       "id": "video",
@@ -41,7 +41,7 @@
         15
       ],
       "negative": false,
-      "max_count": 4
+      "max_count": 100
     },
     {
       "id": "talk",
@@ -52,7 +52,7 @@
       "needs": "先放一张人像照片",
       "hint": "要他说的话。写多长就说多长",
       "say": "声音是什么样的？比如：三十岁女声，亲切，稍快",
-      "max_count": 2,
+      "max_count": 100,
       "then": {
         "model": "ltx-talk",
         "long": "longcat-avatar",
@@ -70,7 +70,7 @@
       "max_files": 1,
       "hint": "要说的话写在这里",
       "say": "声音是什么样的？比如：四十岁男声，低沉，慢",
-      "max_count": 4
+      "max_count": 100
     },
     {
       "id": "music",
@@ -86,7 +86,7 @@
         120,
         180
       ],
-      "max_count": 4
+      "max_count": 100
     },
     {
       "id": "sfx",
@@ -98,7 +98,7 @@
         8,
         12
       ],
-      "max_count": 4
+      "max_count": 100
     },
     {
       "id": "cover",
@@ -111,7 +111,7 @@
       "needs": "先放一段哼唱或原曲",
       "hint": "想唱成什么样？比如：女声，民谣，木吉他，慢",
       "lyrics": "歌词，一行一句",
-      "max_count": 4
+      "max_count": 100
     }
   ]
 }

@@ -37,15 +37,15 @@ def make_options():
 
 class MakeReq(BaseModel):
     kind: str
-    text: str = Field(min_length=1, max_length=20000)
+    text: str = Field(min_length=1, max_length=100_000)
     negative: str = ""
     say: str = ""
     lyrics: str = ""
-    ratio: str = Field(default="16:9", pattern=r"^\d{1,2}:\d{1,2}$")
+    ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")  # 不写就用设置里的默认画幅
     size: str = ""
-    seconds: float | None = Field(default=None, gt=0, le=600)
-    count: int = Field(default=1, ge=1, le=8)
-    asset_ids: list[str] = Field(default_factory=list, max_length=9)
+    seconds: float | None = Field(default=None, gt=0, le=36000)
+    count: int = Field(default=1, ge=1, le=500)
+    asset_ids: list[str] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/make")
@@ -62,7 +62,7 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
     extra = {"negative_prompt": req.negative if kind.get("negative") else "", "control": req.say, "lyrics": req.lyrics, "duration_s": req.seconds if "seconds" in kind else None}
     params |= {k: v for k, v in extra.items() if v}
     if "sizes" in kind:
-        params |= production.frame(req.ratio, kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
+        params |= production.frame(req.ratio or production.load_config("platform.json")["project_defaults"]["aspect"], kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
     capability, files = kind.get("with_files", kind["capability"]) if req.asset_ids else kind["capability"], req.asset_ids
     if "then" in kind:  # 先配音，配好了接着拿这张照片出片
         params, files = params | {"photo": req.asset_ids[0]}, []
@@ -74,7 +74,7 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
 
 
 @router.get("/make")
-def made(limit: int = 60, db: Session = Depends(get_db)):
+def made(limit: int = 500, db: Session = Depends(get_db)):
     jobs = db.scalars(select(JobModel).where(JobModel.project_id == DESK, JobModel.params["made"].as_string().is_not(None), JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(max(1, min(limit, 200))))
     return {"items": [_serialize_job(j) for j in jobs]}
 

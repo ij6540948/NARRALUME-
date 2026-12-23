@@ -8,7 +8,7 @@ import { narralumeApi } from '@/lib/api';
 import { JOB_NAMES } from '@/lib/jobNames';
 import { spell, useActivity, useNow } from '@/lib/useActivity';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import type { Attention, LiveItem, LiveWriting, ProjectActivity, ProjectRecord } from '@/lib/types';
+import type { Attention, LiveItem, LiveWriting, ProjectActivity, ProjectRecord, WorkflowStep } from '@/lib/types';
 
 const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]';
 export const nameOf = (i: { number?: number | null; sheet?: string | null; job_kind?: string }) => (i.number ? `镜头 ${i.number}` : i.sheet ? `“${i.sheet}”的形象图` : (JOB_NAMES[i.job_kind ?? ''] ?? '这一件'));
@@ -78,6 +78,34 @@ export const DeliveryNote: React.FC<{ projectId: string; assetId?: string | null
           我看过了，可以交付
         </button>
       )}
+    </section>
+  );
+};
+
+/** 总导演在每一关说了什么、退给了谁。 */
+export const ChiefNotes: React.FC<{ steps: WorkflowStep[] }> = ({ steps }) => {
+  const said = steps.flatMap((s) => (s.chief_said ?? []).map((c) => ({ ...c, step: s.title })));
+  if (!said.length) return null;
+  return (
+    <section data-testid="chief" className="space-y-2.5">
+      <h2 className="text-[15px] font-semibold text-[var(--text)]">总导演怎么说</h2>
+      <ol className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] text-[13.5px] leading-relaxed">
+        {said.map((c) => (
+          <li key={c.at} className="grid grid-cols-1 gap-x-5 gap-y-1 py-2.5 sm:grid-cols-[92px_104px_minmax(0,1fr)]">
+            <span className="text-[var(--muted)]">{c.step}</span>
+            <span className={c.pass ? 'text-[var(--text)]' : 'text-[var(--warning)]'}>{c.pass ? '放行' : c.pass === null ? '没看成' : c.back_to ? '退回重写' : '有意见'}</span>
+            <span className="text-[var(--text)]">
+              {c.say}
+              {c.change && (
+                <span className="block text-[13px] text-[var(--muted)]">
+                  {c.back_to && `让“${c.back_to}”改：`}
+                  {c.change}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 };

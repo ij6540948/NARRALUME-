@@ -141,7 +141,7 @@ def flow_door():
 
 class FlowMakeReq(BaseModel):
     template: str = ""
-    want: str = Field(default="", max_length=4000)
+    want: str = Field(default="", max_length=100_000)
     flow_id: str = ""  # 写了就是改这一个
     flow: dict[str, Any] | None = None  # 看过改动、点了确定，或者从文件导入
 
@@ -195,7 +195,7 @@ def make_flow(req: FlowMakeReq):
 # —— 供 n8n 里的“叙光”节点用 ——
 @router.get("/projects")
 def flow_projects(db: Session = Depends(get_db)):
-    return {"items": [{"name": "只放进素材库", "value": "library"}, *({"name": p.title, "value": p.id} for p in db.scalars(select(ProjectModel).order_by(desc(ProjectModel.updated_at)).limit(200)) if "trashed_at" not in (p.settings or {}))]}
+    return {"items": [{"name": "只放进素材库", "value": "library"}, *({"name": p.title, "value": p.id} for p in db.scalars(select(ProjectModel).order_by(desc(ProjectModel.updated_at)).limit(1000)) if "trashed_at" not in (p.settings or {}))]}
 
 
 @router.get("/projects/{project_id}")
@@ -218,8 +218,8 @@ class FilmReq(BaseModel):
     project_id: str = ""
     title: str = ""
     prompt: str = ""
-    aspect: str = "16:9"
-    seconds: float = Field(default=60, gt=0)
+    aspect: str = ""  # 画幅和时长不写，就用设置里的默认
+    seconds: float | None = Field(default=None, gt=0)
     key: str = ""
 
 
@@ -240,7 +240,7 @@ async def flow_film(req: FilmReq, db: Session = Depends(get_db)):
     if project is None:
         if not req.prompt.strip():
             raise HTTPException(status_code=422, detail={"code": "empty", "message": "先写清楚想做什么片子"})
-        project = production.create_project(db, req.title or req.prompt[:20], req.prompt, settings={"aspect": req.aspect, "duration_seconds": req.seconds, "confirm_storyboard_before_generate": False})
+        project = production.create_project(db, req.title or req.prompt[:20], req.prompt, settings={**({"aspect": req.aspect} if req.aspect else {}), **({"duration_seconds": req.seconds} if req.seconds else {}), "confirm_storyboard_before_generate": False})
         db.commit()
     run = await production.start_run(db, project, {"mode": "auto"})
     out = _film(db, run)

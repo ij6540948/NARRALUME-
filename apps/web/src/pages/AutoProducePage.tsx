@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, ListTodo, Loader2, Maximize, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
-import { DeliveryNote, LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
+import { ChiefNotes, DeliveryNote, LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
 import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
 import { ShotPlayer } from '@/components/ShotPlayer';
 import { StageList } from '@/components/StageKit';
@@ -176,6 +176,9 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
         <Setting icon={Eye} label="请 AI 看画面审片">
           <StudioSwitch ariaLabel="请 AI 看画面审片" checked={s.auto_review !== false} onCheckedChange={(v) => set({ auto_review: v })} />
         </Setting>
+        <Setting icon={Megaphone} label="总导演把关">
+          <StudioSelect ariaLabel="总导演把关" value={String(s.chief_rounds ?? 1)} onValueChange={(v) => set({ chief_rounds: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `每关最多退回 ${n} 次` : '不把关' }))} />
+        </Setting>
         <Setting icon={Music} label="自动配乐">
           <StudioSwitch ariaLabel="自动配乐" checked={s.auto_music !== false} onCheckedChange={(v) => set({ auto_music: v })} />
         </Setting>
@@ -310,6 +313,7 @@ export const AutoProducePage: React.FC = () => {
         </div>
 
         <NeedsYou project={project} items={activity?.attention ?? []} />
+        <ChiefNotes steps={run?.steps ?? []} />
 
         <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 xl:gap-7">
           {CARDS.map((ids, i) => {

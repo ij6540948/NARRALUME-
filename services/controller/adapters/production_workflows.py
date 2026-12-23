@@ -99,8 +99,17 @@ class ProductionWorkflow:
             self.settled.discard(job_id)
             job = await workflow.execute_activity("reopen_job", job_id, **_DB_CALL)
 
+    async def _ask_ai(self, name: str, *args: Any) -> Any:
+        """外接 AI 写或看，要等很久；暂停时不开下一件。"""
+        await workflow.wait_condition(lambda: not self.paused)
+        return await workflow.execute_activity(
+            name, args=list(args), start_to_close_timeout=timedelta(hours=3), heartbeat_timeout=timedelta(seconds=60),
+            retry_policy=RetryPolicy(maximum_attempts=1), cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+        )
+
     @workflow.run
     async def run(self, run_id: str, steps: list[dict[str, Any]]) -> str:
+        wrote: list[str] = []  # 这一轮 AI 写的；用户自己写的不在里面，总导演不能退
         for step in steps:
             if step["state"] == "SUCCEEDED":
                 continue
@@ -116,30 +125,33 @@ class ProductionWorkflow:
                     await workflow.wait_condition(lambda: not self.paused)
                 await self._mark(run_id, step_id, "RUNNING")
                 done: list[str] = []
-                while step.get("ai"):  # 要写哪几步由影片类型决定，类型可能是这一步里才定下来的
-                    stage = await workflow.execute_activity("next_ai_stage", args=[run_id, step_id, done], **_DB_CALL)
-                    if not stage:
-                        break
-                    await workflow.execute_activity(
-                        "run_ai_stage",
-                        args=[run_id, stage],
-                        start_to_close_timeout=timedelta(hours=3),
-                        heartbeat_timeout=timedelta(seconds=60),
-                        retry_policy=RetryPolicy(maximum_attempts=1),
-                        cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
-                    )
-                    done.append(stage)
-                    await workflow.wait_condition(lambda: not self.paused)
-                jobs = await workflow.execute_activity(
-                    "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
-                )
-                await asyncio.gather(*[self._until_done(j) for j in jobs])
-                while jobs and step.get("repeat"):  # 出完再检查，不合格的重拍，直到没有要做的
+                while True:
+                    while step.get("ai"):  # 要写哪几步由影片类型决定，类型可能是这一步里才定下来的
+                        stage = await workflow.execute_activity("next_ai_stage", args=[run_id, step_id, done], **_DB_CALL)
+                        if not stage:
+                            break
+                        if await self._ask_ai("run_ai_stage", run_id, stage):
+                            wrote.append(stage)
+                        done.append(stage)
+                    while step.get("chief") and step.get("ai") and (again := await self._ask_ai("chief_check", run_id, step_id, wrote)):  # 总导演不放行，退回重写再看
+                        for stage in again:
+                            await self._ask_ai("run_ai_stage", run_id, stage)
                     await workflow.wait_condition(lambda: not self.paused)
                     jobs = await workflow.execute_activity(
-                        "prepare_step", args=[run_id, step_id, True], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
+                        "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
                     )
+                    worked = bool(jobs)
                     await asyncio.gather(*[self._until_done(j) for j in jobs])
+                    while jobs and step.get("repeat"):  # 出完再检查，不合格的重拍，直到没有要做的
+                        await workflow.wait_condition(lambda: not self.paused)
+                        jobs = await workflow.execute_activity(
+                            "prepare_step", args=[run_id, step_id, True], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
+                        )
+                        await asyncio.gather(*[self._until_done(j) for j in jobs])
+                    if not (worked and step.get("ai") and step.get("repeat")):  # 重拍出来的新版本，AI 还要再看一遍
+                        break
+                if step.get("chief") and not step.get("ai"):
+                    await self._ask_ai("chief_check", run_id, step_id, [])
                 await self._mark(run_id, step_id, "SUCCEEDED")
             except (ActivityError, ChildWorkflowError, asyncio.CancelledError) as exc:
                 await self._mark(run_id, step_id, "CANCELED" if is_cancelled_exception(exc) else "FAILED", str(exc.__cause__ or exc))

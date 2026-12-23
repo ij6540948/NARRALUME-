@@ -999,7 +999,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
-    assert len(stages) == 34 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
+    assert len(stages) == 35 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
 
     # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
     tip = client.get(f"{box}/stages/tip").json()
@@ -1098,7 +1098,7 @@ def test_make_things_without_a_project(client: TestClient):
     jobs = client.post("/api/v1/make", json={"kind": "image", "text": "雨夜老街", "ratio": "9:16", "size": "高清", "count": 3, "negative": "文字"}).json()["items"]
     assert len({j["params"]["seed"] for j in jobs}) == 3 and jobs[0]["kind"] == "image.generate" and jobs[0]["params"]["height"] > jobs[0]["params"]["width"]
     assert client.post("/api/v1/make", json={"kind": "voice", "text": "你好", "say": "低沉"}).json()["items"][0]["params"]["control"] == "低沉"
-    assert client.post("/api/v1/make", json={"kind": "video", "text": "跑", "count": 8}).status_code == 422
+    assert client.post("/api/v1/make", json={"kind": "video", "text": "跑", "count": 101}).status_code == 422
     assert client.post("/api/v1/make", json={"kind": "image", "text": "改", "asset_ids": ["没有"]}).status_code == 404
     assert len(client.get("/api/v1/make").json()["items"]) == 4
 
@@ -1577,3 +1577,65 @@ def test_film_is_not_deliverable_until_checked(client: TestClient, tmp_path: Pat
     refused = client.post("/api/v1/publish", json={"asset_id": film, "project_id": pid, "posts": [{"account_id": "x", "title": "x"}]})
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "not_ready"
     assert client.post(f"/api/v1/projects/{pid}/film/seen").json()["state"] == "seen"
+
+
+def test_chief_director_sends_work_back(client: TestClient, monkeypatch):
+    """总导演：不放行就点名退回，后面的跟着重写；退回有上限；用户自己改过的只提意见不动；没看成不耽误往下走。"""
+    import asyncio
+
+    from adapters.ai_director import Director, DirectorError
+    from narralume_controller import production
+    from narralume_controller.models import ProjectModel, WorkflowRunModel
+
+    pid = client.post("/api/v1/projects", json={"title": "把关", "prompt": "灯塔看守人等一条船", "settings": {"production_type": "drama"}}).json()["id"]
+    with production.dbm.SessionLocal() as db:
+        steps = [{"step_id": s, "title": s, "state": "RUNNING", "chief": True} for s in ("script", "export")]
+        db.add(run := WorkflowRunModel(workflow_id="auto-produce", project_id=pid, version="1", state="RUNNING", inputs={}, budget={}, steps=steps, logs=[], orchestrator_meta={}))
+        db.commit()
+        rid, cwd = run.id, production.director_dir(db.get(ProjectModel, pid))
+    d = production.director(pid)
+    (cwd / "production.json").write_text(json.dumps({"id": next(t["id"] for t in d.production_types() if t["pipeline"] == "shuohao")}), encoding="utf-8")
+    (cwd / "style.json").write_text(json.dumps({"id": d.styles()[0]["id"]}), encoding="utf-8")
+    order = [n for n in d.stages(cwd) if n in ("story", "outline", "characters", "art", "script")]
+
+    def write() -> None:
+        for n in order:
+            (cwd / d.stages(cwd)[n]["output"]).write_text(f"{n} 的成果", encoding="utf-8")
+
+    asked = []
+    answer = {"pass": False, "say": "主角要什么说不清", "back_to": "outline", "change": "第一集就让他说出要等的船名，灯塔的描写保留"}
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(answer, ensure_ascii=False))
+    monkeypatch.setattr(production.activity, "heartbeat", lambda *_: None)
+    check = lambda wrote, step="script": asyncio.run(production.chief_check(rid, step, wrote))  # noqa: E731
+
+    def said() -> list[dict]:
+        with production.dbm.SessionLocal() as db:
+            return db.get(WorkflowRunModel, rid).steps[0].get("chief_said", [])
+
+    write()
+    assert check([]) == [] and not asked, "都是用户自己写的，不看也不退"
+    assert check(["script"]) == [] and said()[-1]["back_to"] == "" and (cwd / "outline.json").is_file(), "大纲不是这一轮 AI 写的，只提意见"
+    assert "灯塔看守人等一条船" in asked[0] and "剧本写完了" in asked[0] and "script 的成果" in asked[0]
+    assert check(order) == order[order.index("outline") :] and not (cwd / "outline.json").is_file() and (cwd / d.stages(cwd)["story"]["output"]).is_file()
+    assert "第一集就让他说出要等的船名" in d.prompt("outline", cwd) and "outline 的成果" in d.prompt("outline", cwd)
+    write()
+    assert check(order) == [] and len(said()) == 3 and "主角要什么说不清" in asked[-1], "退过一次就不再退，把话说给用户"
+
+    def down(*_):
+        raise DirectorError("额度用完了")
+
+    monkeypatch.setattr(Director, "_ask", down)
+    assert check(order) == [] and said()[-1]["pass"] is None and "额度用完了" in said()[-1]["say"]
+
+
+def test_ai_has_the_last_word():
+    """工具量到黑场、定格，AI 看过说是故意的就算过；AI 说不行，工具全过也算没过；没看过才按设置里的尺度。"""
+    from narralume_controller import quality
+    from narralume_controller.models import TakeModel
+
+    black = {"id": "black", "name": "画面黑掉", "ok": False, "detail": "第 0.0 秒起，1.0 秒"}
+    said = lambda ok, soft=False: {"id": "director", "name": "AI 审片", "ok": ok, "soft": soft, "detail": ""}  # noqa: E731
+    assert quality.passed(TakeModel(scores=[black])) is False
+    assert quality.passed(TakeModel(scores=[black, said(True, True)])) is True
+    assert quality.passed(TakeModel(scores=[{**black, "ok": True}, said(False)])) is False
+    assert quality.passed(TakeModel(scores=None)) is None

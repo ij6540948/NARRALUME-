@@ -134,7 +134,7 @@ def views(item: CastModel) -> list[dict[str, Any]]:
     out = [
         {**base, "view": "main", "label": states[0]["state"], "ratio": kind["aspect"], "text": f"{image['prompt']}. {states[0]['prompt']}. {style}", "refs": [], "anchor": True, "auto": False},
         *({**base, "view": f"state-{i}", "label": s["state"], "ratio": kind["aspect"], "text": f"{cfg['sheet_rule']}{s['prompt']}. {style}", "auto": True} for i, s in enumerate(states[1:], 1)),
-        {**base, "view": "sheet", "label": "设定图", "ratio": "16:9", "text": f"{image['sheet']} {cfg['sheet_rule']}{style}", "auto": True},
+        {**base, "view": "sheet", "label": "设定图", "ratio": load_config("platform.json")["sheet_aspect_ratio"], "text": f"{image['sheet']} {cfg['sheet_rule']}{style}", "auto": True},
     ]
     if "angles" in kind:
         out.append({**base, "view": "angles", "label": "各个角度", "ratio": kind["aspect"], "text": "", "capability": kind["angles"], "auto": False})

@@ -1144,8 +1144,8 @@
   },
   "loras": {
     "说明": "用户自己的画风、人物模型。families 是它们各自适配的底子模型，靠前的先认；loaders 是官方工作流里装底子模型的节点；halves 是分两半的模型，文件名带哪个词就只接哪一半。",
-    "max_gb": 4,
-    "max_worn": 3,
+    "max_gb": 20,
+    "max_worn": 8,
     "types": [
       "LORA",
       "LoCon",

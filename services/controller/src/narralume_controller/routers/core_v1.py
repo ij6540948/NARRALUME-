@@ -823,8 +823,8 @@ class ModelImportReq(BaseModel):
     stage: str
     family: str
     name: str = Field(min_length=1, max_length=80)
-    words: str = Field(default="", max_length=400)
-    strength: float = Field(default=0.8, ge=-2, le=2)
+    words: str = Field(default="", max_length=100_000)
+    strength: float = Field(default=0.8, ge=-100, le=100)
     link: str = Field(default="", max_length=500)
     sha256: str = ""  # 链接里有好几个文件时，要哪一个
     asset_id: str = ""  # 从本机传上来的

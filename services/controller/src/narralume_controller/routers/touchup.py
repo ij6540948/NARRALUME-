@@ -46,13 +46,13 @@ def touchup_options(db: Session = Depends(get_db)):
 
 class TouchupReq(BaseModel):
     id: str
-    asset_ids: list[str] = Field(min_length=1, max_length=60)
+    asset_ids: list[str] = Field(min_length=1, max_length=500)
     with_id: str = ""
-    text: str = Field(default="", max_length=8000)
-    more: str = Field(default="", max_length=8000)
+    text: str = Field(default="", max_length=100_000)
+    more: str = Field(default="", max_length=100_000)
     choices: dict[str, int] = Field(default_factory=dict)
     ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")
-    seconds: float | None = Field(default=None, gt=0, le=60)
+    seconds: float | None = Field(default=None, gt=0, le=36000)
     part: tuple[float, float] | None = None  # 只做其中一段，从第几秒到第几秒
     cuts: list[tuple[float, float]] = Field(default_factory=list, max_length=2000)  # 要剪掉的时间段
     title: str = Field(default="", max_length=200)
@@ -198,7 +198,7 @@ def ask_ai(name: str, context: Any, want: str, **fields: str) -> dict[str, Any]:
 class TranslateReq(BaseModel):
     language: str = Field(min_length=1, max_length=20)
     lines: list[dict[str, Any]] = Field(min_length=1, max_length=5000)
-    want: str = Field(default="", max_length=2000)
+    want: str = Field(default="", max_length=100_000)
 
 
 @router.post("/translate")
@@ -211,9 +211,9 @@ def translate(req: TranslateReq):
 
 class HighlightsReq(BaseModel):
     asset_id: str
-    count: int = Field(ge=1, le=20)
-    seconds: int = Field(ge=5, le=600)
-    want: str = Field(default="", max_length=2000)
+    count: int = Field(ge=1, le=500)
+    seconds: int = Field(ge=5, le=36000)
+    want: str = Field(default="", max_length=100_000)
 
 
 @router.post("/highlights")
@@ -231,7 +231,7 @@ def highlights(req: HighlightsReq, db: Session = Depends(get_db)):
 def touchup_results(asset_id: str, db: Session = Depends(get_db)):
     """这件素材处理过什么、做出了什么。能读的文字直接带上。"""
     names = {i: t["name"] for i, t in _tools().items()}
-    rows = db.scalars(select(JobModel).where(JobModel.params["source_asset"].as_string() == asset_id, JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(40))
+    rows = db.scalars(select(JobModel).where(JobModel.params["source_asset"].as_string() == asset_id, JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(1000))
     items = []
     for job in rows:
         made = [a for a in (db.get(AssetModel, i) for i in job.outputs or []) if a]

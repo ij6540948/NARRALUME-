@@ -14,17 +14,19 @@ import { narralumeApi } from '@/lib/api';
 import type { JobRecord, MakeKind } from '@/lib/types';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import { Choice, HoverVideo, Option, PILL, PRIMARY, Ring, Spin } from './media/ui';
+import { Amount, Choice, HoverVideo, Option, PILL, PRIMARY, Ring, Spin } from './media/ui';
 
 /** 不用先建项目：直接做一张图、一段视频、一句配音或一首音乐。 */
 const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onMade }) => {
   const setToast = useStudioStore((s) => s.setToast);
-  const aspects = usePlatformOptions().data?.aspects ?? [];
+  const platform = usePlatformOptions().data;
+  const aspects = platform?.aspects ?? [];
   const [id, setId] = useState<MakeKind['id']>('image');
   const kind = kinds.find((k) => k.id === id)!;
   const [text, setText] = useState('');
   const [more, setMore] = useState('');
-  const [ratio, setRatio] = useState('16:9');
+  const [picked, setRatio] = useState('');
+  const ratio = picked || String(platform?.defaults.aspect ?? '');
   const [size, setSize] = useState('');
   const [seconds, setSeconds] = useState(0);
   const [count, setCount] = useState(1);
@@ -120,9 +122,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
             {(close) => kind.seconds!.map((s) => <Option key={s} on={s === long} onClick={() => (setSeconds(s), close())}>{s} 秒</Option>)}
           </Choice>
         )}
-        <Choice label="做几份" value={`${many} 份`}>
-          {(close) => Array.from({ length: kind.max_count }, (_, i) => i + 1).map((n) => <Option key={n} on={n === many} onClick={() => (setCount(n), close())}>{n} 份</Option>)}
-        </Choice>
+        <Amount label="做几份" unit="份" value={many} max={kind.max_count} onPick={setCount} />
         <StageKit key={kind.capability} stage={files.length && kind.with_files ? kind.with_files : kind.capability} className={PILL} />
         <button type="submit" data-testid="make-go" disabled={busy || !text.trim() || Boolean(kind.needs && !files.length)} className={`${PRIMARY} ml-auto`}>
           {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}

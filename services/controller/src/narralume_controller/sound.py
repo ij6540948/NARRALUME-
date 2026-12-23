@@ -82,7 +82,8 @@ def lips(db: Session, project: ProjectModel, shot: ShotModel, key: str | None = 
     db.add(said)
     db.flush()
     job = _job(db, project.id, "audio.lip", {}, {"what": "lips", "shot_id": shot.id}, [film.id, said.id], key)
-    db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params={"source": "lips"}, model_lock_ids=job.model_ids))
+    now = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
+    db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params={"source": "lips", "seen": (now.scores if now else None) or []}, model_lock_ids=job.model_ids))
     return job
 
 

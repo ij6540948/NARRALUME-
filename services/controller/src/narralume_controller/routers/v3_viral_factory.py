@@ -59,7 +59,7 @@ def viral_options():
     cfg = load_config("viral.json")
     return {
         "sources": [{k: s[k] for k in ("id", "name", "hint", "needs_keyword", "windows", "region")} for s in cfg["sources"]],
-        **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality")},
+        **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality", "start")},
     }
 
 
@@ -363,7 +363,7 @@ def get_study(reference_id: str, db: Session = Depends(get_db)):
 
 @router.get("/references")
 def list_references(project_id: str = LIBRARY, db: Session = Depends(get_db)):
-    rows = db.scalars(select(ReferenceModel).where(ReferenceModel.project_id == project_id).order_by(desc(ReferenceModel.created_at)).limit(100)).all()
+    rows = db.scalars(select(ReferenceModel).where(ReferenceModel.project_id == project_id).order_by(desc(ReferenceModel.created_at)).limit(1000)).all()
     return {"items": [_reference(r, db) for r in rows]}
 
 
@@ -580,9 +580,9 @@ class RecipeAdaptReq(BaseModel):
     mode: str = "structure"
     constraints: list[str] = Field(default_factory=list)
     consent_id: str | None = None
-    seconds: float = 60.0
-    aspect: str = "9:16"
-    request: str = Field(default="", max_length=8000)
+    seconds: float | None = None  # 时长和画幅不写，就用配置里做同款的默认
+    aspect: str = ""
+    request: str = Field(default="", max_length=100_000)
     vary: list[str] = Field(default_factory=list)
     quantity: int = Field(default=2, ge=1)
     handoff: bool = False  # 不让主控上的客户端写，把要问的内容交给用户自己拿去问
@@ -614,7 +614,7 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         raise HTTPException(status_code=422, detail={"code": "too_many", "message": f"一次最多做 {cfg['max_variants']} 个版本"})
     brief = {
         "recipe_id": rec.id, "recipe_revision": rec.revision, "target_market": req.target_market, "target_language": req.language, "platform": req.platform,
-        "audience_description": req.audience, "market_evidence_ids": [], "mode": req.mode, "seconds": req.seconds, "aspect": req.aspect, "goal": req.goal,
+        "audience_description": req.audience, "market_evidence_ids": [], "mode": req.mode, "seconds": req.seconds or cfg["start"]["seconds"], "aspect": req.aspect or cfg["start"]["aspect"], "goal": req.goal,
         "constraints": [*rec.originality_constraints, *req.constraints], "excluded_assets": [], "consent_id": req.consent_id,
     }
     errs = validate_domain_def("AdaptationBrief", brief)
@@ -691,7 +691,7 @@ def judge_adaptation(adaptation_id: str, req: JudgeReq, db: Session = Depends(ge
 
 class ImproveReq(JudgeReq):
     variant_id: str
-    request: str = Field(default="", max_length=2000)
+    request: str = Field(default="", max_length=100_000)
 
 
 @router.post("/adaptations/{adaptation_id}/improve")
@@ -736,7 +736,7 @@ class AdaptApproveReq(BaseModel):
     revision: int
     approval_scope: str = "full_script"
     exclusions: list[str] = Field(default_factory=list)
-    budget: dict[str, Any] = Field(default_factory=lambda: {"max_variants": 4, "max_generation_seconds": 300})
+    budget: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.post("/adaptations/{adaptation_id}/approve")
@@ -849,7 +849,7 @@ def _batch(db: Session, run: ProductionRunModel) -> dict[str, Any]:
 
 @router.get("/production/runs")
 def list_production_runs(db: Session = Depends(get_db)):
-    return {"items": [_batch(db, r) for r in db.scalars(select(ProductionRunModel).order_by(desc(ProductionRunModel.created_at)).limit(30))]}
+    return {"items": [_batch(db, r) for r in db.scalars(select(ProductionRunModel).order_by(desc(ProductionRunModel.created_at)).limit(1000))]}
 
 
 # 81. POST /api/v3/production/runs/{run_id}/commands

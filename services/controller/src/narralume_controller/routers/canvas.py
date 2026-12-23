@@ -77,7 +77,7 @@ def _install_provider(cfg: dict[str, Any]) -> None:
 
 class CanvasOpenReq(BaseModel):
     theme: str = "dark"
-    asset_ids: list[str] = Field(default_factory=list, max_length=20)  # 要拿到画布上改的素材
+    asset_ids: list[str] = Field(default_factory=list, max_length=500)  # 要拿到画布上改的素材
     shot_id: str = ""  # 要改哪个镜头，打开就停在它那里
 
 

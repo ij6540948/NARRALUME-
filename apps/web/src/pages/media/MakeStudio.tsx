@@ -15,9 +15,8 @@ import type { BatchCost, ReferenceVideo, Variant, ViralOptions } from '@/lib/typ
 import { Breakdown } from './Breakdown';
 import { growth, type StudioSeed } from './Radar';
 import { Script } from './Script';
-import { Choice, compact, Option, PILL, PRIMARY, Ring, Spin } from './ui';
+import { Amount, Choice, compact, Option, PILL, PRIMARY, Ring, Spin } from './ui';
 
-const LENGTHS = [15, 30, 60, 90, 180, 300];
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 const youtubeId = (url?: string | null) => url?.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)?.[1];
 
@@ -105,9 +104,9 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const [request, setRequest] = useState(seed.idea ?? '');
   const [mode, setMode] = useState(seed.references.length > 1 ? 'multi_reference' : options.modes[0].id);
   const [market, setMarket] = useState(options.markets[0].id);
-  const [aspect, setAspect] = useState('9:16');
-  const [seconds, setSeconds] = useState(60);
-  const [quantity, setQuantity] = useState(2);
+  const [aspect, setAspect] = useState(options.start.aspect);
+  const [seconds, setSeconds] = useState(options.start.seconds);
+  const [quantity, setQuantity] = useState(options.start.quantity);
   const [vary, setVary] = useState<string[]>([options.vary[0].id]);
   const [recipe, setRecipe] = useState('');
   const [revision, setRevision] = useState(1);
@@ -365,22 +364,14 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     </Choice>
                     <Choice label="多长" value={seconds < 60 ? `${seconds} 秒` : `${seconds / 60} 分钟`}>
                       {(close) =>
-                        LENGTHS.map((n) => (
+                        options.start.lengths.map((n) => (
                           <Option key={n} on={n === seconds} onClick={() => (setSeconds(n), close())}>
                             {n < 60 ? `${n} 秒` : `${n / 60} 分钟`}
                           </Option>
                         ))
                       }
                     </Choice>
-                    <Choice label="写几个版本" value={`${quantity} 个`}>
-                      {(close) =>
-                        Array.from({ length: options.max_variants }, (_, i) => i + 1).map((n) => (
-                          <Option key={n} on={n === quantity} onClick={() => (setQuantity(n), close())}>
-                            {n} 个
-                          </Option>
-                        ))
-                      }
-                    </Choice>
+                    <Amount label="写几个版本" unit="个" value={quantity} max={options.max_variants} onPick={setQuantity} />
                     {quantity > 1 && (
                       <Choice label="版本之间换" value={options.vary.filter((v) => vary.includes(v.id)).map((v) => v.name).join('、') || '由 AI 决定'}>
                         {() =>

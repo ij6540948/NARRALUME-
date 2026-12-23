@@ -48,6 +48,7 @@ hiddenimports = [
     "adapters.jianying_draft",
     "adapters.ai_client",
     "adapters.ai_director",
+    "adapters.director_output",
     "adapters.media_engine",
     "adapters.mlt_project",
     "adapters.orchestrator_bridge",

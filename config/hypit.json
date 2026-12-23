@@ -166,8 +166,8 @@
     "2K": 4.19
   },
   "limits": {
-    "video_seconds": 600,
-    "requests": 200
+    "video_seconds": 6000,
+    "requests": 2000
   },
   "local": {
     "media.local": {
@@ -193,7 +193,10 @@
       }
     }
   },
-  "always_local": ["media.local", "html.local"],
+  "always_local": [
+    "media.local",
+    "html.local"
+  ],
   "vocabulary": [
     "@hypit/script",
     "@hypit/text",

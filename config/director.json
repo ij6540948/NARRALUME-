@@ -276,13 +276,15 @@
       "step_id": "script",
       "title": "剧本生成",
       "subtitle": "角色、场景、剧本",
-      "ai": true
+      "ai": true,
+      "chief": true
     },
     {
       "step_id": "storyboard",
       "title": "分镜设计",
       "subtitle": "镜头方案",
-      "ai": true
+      "ai": true,
+      "chief": true
     },
     {
       "step_id": "references",
@@ -312,7 +314,8 @@
       "step_id": "export",
       "title": "合成导出",
       "subtitle": "成片",
-      "repeat": true
+      "repeat": true,
+      "chief": true
     }
   ],
   "approvals": {
@@ -392,7 +395,7 @@
         "proposals": {
           "type": "array",
           "minItems": 0,
-          "maxItems": 3,
+          "maxItems": 10,
           "items": {
             "type": "object",
             "required": [
@@ -416,7 +419,7 @@
               "seconds": {
                 "type": "number",
                 "minimum": 2,
-                "maximum": 15
+                "maximum": 600
               },
               "prompt": {
                 "type": "string"
@@ -432,7 +435,7 @@
         },
         "changes": {
           "type": "array",
-          "maxItems": 60,
+          "maxItems": 1000,
           "items": {
             "type": "object",
             "required": [
@@ -484,7 +487,7 @@
               "seconds": {
                 "type": "number",
                 "minimum": 0.5,
-                "maximum": 60
+                "maximum": 600
               },
               "why": {
                 "type": "string"
@@ -709,8 +712,7 @@
       ]
     },
     "prompt": "按方法完成这一步，产出 {artifact}，字段严格按【格式】。方法里需要人确认的地方由你按专业判断选定，写明已由导演组代为选定。没有资料来源的事实不要编造数字和出处。总时长按 request.json。",
-    "scene_prompt": "每个镜头不超过 {max_seconds} 秒，description 写清主体、动作、环境，让视频模型看了就能拍；镜头首尾相接，合计等于总时长。",
-    "max_shot_seconds": 15,
+    "scene_prompt": "每个镜头多长由内容决定：一般十几秒以内最稳，剧情需要一镜到底就放长，平台会换成擅长长镜头的引擎来拍。description 写清主体、动作、环境，让视频模型看了就能拍；镜头首尾相接，合计等于总时长。",
     "scene_sources": {
       "generated": "generate",
       "broll": "generate",
@@ -1507,7 +1509,7 @@
       "references/shot-writing.md",
       "references/h3-ref2va-prompt.md"
     ],
-    "prompt": "你是独立看片的审稿人，按《成片看片与返工分流指南》看每个镜头。附的图按顺序对应 shots 里的 picture，一张图从左到右、从上到下是这个镜头按时间排的几个时刻。对照 content 和设定，看人物是不是那个人、脸和手脚有没有变形、动作有没有做到、和前后镜头接不接得上。只评看得见的；声音听不到，heard 里有听写结果才评台词。每个镜头给一个 handling：看不出毛病写“没问题”，有毛病按指南的分流判定标准选。why 用平常话说清在哪、什么毛病、影响什么，“没问题”就留空。earlier 是这个镜头以前几版被指出的毛病：同样的毛病又出现，就换挂图、改动作或拆短，不要只加形容词。handling 是“建议重抽”或“必须重新生成”时，prompt 写改好的完整出片提示词，按方法里的参考图写法，一次把看清的毛病都改掉，原来好的地方原样留着；references 从 sheets 里挑用到的名字，顺序和提示词里 Picture 1、Picture 2 一致。其他情况 prompt 留空，references 留空数组。overall 用两三句平常话说整条片子现在怎么样、最该改什么。{message}\n\n{context}",
+    "prompt": "你是独立看片的审稿人，按《成片看片与返工分流指南》看每个镜头。附的图按顺序对应 shots 里的 picture，一张图从左到右、从上到下是这个镜头按时间排的几个时刻。对照 content 和设定，看人物是不是那个人、脸和手脚有没有变形、动作有没有做到、和前后镜头接不接得上。只评看得见的；声音听不到，heard 里有听写结果才评台词。每个镜头给一个 handling：看不出毛病写“没问题”，有毛病按指南的分流判定标准选。why 用平常话说清在哪、什么毛病、影响什么，“没问题”就留空。found_by_tools 是工具量到的事实，不等于毛病：剧情需要的黑场、定格、突然切换都不算，画面真的坏了、卡住了才算，由你判断。earlier 是这个镜头以前几版被指出的毛病：同样的毛病又出现，就换挂图、改动作或拆短，不要只加形容词。handling 是“建议重抽”或“必须重新生成”时，prompt 写改好的完整出片提示词，按方法里的参考图写法，一次把看清的毛病都改掉，原来好的地方原样留着；references 从 sheets 里挑用到的名字，顺序和提示词里 Picture 1、Picture 2 一致。其他情况 prompt 留空，references 留空数组。overall 用两三句平常话说整条片子现在怎么样、最该改什么。{message}\n\n{context}",
     "schema": {
       "type": "object",
       "required": [
@@ -1600,7 +1602,7 @@
       "../../../drama-skills/skills/short-drama-breakdown/references/breakdown-dimensions.md",
       "../../../oh-story/skills/story-long-analyze/references/stage3-plot-rhythm.md"
     ],
-    "prompt": "你是专门研究爆款的剧本医生。下面 source 是一条参考内容的完整资料（逐镜拆解加台词，或者一篇剧本文字）。按方法里的拆解维度和情绪模块，把它的剧本拆透，说清观众为什么停下来、为什么看完、为什么转给别人。所有位置都用{unit}写。只写资料里看得见、查得到的；看不出来的写进 unsure，不要猜。\n\none_line：一句话讲清这是谁、要什么、被什么挡住、结果怎样。genre：题材和看点。want：观众想看到什么，踩中了哪种认同感，给了什么补偿。\nbeats：从头到尾按顺序切段，不留空档。role 从钩子、铺垫、加压、冲突、转折、揭示、兑现、余波、留钩、行动号召里选；what 写事实；why 写它对观众起的作用；feeling 是观众此刻的情绪强度，0 最平、10 最高，要有高有低，照实写。\npromises：开了什么悬念或期待，at 是抛出的位置，paid 是兑现的位置，没兑现写 null。\npeople：每个人在戏里起什么作用、想要什么、被什么挡住。lines：最有用的几句台词用了什么写法，只写位置和写法，不抄原句。\nreasons：它能火最可能的原因，按重要排；proof 写依据，from、to 写依据在哪；sure 写把握，光凭这一条内容推出来的不能写“高”，除非有播放数据支持。\nweak：它做得不好、可以超过它的地方。\nkeep：可以拿去用的手法，去掉原片的人名、事件和台词，写成换个题材也能用的说法；how 写怎么用，fits 写适合什么，fails 写什么时候会失灵，swap 写哪些部分要换成自己的。\navoid：只属于它、不能照搬的内容。\nunsure：光凭这份资料判断不了的。\n\n{message}\n\n{context}",
+    "prompt": "你是专门研究爆款的剧本医生。下面 source 是一条参考内容的完整资料（逐镜拆解加台词，或者一篇剧本文字）。按方法里的拆解维度和情绪模块，把它的剧本拆透，说清观众为什么停下来、为什么看完、为什么转给别人。所有位置都用{unit}写。只写资料里看得见、查得到的；看不出来的写进 unsure，不要猜。\n\none_line：一句话讲清这是谁、要什么、被什么挡住、结果怎样。genre：题材和看点。want：观众想看到什么，踩中了哪种认同感，给了什么补偿。\nbeats：从头到尾按顺序切段，不留空档。role 用两三个字说它的作用，常见的有钩子、铺垫、加压、冲突、转折、揭示、兑现、余波、留钩、行动号召，都不贴切就自己起一个；what 写事实；why 写它对观众起的作用；feeling 是观众此刻的情绪强度，0 最平、10 最高，要有高有低，照实写。\npromises：开了什么悬念或期待，at 是抛出的位置，paid 是兑现的位置，没兑现写 null。\npeople：每个人在戏里起什么作用、想要什么、被什么挡住。lines：最有用的几句台词用了什么写法，只写位置和写法，不抄原句。\nreasons：它能火最可能的原因，按重要排；proof 写依据，from、to 写依据在哪；sure 写把握，光凭这一条内容推出来的不能写“高”，除非有播放数据支持。\nweak：它做得不好、可以超过它的地方。\nkeep：可以拿去用的手法，去掉原片的人名、事件和台词，写成换个题材也能用的说法；how 写怎么用，fits 写适合什么，fails 写什么时候会失灵，swap 写哪些部分要换成自己的。\navoid：只属于它、不能照搬的内容。\nunsure：光凭这份资料判断不了的。\n\n{message}\n\n{context}",
     "schema": {
       "type": "object",
       "required": [
@@ -1651,18 +1653,9 @@
                 "minimum": 0
               },
               "role": {
-                "enum": [
-                  "钩子",
-                  "铺垫",
-                  "加压",
-                  "冲突",
-                  "转折",
-                  "揭示",
-                  "兑现",
-                  "余波",
-                  "留钩",
-                  "行动号召"
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12
               },
               "what": {
                 "type": "string",
@@ -1971,5 +1964,62 @@
         }
       }
     }
+  },
+  "chief": {
+    "title": "总导演的验收意见",
+    "skill": "novel-storyboard",
+    "methods": [
+      "../../../openmontage/skills/meta/reviewer.md"
+    ],
+    "gates": {
+      "script": "剧本写完了，还没排分镜。看故事有没有做到用户要的，开头几秒抓不抓人，主角要什么、被什么挡住清不清楚，转折有没有真的改变局面，人物、场景和剧本对不对得上，这个时长装不装得下。",
+      "storyboard": "分镜排完了，马上要花显卡出片，这是最后一次便宜的修改机会。看每个镜头有没有推进故事，剧本里的关键动作和台词有没有漏，前后镜头的人物、站位、道具接不接得上，单个镜头塞的动作会不会太多拍不出来，总时长对不对。",
+      "export": "成片剪好了。附的图从左到右、从上到下是整条片子按时间排的画面。看它是不是用户要的那条片子，开头和结尾立不立得住，画风和人物前后一不一致。声音听不到，不要评。found_by_tools 是工具量到的事实，不等于毛病：故意的黑场、定格、默片都可以放行，该有声音却没有、画面真的坏了才不放行。"
+    },
+    "prompt": "你是总导演，管着编剧、分镜、摄影、声音、剪辑所有岗位，对最后的成片负责。context 里 request 是用户最初的要求，gate 是这一关要看什么，work 是各岗位到现在交的成果，earlier 是你之前说过的话。对照用户的要求看，不替换用户的想法，不为了挑毛病而挑毛病：不影响观众看懂和看下去的小问题，写进 say 就放行。\n\npass：能不能往下走。有一处不改就会让后面白做、或者明显偏离用户要求，才写 false。\nsay：用一到三句平常话告诉用户这一关怎么样，不用行话。\nback_to：不放行时，从 positions 里挑问题最早出在哪个岗位，写它的代号，只能挑一个；放行，或者 positions 是空的，就写空。\nchange：写给那个岗位的修改要求：哪一处、现在是什么样、要改成什么样、哪些地方做得好必须原样保留。放行就写空。\nearlier 里已经让人改过的，先看改好没有；同一个毛病改过还在，换个说法讲清楚，不要重复原话。\n\n{message}\n\n{context}",
+    "back": "总导演看过上一版，退回来让你改。先解决下面的修改要求，要求里说保留的原样保留，没提到的不要大改。\n修改要求：{change}\n\n上一版：\n{previous}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "pass",
+        "say",
+        "back_to",
+        "change"
+      ],
+      "properties": {
+        "pass": {
+          "type": "boolean"
+        },
+        "say": {
+          "type": "string",
+          "minLength": 2
+        },
+        "back_to": {
+          "type": "string"
+        },
+        "change": {
+          "type": "string"
+        }
+      },
+      "if": {
+        "properties": {
+          "pass": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "change": {
+            "minLength": 4
+          }
+        }
+      }
+    },
+    "moments": {
+      "count": 16,
+      "columns": 4
+    },
+    "width": 360
   }
 }

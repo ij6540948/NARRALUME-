@@ -62,7 +62,7 @@ def desk(project: ProjectModel = Depends(_project), db: Session = Depends(get_db
         "shots": rows,
         "music": (project.settings or {}).get("music"),
         "music_job": doing("music", None, None, None),
-        "tunes": [{"asset_id": j.outputs[0], "tags": j.params.get("prompt", "")} for j in db.scalars(select(JobModel).where(JobModel.project_id == project.id, JobModel.kind == "audio.music", JobModel.state == "succeeded").order_by(desc(JobModel.created_at)).limit(12)) if j.outputs],
+        "tunes": [{"asset_id": j.outputs[0], "tags": j.params.get("prompt", "")} for j in db.scalars(select(JobModel).where(JobModel.project_id == project.id, JobModel.kind == "audio.music", JobModel.state == "succeeded").order_by(desc(JobModel.created_at)).limit(1000)) if j.outputs],
         "consent": load_config("sound.json")["consent"],
         "languages": [{"id": x["params"]["language"], "name": x["name"]} for x in _tools()["transcribe"]["choices"][0]["items"]],
         "ready": {k: production.can_do(db, v) for k, v in {"speech": "audio.tts", "foley": "audio.sfx", "lips": "audio.lip", "hear": "asr.transcribe", "music": "audio.music"}.items()},
@@ -79,7 +79,7 @@ async def _go(db: Session, jobs: list[JobModel]) -> dict[str, Any]:
 
 class VoiceReq(BaseModel):
     who: str = Field(min_length=1, max_length=60)
-    say: str = Field(default="", max_length=600)  # 描述一个声音
+    say: str = Field(default="", max_length=100_000)  # 描述一个声音
     asset_id: str = ""  # 或者用现成的录音
     consent: str = ""
 
@@ -104,9 +104,9 @@ async def set_voice(req: VoiceReq, project: ProjectModel = Depends(_project), db
 class LineReq(BaseModel):
     shot_id: str
     index: int = Field(ge=0)
-    text: str = Field(default="", max_length=2000)
+    text: str = Field(default="", max_length=100_000)
     who: str = Field(default="", max_length=60)
-    how: str = Field(default="", max_length=300)
+    how: str = Field(default="", max_length=100_000)
     at: float | None = Field(default=None, ge=0)
     seconds: float | None = Field(default=None, gt=0)
 
@@ -189,7 +189,7 @@ async def hear(req: HearReq, project: ProjectModel = Depends(_project), db: Sess
 
 class FoleyReq(BaseModel):
     shot_ids: list[str] = Field(min_length=1, max_length=500)
-    text: str = Field(default="", max_length=600)
+    text: str = Field(default="", max_length=100_000)
 
 
 @router.post("/foley")
@@ -198,8 +198,8 @@ async def foley(req: FoleyReq, project: ProjectModel = Depends(_project), db: Se
 
 
 class MusicReq(BaseModel):
-    text: str = Field(default="", max_length=1000)
-    lyrics: str = Field(default="", max_length=6000)
+    text: str = Field(default="", max_length=100_000)
+    lyrics: str = Field(default="", max_length=100_000)
     asset_id: str | None = None  # 换成现成的一段
 
 
@@ -226,7 +226,7 @@ def no_music(project: ProjectModel = Depends(_project), db: Session = Depends(ge
 
 
 class IdeaReq(BaseModel):
-    want: str = Field(default="", max_length=1000)
+    want: str = Field(default="", max_length=100_000)
 
 
 @router.post("/music/idea")

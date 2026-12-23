@@ -47,6 +47,11 @@
       "name": "导演",
       "stages": [
         {
+          "id": "chief",
+          "name": "总导演把关",
+          "path": "chief"
+        },
+        {
           "id": "assist",
           "name": "跟导演对话",
           "path": "assist"
@@ -302,6 +307,6 @@
       "slot": "audio"
     }
   },
-  "max_upload_mb": 5,
+  "max_upload_mb": 100,
   "choices": {}
 }

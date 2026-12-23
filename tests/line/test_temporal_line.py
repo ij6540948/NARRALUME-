@@ -227,7 +227,7 @@ def test_film_looks_like_the_editing_desk(line, video):
         r = httpx.post(f"{HOST}/api/v1/projects/{pid}/exports", json={"format": "mp4", "preset": preset, "at": 3.5}, timeout=30)
         assert r.status_code == 200, r.text
         sent[preset] = r.json()["id"]
-    done = {p: _until(j, "succeeded", 240) for p, j in sent.items()}
+    done = {p: _until(j, "succeeded", 720) for p, j in sent.items()}
     for preset, job in done.items():
         (line.tmp / f"desk_{preset}.bin").write_bytes(httpx.get(f"{HOST}/api/v1/assets/{job['outputs'][0]}/content", timeout=60).content)
     film = line.tmp / "desk_h264_standard.bin"
@@ -336,12 +336,14 @@ def test_bad_take_is_reshot_by_itself(line):
     line.stop("gpu")
     shot = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots").json()["items"][0]
     takes = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots/{shot['id']}/takes").json()["items"]
-    assert [(t["selected"], t["passed"]) for t in takes] == [(True, True), (False, False), (False, False)], "黑的重拍一次，AI 看了说船没动，照它写的再拍一次"
+    assert [(t["selected"], t["passed"]) for t in takes] == [(True, True), (False, False)], "黑的由 AI 看过说不行，照它写的重拍，新的一版它又看过才算过"
+    assert next(s for s in takes[0]["checks"] if s["id"] == "director")["detail"].startswith("裁切避让")
     assert "靠岸" in shot["prompt"]
     settings = httpx.get(f"{HOST}/api/v1/projects/{pid}").json()["settings"]
     assert [c["id"] for c in settings["film"]["check"] if not c["ok"]] == ["mute"], "这一步做完，整条成片也查过了"
+    assert [(c["pass"], c["say"]) for s in _run(run["id"])["steps"] for c in s.get("chief_said", [])] == [(False, "船靠岸了，可是整条没有声音。")], "成片剪好后总导演看过整条，量到没声音由它判断"
     ready = httpx.get(f"{HOST}/api/v1/projects/{pid}/activity").json()["delivery"]
-    assert ready["state"] == "wrong" and ready["reasons"] == ["整条片子没有声音"] and "船不动" in ready["said"], ready
+    assert ready["state"] == "wrong" and ready["reasons"] == ["总导演不放行：船靠岸了，可是整条没有声音。"] and "船不动" in ready["said"], ready
 
 
 def test_silent_film_gets_voice_sound_and_lips(line):

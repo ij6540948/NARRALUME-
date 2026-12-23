@@ -41,7 +41,7 @@ def _brief(item: CastModel) -> dict[str, Any]:
 def _full(db: Session, item: CastModel) -> dict[str, Any]:
     empty = {"current": None, "all": []}
     plan = [{k: v[k] for k in ("view", "label", "ratio", "anchor", "auto", "stale")} | empty | (item.pictures or {}).get(v["view"], {}) for v in casting.views(item)]
-    jobs = db.scalars(select(JobModel).where(JobModel.project_id == item.id).order_by(desc(JobModel.created_at)).limit(60)).all()
+    jobs = db.scalars(select(JobModel).where(JobModel.project_id == item.id).order_by(desc(JobModel.created_at)).limit(1000)).all()
     waiting = [j for j in jobs if j.state in production.ACTIVE_JOB_STATES or j.state == "failed"]
     return {**_brief(item), "request": item.request, "facts": casting.facts(item), "views": plan, "voice": item.voice or {}, "jobs": [_serialize_job(j) for j in waiting]}
 
@@ -68,8 +68,8 @@ def list_cast(kind: str = "", db: Session = Depends(get_db)):
 class CastReq(BaseModel):
     kind: Literal["character", "scene", "prop"]
     name: str = Field(default="", max_length=128)
-    description: str = Field(default="", max_length=8000)
-    photo_ids: list[str] = Field(default_factory=list, max_length=4)
+    description: str = Field(default="", max_length=100_000)
+    photo_ids: list[str] = Field(default_factory=list, max_length=500)
     look: str = ""
     age: int = Field(default=28, ge=1, le=110)
     gender: Literal["female", "male"] = "female"
@@ -117,8 +117,8 @@ def design_cast(cast_id: str, req: DesignReq, db: Session = Depends(get_db)):
 
 class DrawReq(BaseModel):
     view: str
-    count: int | None = Field(default=None, ge=1, le=8)
-    say: str = Field(default="", max_length=2000)
+    count: int | None = Field(default=None, ge=1, le=500)
+    say: str = Field(default="", max_length=100_000)
     based_on: str = ""
     model: str = ""
 
@@ -148,8 +148,8 @@ async def pick_cast(cast_id: str, req: PickReq, db: Session = Depends(get_db)):
 
 
 class SpeakReq(BaseModel):
-    line: str = Field(default="", max_length=500)
-    say: str = Field(max_length=500)
+    line: str = Field(default="", max_length=100_000)
+    say: str = Field(max_length=100_000)
 
 
 @router.post("/cast/{cast_id}/speak")
