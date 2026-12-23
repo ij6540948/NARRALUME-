@@ -121,7 +121,12 @@
           "image.edit",
           "enhance.video",
           "media.ingest",
-          "model.download"
+          "model.download",
+          "image.angles",
+          "image.layered",
+          "video.segment",
+          "video.depth",
+          "video.pose"
         ],
         "deny_tasks": [
           "video.generate",
@@ -176,13 +181,34 @@
     }
   ],
   "extra_routes": {
-    "说明": "原派活规则里没有的任务种类，在这里补去处",
+    "说明": "方案的派活规则里没写到的任务种类，在这里补去处。原则不变：出片显卡专职出片，其余杂活都给辅助机，不自动溢出",
     "media.breakdown": [
       "cpu"
     ],
     "model.download": [
       "video",
       "aux_cuda"
+    ],
+    "image.edit": [
+      "aux_cuda"
+    ],
+    "image.angles": [
+      "aux_cuda"
+    ],
+    "image.layered": [
+      "aux_cuda"
+    ],
+    "video.segment": [
+      "aux_cuda"
+    ],
+    "video.depth": [
+      "aux_cuda"
+    ],
+    "video.pose": [
+      "aux_cuda"
     ]
-  }
+  },
+  "maintenance": [
+    "model.download"
+  ]
 }

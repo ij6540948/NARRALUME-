@@ -65,6 +65,8 @@ def load_device_pools() -> dict[str, Any]:
 EXTRA_ROUTES = {k: v for k, v in load_device_pools()["extra_routes"].items() if isinstance(v, list)}
 if _GUARD_MOD is not None:
     _GUARD_MOD.POLICY["concrete_task_routes"].update(EXTRA_ROUTES)
+    for _pool in _GUARD_MOD.POLICY["device_pools"]:  # 守卫自己的规矩不动，只登记方案没写到的杂活归哪类机器
+        _pool["allow"] += [kind for kind, pools in EXTRA_ROUTES.items() if _pool["id"] in pools]
 
 
 def load_route_policy() -> dict[str, Any]:
@@ -87,6 +89,11 @@ def allowed_pools_for_task(task_kind: str) -> list[str]:
 def is_gpu_only_task(task_kind: str) -> bool:
     pools = allowed_pools_for_task(task_kind)
     return bool(pools) and pools == ["video"]
+
+
+def is_maintenance(job: dict[str, Any], worker_id: str) -> bool:
+    """给这台电脑自己下模型，不占显卡，不算派活。"""
+    return job["kind"] in load_device_pools()["maintenance"] and job["params"].get("worker_id") == worker_id
 
 
 def check_admission(

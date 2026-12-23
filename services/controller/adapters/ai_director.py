@@ -16,6 +16,7 @@ from typing import Any, Callable
 import jsonschema
 
 from .ai_client import DirectorError, ask
+from .script_runner import script_runner
 
 
 def _json_part(text: str) -> str:
@@ -36,10 +37,7 @@ class Director:
         return ask(self.client, self.cfg["call_timeout_seconds"], self.watch, prompt, cwd, stop, title)
 
     def _tool(self, skill: str, args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        node = shutil.which("node")
-        if not node:
-            raise DirectorError("主控电脑没有 Node.js，方法库的检查脚本跑不了")
-        return subprocess.run([node, str(self.skills / skill / "scripts" / f"{skill}.mjs"), *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=120)
+        return subprocess.run([script_runner(), str(self.skills / skill / "scripts" / f"{skill}.mjs"), *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=120)
 
     def _methods(self, spec: dict[str, Any]) -> str:
         root = self.montage / "skills" if "artifact" in spec else self.skills / spec.get("skill", "")

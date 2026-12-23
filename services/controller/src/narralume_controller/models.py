@@ -52,6 +52,22 @@ class CharacterBibleModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class CastModel(Base):
+    """造型室里做好的角色、场景、道具，哪部片都能请来用。"""
+
+    __tablename__ = "cast_library"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: f"cast-{_uuid()}")
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    request: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    design: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    pictures: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    voice: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
 class ProjectModel(Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)

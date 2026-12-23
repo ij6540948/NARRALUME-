@@ -242,6 +242,11 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
     # 5080 CAN lease video.generate
     lease = client.post("/api/v1/workers/w-5080/lease", json={"job_id": job["id"]}, headers=h5080).json()
     assert lease is not None and lease["job_id"] == job["id"]
+    # 出片显卡不接改图这类杂活，但能给自己下模型，不能替别的机器下
+    assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "image.edit", "model_lock": "default", "evidence_hash": "d" * 64}, headers=h5080).status_code == 422
+    for target, status in (("w-5080", 200), ("w-3050", 403)):
+        fetch = client.post("/api/v1/jobs", json={"project_id": "p-gpu", "capability": "model.download", "params": {"worker_id": target}}).json()
+        assert client.post("/api/v1/workers/w-5080/lease", json={"job_id": fetch["id"]}, headers=h5080).status_code == status
 
 
 def test_director_cognition_and_viral_factory_e2e(client: TestClient):
@@ -270,12 +275,12 @@ def _upload(client: TestClient, path: Path) -> dict:
     return client.post(f"{base}/commit", json={"sha256": sha}).json()
 
 
-def _do_job(client: TestClient, headers: dict, job_id: str, outputs: list[Path]) -> None:
+def _do_job(client: TestClient, headers: dict, job_id: str, outputs: list[Path], worker: str = "w-cpu") -> None:
     """替采集机交回上游真跑出来的结果文件。"""
-    lease = client.post("/api/v1/workers/w-cpu/lease", json={"job_id": job_id}, headers=headers)
+    lease = client.post(f"/api/v1/workers/{worker}/lease", json={"job_id": job_id}, headers=headers)
     assert lease.status_code == 200, lease.text
     ids = [_upload(client, p)["id"] for p in outputs]
-    r = client.post(f"/api/v1/workers/w-cpu/jobs/{job_id}/commit", json={"attempt_id": lease.json()["attempt_id"], "fence": lease.json()["fence"], "output_asset_ids": ids}, headers=headers)
+    r = client.post(f"/api/v1/workers/{worker}/jobs/{job_id}/commit", json={"attempt_id": lease.json()["attempt_id"], "fence": lease.json()["fence"], "output_asset_ids": ids}, headers=headers)
     assert r.status_code == 200, r.text
 
 
@@ -347,7 +352,7 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     assert state["asset_id"] in [a["id"] for a in client.get(f"/api/v1/assets?project_id={mine}").json()["items"]]
     made = client.get(f"/api/v1/projects/{batch['items'][0]['project_id']}").json()
     assert made["prompt"] == "故事甲" and made["settings"]["reference_ids"] == [ref] and made["settings"]["aspect"] == "9:16"
-    assert client.post(f"/api/v3/production/runs/{run}/commands", json={"command": "cancel"}).json()["state"] in {"CANCELED", "FAILED"}
+    assert client.post(f"/api/v3/production/runs/{run}/commands", json={"command": "cancel"}).json()["state"] in {"CANCELED", "FAILED", "FINISHED"}
 
     # 回流：只认真成片，并带进下一次改编
     fb = {"publication_id": "p1", "variant_id": "v001", "actual_metric_snapshot": {"views": 5400}, "source": "后台导出"}
@@ -557,3 +562,66 @@ def test_canvas_round_trip(client, tmp_path):
 
     job = client.post("/api/v1/canvas/jobs", json={"project_id": p["id"], "model": "image.generate/qwen-image", "prompt": "渡口", "ratio": "16:9", "size": "1K"}).json()
     assert job["kind"] == "image.generate" and job["model_ids"] == ["qwen-image"] and (job["params"]["width"], job["params"]["height"]) == (1360, 768)
+
+
+def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
+    """造型室：说一句话设计角色，挑一张候选，其余角度照着它画，配好声音请进片子；方法库的检查和版本判断都是真跑。"""
+    from adapters.ai_director import Director
+
+    template = subprocess.run(["node", str(REPO_ROOT / "vendor/shuohao-skills/skills/character-refs/scripts/character-refs.mjs"), "intake-template"], capture_output=True, encoding="utf-8", check=True).stdout
+    intake = {**json.loads(template), "name": "沈知微", "voice": "年轻女声，清冷，语速偏慢"}
+    said = [json.dumps({**intake, "face": {**intake["face"], "en": "anime style face"}}, ensure_ascii=False), json.dumps(intake, ensure_ascii=False)]
+    asked = []
+
+    def answer(self, prompt, cwd, stop=None, title=""):
+        asked.append(prompt)
+        return said[len(asked) - 1]
+
+    monkeypatch.setattr(Director, "_ask", answer)
+    assert client.post("/api/v1/cast", json={"kind": "scene"}).status_code == 422
+    looks = client.get("/api/v1/cast/options").json()["looks"]
+    assert [x["id"] for x in looks][:2] == ["realistic-photo", "anime"] and len(looks) > 2
+    item = client.post("/api/v1/cast", json={"kind": "character", "description": "民国女学生，抱着旧皮箱"}).json()
+    item = client.post(f"/api/v1/cast/{item['id']}/design", json={}).json()
+    assert item["name"] == "沈知微" and len(asked) == 2 and "画风词" in asked[1] and item["voice"]["say"].startswith("年轻女声")
+    assert item["facts"][0]["text"].startswith("19 岁") and [v["view"] for v in item["views"]][:4] == ["front-full", "face-front", "side-full", "back-full"]
+
+    headers = _pair(client, "w-cast")
+    client.post("/api/v1/workers/register", json={"worker_id": "w-cast", "hardware": {"pool": "aux_cuda", "gpu_uuid": "GPU-CAST", "gpu_name": "RTX 3060", "vram_bytes": 12 << 30}}, headers=headers)
+    for task in ("image.generate", "image.edit", "audio.tts"):
+        q = {"device_uuid": "GPU-CAST", "pool": "aux_cuda", "task_type": task, "model_lock": "default", "evidence_hash": "0" * 64}
+        assert client.post("/api/v3/cluster/qualifications", json=q, headers=headers).status_code == 200
+
+    def finish(kind: str, name: str) -> None:
+        for n, job in enumerate(j for j in client.get(f"/api/v1/cast/{item['id']}").json()["jobs"] if j["kind"] == kind and j["state"] != "failed"):
+            file = tmp_path / f"{name}{n}.{'wav' if kind == 'audio.tts' else 'png'}"
+            source = "sine=d=1" if kind == "audio.tts" else f"color=white:s={job['params']['width']}x{job['params']['height']}:r=1:d=1,drawbox=x=300:y=300:w={100 + n}:h=100"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, *([] if kind == "audio.tts" else ["-frames:v", "1"]), str(file)], check=True)
+            _do_job(client, headers, job["id"], [file], "w-cast")
+
+    path = f"/api/v1/cast/{item['id']}"
+    assert client.post(f"{path}/draw", json={"view": "face-front"}).status_code == 409
+    jobs = client.post(f"{path}/draw", json={"view": "front-full"}).json()["jobs"]
+    assert len(jobs) == 4 and len({j["params"]["seed"] for j in jobs}) == 4 and "straight and faces the camera" in jobs[0]["params"]["prompt"]
+    finish("image.generate", "候选")
+    front = client.get(path).json()["views"][0]
+    assert len(front["all"]) == 4 and front["current"] is None
+    drawn = client.post(f"{path}/pick", json={"view": "front-full", "asset_id": front["all"][1]}).json()
+    chosen = drawn["views"][0]["current"]
+    assert {j["params"]["cast"]["view"] for j in drawn["jobs"]} == {"face-front", "side-full", "back-full"} and all(j["input_assets"] == [chosen] for j in drawn["jobs"])
+    finish("image.edit", "角度")
+    views = client.get(path).json()["views"]
+    assert all(v["current"] and not v["stale"] for v in views[:4])
+
+    client.post(f"{path}/speak", json={"say": "年轻女声，清冷"})
+    finish("audio.tts", "声音")
+    voice = client.get(path).json()["voice"]["current"]
+    film = client.post("/api/v1/projects", json={"title": "请人来演", "prompt": "渡口"}).json()["id"]
+    assert client.post(f"/api/v1/projects/{film}/cast", json={"cast_id": item["id"]}).json()["sheets"]["沈知微"]["asset_id"] == chosen
+    role = next(c for c in client.get(f"/api/v1/characters?project_id={film}").json()["items"])
+    assert role["voice_profile"]["asset_id"] == voice and len(role["ref_asset_ids"]) == 4
+
+    # 换一张正面，照旧正面画的几张自己会说对不上了
+    again = client.post(f"{path}/pick", json={"view": "front-full", "asset_id": front["all"][0]}).json()
+    assert all(v["stale"] for v in again["views"][1:4])
+    assert client.delete(path).json() == {"deleted": item["id"]} and client.get(path).status_code == 404

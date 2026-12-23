@@ -33,6 +33,7 @@ hiddenimports = [
     "narralume_controller.main",
     "narralume_controller.paths",
     "narralume_controller.routers.canvas",
+    "narralume_controller.routers.cast",
     "narralume_controller.routers.core_v1",
     "narralume_controller.routers.v3_cluster_cognition",
     "narralume_controller.routers.v3_viral_factory",
@@ -75,6 +76,7 @@ for sub in ("pipeline_defs", "skills", "schemas", "lib"):  # OpenMontage 只带�
     if vp.is_dir():
         datas.append((str(vp), f"vendor/openmontage/{sub}"))
 datas.append((str(ROOT / "apps" / "canvas" / "provider.ts"), "apps/canvas"))
+datas.append((str(ROOT / "services" / "controller" / "adapters" / "character_refs.mjs"), "services/controller/adapters"))
 
 # 5. Alembic DB migrations & engine bootstrap scripts
 if ALEMBIC_DIR.is_dir():

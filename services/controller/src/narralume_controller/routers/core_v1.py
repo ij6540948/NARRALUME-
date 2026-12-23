@@ -28,13 +28,14 @@ from adapters.orchestrator_bridge import POOL_QUEUES, OrchestratorUnavailable
 from adapters.route_admission import (
     bundled_spec_status,
     check_admission,
+    is_maintenance,
     load_route_policy,
 )
 from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, live, production, viral
+from .. import activity, casting, live, production, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -925,7 +926,7 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     if job is not None and job.state in production.ACTIVE_JOB_STATES:
         model_sha = job.model_ids[0] if job.model_ids else "default"
         try:
-            check_admission(
+            is_maintenance({"kind": job.kind, "params": job.params}, w.id) or check_admission(
                 job={"id": job.id, "kind": job.kind, "workflow_sha": job.workflow_sha, "model_sha": model_sha},
                 worker={"uuid": w.gpu_uuid, "pool": w.pool, "healthy": production.is_online(w)},
                 qualified=qualified_map,
@@ -1129,6 +1130,8 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
         if proj and (job.params or {}).get("sheet"):
             production.set_sheet(db, proj, job.params["sheet"], first_asset_id)
 
+    if (job.params or {}).get("cast"):
+        casting.on_job_done(db, job)
     following = viral.on_job_done(db, job)
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
     db.commit()

@@ -110,7 +110,7 @@ def run_template(
 ) -> list[Path]:
     workflow = fetch_template(url, entry["template"], work_dir / "workflow.json")
     nodes = _catalog_args(url, work_dir)
-    values: list[str] = []
+    values = [f"{address}={json.dumps(value)}" for address, value in entry.get("set", {}).items()]
     for name, address in entry["slots"].items():
         if params.get(name) not in (None, ""):
             value = catalog["value_maps"].get(name, {}).get(params[name], params[name])
@@ -127,7 +127,7 @@ def run_template(
             raise ComfyCliError(f"这个模板最多接受 {more['max'] if more else len(addresses)} 个{kind}素材，现在有 {len(files)} 个")
         for i, src in enumerate(files[len(addresses) :], len(addresses)):
             node = call("workflow", "add-node", str(workflow), more["class_type"], *nodes)["op"]["node_id"]
-            call("workflow", "connect", str(workflow), f"{node}.{more['output']}", more["target"].replace("{i}", str(i)), *nodes)
+            call("workflow", "connect", str(workflow), f"{node}.{more['output']}", more["target"].replace("{i}", str(i)).replace("{n}", str(i + 1)), *nodes)
             values.append(f"{node}.{more['widget']}={src.name}")
     if values:
         call("workflow", "set-slot", str(workflow), *values, *nodes)

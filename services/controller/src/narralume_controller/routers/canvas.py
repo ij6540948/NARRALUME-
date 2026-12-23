@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import math
 import mimetypes
 import re
 import shutil
@@ -307,9 +306,7 @@ async def canvas_job(req: CanvasJobReq, db: Session = Depends(get_db)):
         params["duration_s"] = req.duration
     if req.ratio:
         mega = {**cfg["resolutions"], **cfg["image_sizes"]}.get(req.size) or next(reversed(cfg["resolutions"].values()))
-        w, h = (int(n) for n in req.ratio.split(":"))
-        width = math.sqrt(mega * 1_000_000 * w / h)
-        params |= {"aspect_ratio": req.ratio, "megapixels": mega, "width": round(width / 16) * 16, "height": round(width * h / w / 16) * 16}
+        params |= production.frame(req.ratio, mega)
     job = production.add_job(db, req.project_id, capability, params, asset_ids=req.asset_ids, model_ids=[model])
     db.commit()
     await production.launch_job(db, job)

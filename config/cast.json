@@ -65,12 +65,42 @@
   }
  ],
  "candidates": 4,
- "photo_words": {
-  "en": "the same person as in the reference photo, a {age}-year-old {gender}",
-  "text": "照着照片里的人，{age} 岁"
- },
  "photo_rule": "Keep the face, hairstyle and skin tone of the person in the reference photo.",
  "say_rule": "Change only what is asked and keep everything else in the image exactly the same: ",
  "sheet_rule": "keep the structure, materials and wear identical to the reference image. ",
- "voice_line": "你好，很高兴认识你。接下来的故事，由我讲给你听。"
+ "voice_line": "你好，很高兴认识你。接下来的故事，由我讲给你听。",
+ "photo_intake": {
+  "name": "新角色",
+  "lang": "zh",
+  "identity": {
+   "en": "The person in the reference photo, {age} years old",
+   "text": "照片里的人，{age} 岁",
+   "source": "stated"
+  },
+  "face": {
+   "en": "Exactly the same face as in the reference photo: same bone structure, eyes, eyebrows, nose, lips and skin tone",
+   "text": "和照片里一样的脸",
+   "source": "stated"
+  },
+  "hair": {
+   "en": "The same hairstyle and hair colour as in the reference photo",
+   "text": "和照片里一样的发型",
+   "source": "stated"
+  },
+  "outfit": {
+   "label": "照片里的样子",
+   "top": {
+    "en": "the same upper garment as in the reference photo",
+    "text": "照片里的上衣",
+    "source": "stated"
+   },
+   "bottom": {
+    "en": "trousers and shoes that match the upper garment in the reference photo",
+    "text": "和上衣相配的裤子和鞋",
+    "source": "stated"
+   },
+   "details": []
+  }
+ },
+ "megapixels": 1.6
 }

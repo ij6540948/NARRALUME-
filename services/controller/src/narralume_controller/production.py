@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -51,6 +52,13 @@ def online_workers(db: Session, pools: list[str]) -> list[WorkerModel]:
 def _event(job: JobModel, state: str, detail: str) -> None:
     job.state = state
     job.events = [*(job.events or []), {"seq": len(job.events or []), "state": state, "ts": datetime.now(timezone.utc).isoformat(), "detail": detail}]
+
+
+def frame(ratio: str, megapixels: float) -> dict[str, Any]:
+    """画幅和清晰度换成出图要的宽高。"""
+    w, h = (int(n) for n in ratio.split(":"))
+    width = math.sqrt(megapixels * 1_000_000 * w / h)
+    return {"aspect_ratio": ratio, "megapixels": megapixels, "width": round(width / 16) * 16, "height": round(width * h / w / 16) * 16}
 
 
 def add_job(
@@ -512,7 +520,8 @@ def find_machine(job_id: str) -> str:
     with dbm.SessionLocal() as db:
         job = db.get(JobModel, job_id)
         able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == job.kind, QualificationModel.model_lock == (job.model_ids or ["default"])[0], QualificationModel.enabled.is_(True))
-        machines = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(allowed_pools_for_task(job.kind)), WorkerModel.gpu_uuid.in_(able))).all()
+        order = allowed_pools_for_task(job.kind)  # 排在前面的优先：小活先给杂活显卡，出片显卡留着出片
+        machines = sorted(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(order), WorkerModel.gpu_uuid.in_(able))), key=lambda w: order.index(w.pool))
         only = job.params.get("worker_id")
         ready = [w for w in machines if is_online(w) and only in {None, w.id}]
         if not ready:
