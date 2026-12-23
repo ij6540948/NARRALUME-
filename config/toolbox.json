@@ -77,6 +77,16 @@
           "path": "study"
         },
         {
+          "id": "blend",
+          "name": "几条参考怎么取舍",
+          "path": "blend"
+        },
+        {
+          "id": "original",
+          "name": "原创检查",
+          "path": "original"
+        },
+        {
           "id": "adapt",
           "name": "照爆款写新版本",
           "path": "adapt"

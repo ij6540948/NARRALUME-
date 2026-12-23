@@ -48,6 +48,19 @@ if (asked.includes('你是专门研究爆款的剧本医生')) {
   await new Promise((done) => setTimeout(done, 1500)); // 留一会儿，看得到正在写、能停
   say(JSON.parse(readFileSync(new URL('./study.json', import.meta.url), 'utf-8')));
 }
+if (asked.includes('用户想把几条参考片的长处融成一条新片')) {
+  say({
+    learn: [{ ref: 'A', trait: '先压后扬：先让人受气，再翻盘' }, { ref: 'B', trait: '用一件小东西串起整条片子' }],
+    leave: [{ ref: 'A', what: '工牌这个道具' }],
+    conflicts: [{ what: 'A 要快节奏翻盘，B 要慢慢铺', choose: '开头用 A 的快，中段用 B 的物件过渡' }],
+  });
+}
+if (asked.includes('你来检查新稿和参考片像不像')) {
+  const versions = [...new Set([...asked.matchAll(/"version": "([A-Z])"/g)].map((m) => m[1]))];
+  const same = (item) => ({ item, level: '没撞', theirs: '', mine: '', why: '两边没有对得上的地方', fix: '' });
+  const near = { item: '剧情', level: '太像了', theirs: '开头被主管当众骂', mine: '开头也是当众被骂', why: '起因和场合都一样', fix: '换成客人当面退单' };
+  say({ versions: versions.map((version) => ({ version, findings: [version === 'A' ? near : same('剧情'), ...['镜头顺序', '台词', '素材', '音乐', '标识'].map(same)] })) });
+}
 if (asked.includes('你是没参与写稿的审稿人')) {
   const items = ['开头抓不抓人', '主角想要什么清不清楚', '情绪有没有一层层推上去', '转折和兑现', '新鲜，不像参考片', 'AI 拍得出来', '看完想不想转发或接着看'];
   const marks = (list) => items.map((item, i) => ({ item, score: list[i], why: '稿子里写到了，但还能再具体' }));

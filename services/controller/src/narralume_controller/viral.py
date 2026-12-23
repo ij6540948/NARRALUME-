@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from temporalio import activity
 
 from adapters.asset_vault import AssetVault
-from adapters.viral_breakdown import read_breakdown, read_discussions, read_looks, read_topics, read_videos
+from adapters.viral_breakdown import read_breakdown, read_discussions, read_flags, read_looks, read_topics, read_videos
 
 from . import db as dbm
 from . import production
@@ -123,19 +123,43 @@ def _breakdown(db: Session, job: JobModel) -> None:
     errors = validate_domain_def("Analysis", analysis)
     if errors:
         raise ValueError("；".join(errors))
-    ref.analysis_data = {**ref.analysis_data, "analysis": analysis, "summary": doc["summary"]["verdict"], "looks": read_looks(doc), "seen_by": ref.analysis_data.get("eyes", ""), "assets": {n: a.id for n, (a, _) in files.items()}}
+    ref.analysis_data = {**ref.analysis_data, "analysis": analysis, "summary": doc["summary"]["verdict"], "looks": read_looks(doc), "flags": {str(s["start_tick"]): why for s, why in zip(analysis["shots"], read_flags(files["timeline.md"][1].read_text(encoding="utf-8"))) if why}, "seen_by": ref.analysis_data.get("eyes", ""), "assets": {n: a.id for n, (a, _) in files.items()}}
     ref.video_md = "\n\n".join(path.read_text(encoding="utf-8") for n, (_, path) in files.items() if n.endswith(".md"))
 
 
 EDITED = "\n\n## 用户改过的镜头说明（以这里为准）\n\n"
 
 
+def to_check(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """拆解工具自己标了要复核、也还没人核对过的镜头。"""
+    flags = data.get("flags") or {}
+    return [{**e, "why": flags[str(e["start_tick"])]} for e in (data.get("analysis") or {}).get("evidence", []) if e["method"] != "human" and str(e["start_tick"]) in flags]
+
+
+def confirm(ref: ReferenceModel, shot_id: str, tick: int, text: str) -> bool:
+    """人核对过这一条：以人写的为准，后面不再当猜测。"""
+    data = ref.analysis_data
+    evidence = data["analysis"]["evidence"]
+    at = next((i for i, e in enumerate(evidence) if e["start_tick"] <= tick < e["end_tick"]), None)
+    if at is None:
+        return False
+    evidence = [*evidence[:at], {**evidence[at], "text": text, "kind": "observed", "method": "human", "confidence": None}, *evidence[at + 1 :]]
+    ref.analysis_data = {**data, "analysis": {**data["analysis"], "evidence": evidence}}
+    _note(ref, shot_id, {"checked": text})
+    return True
+
+
 def describe(ref: ReferenceModel, shot_id: str, words: dict[str, str]) -> None:
     """用户改了某个镜头的说明：留下改过的，后面写版本、写分镜都以它为准。"""
     data = ref.analysis_data
-    looks = {**data.get("looks", {}), shot_id: {**data.get("looks", {}).get(shot_id, {}), **words}}
+    ref.analysis_data = {**data, "looks": {**data.get("looks", {}), shot_id: {**data.get("looks", {}).get(shot_id, {}), **words}}}
+    _note(ref, shot_id, words)
+
+
+def _note(ref: ReferenceModel, shot_id: str, words: dict[str, str]) -> None:
+    data = ref.analysis_data
     edited = {**data.get("edited", {}), shot_id: {**data.get("edited", {}).get(shot_id, {}), **words}}
-    ref.analysis_data = {**data, "looks": looks, "edited": edited}
+    ref.analysis_data = {**data, "edited": edited}
     ref.video_md = ref.video_md.split(EDITED)[0] + EDITED + "\n".join(f"- {k}：" + "；".join(v.values()) for k, v in edited.items())
 
 

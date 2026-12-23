@@ -92,6 +92,12 @@ def read_looks(doc: dict[str, Any]) -> dict[str, dict[str, str]]:
     return {k: v for k, v in looks.items() if v}
 
 
+def read_flags(timeline: str) -> list[str]:
+    """rea-video 逐镜表里它自己标的“需要复核”和原因，按镜头顺序；没标的是空的。"""
+    rows = [line.split(" | ") for line in timeline.split("```videomd-timeline", 1)[1].splitlines() if line.startswith("#")]
+    return [next((part.removeprefix("flag ") for part in row if part.startswith("flag ")), "") for row in rows]
+
+
 def read_breakdown(reference_id: str, revision: int, source_sha256: str, doc: dict[str, Any], frames: dict[str, str]) -> dict[str, Any]:
     """rea-video 的拆解映射成平台的 Analysis；判断和把握程度都用它自己的。"""
     fps = Fraction(doc["source"]["fps"]).limit_denominator(1001)

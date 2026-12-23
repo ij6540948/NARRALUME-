@@ -8,7 +8,7 @@ import { Frame } from '@/components/Frame';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import type { Eyes, ReferenceVideo } from '@/lib/types';
+import type { Eyes, ReferenceAnalysis, ReferenceVideo } from '@/lib/types';
 import { Script } from './Script';
 import { PILL, PRIMARY, Spin } from './ui';
 
@@ -100,6 +100,35 @@ const OpenEyes: React.FC<{ onPick: (eyes: Eyes['id']) => Promise<void> }> = ({ o
   );
 };
 
+/** 拆解工具自己没把握的地方：对就点一下，不对就改。没核对过的，写稿时只当猜测。 */
+const ToCheck: React.FC<{ items: ReferenceAnalysis['to_check']; fps: number; onSeek: (tick: number) => void; onSure: (tick: number, text: string) => Promise<void> }> = ({ items, fps, onSeek, onSure }) => (
+  <details data-testid="to-check" className="border-b border-[var(--border-subtle)] pb-3 text-[13.5px] text-[var(--text)]">
+    <summary className="cursor-pointer">有 {items.length} 处拆解没把握，请你核对一下</summary>
+    <ul className="mt-3 max-h-[38vh] space-y-2 overflow-y-auto pr-2">
+      {items.map((e) => (
+        <li key={e.start_tick}>
+          <form
+            className="flex items-center gap-2.5"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              void onSure(e.start_tick, String(new FormData(ev.currentTarget).get('text')));
+            }}
+          >
+            <button type="button" title="跳到这里看" onClick={() => onSeek(e.start_tick)} className="timecode shrink-0 text-[12.5px] text-[var(--accent)] hover:underline">
+              {(e.start_tick / fps).toFixed(1)} 秒
+            </button>
+            <input name="text" required defaultValue={e.text} aria-label="这一处的说明" className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5" />
+            <span className="shrink-0 text-[12.5px] text-[var(--muted)]">{e.why}</span>
+            <button type="submit" className={PILL}>
+              核对好了
+            </button>
+          </form>
+        </li>
+      ))}
+    </ul>
+  </details>
+);
+
 /** 播放器、按长短画出来的镜头条和各块拆解，三处跟着同一个时间走。 */
 export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
   const setToast = useStudioStore((s) => s.setToast);
@@ -133,6 +162,15 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
       setToast((err as Error).message);
     }
   };
+  const sure = async (at: number, text: string) => {
+    try {
+      const which = data.shots.find((s) => at >= s.start_tick && at < s.end_tick)!;
+      await narralumeApi.editAnalysis(item.id, 'confirm', data.revision, { shot_id: which.shot_id, tick: at, text });
+      await cache.invalidateQueries({ queryKey: ['analysis', item.id] });
+    } catch (err) {
+      setToast((err as Error).message);
+    }
+  };
   const openEyes = async (eyes: Eyes['id']) => {
     try {
       await narralumeApi.analyzeReference(item.id, eyes);
@@ -158,6 +196,7 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
           <span className="block h-full w-[2px] bg-white" />
         </span>
       </div>
+      {data.to_check.length > 0 && <ToCheck items={data.to_check} fps={fps} onSeek={seek} onSure={sure} />}
       <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)]">
         {PARTS.filter(([, , f]) => !f || data.assets[f]).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={part === id} data-testid={`breakdown-${id}`} onClick={() => setPart(id)} className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[13.5px] ${part === id ? 'border-[var(--accent)] font-medium text-[var(--text)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'}`}>
@@ -176,6 +215,7 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
             </p>
             <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">
               {note?.text}
+              {note?.method === 'human' && ' 你核对过'}
               {note?.confidence != null && ` 把握 ${Math.round(note.confidence * 100)}%`}
             </p>
             <p className="text-[12.5px] text-[var(--muted)]">

@@ -1,4 +1,72 @@
-import type { HowItWasMade, MakeAsk, MakePreset, LibraryModel, ModelEntry, BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendAdvice, TrendCandidate, TrendImport, TrendNarrow, TrendRanking, TrendWatch, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type {
+  AssetRecord,
+  BackupState,
+  Batch,
+  BatchCost,
+  BlindTest,
+  CastCard,
+  CastItem,
+  CastOptions,
+  ClusterWorker,
+  Delivery,
+  DirectorScript,
+  DirectorTalk,
+  DirectorTip,
+  Eyes,
+  Floor,
+  FlowCard,
+  FlowDraft,
+  Handoff,
+  HighlightClip,
+  HowItWasMade,
+  JobRecord,
+  KitChoice,
+  KitItem,
+  KitStage,
+  KitStageDetail,
+  LibraryFind,
+  LibraryModel,
+  LibraryPage,
+  LoraFound,
+  MakeAsk,
+  MakeKind,
+  MakePreset,
+  Mentioned,
+  ModelEntry,
+  OldDraft,
+  PlatformOptions,
+  Preferences,
+  ProjectActivity,
+  ProjectRecord,
+  PublishAccount,
+  PublishPlatform,
+  PublishPost,
+  Recipe,
+  RecipeParts,
+  ReferenceAnalysis,
+  ReferenceVideo,
+  RunOverview,
+  ScriptStudy,
+  SearchHits,
+  SeriesRecord,
+  ShotTake,
+  SoundDeskData,
+  StageExport,
+  TimelineState,
+  TouchupResult,
+  TouchupTool,
+  TrendAdvice,
+  TrendCandidate,
+  TrendImport,
+  TrendNarrow,
+  TrendRanking,
+  TrendWatch,
+  Variant,
+  VariantDraft,
+  ViralOptions,
+  WordLine,
+  WorkflowRunState,
+} from './types';
 
 const API_BASE = '';
 
@@ -275,22 +343,32 @@ export const narralumeApi = {
   judgeVariants: (id: string, alternatives: Variant[]) => apiFetch<{ alternatives: Variant[]; pick: string | null; pick_why: string }>(`/api/v3/adaptations/${id}/judge`, { method: 'POST', body: JSON.stringify({ alternatives }) }),
   improveVariant: (id: string, alternatives: Variant[], variant_id: string) => apiFetch<{ alternatives: Variant[] }>(`/api/v3/adaptations/${id}/improve`, { method: 'POST', body: JSON.stringify({ alternatives, variant_id }) }),
   referenceAnalysis: (id: string) => apiFetch<ReferenceAnalysis>(`/api/v3/references/${id}/analysis`),
-  editAnalysis: (id: string, command: 'split' | 'merge' | 'retime' | 'describe', revision: number, payload: { shot_id: string; tick?: number; look?: Record<string, string> }) =>
+  editAnalysis: (id: string, command: 'split' | 'merge' | 'retime' | 'describe' | 'confirm', revision: number, payload: { shot_id: string; tick?: number; look?: Record<string, string>; text?: string }) =>
     apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analysis/commands`, { method: 'POST', body: JSON.stringify({ command, expected_revision: revision, payload }) }),
   linkAssets: (projectId: string, assetIds: string[]) => apiFetch<{ linked_assets: string[] }>(`/api/v1/projects/${projectId}/assets`, { method: 'POST', body: JSON.stringify({ asset_ids: assetIds }) }),
-  createRecipe: async (referenceIds: string[]) => (await apiFetch<{ recipe_id: string }>('/api/v3/recipes', { method: 'POST', body: JSON.stringify({ reference_analysis_ids: referenceIds }) })).recipe_id,
+  createRecipe: (referenceIds: string[]) => apiFetch<Recipe>('/api/v3/recipes', { method: 'POST', body: JSON.stringify({ reference_analysis_ids: referenceIds }) }),
+  getRecipe: (id: string) => apiFetch<Recipe>(`/api/v3/recipes/${id}`),
+  editRecipe: (id: string, revision: number, change: Partial<RecipeParts> & { learn?: { source_reference_id: string; trait: string }; restored?: boolean }) =>
+    apiFetch<Recipe>(`/api/v3/recipes/${id}/commands`, { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...change }) }),
+  /** 几条参考各学什么、哪里打架、怎么取舍。 */
+  blendRecipe: (id: string, how: { handoff?: boolean; answer?: string } = {}) => apiFetch<Recipe & { prompt?: string }>(`/api/v3/recipes/${id}/blend`, { method: 'POST', body: JSON.stringify(how) }),
+  /** 配方或稿子以前的样子。 */
+  oldDrafts: <T>(ownerId: string) => apiFetch<{ items: Array<OldDraft<T>> }>(`/api/v3/drafts/${ownerId}/history`),
+  listDrafts: (referenceIds: string[]) => apiFetch<{ items: VariantDraft[] }>(`/api/v3/adaptations?references=${referenceIds.join(',')}`),
+  getDraft: (id: string) => apiFetch<VariantDraft>(`/api/v3/adaptations/${id}`),
+  saveVariants: (id: string, revision: number, alternatives: Variant[], more: { script?: Record<string, unknown>; restored?: boolean } = {}) =>
+    apiFetch<{ revision: number }>(`/api/v3/adaptations/${id}/commands`, { method: 'POST', body: JSON.stringify({ expected_revision: revision, alternatives, ...more }) }),
+  /** 和参考片逐项比，一次看几个写在配置里。 */
+  checkOriginal: (id: string, alternatives: Variant[]) => apiFetch<{ alternatives: Variant[] }>(`/api/v3/adaptations/${id}/original`, { method: 'POST', body: JSON.stringify({ alternatives }) }),
   adaptPrompt: (recipeId: string, brief: Record<string, unknown>) =>
     apiFetch<{ prompt: string }>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify({ ...brief, handoff: true }) }),
   writeVariants: (recipeId: string, brief: Record<string, unknown>) =>
-    apiFetch<{ adaptation_id: string; summary: string; alternatives: Variant[] }>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify(brief) }),
-  /** 用户改好、勾选的版本定下来，返回定稿编号。 */
-  settleVariants: async (adaptationId: string, revision: number, variants: Variant[]) => {
-    const saved = await apiFetch<{ revision: number }>(`/api/v3/adaptations/${adaptationId}/commands`, { method: 'POST', body: JSON.stringify({ expected_revision: revision, alternatives: variants }) });
-    const ok = await apiFetch<{ workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, { method: 'POST', body: JSON.stringify({ revision: saved.revision }) });
-    return { draft: ok.workflow_draft_id, revision: saved.revision };
-  },
+    apiFetch<VariantDraft>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify(brief) }),
+  /** 稿子定下来，返回定稿编号。没勾的版本也留着，只是这次不做。 */
+  settleVariants: async (adaptationId: string, revision: number) =>
+    (await apiFetch<{ workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, { method: 'POST', body: JSON.stringify({ revision }) })).workflow_draft_id,
   /** 开工前先列清楚要做多少。together：写成一套稿子，几个版本共用的镜头只做一次。 */
-  planVariants: (draft: string, options: { together?: boolean; handoff?: boolean; answer?: string } = {}) =>
+  planVariants: (draft: string, options: { variant_ids: string[]; together?: boolean; handoff?: boolean; answer?: string }) =>
     apiFetch<{ plan_id: string; cost_estimate: BatchCost; prompt?: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: draft, ...options }) }),
   startBatch: (planId: string) => apiFetch<{ run_id: string }>('/api/v3/production/runs', { method: 'POST', body: JSON.stringify({ plan_id: planId, approval_id: crypto.randomUUID() }) }),
   listFlows: () => apiFetch<{ items: FlowCard[]; templates: Array<{ id: string; name: string; hint: string }> }>('/api/v1/flows'),

@@ -105,7 +105,8 @@ class ProjectModel(Base):
 class RevisionModel(Base):
     __tablename__ = "revisions"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
-    project_id: Mapped[str] = mapped_column(String, ForeignKey("projects.id"), index=True)
+    project_id: Mapped[str | None] = mapped_column(String, ForeignKey("projects.id"), index=True, nullable=True)
+    owner_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)  # 还没进项目的配方、改编稿也留历史
     parent_id: Mapped[str | None] = mapped_column(String, nullable=True)
     author_id: Mapped[str] = mapped_column(String, default="creator")
     command: Mapped[str] = mapped_column(String, nullable=False)

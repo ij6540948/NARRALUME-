@@ -407,7 +407,9 @@ export interface ReferenceAnalysis {
   revision: number;
   timebase: string;
   shots: Array<{ shot_id: string; start_tick: number; end_tick: number; keyframe_asset_ids: string[] }>;
-  evidence: Array<{ start_tick: number; end_tick: number; text: string; confidence: number | null }>;
+  evidence: Array<{ start_tick: number; end_tick: number; text: string; confidence: number | null; method: string }>;
+  /** 拆解工具自己没把握、也还没人核对过的。 */
+  to_check: Array<{ start_tick: number; end_tick: number; text: string; why: string }>;
   summary: string;
   assets: Record<string, string>;
   /** 看图模型对每个镜头的说明；没看过图就是空的。 */
@@ -432,6 +434,45 @@ export interface Variant {
   /** 照意见改过：改了什么，改之前是什么样。 */
   changed?: string;
   before?: { title: string; change: string; idea: string };
+  /** 锁住以后，谁来改都不动它。 */
+  locked?: boolean;
+  /** 原创检查：fix 有字就是要换的地方；seen 是用户看过、点过头。 */
+  original?: { seen: boolean; findings: Array<{ item: string; level: string; theirs: string; mine: string; why: string; fix: string }> };
+}
+
+/** 一份改编稿。关掉再打开，从这里接着改。 */
+export interface VariantDraft {
+  adaptation_id: string;
+  recipe_id: string;
+  revision: number;
+  summary: string;
+  alternatives: Variant[];
+  pick: string | null;
+  pick_why: string;
+  created_at: string;
+}
+
+export interface RecipeParts {
+  /** 能学的手法，每条都标着来自哪条参考。 */
+  traits: Array<{ source_reference_id: string; trait: string; [more: string]: unknown }>;
+  /** 不能搬的内容。 */
+  originality_constraints: string[];
+  /** 几条参考打架的地方和取舍。 */
+  conflicts: string[];
+}
+
+export interface Recipe extends RecipeParts {
+  recipe_id: string;
+  revision: number;
+  references: Array<{ id: string; title: string }>;
+}
+
+/** 改之前留下的一份。 */
+export interface OldDraft<T> {
+  id: string;
+  note: string;
+  content: T;
+  created_at: string;
 }
 
 /** 剧本深拆。位置的单位：片子用秒，文字用全文的百分比。 */

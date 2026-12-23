@@ -732,7 +732,7 @@
       "../../../drama-skills/skills/short-drama-develop/references/adaptation-craft.md",
       "../../../drama-skills/skills/short-drama-develop/references/genre-and-hook-playbook.md"
     ],
-    "prompt": "用户想照着参考片做自己的片子。先吃透拆解里的结构和节奏；studies 是剧本深拆，keep 里的手法挑合适的用，avoid 里的一样都不能出现，weak 是可以超过它的地方，再结合目标市场的语言、文化和观众习惯，写出 {quantity} 个互相真正不同、都能直接交给编剧开写的版本。改编方式：{how}用户指定要变的地方是：{vary}；没指定的保持一致。每个版本的 idea 用中文写清楚：讲什么故事或卖什么、人物、开头几秒发生什么、每一段对应参考片哪一段的作用、转折、结尾、片中语言和本地化要点。每个版本都要有自己的一句话卖点、主角想要什么、谁或什么挡着、至少一次真正改变局面的转折，开头抛出的悬念结尾前要兑现。版本之间换的是故事引擎，不是只换名字和场景。change 用一句平常话说这个版本变了什么。past_results 是以前版本发布后的真实数据，有就参考，没有就不提。\n\n参考片拆解和项目情况：\n{context}\n\n用户说：{message}",
+    "prompt": "用户想照着参考片做自己的片子。先吃透拆解里的结构和节奏；studies 是剧本深拆，weak 是可以超过它的地方。recipe 是用户看过、改过的配方：learn 里的手法挑合适的用，没列进去的手法不要用；leave 里的一样都不能出现；conflicts 写了几条参考冲突时怎么取舍，照着做。unsure 是没人核对过的，只当猜测，不能当事实写。written 是已经写好的版本，新写的不能和它们重样，也不要改动它们。再结合目标市场的语言、文化和观众习惯，写出 {quantity} 个互相真正不同、都能直接交给编剧开写的版本。改编方式：{how}用户指定要变的地方是：{vary}；没指定的保持一致。每个版本的 idea 用中文写清楚：讲什么故事或卖什么、人物、开头几秒发生什么、每一段对应参考片哪一段的作用、转折、结尾、片中语言和本地化要点。每个版本都要有自己的一句话卖点、主角想要什么、谁或什么挡着、至少一次真正改变局面的转折，开头抛出的悬念结尾前要兑现。版本之间换的是故事引擎，不是只换名字和场景。change 用一句平常话说这个版本变了什么。past_results 是以前版本发布后的真实数据，有就参考，没有就不提。\n\n参考片拆解和项目情况：\n{context}\n\n用户说：{message}",
     "schema": {
       "type": "object",
       "required": [
@@ -2137,6 +2137,170 @@
       }
     }
   },
+  "blend": {
+    "title": "几条参考怎么取舍",
+    "skill": "novel-outline",
+    "methods": [
+      "../../../drama-skills/skills/short-drama-develop/references/adaptation-craft.md"
+    ],
+    "prompt": "用户想把几条参考片的长处融成一条新片。references 是每条参考片的剧本深拆，ref 是它的代号。\nlearn 写从每条里学什么：ref 写代号，trait 写成换个题材也能用的手法，去掉原片的人名、事件和台词。每条参考片至少学一样，学不到就说明它为什么用不上，写进 conflicts。\nleave 写哪些内容不能搬：ref 写代号，what 写具体是什么。\nconflicts 写几条参考片互相打架的地方：what 写怎么冲突，choose 写建议怎么取舍、为什么。没有冲突就写空。\n只写资料里看得到的，不猜。\n\n{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "learn",
+        "leave",
+        "conflicts"
+      ],
+      "properties": {
+        "learn": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "trait"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "trait": {
+                "type": "string",
+                "minLength": 4
+              }
+            }
+          }
+        },
+        "leave": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "what"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "what": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "what",
+              "choose"
+            ],
+            "properties": {
+              "what": {
+                "type": "string",
+                "minLength": 2
+              },
+              "choose": {
+                "type": "string",
+                "minLength": 2
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "original": {
+    "title": "原创检查",
+    "skill": "novel-outline",
+    "methods": [
+      "../../../drama-skills/skills/short-drama-review/references/rubric-source-analysis.md"
+    ],
+    "items": [
+      "剧情",
+      "镜头顺序",
+      "台词",
+      "素材",
+      "音乐",
+      "标识"
+    ],
+    "levels": [
+      "没撞",
+      "通用手法",
+      "太像了",
+      "看不出来"
+    ],
+    "prompt": "你来检查新稿和参考片像不像。references 是参考片的完整拆解，versions 是几个新版本，只有代号。逐个版本把这几项都说一遍：{items}。\n每一项 level 从这几个里选：{levels}。人人都在用的结构、节奏、桥段算“通用手法”；具体的情节安排、连着几个镜头的顺序、原句、专属道具、旋律、商标和人物形象照着来的，才算“太像了”。稿子里没写到、判断不了的写“看不出来”，不要猜。\ntheirs 写参考片里在哪里、是什么样，mine 写新稿里对应的是哪一处，没撞就都写空；why 用一句平常话说依据；fix 写换成什么就不像了，不需要改就写空。\n这是给人看的提醒，最后由用户决定。\n\n{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "versions"
+      ],
+      "properties": {
+        "versions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "version",
+              "findings"
+            ],
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "findings": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "level",
+                    "theirs",
+                    "mine",
+                    "why",
+                    "fix"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "enum": [
+                        "没撞",
+                        "通用手法",
+                        "太像了",
+                        "看不出来"
+                      ]
+                    },
+                    "theirs": {
+                      "type": "string"
+                    },
+                    "mine": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string",
+                      "minLength": 2
+                    },
+                    "fix": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "improve": {
     "title": "照意见改稿",
     "skill": "novel-outline",
@@ -2144,7 +2308,7 @@
       "../../../drama-skills/skills/short-drama-develop/references/adaptation-craft.md",
       "../../../drama-skills/skills/short-drama-develop/references/genre-and-hook-playbook.md"
     ],
-    "prompt": "照审稿意见改这一个版本。先改 weakest 和 fix 指出的地方，再改低于 4 分的几项；best 和高分的地方原样留着，别的版本已经有的点子不要拿来用。close 指出和参考片撞的，一定换掉。idea 写改好的完整内容，写法和长度跟原来一致；change 用一句平常话说这个版本和别的有什么不同；changed 用一两句平常话说这次改了什么。\n\n用户说：{message}\n\n{context}",
+    "prompt": "照审稿意见改这一个版本。先改 weakest 和 fix 指出的地方，再改低于 4 分的几项；best 和高分的地方原样留着，别的版本已经有的点子不要拿来用。close 指出和参考片撞的，一定换掉。too_close 是原创检查指出太像的地方，照 fix 换掉。idea 写改好的完整内容，写法和长度跟原来一致；change 用一句平常话说这个版本和别的有什么不同；changed 用一两句平常话说这次改了什么。\n\n用户说：{message}\n\n{context}",
     "schema": {
       "type": "object",
       "required": [
