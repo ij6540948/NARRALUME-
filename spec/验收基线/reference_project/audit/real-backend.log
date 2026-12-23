@@ -1,0 +1,59 @@
+PASS real HTTP controller; seeded sample assets 4
+PASS invalid media rejected; CAS rejects stale tab without overwriting saved project
+PASS real FFmpeg worker H264/AAC 640x360 2 seconds original audio retained; idempotency
+PASS missing GPU and LLM stay unavailable
+PASS restart restores workspace and job result
+ [72]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:53127 (Press CTRL+C to quit)
+Worker controller-render ['render.mp4']
+INFO:     127.0.0.1:44612 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/assets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "PUT /api/v1/local-assets/bad?kind=video&mime=video%2Fmp4&name=test.mp4 HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:44616 - "PUT /api/v1/local-assets/clip?kind=video&mime=video%2Fmp4&name=test.mp4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "PUT /api/v1/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "PUT /api/v1/workspace HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:44616 - "GET /api/v1/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "POST /api/v1/projects/p1/exports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "POST /api/v1/projects/p1/exports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "GET /api/v1/assets/clip/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "GET /api/v1/assets/demo-1/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "PUT /api/v1/local-assets/5dc4c565-a902-407c-a7fd-524eaec426df?kind=video&mime=video%2Fmp4&name=film.mp4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "POST /api/v1/workers/controller-render/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e/commit HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44612 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "GET /api/v1/assets/5dc4c565-a902-407c-a7fd-524eaec426df/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "POST /api/v1/agent/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44616 - "POST /api/v1/agent/sessions/b74bb65d-95ec-4f44-b1ee-292ae89441c6/messages HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44616 - "GET /api/v1/capabilities HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [72]
+INFO:     Started server process [356]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:53127 (Press CTRL+C to quit)
+Worker controller-render ['render.mp4']
+INFO:     127.0.0.1:44642 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44642 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44646 - "GET /api/v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44646 - "GET /api/v1/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44646 - "GET /api/v1/jobs/9bd34666-3d41-4e17-9347-d4862c97c74e HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [356]
+

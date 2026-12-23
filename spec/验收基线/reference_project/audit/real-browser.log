@@ -1,0 +1,43 @@
+PASS real front-end -> persistent queue -> worker -> MP4 download 340781
+PASS persistent job center
+PASS project survives reload
+PASS two real tabs: durable first edit, stale edit explicitly rejected and draft offered
+PASS no uncaught JS exceptions
+.0.0.1:40072 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "GET /api/v1/assets/demo-3/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "GET /api/v1/assets/demo-0/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "GET /api/v1/assets/demo-1/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "GET /api/v1/assets/demo-2/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET /api/v1/jobs/92412c04-8e15-4abb-97ba-834e07849da5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET /api/v1/jobs/92412c04-8e15-4abb-97ba-834e07849da5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET /api/v1/jobs/92412c04-8e15-4abb-97ba-834e07849da5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "PUT /api/v1/local-assets/14d94e1f-299c-43f7-99fe-67e214b1b3ca?kind=video&mime=video%2Fmp4&name=film.mp4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET /api/v1/jobs/92412c04-8e15-4abb-97ba-834e07849da5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/jobs/92412c04-8e15-4abb-97ba-834e07849da5/commit HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET /api/v1/jobs/92412c04-8e15-4abb-97ba-834e07849da5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET /api/v1/assets/14d94e1f-299c-43f7-99fe-67e214b1b3ca/content HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET /api/v1/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40094 - "GET / HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:40094 - "GET /assets/index-CVe2D913.js HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:49340 - "GET /assets/index-D6GRAEEp.css HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:49340 - "GET /api/v1/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49340 - "GET /api/v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49340 - "GET /api/v1/cluster HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49340 - "GET /api/v1/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49340 - "GET /api/v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49340 - "GET /api/v1/cluster HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49340 - "PUT /api/v1/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40072 - "POST /api/v1/workers/controller-render/lease HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49340 - "PUT /api/v1/workspace HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:49350 - "GET /api/v1/workspace HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [843]
+

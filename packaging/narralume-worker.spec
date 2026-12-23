@@ -16,6 +16,7 @@ hiddenimports = [
     "huggingface_hub",
     "adapters.gpu_discovery",
     "adapters.comfy_cli_bridge",
+    "adapters.mlt_render",
     "adapters.aux_engines",
     "adapters.temporal_worker",
 ]

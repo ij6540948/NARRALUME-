@@ -67,7 +67,7 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
             {
                 "id": f"clip-v1-{idx}",
                 "shot_id": s.id,
-                "asset_id": s.ref_asset_ids[0] if s.ref_asset_ids else f"shot-asset-{idx}",
+                "asset_id": s.ref_asset_ids[0] if s.ref_asset_ids else None,
                 "label": s.title or f"镜头 {idx}",
                 "timeline_start_frame": cursor,
                 "timeline_duration_frames": dur,
@@ -99,7 +99,6 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
             )
         cursor += dur
 
-    total_frames = max(cursor, 240)
     data = {
         "id": f"tl-{project_id[:8]}",
         "revision_id": revision_id,
@@ -108,25 +107,18 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
         "color_config": {
             "ocio_profile": "ACEScg-Rec709",
             "exposure": 0.0,
-            "contrast": 0.1,
-            "highlights": -0.2,
-            "shadows": 0.15,
-            "saturation": 0.05,
+            "contrast": 0.0,
+            "highlights": 0.0,
+            "shadows": 0.0,
+            "saturation": 0.0,
         },
         "markers": [],
         "tracks": [
-            {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": [
-                {"id": "clip-v2-1", "asset_id": "fx-mist", "label": "海雾层.mp4", "timeline_start_frame": 168, "timeline_duration_frames": 360, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["screen_blend"], "transitions": [], "keyframes": []},
-                {"id": "clip-v2-2", "asset_id": "fx-glow", "label": "光晕.mov", "timeline_start_frame": 1440, "timeline_duration_frames": 312, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["optical_flare"], "transitions": [], "keyframes": []},
-            ]},
+            {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": []},
             {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "locked": False, "muted": False, "clips": v1_clips},
             {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "locked": False, "muted": False, "clips": t1_clips},
-            {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "locked": False, "muted": False, "clips": [
-                {"id": "clip-a1-1", "asset_id": "audio-dialogue", "label": f"{title} · 对话", "timeline_start_frame": 0, "timeline_duration_frames": total_frames, "source_pts": 0, "source_time_base": {"num": 1, "den": 48000}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["deepfilternet_ready"], "transitions": [], "keyframes": []},
-            ]},
-            {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "locked": False, "muted": False, "clips": [
-                {"id": "clip-a2-1", "asset_id": "audio-score", "label": f"{title} · 配乐", "timeline_start_frame": 0, "timeline_duration_frames": total_frames, "source_pts": 0, "source_time_base": {"num": 1, "den": 48000}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["ace_step_ready"], "transitions": [], "keyframes": []},
-            ]},
+            {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "locked": False, "muted": False, "clips": []},
+            {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "locked": False, "muted": False, "clips": []},
         ],
     }
     data["render_hash"] = canonical_sha256(data)

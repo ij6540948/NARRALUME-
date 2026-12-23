@@ -1,6 +1,7 @@
 """任务与成片流程的数据库读写：建任务、交给 Temporal、把结果写回。"""
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -11,13 +12,15 @@ from sqlalchemy.orm import Session
 from temporalio import activity
 from temporalio.service import RPCError, RPCStatusCode
 
+from adapters.mlt_project import MltProject, TimelineNotReady
 from adapters.orchestrator_bridge import POOL_QUEUES, Orchestrator, OrchestratorUnavailable
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
 from .config import settings
 from .helpers import canonical_sha256, emit_event
-from .models import JobModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from .models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from .paths import find_resource
 
 orchestrator = Orchestrator(settings.temporal_address, settings.temporal_namespace)
 ACTIVE_JOB_STATES = {"queued", "WAITING_DEVICE", "leased", "running", "retry_wait", "paused"}
@@ -81,6 +84,19 @@ def queue_job(db: Session, job: JobModel, detail: str) -> None:
     job.wait_reason = "还没有能做这项任务的电脑在线，上线后自动开始" if waiting else None
     job.progress = None
     _event(job, "WAITING_DEVICE" if waiting else "queued", job.wait_reason or detail)
+
+
+def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: str | None = None) -> JobModel:
+    project = db.get(ProjectModel, project_id)
+    config = json.loads(find_resource("config", "render.json").read_text(encoding="utf-8"))
+    if preset not in config["presets"]:
+        raise HTTPException(status_code=422, detail={"code": "unknown_preset", "message": f"没有这种成片规格：{preset}"})
+    known = {a.id: a.mime for a in db.scalars(select(AssetModel))}
+    try:
+        plan = MltProject(project.timeline_data or {"tracks": []}, config, preset, known).build()
+    except TimelineNotReady as exc:
+        raise HTTPException(status_code=409, detail={"code": "timeline_not_ready", "message": str(exc)}) from exc
+    return add_job(db, project_id, "render.final", {"preset": preset, "plan": plan}, asset_ids=plan["asset_ids"], idempotency_key=idempotency_key)
 
 
 def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
@@ -171,6 +187,8 @@ def record_step(run_id: str, step_id: str, state: str, detail: str) -> None:
     with dbm.SessionLocal() as db:
         run = db.get(WorkflowRunModel, run_id)
         set_step(run, step_id, state, detail)
+        if step_id == "export" and state == "SUCCEEDED":
+            run.outputs = next(j.outputs for j in run_jobs(db, run_id) if j.idempotency_key == f"{run_id}:export")
         emit_event(db, "workflow.run.step", {"run_id": run_id, "step_id": step_id, "state": state}, project_id=run.project_id)
         db.commit()
 
@@ -180,14 +198,14 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
     with dbm.SessionLocal() as db:
         run = db.get(WorkflowRunModel, run_id)
         if step_id == "export":
-            from .routers.core_v1 import RenderReq, create_render
-
-            result = create_render(run.project_id, RenderReq(idempotency_key=f"render:{run_id}"), db=db)
-            if result["state"] != "succeeded":
-                raise RuntimeError(result.get("wait_reason") or "成片没有合成出来")
-            run.outputs = result["outputs"]
+            key = f"{run_id}:export"
+            old = next((j for j in run_jobs(db, run_id) if j.idempotency_key == key), None)
+            if old is not None:
+                db.delete(old)
+                db.flush()
+            job = add_render_job(db, run.project_id, (run.inputs or {}).get("render_preset", "1080p_h264"), key)
             db.commit()
-            return []
+            return [job_spec(db, job)]
         if step_id != "video_gen":
             raise RuntimeError(f"步骤 {step_id} 没有接上执行者")
         existing = {j.idempotency_key: j for j in run_jobs(db, run_id)}

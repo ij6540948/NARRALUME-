@@ -20,6 +20,7 @@ import httpx
 
 from adapters.aux_engines import discover_aux_engines, execute_aux_task
 from adapters import comfy_cli_bridge as comfy
+from adapters import mlt_render
 from adapters.gpu_discovery import probe_local_hardware
 from adapters.temporal_worker import serve
 
@@ -59,7 +60,7 @@ class NarralumeWorkerAgent:
     def probe_live_engines(self) -> dict[str, Any]:
         """只把真能跑的能力报给主控：官方模板所需的模型齐了才算。"""
         if self.hardware["pool"] != "video":
-            return {"aux": discover_aux_engines()}
+            return {"aux": {**discover_aux_engines(), "melt": mlt_render.find_melt()}}
         url, ready, missing = comfy.comfy_url(), [], {}
         with tempfile.TemporaryDirectory(prefix="nrlm_probe_") as tmp:
             for task, entries in self.catalog["capabilities"].items():
@@ -82,6 +83,7 @@ class NarralumeWorkerAgent:
             aux = engines["aux"]
             needs = {
                 "ffmpeg": ("media.proxy", "scene.detect"),
+                "melt": ("render.final",),
                 "ffprobe": ("quality.technical",),
                 "whisper_python": ("asr.transcribe",),
                 "ocr_python": ("ocr.extract",),
@@ -185,6 +187,9 @@ class NarralumeWorkerAgent:
                         outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
                     finally:
                         comfy.release_memory(url)
+                elif kind == "render.final":
+                    engine = "mlt"
+                    outputs = mlt_render.render(params["plan"], inputs, work_dir, lambda p: emit("running", p, "合成中"), stop)
                 else:
                     engine = self.hardware["pool"]
                     outputs = [Path(a["path"]) for a in execute_aux_task(kind, params, inputs, work_dir)]

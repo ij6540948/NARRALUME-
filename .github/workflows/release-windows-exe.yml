@@ -130,6 +130,30 @@ jobs:
           iscc /DMyAppVersion="${{ steps.ver.outputs.version }}" packaging/controller_installer.iss
           iscc /DMyAppVersion="${{ steps.ver.outputs.version }}" packaging/worker_installer.iss
 
+      - name: 真装一遍主控包，等首页打开、任务跑通，再卸载
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-Process temporal-server, NarralumeController -ErrorAction SilentlyContinue | Stop-Process -Force
+          $setup = (Get-Item Releases/Narralume-Controller-Setup-*.exe).FullName
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=install.log" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; throw "安装失败 $($p.ExitCode)" }
+          $ok = $false
+          foreach ($i in 1..60) {
+            try {
+              $h = Invoke-RestMethod http://127.0.0.1:8000/api/v1/health -TimeoutSec 3
+              $c = Invoke-RestMethod http://127.0.0.1:8000/api/v1/cluster -TimeoutSec 3
+              if ($h.orchestrator.connected -and ($c.workers | Where-Object health -eq "online")) { $ok = $true; break }
+            } catch {}
+            Start-Sleep 2
+          }
+          Get-Service Narralume* | Format-Table Name, Status
+          Get-ChildItem C:/ProgramData/Narralume/logs | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 15 }
+          if (-not $ok) { throw "装完后主控、调度、本机执行没有全部就绪" }
+          if ((Invoke-WebRequest http://127.0.0.1:8000/).Content -notmatch "<!doctype html>") { throw "首页打不开" }
+          $u = Start-Process "C:/Program Files/Narralume/Controller/unins000.exe" -ArgumentList "/VERYSILENT" -PassThru -Wait
+          if (-not (Test-Path C:/ProgramData/Narralume/data/narralume.db)) { throw "卸载把用户项目删掉了" }
+
       - name: Upload Windows One-Click Installer Artifacts
         uses: actions/upload-artifact@v4
         with:

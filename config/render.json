@@ -1,0 +1,20 @@
+{
+  "说明": "成片规格、调色与特效都对应 MLT 自带功能，改这里即可，不用改代码。",
+  "presets": {
+    "1080p_h264": {"width": 1920, "height": 1080, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "256k"}},
+    "1080p_rec709": {"width": 1920, "height": 1080, "consumer": {"vcodec": "libx264", "crf": "16", "preset": "slow", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "320k"}},
+    "2160p_h264": {"width": 3840, "height": 2160, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "320k"}},
+    "vertical_1080p": {"width": 1080, "height": 1920, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "256k"}},
+    "square_1080p": {"width": 1080, "height": 1080, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "256k"}}
+  },
+  "loudness": {"mlt_service": "dynamic_loudness", "target_loudness": "-14", "window": "3"},
+  "subtitle": {"mlt_service": "subtitle", "geometry": "10%/78%:80%x16%:100%", "family": "Microsoft YaHei", "size": "52", "weight": "600", "fgcolour": "#ffffffff", "bgcolour": "#00000000", "olcolour": "#cc000000", "outline": "3", "halign": "center", "valign": "bottom"},
+  "color": {"mlt_service": "avfilter.eq", "map": {"exposure": "av.brightness", "contrast": "av.contrast", "saturation": "av.saturation"}, "offset": {"av.contrast": 1, "av.saturation": 1}},
+  "color_balance": {"mlt_service": "avfilter.colorbalance", "map": {"shadows": ["av.rs", "av.gs", "av.bs"], "highlights": ["av.rh", "av.gh", "av.bh"]}},
+  "effects": {
+    "screen_blend": {"mlt_service": "cairoblend_mode", "mode": "screen"},
+    "multiply_blend": {"mlt_service": "cairoblend_mode", "mode": "multiply"},
+    "fade_in": {"mlt_service": "brightness", "level": "0=0;12=1"},
+    "fade_out": {"mlt_service": "brightness", "level": "-13=1;-1=0"}
+  }
+}

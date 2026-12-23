@@ -83,7 +83,13 @@ jobs:
       - name: 跑真线
         env:
           TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server
-        run: services/controller/.venv/bin/python -m pytest tests/line -q -x --tb=short
+        run: |
+          export NARRALUME_SHOTCUT_DIR="$(dirname "$(find runtime/shotcut -name melt -not -path '*/bin/*' | head -1)")"
+          ls -la "$NARRALUME_SHOTCUT_DIR" | head -20
+          services/controller/.venv/bin/python -m pytest tests/line -q -x --tb=short
+      - name: 失败时看各程序日志
+        if: failure()
+        run: tail -n 60 /tmp/pytest-of-*/pytest-current/line*/*.log
 
   frontend-and-commercial-ui-gate:
     name: 3. Frontend Build & Commercial UI Zero-Tech-Param Gate

@@ -1,0 +1,19 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> filmforge-studio@1.0.0 test
+> node --test tests/*.test.mjs
+
+✔ sample has four valid media shots and 16 s (7.174125ms)
+✔ new idea creates editable placeholders without inventing AI output (1.09159ms)
+✔ reorder, exact shot boundaries, and end clamp (0.275972ms)
+✔ aspect ratios and even sizes (0.775098ms)
+✔ invalid projects and media rejected (0.352475ms)
+✔ local controller address policy (6.705925ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 230.995071

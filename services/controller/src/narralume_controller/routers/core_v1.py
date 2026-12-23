@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.director_graph import list_screenwriting_skills, run_director_turn
-from adapters.media_engine import find_ffmpeg_binary, probe_media, render_timeline_headless, transcode_proxy
+from adapters.media_engine import find_ffmpeg_binary, probe_media, transcode_proxy
 from adapters.orchestrator_bridge import POOL_QUEUES, OrchestratorUnavailable
 from adapters.route_admission import (
     bundled_spec_status,
@@ -1124,13 +1124,13 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                 if first_asset_id not in (shot.ref_asset_ids or []):
                     shot.ref_asset_ids = [first_asset_id, *(shot.ref_asset_ids or [])]
         proj = db.get(ProjectModel, job.project_id)
-        if proj and isinstance(proj.timeline_data, dict):
+        if shot_id and proj and isinstance(proj.timeline_data, dict):
             tl = json.loads(json.dumps(proj.timeline_data))
             updated = False
             for trk in tl.get("tracks", []):
                 if trk.get("kind") == "video":
                     for clip in trk.get("clips", []):
-                        if (shot_id and clip.get("shot_id") == shot_id) or (not shot_id and not updated):
+                        if clip.get("shot_id") == shot_id:
                             clip["asset_id"] = first_asset_id
                             clip["preview_url"] = preview_url
                             updated = True
@@ -1336,52 +1336,13 @@ class RenderReq(BaseModel):
 
 
 @router.post("/projects/{project_id}/renders")
-def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
-    proj = db.get(ProjectModel, project_id)
-    if not proj:
+async def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
+    if not db.get(ProjectModel, project_id):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    vault = _vault()
-    assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
-    resolver = {a.id: vault.object_path(a.sha256) for a in assets}
-    out_mp4 = vault.exports_dir / f"{project_id}_{req.preset}.mp4"
-    result = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver)
-    output_asset_ids: list[str] = []
-    download_url: str | None = None
-    download_filename: str | None = None
-    if result["status"] == "SUCCEEDED" and out_mp4.is_file():
-        _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
-        export_asset = AssetModel(
-            project_id=project_id,
-            sha256=fsha,
-            size=fsize,
-            mime="video/mp4",
-            original_name=out_mp4.name,
-            media_info=result.get("probe") or {},
-            source={"origin": "headless_export", "engine": result.get("engine"), "preset": req.preset},
-        )
-        db.add(export_asset)
-        db.flush()
-        output_asset_ids.append(export_asset.id)
-        download_url = f"/api/v1/assets/{export_asset.id}/content"
-        download_filename = out_mp4.name
-    job = JobModel(
-        project_id=project_id,
-        kind="render.final",
-        params={"preset": req.preset, "range": req.range, "engine_result": result},
-        outputs=output_asset_ids,
-        state="succeeded" if result["status"] == "SUCCEEDED" else "WAITING_DEVICE",
-        wait_reason=None if result["status"] == "SUCCEEDED" else result.get("detail"),
-        progress=1.0 if result["status"] == "SUCCEEDED" else None,
-        idempotency_key=req.idempotency_key or str(uuid.uuid4()),
-    )
-    db.add(job)
+    job = production.add_render_job(db, project_id, req.preset, req.idempotency_key)
     db.commit()
-    payload = _serialize_job(job)
-    if download_url:
-        payload["download_url"] = download_url
-        payload["download_filename"] = download_filename
-        payload["download_mime"] = "video/mp4"
-    return payload
+    await production.launch_job(db, job)
+    return _serialize_job(job)
 
 
 # 36. POST /api/v1/projects/{project_id}/exports
@@ -1404,7 +1365,7 @@ def _frames_to_srt_ts(frames: int, fps: int = 24) -> str:
 
 
 @router.post("/projects/{project_id}/exports")
-def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)):
+async def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
@@ -1462,7 +1423,7 @@ def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)
         payload["download_mime"] = "text/plain;charset=utf-8"
         payload["download_content"] = srt_text
         return payload
-    return create_render(project_id, RenderReq(timeline_revision=req.timeline_revision, preset=req.preset, idempotency_key=req.idempotency_key), db=db)
+    return await create_render(project_id, RenderReq(timeline_revision=req.timeline_revision, preset=req.preset, idempotency_key=req.idempotency_key), db=db)
 
 
 # 37. POST /api/v1/agent/sessions

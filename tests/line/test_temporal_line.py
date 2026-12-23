@@ -74,15 +74,19 @@ def line(tmp_path_factory):
         ln.stop(name)
 
 
-@pytest.fixture(scope="module")
-def video(line) -> str:
-    src = line.tmp / "in.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=d=2:s=1920x1080:r=24", "-f", "lavfi", "-i", "sine=d=2", "-shortest", str(src)], check=True)
+def _upload(line, name: str, mime: str, *ffmpeg: str) -> str:
+    src = line.tmp / name
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *ffmpeg, str(src)], check=True)
     raw = src.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
-    up = httpx.post(f"{HOST}/api/v1/assets/uploads", json={"sha256": sha, "size": len(raw), "media_type": "video/mp4", "filename": "in.mp4"}).json()
+    up = httpx.post(f"{HOST}/api/v1/assets/uploads", json={"sha256": sha, "size": len(raw), "media_type": mime, "filename": name}).json()
     httpx.put(f"{HOST}/api/v1/assets/uploads/{up['upload_id']}/chunks/0", content=raw).raise_for_status()
     return httpx.post(f"{HOST}/api/v1/assets/uploads/{up['upload_id']}/commit", json={"sha256": sha, "project_id": "line"}).json()["id"]
+
+
+@pytest.fixture(scope="module")
+def video(line) -> str:
+    return _upload(line, "in.mp4", "video/mp4", "-f", "lavfi", "-i", "testsrc2=d=2:s=1920x1080:r=24", "-f", "lavfi", "-i", "sine=d=2", "-shortest")
 
 
 def _create(asset: str) -> dict:
@@ -125,6 +129,60 @@ def test_pause_holds_job_and_resume_runs_it(line, video):
     proxy.write_bytes(out)
     size = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=height", "-of", "csv=p=0", str(proxy)], capture_output=True, text=True, check=True)
     assert size.stdout.strip() == "720"
+
+
+def _pixel(path: Path, second: float, x: int, y: int) -> tuple[int, int, int]:
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", str(second), "-i", str(path), "-frames:v", "1", "-vf", f"crop=2:2:{x}:{y},scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True, check=True,
+    )
+    return tuple(out.stdout[:3])
+
+
+def test_mlt_renders_real_multitrack(line, video):
+    """红蓝两段溶接 + 右上角叠图 + 字幕 + 音乐，成片逐处取色核对。"""
+    red = _upload(line, "red.mp4", "video/mp4", "-f", "lavfi", "-i", "color=red:d=3:s=640x360:r=24", "-pix_fmt", "yuv420p")
+    blue = _upload(line, "blue.mp4", "video/mp4", "-f", "lavfi", "-i", "color=blue:d=3:s=640x360:r=24", "-pix_fmt", "yuv420p")
+    badge = _upload(line, "badge.png", "image/png", "-f", "lavfi", "-i", "color=black@0.0:s=1920x1080,format=rgba,drawbox=x=1620:y=0:w=300:h=200:color=lime@1.0:t=fill:replace=1", "-frames:v", "1")
+    tone = _upload(line, "tone.wav", "audio/wav", "-f", "lavfi", "-i", "sine=frequency=440:d=5")
+
+    def clip(cid: str, start: int, length: int, **extra) -> dict:
+        return {"id": cid, "label": cid, "timeline_start_frame": start, "timeline_duration_frames": length, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "effects": [], **extra}
+
+    project = httpx.post(f"{HOST}/api/v1/projects", json={"title": "合成", "prompt": "x"}).json()
+    tracks = [
+        {"id": "V2", "kind": "graphic", "order": 0, "clips": [clip("角标", 0, 48, asset_id=badge)]},
+        {"id": "V1", "kind": "video", "order": 1, "clips": [clip("红", 0, 60, asset_id=red), clip("蓝", 48, 72, asset_id=blue)]},
+        {"id": "T1", "kind": "subtitle", "order": 2, "clips": [clip("字", 72, 48, text="████████")]},
+        {"id": "A2", "kind": "audio", "order": 4, "clips": [clip("乐", 0, 120, asset_id=tone)]},
+    ]
+    r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/timeline/commands", json={"command": "replace_tracks", "payload": {"tracks": tracks}})
+    assert r.status_code == 200, r.text
+    r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/renders", json={"preset": "1080p_h264"}, timeout=30)
+    assert r.status_code == 200, r.text
+    job = _until(r.json()["id"], "succeeded", 90)
+    assert job["events"][-1]["metrics"]["engine"] == "mlt"
+
+    final = line.tmp / "final.mp4"
+    final.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{job['outputs'][0]}/content", timeout=60).content)
+    r1, _, b1 = _pixel(final, 0.5, 300, 500)
+    assert r1 > 180 and b1 < 60, "开头应是红色"
+    assert _pixel(final, 0.5, 1700, 80)[1] > 180, "右上角应叠着绿色角标"
+    r2, _, b2 = _pixel(final, 2.25, 300, 300)
+    assert 40 < r2 < 215 and 40 < b2 < 215, "2.25 秒应在溶接"
+    r3, _, b3 = _pixel(final, 4, 300, 300)
+    assert b3 > 180 and r3 < 60, "后段应是蓝色"
+    assert min(_pixel(final, 4, 960, y)[0] for y in range(860, 1060, 4)) != max(_pixel(final, 4, 960, y)[0] for y in range(860, 1060, 4)), "底部应有字幕"
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(final)], capture_output=True, text=True, check=True)
+    assert abs(float(probe.stdout) - 5) < 0.15
+    level = subprocess.run(["ffmpeg", "-i", str(final), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True)
+    assert float(level.stderr.split("max_volume:")[1].split("dB")[0]) > -30, "成片应有声音"
+
+
+def test_render_without_pictures_is_refused(line, video):
+    project = httpx.post(f"{HOST}/api/v1/projects", json={"title": "空", "prompt": "x"}).json()
+    r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/renders", json={"preset": "1080p_h264"}, timeout=30)
+    assert r.status_code == 409
 
 
 def test_job_survives_controller_and_temporal_restart(line, video):

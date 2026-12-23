@@ -23,18 +23,20 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Name: "chs"; MessagesFile: "compiler:Default.isl"
 
 [Dirs]
-Name: "{commonappdata}\Narralume\data"
+Name: "{commonappdata}\Narralume\data"; Permissions: users-modify
 Name: "{commonappdata}\Narralume\temporal"
-Name: "{commonappdata}\Narralume\logs"
+Name: "{commonappdata}\Narralume\logs"; Permissions: users-modify
 
 [Files]
 Source: "..\services\controller\dist\NarralumeController\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\services\worker\dist\NarralumeWorker\*"; DestDir: "{app}\worker"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\shotcut\Shotcut\*"; DestDir: "{app}\shotcut"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\temporal\temporal-server.exe"; DestDir: "{app}\temporal"; Flags: ignoreversion
 Source: "..\config\temporal-server.yaml"; DestDir: "{app}\config"; Flags: ignoreversion
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-temporal.exe"; Flags: ignoreversion
-Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-controller.exe"; Flags: ignoreversion
+Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-worker.exe"; Flags: ignoreversion
 Source: "services\narralume-temporal.xml"; DestDir: "{app}\services"; Flags: ignoreversion
-Source: "services\narralume-controller.xml"; DestDir: "{app}\services"; Flags: ignoreversion
+Source: "services\narralume-worker.xml"; DestDir: "{app}\services"; Flags: ignoreversion
 
 [INI]
 Filename: "{app}\叙光.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:8000"
@@ -43,17 +45,22 @@ Filename: "{app}\叙光.url"; Section: "InternetShortcut"; Key: "URL"; String: "
 Name: "{group}\叙光 NARRALUME"; Filename: "{app}\叙光.url"; IconFilename: "{app}\NarralumeController.exe"
 Name: "{autodesktop}\叙光 NARRALUME"; Filename: "{app}\叙光.url"; IconFilename: "{app}\NarralumeController.exe"
 
+; 主控用当前用户身份运行，才能用到用户自己登录的 AI 订阅客户端
+Name: "{autostartup}\叙光 NARRALUME"; Filename: "{app}\NarralumeController.exe"; Parameters: "--no-browser"
+
 [Run]
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "install"; Flags: runhidden
-Filename: "{app}\services\narralume-controller.exe"; Parameters: "install"; Flags: runhidden
+Filename: "{app}\services\narralume-worker.exe"; Parameters: "install"; Flags: runhidden
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动任务调度…"
-Filename: "{app}\services\narralume-controller.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动叙光…"
+Filename: "{app}\services\narralume-worker.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动本机执行…"
+Filename: "{app}\NarralumeController.exe"; Parameters: "--no-browser"; Flags: nowait runasoriginaluser; StatusMsg: "正在启动叙光…"
 Filename: "http://127.0.0.1:8000"; Description: "打开叙光"; Flags: shellexec postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{app}\services\narralume-controller.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopController"
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im NarralumeController.exe"; Flags: runhidden; RunOnceId: "StopController"
+Filename: "{app}\services\narralume-worker.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopWorker"
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopTemporal"
-Filename: "{app}\services\narralume-controller.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveController"
+Filename: "{app}\services\narralume-worker.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveWorker"
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveTemporal"
 
 [UninstallDelete]
@@ -65,7 +72,8 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  Exec(ExpandConstant('{app}\services\narralume-controller.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{app}\services\narralume-worker.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im NarralumeController.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{app}\services\narralume-temporal.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;

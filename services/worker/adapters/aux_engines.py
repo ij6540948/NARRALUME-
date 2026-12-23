@@ -130,24 +130,6 @@ def execute_aux_task(
         _run_checked([ffmpeg, "-y", "-i", str(input_files[0]), "-vf", scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-ar", "48000", str(out)])
         return [_pack_artifact(out, "video/mp4")]
 
-    if kind in {"render.final", "color.grade"}:
-        if not input_files:
-            raise RuntimeError(f"{kind} 需要至少一个真实媒体输入文件")
-        out = work_dir / "rendered_output.mp4"
-        if engines["melt"] and kind == "render.final":
-            _run_checked([engines["melt"], *[str(p) for p in input_files], "-consumer", f"avformat:{out}", "vcodec=libx264", "acodec=aac", "ar=48000"])
-            return [_pack_artifact(out, "video/mp4")]
-        if not ffmpeg:
-            raise RuntimeError("未找到 melt.exe 或 ffmpeg，请运行 scripts/install_aux_3050_engines.ps1")
-        if len(input_files) == 1:
-            vf = "eq=contrast=1.05:saturation=1.06" if kind == "color.grade" else "null"
-            _run_checked([ffmpeg, "-y", "-i", str(input_files[0]), "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(out)])
-        else:
-            concat = work_dir / "concat.txt"
-            concat.write_text("\n".join(f"file '{p.as_posix()}'" for p in input_files), encoding="utf-8")
-            _run_checked([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(out)])
-        return [_pack_artifact(out, "video/mp4")]
-
     if kind == "scene.detect":
         if not input_files:
             raise RuntimeError("scene.detect 需要输入视频文件")

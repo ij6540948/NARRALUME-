@@ -1,0 +1,13 @@
+<service>
+  <id>NarralumeLocalWorker</id>
+  <name>叙光 本机执行</name>
+  <description>在主控这台电脑上合成成片、转代理、做检查</description>
+  <executable>%BASE%\..\worker\NarralumeWorker.exe</executable>
+  <arguments>--controller-url http://127.0.0.1:8000 --worker-id local</arguments>
+  <env name="NARRALUME_PAIRING_CODE" value="NARRALUME-LOCAL-PAIR"/>
+  <env name="NARRALUME_SHOTCUT_DIR" value="%BASE%\..\shotcut"/>
+  <env name="PATH" value="%BASE%\..\shotcut;%PATH%"/>
+  <logpath>%ProgramData%\Narralume\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>5120</sizeThreshold><keepFiles>4</keepFiles></log>
+  <onfailure action="restart" delay="5 sec"/>
+</service>

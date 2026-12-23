@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,6 +12,8 @@ def _default_data_dir() -> Path:
     env = os.getenv("NARRALUME_DATA_DIR")
     if env:
         return Path(env)
+    if getattr(sys, "frozen", False) and os.getenv("ProgramData"):
+        return Path(os.environ["ProgramData"]) / "Narralume" / "data"
     return Path.home() / ".narralume" / "data"
 
 

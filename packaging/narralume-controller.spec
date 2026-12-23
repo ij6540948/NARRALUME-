@@ -14,7 +14,7 @@ ALEMBIC_DIR = ROOT / "services" / "controller" / "alembic"
 ALEMBIC_INI = ROOT / "services" / "controller" / "alembic.ini"
 SCRIPTS_DIR = ROOT / "scripts"
 
-datas = []
+datas = [(str(ROOT / "config" / "render.json"), "config")]
 binaries = []
 hiddenimports = [
     "uvicorn.logging",
@@ -37,6 +37,7 @@ hiddenimports = [
     "adapters.asset_vault",
     "adapters.director_graph",
     "adapters.media_engine",
+    "adapters.mlt_project",
     "adapters.orchestrator_bridge",
     "adapters.production_workflows",
     "narralume_controller.production",

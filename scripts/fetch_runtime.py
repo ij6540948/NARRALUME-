@@ -19,6 +19,6 @@ for name, spec in json.loads((ROOT / "locks/runtime-binaries.json").read_text(en
     if digest != spec[system]["sha256"]:
         sys.exit(f"{name} 校验值不符：{digest}")
     if archive.suffix != ".exe":
-        shutil.unpack_archive(archive, dest)
+        shutil.unpack_archive(archive, dest, format="xztar" if archive.suffix == ".txz" else None)
         archive.unlink()
     print(f"{name} {spec['version']} 校验通过")
