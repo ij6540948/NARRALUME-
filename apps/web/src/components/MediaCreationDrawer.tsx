@@ -91,6 +91,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [selectedPackIds, setSelectedPackIds] = useState<string[]>([]);
   const [projectAssets, setProjectAssets] = useState<Array<Record<string, unknown>>>([]);
   const [liveModels, setLiveModels] = useState<Array<Record<string, unknown>>>([]);
+  const [videoCapEngines, setVideoCapEngines] = useState<Array<Record<string, unknown>>>([]);
 
   // Image Edit controls
   const [imageOp, setImageOp] = useState('natural_edit');
@@ -141,7 +142,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       narralumeApi.listAssets(projectId).catch(() => ({ items: [] })),
       narralumeApi.listCreationPresets(projectId).catch(() => ({ items: [] })),
       narralumeApi.listModels().catch(() => ({ items: [] })),
-    ]).then(([pks, asts, prs, mods]) => {
+      narralumeApi.listCapabilityEngines().catch(() => null),
+    ]).then(([pks, asts, prs, mods, caps]) => {
       setRefPacks(pks.items || []);
       const aItems = asts.items || [];
       setProjectAssets(aItems);
@@ -151,6 +153,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       if (firstVid && !sourceVideoAssetId) setSourceVideoAssetId(String(firstVid.id));
       setPresets(prs.items || []);
       setLiveModels(mods.items || []);
+      setVideoCapEngines(caps?.engines_by_capability?.['video.generate'] || []);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, backendOnline, projectId, activeShot?.id]);
@@ -589,15 +592,25 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     <label className="space-y-1">
                       <span className="text-[11px] text-[var(--muted)]">视频生成引擎（自由切换）</span>
                       <select value={videoEngine} onChange={(e) => setVideoEngine(e.target.value)} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
-                        <option value="auto">自动匹配当前显卡最优引擎</option>
-                        <option value="minimax_h3">MiniMax H3（原生音视频同步 + 人物参考）</option>
-                        <option value="wan2.2">Wan 2.2 14B（电影镜头 + 3D 运镜）</option>
-                        <option value="wangp">WanGP（低显存多模型引擎）</option>
+                        <option value="auto">跟随全局默认组合（可在设置中自由切换）</option>
+                        {videoCapEngines.length > 0 ? (
+                          videoCapEngines.map((eng) => (
+                            <option key={String(eng.id)} value={String(eng.id)}>
+                              {String(eng.name || eng.id)}
+                            </option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="wan-2.2-14b-nvfp4-lightx2v">Wan 2.2 14B LightX2V (Apache-2.0)</option>
+                            <option value="wangp-wan2.2-i2v">WanGP 多模型引擎</option>
+                            <option value="minimax-h3-nvfp4">MiniMax H3（原生音画同步对照）</option>
+                          </>
+                        )}
                         {liveModels
-                          .filter((m) => String(m.device_pool) === 'video')
+                          .filter((m) => String(m.device_pool) === 'video' && !videoCapEngines.some((e) => String(e.id) === String(m.id)))
                           .map((m) => (
                             <option key={String(m.id)} value={String(m.id)}>
-                              模型：{String(m.id)}
+                              自定义模型：{String(m.id)}
                             </option>
                           ))}
                       </select>

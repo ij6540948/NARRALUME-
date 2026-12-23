@@ -72,6 +72,7 @@ hiddenimports = [
     "adapters.asset_vault",
     "adapters.auto_pipeline",
     "adapters.brand_motion",
+    "adapters.capability_registry",
     "adapters.character_consistency",
     "adapters.cluster_ops",
     "adapters.cognition_router",

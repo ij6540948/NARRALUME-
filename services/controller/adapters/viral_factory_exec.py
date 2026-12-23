@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import _aspect_to_dims, plan_video_generation_frames
+from adapters.capability_registry import resolve_capability_engine
 from adapters.media_engine import analyze_audio_features, find_ffmpeg_binary, render_timeline_headless, technical_qc
 from adapters.timeline_compositor import build_subtitle_text
 from adapters.viral_adapt_svml import check_multimodal_originality, compute_video_multiframe_dhashes
@@ -111,10 +112,22 @@ def dispatch_batch_factory_jobs(
         a.sha256 for aid in char_refs if (a := db.get(AssetModel, aid)) is not None and a.sha256
     )
 
-    video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
-    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
+    proj = db.get(ProjectModel, plan.project_id)
+    proj_settings = proj.settings if proj else None
+    explicit_vid_ids = list((plan.budget or {}).get("model_ids") or [])
+    vid_res = resolve_capability_engine(
+        "video.generate",
+        override_id=explicit_vid_ids[0] if explicit_vid_ids else None,
+        project_settings=proj_settings,
+    )
+    tts_res = resolve_capability_engine("audio.tts", project_settings=proj_settings)
 
-    model_ids = list((plan.budget or {}).get("model_ids") or ["wan-2.2-14b-nvfp4-lightx2v"])
+    video_pool = str(vid_res["engine_spec"].get("pool") or "video")
+    tts_pool = str(tts_res["engine_spec"].get("pool") or "aux_cuda")
+    video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == video_pool, WorkerModel.health == "online")).all()
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == tts_pool, WorkerModel.health == "online")).all()
+
+    model_ids = explicit_vid_ids or vid_res["model_ids"]
     workflow_sha = canonical_sha256({"plan_workflow_draft": plan.workflow_draft_id, "svml_version": "@hypit/markup@1"})
     max_budget_s = float((plan.budget or {}).get("max_generation_seconds") or 0.0)
     enforce_budget = bool((plan.budget or {}).get("enforce_hard_budget", True)) and max_budget_s > 0.0
@@ -193,6 +206,7 @@ def dispatch_batch_factory_jobs(
                         input_assets=list(char_refs),
                         seed=slot_seed,
                         params={
+                            **(vid_res["engine_spec"].get("default_params") or {}),
                             "production_run_id": run.id,
                             "slot_key": slot_key,
                             "scene_id": b["scene_id"],
@@ -211,6 +225,7 @@ def dispatch_batch_factory_jobs(
                             "estimated_gpu_seconds": slot_gpu_s,
                             "workflow_sha": workflow_sha,
                             "approval_id": approval_id,
+                            "engine_spec": vid_res["engine_spec"],
                         },
                         model_ids=model_ids,
                         budget=plan.budget,
@@ -238,9 +253,20 @@ def dispatch_batch_factory_jobs(
                     tj = JobModel(
                         project_id=plan.project_id,
                         kind="audio.tts",
-                        input_digest=canonical_sha256({"tts": dlg, "lang": lang, "slot_key": slot_key, "workflow_sha": workflow_sha}),
-                        model_ids=["qwen3-tts-0.6b"],
-                        params={"production_run_id": run.id, "variant_id": vid, "slot_key": slot_key, "text": dlg, "language": lang, "timeline_start_frame": cursor_frame, "target_duration_frames": dur_frames, "track_id": "A1"},
+                        input_digest=canonical_sha256({"tts": dlg, "lang": lang, "slot_key": slot_key, "workflow_sha": workflow_sha, "model": tts_res["model_id"]}),
+                        model_ids=tts_res["model_ids"],
+                        params={
+                            **(tts_res["engine_spec"].get("default_params") or {}),
+                            "production_run_id": run.id,
+                            "variant_id": vid,
+                            "slot_key": slot_key,
+                            "text": dlg,
+                            "language": lang,
+                            "timeline_start_frame": cursor_frame,
+                            "target_duration_frames": dur_frames,
+                            "track_id": "A1",
+                            "engine_spec": tts_res["engine_spec"],
+                        },
                         budget={"retries": 2},
                         state=tj_state,
                         wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行多语种本土化配音",

@@ -247,6 +247,13 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
     cursor_frame = 0
     shot_positions: dict[str, tuple[int, int]] = {}
 
+    from adapters.capability_registry import resolve_capability_engine
+
+    vid_resolved = resolve_capability_engine(cap, project_settings=settings_map, run_inputs=inputs)
+    tts_resolved = resolve_capability_engine("audio.tts", project_settings=settings_map, run_inputs=inputs)
+    sfx_resolved = resolve_capability_engine("audio.sfx", project_settings=settings_map, run_inputs=inputs)
+    bgm_resolved = resolve_capability_engine("audio.music", project_settings=settings_map, run_inputs=inputs)
+
     for sh in shots:
         dur_f = max(24, int(sh.duration_frames or 144))
         shot_positions[sh.id] = (cursor_frame, dur_f)
@@ -259,6 +266,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
         fplan = plan_video_generation_frames(dur_f, project_fps=proj_fps, gen_fps=gen_fps, max_single_pass_frames=max_single, explicit_frames=explicit_frames)
         prompt_text = f"{sh.prompt} | 角色一致：{char_ctx}" if (char_ctx and char_ctx not in sh.prompt) else sh.prompt
         params: dict[str, Any] = {
+            **(vid_resolved["engine_spec"].get("default_params") or {}),
             "shot_id": sh.id,
             "workflow_run_id": run.id,
             "prompt": prompt_text,
@@ -274,9 +282,10 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
             "target_timeline_frames": dur_f,
             "timeline_start_frame": shot_positions[sh.id][0],
             "camera": sh.camera or {},
+            "engine_spec": vid_resolved["engine_spec"],
             **({"lora_name": lora_lock} if lora_lock else {}),
         }
-        digest = canonical_sha256({"cap": cap, "prompt": prompt_text, "assets": sh.ref_asset_ids or [], "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": gen_fps})
+        digest = canonical_sha256({"cap": cap, "model": vid_resolved["model_id"], "prompt": prompt_text, "assets": sh.ref_asset_ids or [], "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": gen_fps})
         prev_ok = db.scalar(select(JobModel).where(JobModel.project_id == proj.id, JobModel.input_digest == digest, JobModel.state == "succeeded"))
         if prev_ok and prev_ok.outputs:
             reused_count += 1
@@ -285,7 +294,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
             continue
 
         state = "queued" if video_workers or not is_gpu_only_task(cap) else "WAITING_DEVICE"
-        job = JobModel(project_id=proj.id, kind=cap, input_digest=digest, input_assets=list(sh.ref_asset_ids or []), model_ids=["flux-qwen-image-nvfp4"] if cap.startswith("image.") else ["wan-2.2-14b-nvfp4-lightx2v"], params=params, budget=run.budget or {"gpu_seconds": 600, "retries": 2}, state=state, wait_reason=None if state == "queued" else "等待 6×16GB RTX 50 系算力机上线", idempotency_key=f"auto-{run.id}-{sh.id}-{uuid.uuid4().hex[:6]}", events=[{"seq": 0, "state": state, "ts": _now_iso(), "detail": f"由自动流水线 {run.id[:8]} 按目标时长 {fplan['target_duration_seconds']}s（{fplan['target_frames']}帧/{fplan['segment_count']}段）派发"}])
+        job = JobModel(project_id=proj.id, kind=cap, input_digest=digest, input_assets=list(sh.ref_asset_ids or []), model_ids=vid_resolved["model_ids"], params=params, budget=run.budget or {"gpu_seconds": 600, "retries": 2}, state=state, wait_reason=None if state == "queued" else "等待 6×16GB RTX 50 系算力机上线", idempotency_key=f"auto-{run.id}-{sh.id}-{uuid.uuid4().hex[:6]}", events=[{"seq": 0, "state": state, "ts": _now_iso(), "detail": f"由自动流水线 {run.id[:8]} 按动态引擎 {vid_resolved['model_id']} / 目标时长 {fplan['target_duration_seconds']}s（{fplan['target_frames']}帧/{fplan['segment_count']}段）派发"}])
         db.add(job)
         db.flush()
         db.add(TakeModel(shot_id=sh.id, job_id=job.id, input_digest=digest, params=params, model_lock_ids=job.model_ids))
@@ -323,9 +332,10 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
                     sjob = JobModel(
                         project_id=proj.id,
                         kind="audio.sfx",
-                        input_digest=canonical_sha256({"sfx": cue["text"], "shot_id": sh.id, "idx": c_idx, "dur_s": dur_s}),
-                        model_ids=["mmaudio"],
+                        input_digest=canonical_sha256({"sfx": cue["text"], "shot_id": sh.id, "idx": c_idx, "dur_s": dur_s, "model": sfx_resolved["model_id"]}),
+                        model_ids=sfx_resolved["model_ids"],
                         params={
+                            **(sfx_resolved["engine_spec"].get("default_params") or {}),
                             "shot_id": sh.id,
                             "workflow_run_id": run.id,
                             "prompt": str(cue["text"]),
@@ -333,6 +343,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
                             "timeline_start_frame": start_f,
                             "target_duration_frames": dur_f,
                             "track_id": "A3",
+                            "engine_spec": sfx_resolved["engine_spec"],
                         },
                         budget={"retries": 2},
                         state=a_state,
@@ -359,9 +370,10 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
                     tjob = JobModel(
                         project_id=proj.id,
                         kind="audio.tts",
-                        input_digest=canonical_sha256({"tts": clean_line, "speaker": spk_name, "voice": voice_hint, "shot_id": sh.id, "idx": c_idx, "lang": lang}),
-                        model_ids=["qwen3-tts-0.6b"],
+                        input_digest=canonical_sha256({"tts": clean_line, "speaker": spk_name, "voice": voice_hint, "shot_id": sh.id, "idx": c_idx, "lang": lang, "model": tts_resolved["model_id"]}),
+                        model_ids=tts_resolved["model_ids"],
                         params={
+                            **(tts_resolved["engine_spec"].get("default_params") or {}),
                             "shot_id": sh.id,
                             "workflow_run_id": run.id,
                             "cue_index": c_idx,
@@ -376,6 +388,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
                             "timeline_start_frame": cue_start_f,
                             "target_duration_frames": slot_dur_f,
                             "track_id": "A1",
+                            "engine_spec": tts_resolved["engine_spec"],
                         },
                         budget={"retries": 2},
                         state=a_state,
@@ -399,7 +412,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
                     })
         if bool(inputs.get("include_bgm", True)) and cursor_frame > 0:
             total_s = round(cursor_frame / proj_fps, 2)
-            mjob = JobModel(project_id=proj.id, kind="audio.music", input_digest=canonical_sha256({"bgm": proj.title, "mood": mood, "total_s": total_s}), model_ids=["ace-step-1.5"], params={"workflow_run_id": run.id, "prompt": f"{mood} cinematic underscore for {proj.title}", "duration_seconds": min(total_s, 90.0), "timeline_start_frame": 0, "target_duration_frames": cursor_frame, "track_id": "A2", "loop": True}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-bgm-{run.id}-{uuid.uuid4().hex[:6]}")
+            mjob = JobModel(project_id=proj.id, kind="audio.music", input_digest=canonical_sha256({"bgm": proj.title, "mood": mood, "total_s": total_s, "model": bgm_resolved["model_id"]}), model_ids=bgm_resolved["model_ids"], params={**(bgm_resolved["engine_spec"].get("default_params") or {}), "workflow_run_id": run.id, "prompt": f"{mood} cinematic underscore for {proj.title}", "duration_seconds": min(total_s, 90.0), "timeline_start_frame": 0, "target_duration_frames": cursor_frame, "track_id": "A2", "loop": True, "engine_spec": bgm_resolved["engine_spec"]}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-bgm-{run.id}-{uuid.uuid4().hex[:6]}")
             db.add(mjob)
             db.flush()
             job_ids.append(mjob.id)

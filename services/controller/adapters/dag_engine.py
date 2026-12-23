@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import dispatch_auto_generation_jobs, execute_auto_preproduction, plan_video_generation_frames
+from adapters.capability_registry import resolve_capability_engine
 from adapters.dag_graph import compute_downstream_nodes, lookup_path, safe_eval_condition, validate_and_toposort_dag
 from adapters.media_engine import render_timeline_headless, technical_qc
 from narralume_controller.config import settings
@@ -143,12 +144,36 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
                     cap = str(cfg.get("capability") or "")
                     if cap:
                         jids: list[str] = []
-                        pool_needed = "video" if cap.startswith(("video.", "image.", "enhance.")) else "aux_cuda"
+                        cap_res = resolve_capability_engine(
+                            cap,
+                            override_id=cfg.get("engine_id") or cfg.get("model_id"),
+                            project_settings=proj.settings,
+                            run_inputs=run.inputs,
+                        )
+                        pool_needed = str(cap_res["engine_spec"].get("pool") or ("video" if cap.startswith(("video.", "image.", "enhance.")) else "aux_cuda"))
                         online = db.scalars(select(WorkerModel).where(WorkerModel.pool == pool_needed, WorkerModel.health == "online")).all()
                         max_items = max(1, min(1000, int(cfg.get("max_items", 500))))
                         for idx, it in enumerate(items[:max_items]):
                             j_state = "queued" if online else "WAITING_DEVICE"
-                            jm = JobModel(project_id=proj.id, kind=cap, input_digest=canonical_sha256({"wf": wf_def.id, "node": nid, "idx": idx, "item": it}), model_ids=["wan-2.2-14b-nvfp4-lightx2v"] if pool_needed == "video" else ["default"], params={"workflow_run_id": run.id, "dag_node_id": nid, "loop_index": idx, "item": it, "prompt": str(it)}, budget=run.budget or {"retries": 2}, state=j_state, wait_reason=None if online else f"循环节点 `{nid}` 等待 {pool_needed} 算力机", idempotency_key=f"dag-{run.id[:8]}-{nid}-{idx}-{uuid.uuid4().hex[:4]}")
+                            jm = JobModel(
+                                project_id=proj.id,
+                                kind=cap,
+                                input_digest=canonical_sha256({"wf": wf_def.id, "node": nid, "idx": idx, "item": it, "model": cap_res["model_id"]}),
+                                model_ids=cap_res["model_ids"],
+                                params={
+                                    **(cap_res["engine_spec"].get("default_params") or {}),
+                                    "workflow_run_id": run.id,
+                                    "dag_node_id": nid,
+                                    "loop_index": idx,
+                                    "item": it,
+                                    "prompt": str(it),
+                                    "engine_spec": cap_res["engine_spec"],
+                                },
+                                budget=run.budget or {"retries": 2},
+                                state=j_state,
+                                wait_reason=None if online else f"循环节点 `{nid}` 等待 {pool_needed} 算力机",
+                                idempotency_key=f"dag-{run.id[:8]}-{nid}-{idx}-{uuid.uuid4().hex[:4]}",
+                            )
                             db.add(jm)
                             db.flush()
                             jids.append(jm.id)
@@ -171,10 +196,33 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
                         node_outputs[nid] = {"job_ids": disp["job_ids"], "summary": f"已派发 {len(disp['job_ids'])} 个作业"}
                     else:
                         cap = str(cfg.get("capability") or ("enhance.video" if kind == "enhance" else kind.replace("_", ".")))
-                        pool_needed = "video" if cap.startswith(("video.", "image.", "enhance.")) else "aux_cuda"
+                        cap_res = resolve_capability_engine(
+                            cap,
+                            override_id=cfg.get("engine_id") or cfg.get("model_id"),
+                            project_settings=proj.settings,
+                            run_inputs=run.inputs,
+                        )
+                        pool_needed = str(cap_res["engine_spec"].get("pool") or ("video" if cap.startswith(("video.", "image.", "enhance.")) else "aux_cuda"))
                         online = db.scalars(select(WorkerModel).where(WorkerModel.pool == pool_needed, WorkerModel.health == "online")).all()
                         fplan = plan_video_generation_frames(int(cfg.get("duration_frames", 72)))
-                        jm = JobModel(project_id=proj.id, kind=cap, input_digest=canonical_sha256({"wf": wf_def.id, "node": nid, "cfg": cfg}), model_ids=["default"], params={"workflow_run_id": run.id, "dag_node_id": nid, "frames": fplan["frames"], "target_frames": fplan["target_frames"], **cfg}, budget=run.budget or {"retries": 2}, state="queued" if online else "WAITING_DEVICE", idempotency_key=f"dag-{run.id[:8]}-{nid}-{uuid.uuid4().hex[:5]}")
+                        jm = JobModel(
+                            project_id=proj.id,
+                            kind=cap,
+                            input_digest=canonical_sha256({"wf": wf_def.id, "node": nid, "cfg": cfg, "model": cap_res["model_id"]}),
+                            model_ids=cap_res["model_ids"],
+                            params={
+                                **(cap_res["engine_spec"].get("default_params") or {}),
+                                "workflow_run_id": run.id,
+                                "dag_node_id": nid,
+                                "frames": fplan["frames"],
+                                "target_frames": fplan["target_frames"],
+                                **cfg,
+                                "engine_spec": cap_res["engine_spec"],
+                            },
+                            budget=run.budget or {"retries": 2},
+                            state="queued" if online else "WAITING_DEVICE",
+                            idempotency_key=f"dag-{run.id[:8]}-{nid}-{uuid.uuid4().hex[:5]}",
+                        )
                         db.add(jm)
                         db.flush()
                         node_job_ids[nid] = [jm.id]

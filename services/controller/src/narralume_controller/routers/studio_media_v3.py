@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
+from adapters.capability_registry import resolve_capability_engine
 from adapters.route_admission import is_gpu_only_task
 from adapters.workbench_library import resolve_mentions_in_prompt
 
@@ -106,7 +107,9 @@ def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session 
     jobs_out: list[dict[str, Any]] = []
     for i in range(count):
         s_i = base_seed + i
+        img_res = resolve_capability_engine("image.generate", project_settings=proj.settings)
         params = {
+            **(img_res["engine_spec"].get("default_params") or {}),
             "prompt": full_prompt,
             "negative_prompt": req.negative_prompt,
             "width": int(w),
@@ -118,13 +121,14 @@ def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session 
             "multi_ref": len(all_refs) > 0,
             "shot_id": req.shot_id,
             "preset_name": req.preset_name,
+            "engine_spec": img_res["engine_spec"],
         }
         job = JobModel(
             project_id=project_id,
             kind="image.generate",
             input_digest=canonical_sha256(params),
             input_assets=all_refs[:3],
-            model_ids=["flux-qwen-image-nvfp4"],
+            model_ids=img_res["model_ids"],
             seed=s_i,
             params=params,
             budget={"gpu_seconds": 120, "retries": 2},
@@ -222,7 +226,10 @@ def studio_edit_image(project_id: str, req: ImageStudioEditReq, db: Session = De
         in_assets = [aid]
         if req.mask_asset_id:
             in_assets.append(req.mask_asset_id)
+        edit_cap = "enhance.video" if req.operation == "upscale" else "image.edit"
+        edit_res = resolve_capability_engine(edit_cap, project_settings=proj.settings)
         params = {
+            **(edit_res["engine_spec"].get("default_params") or {}),
             "edit_mode": req.operation,
             "prompt": req.prompt,
             "negative_prompt": req.negative_prompt,
@@ -234,13 +241,14 @@ def studio_edit_image(project_id: str, req: ImageStudioEditReq, db: Session = De
             "parent_asset_id": aid,
             "mask_asset_id": req.mask_asset_id,
             "shot_id": req.shot_id,
+            "engine_spec": edit_res["engine_spec"],
         }
         job = JobModel(
             project_id=project_id,
             kind="enhance.video" if req.operation == "upscale" else "image.generate",
             input_digest=canonical_sha256(params),
             input_assets=in_assets,
-            model_ids=["flux-qwen-image-nvfp4"],
+            model_ids=edit_res["model_ids"],
             seed=base_seed + idx,
             params=params,
             budget={"gpu_seconds": 120, "retries": 2},
@@ -298,9 +306,22 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
             input_assets.append(aid)
 
     w, h = _dims_from_aspect(req.aspect, req.resolution)
-    effective_engine = "minimax_h3" if (req.sync_audio or req.engine == "minimax_h3") else req.engine
+    override_vid = None
+    if req.sync_audio or req.engine == "minimax_h3":
+        override_vid = "minimax-h3-nvfp4"
+    elif req.engine == "wangp":
+        override_vid = "wangp-wan2.2-i2v"
+    elif req.engine not in {"", "auto", "wan2.2"}:
+        override_vid = req.engine
+    vid_res = resolve_capability_engine("video.generate", override_id=override_vid, project_settings=proj.settings)
+    effective_engine = (
+        "minimax_h3"
+        if (req.sync_audio or req.engine == "minimax_h3" or vid_res["model_id"] == "minimax-h3-nvfp4")
+        else (str((vid_res["engine_spec"].get("default_params") or {}).get("engine") or vid_res["model_id"]) if req.engine == "auto" else req.engine)
+    )
     full_prompt = req.prompt + (f" | {' ; '.join(pack_notes)}" if pack_notes else "")
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    vid_pool = str(vid_res["engine_spec"].get("pool") or "video")
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == vid_pool, WorkerModel.health == "online")).all()
     state = "queued" if workers else "WAITING_DEVICE"
     frames = max(17, ((int(round(req.duration_seconds * req.fps)) - 1) // 4) * 4 + 1)
     base_seed = int(req.seed) if req.seed is not None else int(uuid.uuid4().int % 2_000_000_000)
@@ -309,6 +330,7 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
     for i in range(max(1, min(4, int(req.batch_count)))):
         s_i = base_seed + i
         params = {
+            **(vid_res["engine_spec"].get("default_params") or {}),
             "prompt": full_prompt,
             "engine": effective_engine,
             "sync_audio": req.sync_audio or effective_engine == "minimax_h3",
@@ -330,13 +352,14 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
             "control_signal_type": req.control_signal_type,
             "control_signal_asset_id": req.control_signal_asset_id,
             "shot_id": req.shot_id,
+            "engine_spec": vid_res["engine_spec"],
         }
         job = JobModel(
             project_id=project_id,
             kind="video.generate",
             input_digest=canonical_sha256(params),
             input_assets=input_assets,
-            model_ids=["minimax-h3-nvfp4" if effective_engine == "minimax_h3" else "wan-2.2-14b-nvfp4-lightx2v"],
+            model_ids=vid_res["model_ids"],
             seed=s_i,
             params=params,
             budget={"gpu_seconds": 360, "retries": 2},
@@ -391,7 +414,9 @@ def studio_edit_video(project_id: str, req: VideoStudioEditReq, db: Session = De
         for extra in (req.mask_asset_id, req.drive_video_asset_id, req.ref_image_asset_id):
             if extra and extra not in in_assets:
                 in_assets.append(extra)
+        retake_res = resolve_capability_engine("video.retake", project_settings=proj.settings)
         params = {
+            **(retake_res["engine_spec"].get("default_params") or {}),
             "edit_mode": req.edit_mode,
             "prompt": req.prompt,
             "replacement_text": req.replacement_text,
@@ -404,13 +429,14 @@ def studio_edit_video(project_id: str, req: VideoStudioEditReq, db: Session = De
             "session_id": req.session_id,
             "mask_asset_id": req.mask_asset_id,
             "shot_id": req.shot_id,
+            "engine_spec": retake_res["engine_spec"],
         }
         job = JobModel(
             project_id=project_id,
             kind="video.retake",
             input_digest=canonical_sha256(params),
             input_assets=in_assets,
-            model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
+            model_ids=retake_res["model_ids"],
             seed=int(uuid.uuid4().int % 2_000_000_000),
             params=params,
             budget={"gpu_seconds": 300, "retries": 2},

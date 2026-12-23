@@ -17,6 +17,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
+from adapters.capability_registry import resolve_capability_engine
 from adapters.auto_pipeline import (
     advance_runs_on_job_complete,
     control_run_child_jobs,
@@ -203,7 +204,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "3.6.2",
+        "version": "3.7.0",
         "schema_version": ctrl_config.settings.schema_version,
         "offline_mode": ctrl_config.settings.offline_mode,
         "mode": ctrl_config.settings.mode,
@@ -1107,9 +1108,17 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     candidates = rank_candidates_for_worker(db, w, list(candidates))
     for job in candidates:
         model_sha = job.model_ids[0] if job.model_ids else "default"
+        effective_model_sha = model_sha
+        q_set = qualified_map.get(w.gpu_uuid, set())
+        if (
+            (w.pool, job.kind, job.workflow_sha, model_sha) not in q_set
+            and (w.pool, job.kind, job.workflow_sha, "default") in q_set
+            and isinstance((job.params or {}).get("engine_spec"), dict)
+        ):
+            effective_model_sha = "default"
         try:
             check_admission(
-                job={"id": job.id, "kind": job.kind, "workflow_sha": job.workflow_sha, "model_sha": model_sha},
+                job={"id": job.id, "kind": job.kind, "workflow_sha": job.workflow_sha, "model_sha": effective_model_sha},
                 worker={"uuid": w.gpu_uuid, "pool": w.pool, "healthy": w.health == "online"},
                 qualified=qualified_map,
                 active_leases=active_leases,
@@ -1166,13 +1175,22 @@ async def create_job(req: JobCreateReq, db: Session = Depends(get_db)):
         state = "queued"
         wait_reason = None
 
+    proj = db.get(ProjectModel, req.project_id)
+    cap_res = resolve_capability_engine(
+        req.capability,
+        override_id=req.model_selection[0] if req.model_selection else None,
+        project_settings=proj.settings if proj else None,
+    )
+    merged_params = {**(cap_res["engine_spec"].get("default_params") or {}), **req.params}
+    merged_params.setdefault("engine_spec", cap_res["engine_spec"])
+
     job = JobModel(
         project_id=req.project_id,
         kind=req.capability,
         input_digest=canonical_sha256({"params": req.params, "assets": req.asset_ids}),
         input_assets=req.asset_ids,
-        model_ids=req.model_selection or (["wan-2.2-14b-nvfp4-lightx2v"] if is_gpu_only_task(req.capability) else ["default"]),
-        params=req.params,
+        model_ids=req.model_selection or cap_res["model_ids"],
+        params=merged_params,
         budget=req.budget,
         state=state,
         wait_reason=wait_reason,
@@ -2094,14 +2112,30 @@ def apply_agent_plan(plan_id: str, req: PlanApplyReq, db: Session = Depends(get_
             sh = db.get(ShotModel, sid) if sid else None
             if sh:
                 fplan = plan_video_generation_frames(sh.duration_frames)
+                cap_res = resolve_capability_engine(
+                    cap,
+                    override_id=op.get("model_id") or op.get("engine_id"),
+                    project_settings=proj.settings,
+                )
                 j_state = "queued" if video_workers or not is_gpu_only_task(cap) else "WAITING_DEVICE"
                 job = JobModel(
                     project_id=proj.id,
                     kind=cap,
-                    input_digest=canonical_sha256({"shot_id": sh.id, "cap": cap, "prompt": op.get("prompt") or sh.prompt, "target_frames": fplan["target_frames"]}),
+                    input_digest=canonical_sha256({"shot_id": sh.id, "cap": cap, "prompt": op.get("prompt") or sh.prompt, "target_frames": fplan["target_frames"], "model": cap_res["model_id"]}),
                     input_assets=list(sh.ref_asset_ids or []),
-                    model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
-                    params={"shot_id": sh.id, "prompt": str(op.get("prompt") or sh.prompt), "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "camera": sh.camera or {}},
+                    model_ids=cap_res["model_ids"],
+                    params={
+                        **(cap_res["engine_spec"].get("default_params") or {}),
+                        "shot_id": sh.id,
+                        "prompt": str(op.get("prompt") or sh.prompt),
+                        "frames": fplan["frames"],
+                        "target_frames": fplan["target_frames"],
+                        "extend_segments": fplan["extend_segments"],
+                        "fps": fplan["gen_fps"],
+                        "target_duration_seconds": fplan["target_duration_seconds"],
+                        "camera": sh.camera or {},
+                        "engine_spec": cap_res["engine_spec"],
+                    },
                     budget={"gpu_seconds": 300, "retries": 3},
                     state=j_state,
                     wait_reason=None if j_state == "queued" else "等待 6×16GB RTX 50 系算力机上线",
@@ -2410,13 +2444,26 @@ def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get
                 continue
             j_state = "queued" if workers else "WAITING_DEVICE"
             fplan = plan_video_generation_frames(sh.duration_frames)
+            vid_res = resolve_capability_engine("video.generate", project_settings=proj.settings, run_inputs=run.inputs)
             new_job = JobModel(
                 project_id=proj.id,
                 kind="video.generate",
-                input_digest=canonical_sha256({"shot_id": sh.id, "prompt": sh.prompt, "target_frames": fplan["target_frames"], "re": True}),
+                input_digest=canonical_sha256({"shot_id": sh.id, "prompt": sh.prompt, "target_frames": fplan["target_frames"], "re": True, "model": vid_res["model_id"]}),
                 input_assets=list(sh.ref_asset_ids or []),
-                model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
-                params={"shot_id": sh.id, "workflow_run_id": run.id, "prompt": sh.prompt, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "camera": sh.camera or {}},
+                model_ids=vid_res["model_ids"],
+                params={
+                    **(vid_res["engine_spec"].get("default_params") or {}),
+                    "shot_id": sh.id,
+                    "workflow_run_id": run.id,
+                    "prompt": sh.prompt,
+                    "frames": fplan["frames"],
+                    "target_frames": fplan["target_frames"],
+                    "extend_segments": fplan["extend_segments"],
+                    "fps": fplan["gen_fps"],
+                    "target_duration_seconds": fplan["target_duration_seconds"],
+                    "camera": sh.camera or {},
+                    "engine_spec": vid_res["engine_spec"],
+                },
                 budget=run.budget or {"gpu_seconds": 300, "retries": 3},
                 state=j_state,
                 wait_reason=None if j_state == "queued" else "局部重跑等待 50 系算力机上线",

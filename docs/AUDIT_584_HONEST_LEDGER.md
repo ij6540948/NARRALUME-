@@ -1,8 +1,8 @@
-# NARRALUME 叙光 — 584 项功能 JUnit 实跑证据驱动诚实审计台账 (v3.6.2)
+# NARRALUME 叙光 — 584 项功能 JUnit 实跑证据驱动诚实审计台账 (v3.7.0)
 
 > **零静态自证铁律**：本台账由 `scripts/generate_584_matrix.py` 实时读取真实 pytest JUnit XML 实跑报告（`docs/test_evidence/junit_controller.xml` + `junit_worker.xml`）与本机 RTX 5070 Ti 实机证据 JSON 生成。**未在本次 JUnit 实跑中通过或未绑定明确测试的功能，自动降级为 `CODE_WIRED_UNEXECUTED`，绝不伪造已验证通过率。** 独立第三方复审保持 `0 / 584 NOT_REVIEWED`。
 
-- **JUnit 实跑解析文件**：`docs/test_evidence/junit_controller.xml, docs/test_evidence/junit_worker.xml`（实跑通过 `66` 项，失败 `0` 项）
+- **JUnit 实跑解析文件**：`docs/test_evidence/junit_controller.xml, docs/test_evidence/junit_worker.xml`（实跑通过 `68` 项，失败 `0` 项）
 - **RTX 5070 Ti 实机证据文件**：`docs/LIVE_60S_GPU_EVIDENCE.json, docs/LIVE_WAVES_V32_GPU_EVIDENCE.json, docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json, docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json, docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json`
 
 ## 总体诚实分布（共 584 项 = 516 基线 + 68 增强）

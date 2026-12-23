@@ -255,6 +255,84 @@ def test_wave9_multikeyframe_minimax_guide_and_vace_remover_animate_workflows():
     assert wf_an["6"]["class_type"] == "WanAnimateToVideo" and "wan_animate_motion_transfer" in tag_an
 
 
+def test_pluggable_cli_template_and_http_api_engine_execution(tmp_path: Path, monkeypatch):
+    """Proves Worker executes user-configured `cli_template` (real subprocess) and `http_api` engines with ZERO hardcoded code."""
+    import base64
+    from adapters.pluggable_executor import execute_pluggable_engine
+
+    # 1. Real subprocess `cli_template` execution substituting {python}, {video}, {audio}, {out}
+    src_v = tmp_path / "clip.mp4"
+    src_a = tmp_path / "voice.wav"
+    src_v.write_bytes(b"FAKE_VIDEO_HEADER_1234")
+    src_a.write_bytes(b"RIFF_AUDIO_5678")
+
+    cli_spec = {
+        "id": "custom-latentsync-cli",
+        "runner_kind": "cli_template",
+        "output_mime": "video/mp4",
+        "command_template": [
+            "{python}",
+            "-c",
+            "import pathlib, sys; pathlib.Path(sys.argv[3]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes() + b'+LIPSYNC+' + pathlib.Path(sys.argv[2]).read_bytes())",
+            "{video}",
+            "{audio}",
+            "{out}",
+        ],
+    }
+    res_cli = execute_pluggable_engine(cli_spec, "audio.lip", {"prompt": "sync"}, [src_v, src_a], tmp_path / "w_cli")
+    assert res_cli is not None
+    arts_cli, tag_cli = res_cli
+    assert tag_cli == "cli:custom-latentsync-cli" and len(arts_cli) == 1
+    assert arts_cli[0]["bytes"] == b"FAKE_VIDEO_HEADER_1234+LIPSYNC+RIFF_AUDIO_5678"
+    assert len(arts_cli[0]["sha256"]) == 64
+
+    # 2. Pluggable `http_api` (json_base64) execution
+    import adapters.pluggable_executor as pe
+
+    class _FakeResp:
+        content = b"RIFF_BIN_WAV"
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"audio_base64": base64.b64encode(b"RIFF_TTS_HTTP_OK").decode("ascii")}
+
+    class _FakeClient:
+        def __init__(self, **kw):
+            self.captured = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def request(self, method, url, headers=None, json=None):
+            assert method == "POST" and url == "http://127.0.0.1:8080/v1/tts"
+            assert json["text"] == "你好世界" and json["speaker"] == "hero_v1"
+            return _FakeResp()
+
+    monkeypatch.setattr(pe.httpx, "Client", _FakeClient)
+    http_spec = {
+        "id": "fish-speech-http",
+        "runner_kind": "http_api",
+        "endpoint_url": "http://127.0.0.1:8080/v1/tts",
+        "http_method": "POST",
+        "payload_template": {"text": "{text}", "speaker": "{speaker}"},
+        "response_mode": "json_base64",
+        "output_mime": "audio/wav",
+    }
+    res_http = execute_pluggable_engine(http_spec, "audio.tts", {"text": "你好世界", "speaker": "hero_v1"}, [], tmp_path / "w_http")
+    assert res_http is not None
+    arts_http, tag_http = res_http
+    assert tag_http == "http:fish-speech-http" and arts_http[0]["bytes"] == b"RIFF_TTS_HTTP_OK"
+
+    # 3. `builtin_runner` returns None cleanly to delegate to native worker adapters
+    assert execute_pluggable_engine({"id": "musetalk-v1.5", "runner_kind": "builtin_runner"}, "audio.lip", {}, [], tmp_path) is None
+
+
+
 
 
 

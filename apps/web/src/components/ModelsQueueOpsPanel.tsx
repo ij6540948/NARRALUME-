@@ -18,6 +18,25 @@ export const ModelsQueueOpsPanel: React.FC = () => {
   const [diagInfo, setDiagInfo] = useState<Record<string, unknown> | null>(null);
   const [backupReceipt, setBackupReceipt] = useState<string>('');
 
+  // Dynamic Composable Capability-Engine Registry state (all 13+ slots: lip-sync, TTS, video, image, enhance, music, SFX...)
+  const [capRegistry, setCapRegistry] = useState<{
+    active_defaults: Record<string, string>;
+    active_pipeline_preset: string | null;
+    engines_by_capability: Record<string, Array<Record<string, unknown>>>;
+    pipeline_presets: Array<{ id: string; name: string; description: string; slots: Record<string, string>; builtin?: boolean }>;
+    slot_meta: Record<string, { label: string; pool: string; default_mime: string }>;
+  } | null>(null);
+  const [showAddEngineForm, setShowAddEngineForm] = useState(false);
+  const [newCapSlot, setNewCapSlot] = useState('audio.lip');
+  const [newEngId, setNewEngId] = useState('');
+  const [newEngName, setNewEngName] = useState('');
+  const [newEngPool, setNewEngPool] = useState('aux_cuda');
+  const [newEngRunner, setNewEngRunner] = useState<'cli_template' | 'http_api' | 'comfyui_workflow' | 'builtin_runner'>('cli_template');
+  const [newEngCmd, setNewEngCmd] = useState('{python} inference.py --video {video} --audio {audio} --out {out}');
+  const [newEngWorkDir, setNewEngWorkDir] = useState('');
+  const [newEngEndpoint, setNewEngEndpoint] = useState('http://127.0.0.1:8080/v1/infer');
+  const [newEngWorkflowStr, setNewEngWorkflowStr] = useState('{}');
+
   // Editable custom model form (ZERO hardcoded lock-in!)
   const [modelId, setModelId] = useState('');
   const [family, setFamily] = useState('video_gen');
@@ -30,17 +49,52 @@ export const ModelsQueueOpsPanel: React.FC = () => {
 
   const refreshAll = async () => {
     if (!backendOnline) return;
-    const [cm, hm, jb, bm] = await Promise.all([
+    const [cm, hm, jb, bm, cap] = await Promise.all([
       narralumeApi.listCustomModels().catch(() => ({ items: [] })),
       narralumeApi.matchModelsHardware().catch(() => ({ recommendations: [] })),
       narralumeApi.listJobs().catch(() => ({ items: [] })),
       narralumeApi.listBenchmarks().catch(() => ({ benchmarks: [], job_duration_summary: {} })),
+      narralumeApi.listCapabilityEngines().catch(() => null),
     ]);
     setCustomModels(cm.items || []);
     setHwRecs(hm.recommendations || []);
     setJobs((jb.items || []).slice(0, 12));
     setBenchmarks((bm.benchmarks || []).slice(0, 10));
     setDurationSummary(bm.job_duration_summary || {});
+    if (cap) setCapRegistry(cap);
+  };
+
+  const handleSaveCapEngine = async () => {
+    if (!newEngId.trim()) {
+      setToast('请输入自定义引擎唯一 ID（如 sonic-lip-v2）');
+      return;
+    }
+    try {
+      let parsedWf: Record<string, unknown> = {};
+      if (newEngRunner === 'comfyui_workflow' && newEngWorkflowStr.trim()) {
+        parsedWf = JSON.parse(newEngWorkflowStr);
+      }
+      const cmdArr = newEngRunner === 'cli_template' ? newEngCmd.trim().split(/\s+/).filter(Boolean) : [];
+      await narralumeApi.upsertCapabilityEngine({
+        capability: newCapSlot,
+        id: newEngId.trim(),
+        name: newEngName.trim() || newEngId.trim(),
+        pool: newEngPool,
+        runner_kind: newEngRunner,
+        command_template: cmdArr,
+        working_dir: newEngWorkDir.trim(),
+        endpoint_url: newEngRunner === 'http_api' ? newEngEndpoint.trim() : '',
+        workflow_json: parsedWf,
+        set_as_default: true,
+      });
+      setNewEngId('');
+      setNewEngName('');
+      setShowAddEngineForm(false);
+      setToast(`已接入并切换槽位「${newCapSlot}」的默认引擎`);
+      await refreshAll();
+    } catch (err) {
+      setToast(`引擎接入失败：${String(err)}`);
+    }
   };
 
   useEffect(() => {
@@ -79,6 +133,230 @@ export const ModelsQueueOpsPanel: React.FC = () => {
 
   return (
     <div data-testid="models-queue-ops-panel" className="space-y-6">
+      {/* 0. Composable Capability-Engine Registry & Multi-Slot Pipeline Presets (ZERO hardcoding!) */}
+      <section data-testid="capability-engines-panel" className="surface-card space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 text-[16px] font-semibold">
+              <Cpu className="h-4 w-4 text-[var(--accent)]" />
+              <span>全能力槽位自由组合与引擎切换（零写死 · 热插拔）</span>
+            </div>
+            <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+              视频、图像、超分、口型、配音、配乐、音效、ASR、OCR 全部独立解耦，支持一键切换整套组合方案，或接入任意本地命令行 / HTTP / 工作流工具。
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAddEngineForm((v) => !v)}
+              className="btn-iris flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[12px] font-medium"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>接入自定义工具 / 引擎</span>
+            </button>
+            {backendOnline && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await narralumeApi.resetCapabilityEngines();
+                  setToast('已恢复出厂推荐组合（可随时再次修改）');
+                  await refreshAll();
+                }}
+                className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[12px] hover:border-[var(--accent)]"
+              >
+                恢复默认组合
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* One-click Composable Pipeline Presets */}
+        {capRegistry && capRegistry.pipeline_presets.length > 0 && (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+            {capRegistry.pipeline_presets.map((pr) => {
+              const active = capRegistry.active_pipeline_preset === pr.id;
+              return (
+                <button
+                  key={pr.id}
+                  type="button"
+                  onClick={async () => {
+                    await narralumeApi.applyPipelinePreset(pr.id);
+                    setToast(`已一键切换组合方案：${pr.name}`);
+                    await refreshAll();
+                  }}
+                  className={`rounded-xl border p-3 text-left transition-colors ${
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--accent)]/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold">
+                    <span className="truncate">{pr.name}</span>
+                    {active && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] text-white">当前启用</span>}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-[11px] text-[var(--muted)]">{pr.description}</p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Collapsible Add Custom Engine Form */}
+        {showAddEngineForm && (
+          <div className="space-y-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg)]/80 p-4 text-[12px]">
+            <div className="font-semibold text-[var(--text)]">新增自定义热插拔工具（零改代码直接生效）</div>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-4">
+              <select
+                value={newCapSlot}
+                onChange={(e) => {
+                  const slot = e.target.value;
+                  setNewCapSlot(slot);
+                  setNewEngPool(capRegistry?.slot_meta?.[slot]?.pool || 'aux_cuda');
+                }}
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+              >
+                {Object.entries(capRegistry?.slot_meta || {
+                  'audio.lip': { label: '人物口型同步', pool: 'aux_cuda', default_mime: 'video/mp4' },
+                  'audio.tts': { label: '多角色配音 (TTS)', pool: 'aux_cuda', default_mime: 'audio/wav' },
+                  'video.generate': { label: '视频生成', pool: 'video', default_mime: 'video/mp4' },
+                  'image.generate': { label: '图像生成', pool: 'video', default_mime: 'image/png' },
+                  'enhance.video': { label: '视频超分/补帧', pool: 'video', default_mime: 'video/mp4' },
+                  'audio.music': { label: '背景音乐生成', pool: 'aux_cuda', default_mime: 'audio/wav' },
+                  'audio.sfx': { label: '画面音效', pool: 'aux_cuda', default_mime: 'audio/wav' },
+                }).map(([k, meta]) => (
+                  <option key={k} value={k}>
+                    {meta.label} ({k})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={newEngId}
+                onChange={(e) => setNewEngId(e.target.value)}
+                placeholder="唯一 ID（如 sonic-lip-v2）"
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+              />
+              <input
+                type="text"
+                value={newEngName}
+                onChange={(e) => setNewEngName(e.target.value)}
+                placeholder="展示名称（如 Sonic 口型驱动）"
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+              />
+              <select
+                value={newEngRunner}
+                onChange={(e) => setNewEngRunner(e.target.value as 'cli_template' | 'http_api' | 'comfyui_workflow' | 'builtin_runner')}
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+              >
+                <option value="cli_template">本地 CLI 命令行模板</option>
+                <option value="http_api">本地/远程 HTTP API</option>
+                <option value="comfyui_workflow">自定义 ComfyUI 工作流 JSON</option>
+                <option value="builtin_runner">内置引擎适配器</option>
+              </select>
+            </div>
+            {newEngRunner === 'cli_template' && (
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                <input
+                  type="text"
+                  value={newEngCmd}
+                  onChange={(e) => setNewEngCmd(e.target.value)}
+                  placeholder="命令模板：支持 {python} {video} {audio} {image} {text} {prompt} {out}"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 md:col-span-2"
+                />
+                <input
+                  type="text"
+                  value={newEngWorkDir}
+                  onChange={(e) => setNewEngWorkDir(e.target.value)}
+                  placeholder="工作目录（可选，如 D:/Tools/LatentSync）"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+                />
+              </div>
+            )}
+            {newEngRunner === 'http_api' && (
+              <input
+                type="text"
+                value={newEngEndpoint}
+                onChange={(e) => setNewEngEndpoint(e.target.value)}
+                placeholder="HTTP 接口地址（如 http://127.0.0.1:8080/v1/tts）"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+              />
+            )}
+            {newEngRunner === 'comfyui_workflow' && (
+              <textarea
+                rows={3}
+                value={newEngWorkflowStr}
+                onChange={(e) => setNewEngWorkflowStr(e.target.value)}
+                placeholder="粘贴 API 导出的工作流 JSON，使用 __PROMPT__ / __IMAGE__ / __VIDEO__ / __AUDIO__ 占位符"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 font-mono text-[11px]"
+              />
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <button type="button" onClick={() => setShowAddEngineForm(false)} className="rounded-lg border border-[var(--border)] px-3 py-1.5">
+                取消
+              </button>
+              <button type="button" onClick={handleSaveCapEngine} className="btn-iris rounded-lg px-4 py-1.5 font-medium">
+                保存并设为该槽位默认
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Per-Slot Dynamic Selector Grid */}
+        {capRegistry && (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+            {Object.entries(capRegistry.engines_by_capability).map(([cap, list]) => {
+              const activeId = capRegistry.active_defaults[cap] || '';
+              const label = capRegistry.slot_meta?.[cap]?.label || cap;
+              const activeObj = list.find((item) => String(item.id) === activeId);
+              return (
+                <div key={cap} className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--text)]">{label}</span>
+                    <span className="rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">{cap}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label={`${label} 引擎选择`}
+                      value={activeId}
+                      onChange={async (e) => {
+                        const eid = e.target.value;
+                        await narralumeApi.switchCapabilityDefault(cap, eid);
+                        setToast(`已将「${label}」切换为 ${eid}`);
+                        await refreshAll();
+                      }}
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[11.5px]"
+                    >
+                      {list.map((eng) => (
+                        <option key={String(eng.id)} value={String(eng.id)}>
+                          {String(eng.name || eng.id)}
+                        </option>
+                      ))}
+                    </select>
+                    {activeObj && list.length > 1 && (
+                      <button
+                        type="button"
+                        title="删除当前选中引擎"
+                        onClick={async () => {
+                          await narralumeApi.deleteCapabilityEngine(cap, activeId);
+                          setToast(`已从「${label}」移除 ${activeId}`);
+                          await refreshAll();
+                        }}
+                        className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted)] hover:border-red-400 hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[10.5px] text-[var(--muted)]">
+                    协议：{String(activeObj?.runner_kind || 'builtin_runner')} · 算力池：{String(activeObj?.pool || 'auto')} · 共 {list.length} 个候选
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* 1. Custom Models CRUD + Offload/BlockSwap/Attention + Rollback (A17-14..20) */}
       <section className="surface-card space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">

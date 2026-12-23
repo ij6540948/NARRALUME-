@@ -24,6 +24,7 @@ hiddenimports = [
     "adapters.visual_enhance",
     "adapters.aux_engines",
     "adapters.aux_audio_vision",
+    "adapters.pluggable_executor",
     "adapters.temporal_worker",
     "adapters.timeline_audio",
     "adapters.timeline_compositor",

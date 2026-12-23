@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
+from adapters.capability_registry import resolve_capability_engine
 from adapters.workbench_library import auto_tag_asset_media
 
 from .. import config as ctrl_config
@@ -329,12 +330,21 @@ def director_batch_create(project_id: str, req: DirectorBatchCreateReq, db: Sess
     state = "queued" if workers else "WAITING_DEVICE"
     created_jobs: list[dict[str, Any]] = []
     for idx, pr in enumerate([p.strip() for p in req.prompts if p.strip()][:12], start=1):
-        params = {"prompt": pr, "aspect": req.aspect, "reference_pack_ids": req.reference_pack_ids, "batch_index": idx}
+        cap = req.kind if req.kind in {"image.generate", "video.generate"} else "image.generate"
+        cap_res = resolve_capability_engine(cap, project_settings=proj.settings)
+        params = {
+            **(cap_res["engine_spec"].get("default_params") or {}),
+            "prompt": pr,
+            "aspect": req.aspect,
+            "reference_pack_ids": req.reference_pack_ids,
+            "batch_index": idx,
+            "engine_spec": cap_res["engine_spec"],
+        }
         j = JobModel(
             project_id=project_id,
-            kind=req.kind if req.kind in {"image.generate", "video.generate"} else "image.generate",
+            kind=cap,
             input_digest=canonical_sha256(params),
-            model_ids=["flux-qwen-image-nvfp4" if req.kind == "image.generate" else "wan-2.2-14b-nvfp4-lightx2v"],
+            model_ids=cap_res["model_ids"],
             seed=int(uuid.uuid4().int % 2_000_000_000),
             params=params,
             state=state,

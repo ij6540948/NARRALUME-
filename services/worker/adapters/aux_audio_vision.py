@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .pluggable_executor import execute_pluggable_engine
+
 
 def _engines_root() -> Path:
     env = os.getenv("NARRALUME_ENGINES_DIR")
@@ -78,6 +80,13 @@ def _run(cmd: list[str], timeout_s: int = 600, cwd: Path | None = None) -> subpr
 
 
 def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: list[Path], work_dir: Path) -> list[dict[str, Any]]:
+    # 0. Universal pluggable engine execution (cli_template / http_api / comfyui_workflow) — ZERO tool hardcoding!
+    spec = params.get("engine_spec") if isinstance(params.get("engine_spec"), dict) else None
+    if spec and str(spec.get("runner_kind") or "builtin_runner").lower() != "builtin_runner":
+        plugged = execute_pluggable_engine(spec, kind, params, input_files, work_dir)
+        if plugged is not None:
+            return plugged[0]
+
     eng = discover_extended_aux_engines()
     eroot = _engines_root()
 
@@ -87,16 +96,18 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
             raise RuntimeError("尚未在辅助节点安装 faster-whisper/WhisperX，请运行 scripts/install_aux_3050_engines.ps1")
         out_json = work_dir / f"{input_files[0].stem}_asr.json"
         out_srt = work_dir / f"{input_files[0].stem}.srt"
+        w_model = str(params.get("whisper_model") or "base")
+        w_compute = str(params.get("compute_type") or "int8")
         code = (
             "import json, sys; from faster_whisper import WhisperModel; "
-            "m = WhisperModel('base', device='auto', compute_type='int8'); "
+            "m = WhisperModel(sys.argv[4], device='auto', compute_type=sys.argv[5]); "
             "segs, info = m.transcribe(sys.argv[1], word_timestamps=True); "
             "rows = [{'start': s.start, 'end': s.end, 'text': s.text.strip()} for s in segs]; "
             "open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps({'language': info.language, 'segments': rows}, ensure_ascii=False, indent=2)); "
             "fmt = lambda t: f'{int(t//3600):02d}:{int((t%3600)//60):02d}:{int(t%60):02d},{int((t%1)*1000):03d}'; "
             "open(sys.argv[3], 'w', encoding='utf-8').write('\\n'.join(f'{i}\\n{fmt(r[\"start\"])} --> {fmt(r[\"end\"])}\\n{r[\"text\"]}\\n' for i, r in enumerate(rows, 1)))"
         )
-        _run([py, "-c", code, str(input_files[0]), str(out_json), str(out_srt)])
+        _run([py, "-c", code, str(input_files[0]), str(out_json), str(out_srt), w_model, w_compute])
         return [_pack(out_json, "application/json"), _pack(out_srt, "text/plain;charset=utf-8")]
 
     if kind == "ocr.extract":
@@ -104,12 +115,13 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
         if not py or not input_files:
             raise RuntimeError("尚未在辅助节点安装 PaddleOCR，请运行 scripts/install_aux_3050_engines.ps1")
         out = work_dir / f"{input_files[0].stem}_ocr.json"
+        ocr_lang = str(params.get("ocr_lang") or "ch")
         code = (
             "import json, sys; from paddleocr import PaddleOCR; "
-            "ocr = PaddleOCR(use_angle_cls=True, lang='ch'); res = ocr.ocr(sys.argv[1]); "
+            "ocr = PaddleOCR(use_angle_cls=True, lang=sys.argv[3]); res = ocr.ocr(sys.argv[1]); "
             "open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps({'results': res}, ensure_ascii=False, default=str))"
         )
-        _run([py, "-c", code, str(input_files[0]), str(out)])
+        _run([py, "-c", code, str(input_files[0]), str(out), ocr_lang])
         return [_pack(out, "application/json")]
 
     if kind == "audio.tts":

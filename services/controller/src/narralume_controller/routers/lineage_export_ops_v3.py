@@ -437,6 +437,117 @@ def match_models_to_hardware(db: Session = Depends(get_db)):
     return {"workers_matched": len(recs), "recommendations": recs, "catalog_count": len(default_commercial_models())}
 
 
+# 5b. Dynamic Zero-Hardcoding Capability-Engine Registry & Composable Pipeline Presets (A17-18..20, A20-13)
+class CapabilityEngineUpsertReq(BaseModel):
+    capability: str
+    id: str
+    name: str = ""
+    pool: str = ""
+    runner_kind: str = "cli_template"  # builtin_runner | cli_template | http_api | comfyui_workflow
+    builtin_adapter: str | None = None
+    command_template: list[str] | str = Field(default_factory=list)
+    working_dir: str = ""
+    endpoint_url: str = ""
+    http_method: str = "POST"
+    headers_template: dict[str, Any] = Field(default_factory=dict)
+    payload_template: dict[str, Any] = Field(default_factory=dict)
+    response_mode: str = "binary"
+    workflow_json: dict[str, Any] = Field(default_factory=dict)
+    output_mime: str = ""
+    default_params: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+    set_as_default: bool = True
+
+
+class CapabilityDefaultReq(BaseModel):
+    engine_id: str
+
+
+class PipelinePresetSaveReq(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    slots: dict[str, str] = Field(default_factory=dict)
+    activate_now: bool = True
+
+
+@router.get("/capabilities/engines")
+def get_capability_engines_registry():
+    from adapters.capability_registry import CAPABILITY_SLOT_META, load_capability_registry
+
+    state = load_capability_registry()
+    return {**state, "slot_meta": CAPABILITY_SLOT_META}
+
+
+@router.post("/capabilities/engines")
+def upsert_capability_engine_route(req: CapabilityEngineUpsertReq, db: Session = Depends(get_db)):
+    from adapters.capability_registry import upsert_capability_engine
+
+    try:
+        res = upsert_capability_engine(req.model_dump(exclude={"set_as_default"}), set_as_default=req.set_as_default)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_engine", "message": str(exc)}) from exc
+    emit_event(db, "capability.engine_saved", {"capability": req.capability, "engine_id": req.id, "runner_kind": req.runner_kind})
+    db.commit()
+    return res
+
+
+@router.patch("/capabilities/engines/{capability}/default")
+def switch_capability_default_route(capability: str, req: CapabilityDefaultReq, db: Session = Depends(get_db)):
+    from adapters.capability_registry import set_capability_default
+
+    try:
+        res = set_capability_default(capability, req.engine_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "engine_not_found", "message": str(exc)}) from exc
+    emit_event(db, "capability.default_switched", {"capability": capability, "engine_id": req.engine_id})
+    db.commit()
+    return res
+
+
+@router.delete("/capabilities/engines/{capability}/{engine_id}")
+def delete_capability_engine_route(capability: str, engine_id: str, db: Session = Depends(get_db)):
+    from adapters.capability_registry import delete_capability_engine
+
+    res = delete_capability_engine(capability, engine_id)
+    emit_event(db, "capability.engine_deleted", {"capability": capability, "engine_id": engine_id})
+    db.commit()
+    return res
+
+
+@router.post("/capabilities/presets")
+def save_pipeline_preset_route(req: PipelinePresetSaveReq, db: Session = Depends(get_db)):
+    from adapters.capability_registry import save_pipeline_preset
+
+    res = save_pipeline_preset(req.model_dump(exclude={"activate_now"}), activate_now=req.activate_now)
+    emit_event(db, "capability.preset_saved", {"preset_id": req.id, "activate_now": req.activate_now})
+    db.commit()
+    return res
+
+
+@router.post("/capabilities/presets/{preset_id}/apply")
+def apply_pipeline_preset_route(preset_id: str, db: Session = Depends(get_db)):
+    from adapters.capability_registry import apply_pipeline_preset
+
+    try:
+        res = apply_pipeline_preset(preset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "preset_not_found", "message": str(exc)}) from exc
+    emit_event(db, "capability.preset_applied", {"preset_id": preset_id})
+    db.commit()
+    return res
+
+
+@router.post("/capabilities/engines/reset")
+def reset_capability_engines_route(capability: str | None = None, db: Session = Depends(get_db)):
+    from adapters.capability_registry import reset_capability_registry
+
+    res = reset_capability_registry(capability=capability)
+    emit_event(db, "capability.registry_reset", {"capability": capability or "ALL"})
+    db.commit()
+    return res
+
+
 # 6. Generation Duration & GPU Benchmark History Analytics (A18-15, A18-16, A24-02)
 class BenchmarkPostReq(BaseModel):
     worker_id: str = "local"

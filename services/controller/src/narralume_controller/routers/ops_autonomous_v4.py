@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
+from adapters.capability_registry import resolve_capability_engine
 from adapters.dpapi_vault import is_windows_dpapi_available, protect_secret, unprotect_secret
 from adapters.media_engine import find_ffmpeg_binary, render_timeline_headless
 
@@ -141,7 +142,7 @@ def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)
 @router.get("/system/updates")
 def check_software_updates():
     """Check latest GitHub Release when online (strictly skipped when offline_mode=True) + local rollback metadata (A19-13, A24-12)."""
-    current = "3.6.2"
+    current = "3.7.0"
     if ctrl_config.settings.offline_mode:
         return {"current_version": current, "offline_mode": True, "update_available": False, "latest_version": current, "rollback_supported": True, "notice": "纯本地离线模式已跳过外网版本检查"}
     try:
@@ -552,20 +553,23 @@ def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, 
             skipped_human_locked.append(sid)
             continue
         new_seed = int(uuid.uuid4().int % 2_000_000_000)
+        remed_res = resolve_capability_engine("video.generate", project_settings=proj.settings)
         retuned_params = {
+            **(remed_res["engine_spec"].get("default_params") or {}),
             "prompt": f"{sh.prompt}, strict character face and costume fidelity, steady camera",
             "shot_id": sh.id,
             "seed": new_seed,
             "steps_boost": True,
             "ref_weight_boost": 1.25,
             "auto_remediated_from_score": item.get("score"),
+            "engine_spec": remed_res["engine_spec"],
         }
         j = JobModel(
             project_id=project_id,
             kind="video.generate",
             input_digest=canonical_sha256(retuned_params),
             input_assets=list(sh.ref_asset_ids or []),
-            model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
+            model_ids=remed_res["model_ids"],
             seed=new_seed,
             params=retuned_params,
             state="WAITING_DEVICE",
@@ -626,13 +630,24 @@ def batch_produce_series_episodes(series_id: str, db: Session = Depends(get_db))
         for sh in shots:
             if sh.locked or (sh.camera or {}).get("non_auto_redo"):
                 continue
+            ep_vid_res = resolve_capability_engine(
+                "video.generate",
+                override_id="minimax-h3-nvfp4" if pol["model_selection_strategy"] == "sync_av_preferred" else None,
+                project_settings=ep.settings,
+            )
             j = JobModel(
                 project_id=ep.id,
                 kind="video.generate",
-                input_digest=canonical_sha256({"ep": ep.id, "shot": sh.id, "strategy": pol["model_selection_strategy"]}),
-                model_ids=["minimax-h3-nvfp4" if pol["model_selection_strategy"] == "sync_av_preferred" else "wan-2.2-14b-nvfp4-lightx2v"],
+                input_digest=canonical_sha256({"ep": ep.id, "shot": sh.id, "strategy": pol["model_selection_strategy"], "model": ep_vid_res["model_id"]}),
+                model_ids=ep_vid_res["model_ids"],
                 seed=int(uuid.uuid4().int % 2_000_000_000),
-                params={"prompt": sh.prompt, "shot_id": sh.id, "auto_quant_by_vram": pol["auto_quant_by_vram"]},
+                params={
+                    **(ep_vid_res["engine_spec"].get("default_params") or {}),
+                    "prompt": sh.prompt,
+                    "shot_id": sh.id,
+                    "auto_quant_by_vram": pol["auto_quant_by_vram"],
+                    "engine_spec": ep_vid_res["engine_spec"],
+                },
                 state="WAITING_DEVICE",
                 wait_reason="多集批量生产已按算力策略拆分入队",
                 idempotency_key=f"serbatch-{ep.id}-{sh.id}-{uuid.uuid4().hex[:6]}",

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import plan_video_generation_frames, sync_shots_to_timeline
+from adapters.capability_registry import resolve_capability_engine
 from adapters.character_consistency import dispatch_character_lora_training, run_cross_shot_consistency_check
 from adapters.dag_engine import execute_dag_frontier
 from adapters.dag_triggers import compile_nl_to_dag, evaluate_due_triggers, list_workflow_triggers, register_workflow_trigger
@@ -327,13 +328,34 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
             full_prompt = f"{sh.prompt}" + (f" | 角色锁：{char_ctx}" if char_ctx and char_ctx not in sh.prompt else "")
             state = "queued" if workers or not is_gpu_only_task(req.capability) else "WAITING_DEVICE"
             fplan = plan_video_generation_frames(sh.duration_frames)
-            params = {"shot_id": sh.id, "prompt": full_prompt, "engine": req.engine, "width": w, "height": h, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": sh.duration_frames, "seed": seed, "camera": sh.camera or {}}
+            cap_res = resolve_capability_engine(
+                req.capability,
+                override_id=None if req.engine in {"", "auto", "comfyui"} else req.engine,
+                project_settings=proj.settings,
+            )
+            params = {
+                **(cap_res["engine_spec"].get("default_params") or {}),
+                "shot_id": sh.id,
+                "prompt": full_prompt,
+                "engine": req.engine,
+                "width": w,
+                "height": h,
+                "frames": fplan["frames"],
+                "target_frames": fplan["target_frames"],
+                "extend_segments": fplan["extend_segments"],
+                "fps": fplan["gen_fps"],
+                "target_duration_seconds": fplan["target_duration_seconds"],
+                "target_timeline_frames": sh.duration_frames,
+                "seed": seed,
+                "camera": sh.camera or {},
+                "engine_spec": cap_res["engine_spec"],
+            }
             job = JobModel(
                 project_id=project_id,
                 kind=req.capability,
                 input_digest=canonical_sha256(params),
                 input_assets=list(sh.ref_asset_ids or []),
-                model_ids=["flux-qwen-image-nvfp4"] if req.capability.startswith("image.") else ["wan-2.2-14b-nvfp4-lightx2v"],
+                model_ids=cap_res["model_ids"],
                 seed=seed,
                 params=params,
                 budget={"gpu_seconds": 300, "retries": 3},

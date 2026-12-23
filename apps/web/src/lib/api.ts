@@ -899,4 +899,69 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ controller_url: controllerUrl, account_id: accountId }),
     }),
+  // Dynamic Composable Capability-Engine Registry (ZERO hardcoding across all 13+ studio slots)
+  listCapabilityEngines: () =>
+    apiFetch<{
+      schema_version: string;
+      active_defaults: Record<string, string>;
+      active_pipeline_preset: string | null;
+      engines_by_capability: Record<string, Array<Record<string, unknown>>>;
+      pipeline_presets: Array<{ id: string; name: string; description: string; slots: Record<string, string>; builtin?: boolean }>;
+      slot_meta: Record<string, { label: string; pool: string; default_mime: string }>;
+    }>('/api/v1/capabilities/engines'),
+  upsertCapabilityEngine: (payload: {
+    capability: string;
+    id: string;
+    name?: string;
+    pool?: string;
+    runner_kind: 'builtin_runner' | 'cli_template' | 'http_api' | 'comfyui_workflow';
+    builtin_adapter?: string;
+    command_template?: string[];
+    working_dir?: string;
+    endpoint_url?: string;
+    http_method?: string;
+    headers_template?: Record<string, string>;
+    payload_template?: Record<string, unknown>;
+    response_mode?: string;
+    workflow_json?: Record<string, unknown>;
+    output_mime?: string;
+    default_params?: Record<string, unknown>;
+    enabled?: boolean;
+    set_as_default?: boolean;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/capabilities/engines', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  switchCapabilityDefault: (capability: string, engineId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/capabilities/engines/${encodeURIComponent(capability)}/default`, {
+      method: 'PATCH',
+      body: JSON.stringify({ engine_id: engineId }),
+    }),
+  deleteCapabilityEngine: (capability: string, engineId: string) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/capabilities/engines/${encodeURIComponent(capability)}/${encodeURIComponent(engineId)}`,
+      { method: 'DELETE' },
+    ),
+  savePipelinePreset: (payload: {
+    id: string;
+    name?: string;
+    description?: string;
+    slots: Record<string, string>;
+    activate_now?: boolean;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/capabilities/presets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  applyPipelinePreset: (presetId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/capabilities/presets/${encodeURIComponent(presetId)}/apply`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  resetCapabilityEngines: (capability?: string) =>
+    apiFetch<Record<string, unknown>>('/api/v1/capabilities/engines/reset', {
+      method: 'POST',
+      body: JSON.stringify({ capability: capability || null }),
+    }),
 };

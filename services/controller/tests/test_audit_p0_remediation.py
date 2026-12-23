@@ -1045,4 +1045,115 @@ def test_p1_23_mlt_melt_native_render_and_a07_video_edit_mode_conditioning(tmp_p
     assert "heavy evening rain" in p_wt and "saturation" in g_wt and "cel-shaded anime" in p_st and "saturation" in g_st
 
 
+def test_p1_24_dynamic_capability_registry_composable_presets_and_zero_hardcoded_dispatch(audit_client, tmp_path: Path):
+    """P1-24: Proves ZERO hardcoding across lip-sync/TTS/video/enhance slots, composable presets & strict pool isolation on lease."""
+    import json
+    from sqlalchemy import select
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, ProjectModel, QualificationModel, ShotModel, WorkerModel, WorkflowRunModel
+    from adapters.auto_pipeline import dispatch_auto_generation_jobs
+    import adapters.run_progression as rp
+
+    # 1. Inspect dynamic capability registry & verify zero banned Real-ESRGAN entries
+    reg0 = audit_client.get("/api/v1/capabilities/engines")
+    assert reg0.status_code == 200
+    body0 = reg0.json()
+    assert "audio.lip" in body0["engines_by_capability"] and "video.generate" in body0["engines_by_capability"]
+    assert "realesrgan" not in json.dumps(body0).lower()
+
+    # 2. Add a brand-new user custom CLI lip-sync engine (`sonic-lip-v2`) & auto-activate as default!
+    add_r = audit_client.post(
+        "/api/v1/capabilities/engines",
+        json={
+            "capability": "audio.lip",
+            "id": "sonic-lip-v2",
+            "name": "Sonic 口型驱动 v2 (自定义 CLI)",
+            "pool": "aux_cuda",
+            "runner_kind": "cli_template",
+            "command_template": ["{python}", "run_sonic.py", "--v", "{video}", "--a", "{audio}", "--o", "{out}"],
+            "output_mime": "video/mp4",
+            "set_as_default": True,
+        },
+    )
+    assert add_r.status_code == 200 and add_r.json()["active_default"] == "sonic-lip-v2"
+
+    # 3. Verify `_maybe_dispatch_lipsync` dynamically dispatches `sonic-lip-v2` with full `engine_spec` (NOT hardcoded MuseTalk!)
+    proj = audit_client.post("/api/v1/projects", json={"title": "全能力槽位自由组合验证", "prompt": "多角色对白测试"}).json()
+    pid = proj["id"]
+    sh0 = proj["shots"][0]["id"]
+    vid_aid = _upload_bytes(audit_client, pid, _make_mp4(tmp_path / "dyn_v.mp4", dur_s=2.0, width=320, height=256), "video/mp4", "dyn_v.mp4")
+    aud_aid = _upload_bytes(audit_client, pid, _make_wav(tmp_path / "dyn_a.wav", dur_s=2.0), "audio/wav", "dyn_a.wav")
+
+    with SessionLocal() as dbs:
+        w_aux = WorkerModel(id="w-aux-dyn", pool="aux_cuda", gpu_uuid="GPU-AUX-DYN-3050", gpu_name="RTX 3050", vram_bytes=8 * 1024**3, health="online", capability_manifest={"capabilities": ["audio.lip", "audio.tts"]})
+        w_vid = WorkerModel(id="w-vid-dyn", pool="video", gpu_uuid="GPU-VID-DYN-5070", gpu_name="RTX 5070 Ti", vram_bytes=16 * 1024**3, health="online", capability_manifest={"capabilities": ["video.generate", "enhance.video"]})
+        dbs.add_all([w_aux, w_vid])
+        dbs.add_all([
+            QualificationModel(device_uuid="GPU-AUX-DYN-3050", pool="aux_cuda", task_type="audio.lip", workflow_sha="default", model_lock="default", evidence_hash="ev-aux-dyn", enabled=True),
+            QualificationModel(device_uuid="GPU-VID-DYN-5070", pool="video", task_type="video.generate", workflow_sha="default", model_lock="default", evidence_hash="ev-vid-dyn", enabled=True),
+        ])
+        run = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", state="RUNNING", inputs={"include_lipsync": True}, outputs={})
+        dbs.add(run)
+        dbs.flush()
+        vj = JobModel(project_id=pid, kind="video.generate", input_digest="dv1", state="succeeded", outputs=[vid_aid], params={"shot_id": sh0, "workflow_run_id": run.id}, idempotency_key="dyn-v1")
+        aj = JobModel(project_id=pid, kind="audio.tts", input_digest="da1", state="succeeded", outputs=[aud_aid], params={"shot_id": sh0, "workflow_run_id": run.id, "lipsync_required": True}, idempotency_key="dyn-a1")
+        dbs.add_all([vj, aj])
+        dbs.flush()
+        run.outputs = {"dispatched_job_ids": [vj.id, aj.id], "shot_latest_job": {sh0: vj.id}, "lipsync_shot_ids": [sh0]}
+        assert rp._maybe_dispatch_lipsync(dbs, run, aj) is True
+        lip_job = dbs.get(JobModel, run.outputs["shot_latest_job"][sh0])
+        assert lip_job is not None and lip_job.model_ids == ["sonic-lip-v2"]
+        assert lip_job.params["engine_spec"]["runner_kind"] == "cli_template"
+        lip_job.priority = 999
+        dbs.commit()
+
+    # 4. Verify aux_cuda worker CAN lease the brand-new dynamic engine via ("aux_cuda", "audio.lip", "default", "default") qualification!
+    lease_aux = audit_client.post("/api/v1/workers/w-aux-dyn/lease", json={})
+    assert lease_aux.status_code == 200 and lease_aux.json() is not None
+    assert lease_aux.json()["job_snapshot"]["kind"] == "audio.lip"
+    assert lease_aux.json()["job_snapshot"]["model_ids"] == ["sonic-lip-v2"]
+
+    # 5. One-click composable Pipeline Preset switch (`anime_stylized_drama`) updates ALL slots together & auto_pipeline respects it!
+    pr_r = audit_client.post("/api/v1/capabilities/presets/anime_stylized_drama/apply")
+    assert pr_r.status_code == 200
+    assert pr_r.json()["active_defaults"]["video.generate"] == "wangp-wan2.2-i2v"
+    assert pr_r.json()["active_defaults"]["audio.tts"] == "fish-speech-http"
+    assert pr_r.json()["active_defaults"]["audio.lip"] == "liveportrait-lip"
+
+    with SessionLocal() as dbs:
+        p_obj = dbs.get(ProjectModel, pid)
+        assert p_obj is not None
+        sh = dbs.scalar(select(ShotModel).where(ShotModel.project_id == pid))
+        if sh:
+            sh.sound_cues = [{"kind": "dialogue", "speaker": "林远", "text": "组合引擎测试台词"}]
+        run2 = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", state="RUNNING", inputs={"include_audio": True}, outputs={})
+        dbs.add(run2)
+        dbs.flush()
+        disp = dispatch_auto_generation_jobs(dbs, p_obj, run2)
+        jobs = [dbs.get(JobModel, jid) for jid in disp["job_ids"]]
+        vid_jobs = [j for j in jobs if j and j.kind == "video.generate"]
+        tts_jobs = [j for j in jobs if j and j.kind == "audio.tts"]
+        assert vid_jobs and vid_jobs[0].model_ids == ["wangp-wan2.2-i2v"]
+        assert tts_jobs and tts_jobs[0].model_ids == ["fish-speech-http"]
+        dbs.commit()
+
+    # 6. Strict hardware isolation STILL enforced: RTX 3050 aux worker MUST NOT lease `video.generate` even with engine_spec!
+    with SessionLocal() as dbs:
+        w_aux2 = dbs.get(WorkerModel, "w-aux-dyn")
+        if w_aux2:
+            w_aux2.active_attempt = None
+            dbs.commit()
+    lease_aux_blocked = audit_client.post("/api/v1/workers/w-aux-dyn/lease", json={})
+    leased = lease_aux_blocked.json()
+    if leased is not None:
+        assert leased["job_snapshot"]["kind"] != "video.generate"
+
+    # 7. Delete custom engine & verify clean fallback default + reset
+    del_r = audit_client.delete("/api/v1/capabilities/engines/audio.lip/sonic-lip-v2")
+    assert del_r.status_code == 200 and del_r.json()["deleted"] is True
+    rst_r = audit_client.post("/api/v1/capabilities/engines/reset", json={})
+    assert rst_r.status_code == 200
+
+
+
 

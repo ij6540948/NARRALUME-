@@ -196,9 +196,20 @@ def check_anti_reinvent_and_no_fakes() -> None:
         fail("ManualEditorPage.tsx 缺少状态真源绑定")
     ok("真实开源调用结构检查通过")
 
-    # Scan apps/ and services/ for forbidden fake patterns and gold hex in frontend CSS/TSX
+    # Scan apps/ and services/ for forbidden fake patterns, banned repos/packages, hardcoded controller model_ids, and gold hex
     code_roots = [ROOT / "apps", ROOT / "services"]
     fake_re = re.compile("|".join(FORBIDDEN_FAKE_PATTERNS), re.IGNORECASE)
+    hardcoded_model_re = re.compile(
+        r'model_ids\s*=\s*\[\s*["\'](musetalk|qwen3-tts|moss-tts|ace-step|mmaudio|wan-2\.2|flux-qwen|minimax-h3|seedvr2|faster-whisper|paddleocr)',
+        re.IGNORECASE,
+    )
+    main_creator_pages = {
+        "apps/web/src/pages/HomePage.tsx",
+        "apps/web/src/pages/GuidedPage.tsx",
+        "apps/web/src/pages/AssistedPage.tsx",
+        "apps/web/src/pages/AutoProducePage.tsx",
+    }
+    forbidden_creator_leaks = ("localhost:8188", "JSON Schema", "ComfyUI Node")
     for cr in code_roots:
         if not cr.is_dir():
             continue
@@ -212,12 +223,27 @@ def check_anti_reinvent_and_no_fakes() -> None:
             m = fake_re.search(txt)
             if m:
                 fail(f"检测到禁止的假实现/占位符 `{m.group(0)}` 出现在 {rel}")
+            # Hard Block 1: Banned archived/legacy packages anywhere in production source code
+            if "/tests/" not in f"/{rel}":
+                low_src = txt.lower()
+                for bad in BANNED_REPOS_OR_PACKAGES:
+                    if bad in low_src:
+                        fail(f"源码红线拦截：检测到已淘汰/禁用组件 `{bad}` 出现在 {rel}")
+            # Hard Block 2: Zero hardcoded model_ids in controller dispatchers (must resolve via capability_registry)
+            if rel.startswith("services/controller/") and "/tests/" not in f"/{rel}" and not rel.endswith("capability_registry.py"):
+                hm = hardcoded_model_re.search(txt)
+                if hm:
+                    fail(f"去写死门禁拦截：控制端调度代码 {rel} 严禁写死 `{hm.group(0)}`，必须通过 capability_registry 动态解析")
             if rel.startswith("apps/web/src/"):
                 low = txt.lower()
                 for gold in FORBIDDEN_GOLD_HEX:
                     if gold in low:
                         fail(f"违反叙光视觉铁律：前端 {rel} 出现禁用土豪金色值 {gold}")
-    ok("假实现拦截与禁用土豪金检查通过")
+            if rel in main_creator_pages:
+                for leak in forbidden_creator_leaks:
+                    if leak in txt:
+                        fail(f"商业前端红线拦截：创作者主界面 {rel} 泄露极客开发术语 `{leak}`")
+    ok("假实现拦截、全源码禁用库封杀、去写死调度门禁与商业主界面防泄露检查全部通过")
 
 
 def check_cloud_and_e2e_assets() -> None:
@@ -258,14 +284,18 @@ def check_cloud_and_e2e_assets() -> None:
 
     # Packaging Completeness Gate: prevent shipping .exe missing spec/, vendor/, alembic/, or OTIO/Temporal data
     ctrl_spec = (ROOT / "packaging/narralume-controller.spec").read_text(encoding="utf-8")
-    for token in ('"static"', '"deploy"', '"spec/', '"vendor/', '"alembic"', "opentimelineio", "temporalio", "litellm", "certifi"):
+    for token in ('"static"', '"deploy"', '"spec/', '"vendor/', '"alembic"', "opentimelineio", "temporalio", "litellm", "certifi", "adapters.capability_registry"):
         if token not in ctrl_spec:
             fail(f"打包遗漏拦截：packaging/narralume-controller.spec 缺少必需项 {token}")
-    ok("packaging/narralume-controller.spec 打包完整性门禁通过（含 static/deploy/spec/vendor/alembic/OTIO/Temporal）")
+    worker_spec = (ROOT / "packaging/narralume-worker.spec").read_text(encoding="utf-8")
+    if "adapters.pluggable_executor" not in worker_spec:
+        fail("打包遗漏拦截：packaging/narralume-worker.spec 缺少 adapters.pluggable_executor")
+    ok("packaging/narralume-controller.spec 与 worker.spec 打包完整性门禁通过")
 
     # Real Worker Execution Gate: prevent stub worker that never submits to ComfyUI or commits outputs
     comfy_src = (ROOT / "services/worker/adapters/comfy_runner.py").read_text(encoding="utf-8")
     worker_src = (ROOT / "services/worker/src/narralume_worker/worker_entry.py").read_text(encoding="utf-8")
+    aux_av_src = (ROOT / "services/worker/adapters/aux_audio_vision.py").read_text(encoding="utf-8")
     for label, hay, needle in [
         ("comfy_runner /prompt submit", comfy_src, "/prompt"),
         ("comfy_runner /history poll", comfy_src, "/history/"),
@@ -275,6 +305,8 @@ def check_cloud_and_e2e_assets() -> None:
         ("worker_entry aux engine call", worker_src, "execute_aux_task"),
         ("worker_entry WanGP dual engine call", worker_src, "execute_wangp_video"),
         ("worker_entry SeedVR2/RIFE enhance call", worker_src, "execute_visual_enhance"),
+        ("worker_entry pluggable engine runner", worker_src, "execute_pluggable_engine"),
+        ("aux_audio_vision pluggable runner", aux_av_src, "execute_pluggable_engine"),
     ]:
         if needle not in hay:
             fail(f"防空壳拦截：缺少真实执行闭环 `{label}` ({needle})")

@@ -457,13 +457,26 @@ def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -
     if not v_job or not a_job:
         return False
 
-    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
+    from adapters.capability_registry import resolve_capability_engine
+
+    proj = db.get(ProjectModel, run.project_id)
+    lip_resolved = resolve_capability_engine(
+        "audio.lip",
+        project_settings=(proj.settings if proj else None),
+        run_inputs=(run.inputs or {}),
+    )
+    lip_spec = lip_resolved["engine_spec"]
+    lip_pool = str(lip_spec.get("pool") or "aux_cuda")
+    target_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == lip_pool, WorkerModel.health == "online")).all()
+    if not target_workers and lip_pool != "aux_cuda":
+        target_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
     require_lip = bool((run.inputs or {}).get("require_aux_lipsync", False))
-    if not aux_workers and not require_lip:
+    if not target_workers and not require_lip:
         return False
 
-    j_state = "queued" if aux_workers else "WAITING_DEVICE"
+    j_state = "queued" if target_workers else "WAITING_DEVICE"
     lip_params = {
+        **(lip_spec.get("default_params") or {}),
         "shot_id": shot_id,
         "workflow_run_id": run.id,
         "lipsync_from_video_job": v_job.id,
@@ -471,19 +484,21 @@ def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -
         "timeline_start_frame": (v_job.params or {}).get("timeline_start_frame", 0),
         "target_duration_seconds": (v_job.params or {}).get("target_duration_seconds"),
         "track_id": "V1",
+        "engine_spec": lip_spec,
+        "engine_resolution_source": lip_resolved["resolution_source"],
     }
     lip_job = JobModel(
         project_id=run.project_id,
         kind="audio.lip",
-        input_digest=canonical_sha256({"lipsync": shot_id, "v": v_job.outputs[0], "a": a_job.outputs[0]}),
+        input_digest=canonical_sha256({"lipsync": shot_id, "v": v_job.outputs[0], "a": a_job.outputs[0], "engine": lip_resolved["model_id"]}),
         input_assets=[v_job.outputs[0], a_job.outputs[0]],
-        model_ids=["musetalk-v1.5"],
+        model_ids=lip_resolved["model_ids"],
         params=lip_params,
         budget=run.budget or {"retries": 2},
         state=j_state,
-        wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行自动口型同步 (MuseTalk)",
+        wait_reason=None if target_workers else f"等待 {lip_pool} 算力机执行动态口型同步 ({lip_spec.get('name') or lip_resolved['model_id']})",
         idempotency_key=f"auto-lip-{run.id[:8]}-{shot_id[:8]}-{uuid.uuid4().hex[:4]}",
-        events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"视频 {v_job.id[:8]} + 配音 {a_job.id[:8]} 就绪，自动衔接口型同步"}],
+        events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"视频 {v_job.id[:8]} + 配音 {a_job.id[:8]} 就绪，按动态配置 `{lip_resolved['model_id']}` 自动衔接口型同步"}],
     )
     db.add(lip_job)
     db.flush()
@@ -503,7 +518,7 @@ def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -
         "lipsync_dispatched_shots": dispatched_lip,
     })
     run.outputs = outs
-    run.state = "RUNNING" if aux_workers else "WAITING_DEVICE"
+    run.state = "RUNNING" if target_workers else "WAITING_DEVICE"
     run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "step": "audio_post", "message": f"镜头 {shot_id[:8]} 音画双就绪，已自动衔接口型同步作业 -> {lip_job.id[:8]}"}]
     emit_event(db, "workflow.shot.lipsync_dispatched", {"run_id": run.id, "shot_id": shot_id, "lipsync_job_id": lip_job.id}, project_id=run.project_id)
     return True

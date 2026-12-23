@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import plan_video_generation_frames
+from adapters.capability_registry import resolve_capability_engine
 from narralume_controller.config import settings
 from narralume_controller.helpers import canonical_sha256, emit_event
 from narralume_controller.models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel
@@ -384,22 +385,26 @@ def run_cross_shot_consistency_check(
 
         if not passed and auto_fix and not sh.locked:
             fplan = plan_video_generation_frames(sh.duration_frames)
+            fix_cap = "video.retake" if shot_aid else "video.generate"
+            fix_res = resolve_capability_engine(fix_cap, project_settings=proj.settings)
             j_state = "queued" if video_workers else "WAITING_DEVICE"
             params = {
+                **(fix_res["engine_spec"].get("default_params") or {}),
                 "shot_id": sh.id,
                 "prompt": f"{sh.prompt} | 强一致性修复（人脸+服装阈值 {threshold}）",
                 "frames": fplan["frames"],
                 "target_frames": fplan["target_frames"],
                 "extend_segments": fplan["extend_segments"],
                 "consistency_autofix": True,
+                "engine_spec": fix_res["engine_spec"],
                 **({"lora_name": lora_lock} if lora_lock else {}),
             }
             fj = JobModel(
                 project_id=proj.id,
-                kind="video.retake" if shot_aid else "video.generate",
-                input_digest=canonical_sha256({"fix": sh.id, "score": best_match["score"]}),
+                kind=fix_cap,
+                input_digest=canonical_sha256({"fix": sh.id, "score": best_match["score"], "model": fix_res["model_id"]}),
                 input_assets=[shot_aid] if shot_aid else [],
-                model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
+                model_ids=fix_res["model_ids"],
                 params=params,
                 budget={"retries": 2},
                 state=j_state,
@@ -429,16 +434,26 @@ def dispatch_character_lora_training(db: Session, char: CharacterBibleModel, ste
     """Validate reference assets and enqueue real `lora.train` (`ostris/ai-toolkit`) job on 50xx video pool."""
     if not char.ref_asset_ids:
         raise ValueError("角色尚未绑定参考图素材（ref_asset_ids 为空），无法启动专属 LoRA 训练")
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    proj = db.get(ProjectModel, char.project_id) if char.project_id else None
+    lora_res = resolve_capability_engine("lora.train", project_settings=proj.settings if proj else None)
+    lora_pool = str(lora_res["engine_spec"].get("pool") or "video")
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == lora_pool, WorkerModel.health == "online")).all()
     trigger = f"nrlm_char_{char.id[:8]}"
     j_state = "queued" if workers else "WAITING_DEVICE"
     job = JobModel(
         project_id=char.project_id or "global",
         kind="lora.train",
-        input_digest=canonical_sha256({"char_id": char.id, "refs": char.ref_asset_ids, "steps": steps}),
+        input_digest=canonical_sha256({"char_id": char.id, "refs": char.ref_asset_ids, "steps": steps, "model": lora_res["model_id"]}),
         input_assets=list(char.ref_asset_ids),
-        model_ids=["flux-qwen-image-nvfp4"],
-        params={"character_id": char.id, "trigger_word": trigger, "steps": max(100, min(4000, steps)), "engine": "ostris/ai-toolkit"},
+        model_ids=lora_res["model_ids"],
+        params={
+            **(lora_res["engine_spec"].get("default_params") or {}),
+            "character_id": char.id,
+            "trigger_word": trigger,
+            "steps": max(100, min(4000, steps)),
+            "engine": str((lora_res["engine_spec"].get("default_params") or {}).get("engine") or "ostris/ai-toolkit"),
+            "engine_spec": lora_res["engine_spec"],
+        },
         budget={"gpu_seconds": 1800, "retries": 1},
         state=j_state,
         wait_reason=None if workers else "等待 16GB RTX 50 系显卡节点执行角色专属 LoRA 训练",

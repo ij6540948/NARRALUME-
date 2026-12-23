@@ -39,6 +39,7 @@ from adapters.comfy_runner import (
     upload_image_to_comfyui,
 )
 from adapters.gpu_discovery import probe_live_gpu_telemetry, probe_local_hardware
+from adapters.pluggable_executor import execute_pluggable_engine
 from adapters.video_retake import execute_localized_video_retake
 from adapters.visual_enhance import execute_visual_enhance, run_lora_train_job
 from adapters.wangp_runner import discover_wangp, execute_wangp_video
@@ -118,8 +119,11 @@ class NarralumeWorkerAgent:
                 if comfy.get("has_wan_i2v") and comfy.get("has_save_video"):
                     for tk in ("video.generate", "video.extend", "video.retake"):
                         pairs.extend([(tk, "wan-2.2-14b-nvfp4-lightx2v"), (tk, "default")])
-                if comfy.get("has_seedvr2") or comfy.get("upscale_models"):
-                    pairs.extend([("enhance.video", "seedvr2-3b-int8-upscaler"), ("enhance.video", "default")])
+                if comfy.get("has_seedvr2") or comfy.get("upscale_models") or comfy.get("has_rife"):
+                    pairs.extend([("enhance.video", "seedvr2-3b-int8-upscaler"), ("enhance.video", "seedvr2-3b-int8"), ("enhance.video", "default")])
+                # Allow user-configured ComfyUI workflow engines on video pool (strictly filtered by is_task_permitted_on_hardware below)
+                for tk in ("video.generate", "video.extend", "video.retake", "image.generate", "image.keyframe", "enhance.video", "lora.train"):
+                    pairs.append((tk, "default"))
             if wangp.get("installed"):
                 for tk in ("video.generate", "video.extend", "video.retake"):
                     pairs.extend([(tk, "wan-2.2-14b-nvfp4-lightx2v"), (tk, "ltx-2.3-nvfp4"), (tk, "default")])
@@ -142,9 +146,17 @@ class NarralumeWorkerAgent:
                 pairs.append(("audio.sfx", "default"))
             if aux.get("musetalk_python"):
                 pairs.append(("audio.lip", "default"))
+            # Pluggable CLI/HTTP auxiliary engines can run on any healthy aux_cuda node (still strictly blocked from video.*!)
+            if pool == "aux_cuda":
+                for tk in ("audio.lip", "audio.tts", "audio.music", "audio.sfx", "audio.mix", "asr.transcribe", "ocr.extract"):
+                    pairs.append((tk, "default"))
 
         ev_hash = hashlib.sha256(json.dumps(engines, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        seen_pairs: set[tuple[str, str]] = set()
         for task_type, model_lock in pairs:
+            if (task_type, model_lock) in seen_pairs:
+                continue
+            seen_pairs.add((task_type, model_lock))
             if not is_task_permitted_on_hardware(self.hardware, task_type):
                 continue
             client.post(
@@ -284,7 +296,29 @@ class NarralumeWorkerAgent:
                     seq += 1
                     self._emit_event(client, lease, seq, "running", pct, msg)
 
-                if kind == "media.ingest" and params.get("downloader") == "huggingface_hub":
+                # Merge engine_spec default_params cleanly beneath explicit per-job params
+                engine_spec = params.get("engine_spec") if isinstance(params.get("engine_spec"), dict) else None
+                if engine_spec and isinstance(engine_spec.get("default_params"), dict):
+                    params = {**engine_spec["default_params"], **params}
+
+                runner_kind = str((engine_spec or {}).get("runner_kind") or "builtin_runner").lower()
+                if engine_spec and runner_kind in {"cli_template", "http_api", "comfyui_workflow"}:
+                    comfy_for_plug = discover_comfyui(self.comfy_url) if runner_kind == "comfyui_workflow" else None
+                    if comfy_for_plug and comfy_for_plug.get("url"):
+                        comfy_url_ref[0] = comfy_for_plug["url"]
+                    plugged = execute_pluggable_engine(
+                        engine_spec,
+                        kind,
+                        params,
+                        input_files,
+                        work_dir,
+                        comfy=comfy_for_plug,
+                        on_progress=_progress,
+                    )
+                    if plugged is None:
+                        raise RuntimeError(f"插件引擎 `{engine_spec.get('id')}` 未返回有效结果")
+                    artifacts, model_used = plugged
+                elif kind == "media.ingest" and params.get("downloader") == "huggingface_hub":
                     from huggingface_hub import hf_hub_download  # type: ignore
 
                     repo_id = str(params.get("repo_id") or params.get("approved_manifest_id") or "")
