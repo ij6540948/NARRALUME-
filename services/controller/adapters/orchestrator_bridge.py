@@ -10,8 +10,8 @@ import os
 from typing import Any
 
 import prefect
-from prefect import flow as prefect_flow
-from prefect import task as prefect_task
+from prefect.flows import flow as prefect_flow
+from prefect.tasks import task as prefect_task
 import temporalio
 from temporalio.client import Client as TemporalClient
 

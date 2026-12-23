@@ -3,7 +3,7 @@
 # Bundles COMPLETE runtime assets: frontend dist, deploy/, spec/ policies & schemas,
 # upstream vendor/ repos, alembic migrations, engine setup scripts, and OTIO/Temporal/LiteLLM data.
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 WEB_DIST = ROOT / "apps" / "web" / "dist"
@@ -25,8 +25,28 @@ hiddenimports = [
     "fastapi",
     "sqlalchemy.dialects.sqlite",
     "sqlalchemy.dialects.postgresql",
+    "sqlalchemy.ext.asyncio",
+    "aiosqlite",
+    "greenlet",
     "temporalio",
     "prefect",
+    "prefect.main",
+    "prefect.flows",
+    "prefect.tasks",
+    "prefect.server.api.server",
+    "coolname",
+    "griffe",
+    "cloudpickle",
+    "pendulum",
+    "humanize",
+    "asgi_lifespan",
+    "fsspec",
+    "slugify",
+    "toml",
+    "tzdata",
+    "zstandard",
+    "cv2",
+    "PIL",
     "langgraph",
     "litellm",
     "opentimelineio",
@@ -35,13 +55,21 @@ hiddenimports = [
     "narralume_controller.paths",
     "narralume_controller.mcp_tools",
     "narralume_controller.routers.accounts_cloud_v2",
+    "narralume_controller.routers.brand_pro_v3",
     "narralume_controller.routers.core_v1",
+    "narralume_controller.routers.lineage_export_ops_v3",
+    "narralume_controller.routers.nle_models_v4",
+    "narralume_controller.routers.ops_autonomous_v4",
     "narralume_controller.routers.studio_ai_v2",
+    "narralume_controller.routers.studio_media_v3",
+    "narralume_controller.routers.system_viral_v3",
     "narralume_controller.routers.v3_cluster_cognition",
     "narralume_controller.routers.v3_viral_factory",
+    "narralume_controller.routers.workbench_v3",
     "adapters.account_vault",
     "adapters.asset_vault",
     "adapters.auto_pipeline",
+    "adapters.brand_motion",
     "adapters.character_consistency",
     "adapters.cluster_ops",
     "adapters.cognition_router",
@@ -50,15 +78,18 @@ hiddenimports = [
     "adapters.dag_triggers",
     "adapters.director_graph",
     "adapters.director_proposals",
+    "adapters.dpapi_vault",
     "adapters.google_cloud_bridge",
     "adapters.media_engine",
     "adapters.media_qc",
     "adapters.model_registry",
+    "adapters.motion_qc",
     "adapters.orchestrator_bridge",
     "adapters.playbook_loader",
     "adapters.route_admission",
     "adapters.run_progression",
     "adapters.script_storyboard",
+    "adapters.smart_reframe",
     "adapters.timeline_audio",
     "adapters.timeline_compositor",
     "adapters.timeline_exchange",
@@ -69,6 +100,7 @@ hiddenimports = [
     "adapters.viral_breakdown",
     "adapters.viral_cohorts_io",
     "adapters.viral_factory_exec",
+    "adapters.workbench_library",
 ]
 
 # 1. Built commercial frontend SPA
@@ -111,6 +143,13 @@ for pkg in (
     "tiktoken",
     "tiktoken_ext",
     "prefect",
+    "coolname",
+    "griffe",
+    "pendulum",
+    "tzdata",
+    "aiosqlite",
+    "rich",
+    "cv2",
     "mcp",
     "langgraph",
     "langchain_core",
@@ -128,13 +167,22 @@ for pkg in (
     "videomd",
     "onnxruntime",
 ):
-    d = collect_data_files(pkg, include_py_files=True)
-    b = collect_dynamic_libs(pkg)
-    h = collect_submodules(pkg, on_error="ignore")
-    print(f"[SPEC] collected {pkg}: datas={len(d)} bins={len(b)} hidden={len(h)}")
-    datas.extend(d)
-    binaries.extend(b)
-    hiddenimports.extend(h)
+    try:
+        d = collect_data_files(pkg, include_py_files=True)
+        b = collect_dynamic_libs(pkg)
+        h = collect_submodules(pkg, on_error="ignore")
+        print(f"[SPEC] collected {pkg}: datas={len(d)} bins={len(b)} hidden={len(h)}")
+        datas.extend(d)
+        binaries.extend(b)
+        hiddenimports.extend(h)
+    except Exception as _exc:
+        print(f"[SPEC] skipped optional {pkg}: {_exc}")
+
+for meta_pkg in ("prefect", "litellm", "opentimelineio", "temporalio", "fastmcp"):
+    try:
+        datas.extend(copy_metadata(meta_pkg))
+    except Exception:
+        pass
 
 for pkg in ("uvicorn.protocols", "uvicorn.loops", "sqlalchemy.dialects"):
     hiddenimports.extend(collect_submodules(pkg, on_error="ignore"))
