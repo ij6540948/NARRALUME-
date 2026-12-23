@@ -13,6 +13,7 @@ import logging
 import os
 import socket
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -64,9 +65,15 @@ def _wait_and_open_browser(port: int) -> None:
 
 
 def run_smoke_check() -> int:
-    """Verify every bundled runtime asset and core API inside the packaged executable."""
+    """Verify every bundled runtime asset and core API inside the packaged executable (always isolated from user DB!)."""
     logger = logging.getLogger("narralume.smoke")
-    report_path = Path(os.getenv("NARRALUME_SMOKE_REPORT") or (settings.resolved_data_dir().parent / "logs" / "smoke_report.json"))
+    orig_data_dir = os.environ.get("NARRALUME_DATA_DIR")
+    smoke_tmpdir: tempfile.TemporaryDirectory[str] | None = None
+    if not orig_data_dir:
+        smoke_tmpdir = tempfile.TemporaryDirectory(prefix="narralume_smoke_")
+        os.environ["NARRALUME_DATA_DIR"] = str(Path(smoke_tmpdir.name) / "data")
+        settings.data_dir = Path(os.environ["NARRALUME_DATA_DIR"])
+    report_path = Path(os.getenv("NARRALUME_SMOKE_REPORT") or (Path.home() / ".narralume" / "logs" / "smoke_report.json"))
     report_path.parent.mkdir(parents=True, exist_ok=True)
     failures: list[str] = []
     report: dict[str, object] = {
@@ -168,6 +175,21 @@ def run_smoke_check() -> int:
     except Exception as exc:
         logger.exception("Smoke check raised unhandled exception")
         failures.append(f"Unhandled exception: {type(exc).__name__}: {exc}")
+    finally:
+        if smoke_tmpdir is not None:
+            try:
+                from narralume_controller.db import engine as _db_engine
+
+                _db_engine.dispose()
+            except Exception:
+                pass
+            try:
+                smoke_tmpdir.cleanup()
+            except Exception:
+                pass
+            if orig_data_dir is None:
+                os.environ.pop("NARRALUME_DATA_DIR", None)
+                settings.data_dir = None
 
     report["failures"] = failures
     report["ok"] = len(failures) == 0

@@ -179,8 +179,14 @@ for pkg in (
 ):
     try:
         d = collect_data_files(pkg, include_py_files=True)
+        if pkg == "prefect":
+            # Exclude Prefect server DB migration scripts (>140-char rel paths hit Windows MAX_PATH in Inno Setup);
+            # frozen NarralumeController.exe executes Prefect 3 tasks in-process (`prefect_frozen_inproc`).
+            d = [item for item in d if "_migrations" not in str(item[1]).replace("\\", "/")]
         b = collect_dynamic_libs(pkg)
         h = collect_submodules(pkg, on_error="ignore")
+        if pkg == "prefect":
+            h = [m for m in h if "._migrations." not in m]
         print(f"[SPEC] collected {pkg}: datas={len(d)} bins={len(b)} hidden={len(h)}")
         datas.extend(d)
         binaries.extend(b)

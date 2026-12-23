@@ -99,7 +99,7 @@ const DraggableBinClip: React.FC<{
     >
       <div className="relative flex h-12 w-18 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#151515]">
         {clip.thumb ? (
-          <img src={clip.thumb} alt={clip.label} className="h-full w-full object-cover" />
+          <MediaPreview src={clip.thumb} alt={clip.label} className="h-full w-full object-cover" />
         ) : (
           <Music className="h-4.5 w-4.5 text-[var(--accent)]" />
         )}

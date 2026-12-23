@@ -36,6 +36,7 @@ function loadRadarBudget(): { enabled: boolean; capUsd: number; provider: string
 export const SettingsComputePage: React.FC = () => {
   const { theme, toggleTheme, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
   const [pools, setPools] = useState<Array<Record<string, unknown>>>([]);
+  const [liveWorkers, setLiveWorkers] = useState<Array<Record<string, unknown>>>([]);
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
   const [activeProvider, setActiveProvider] = useState<Record<string, unknown> | null>(null);
   const [probedCognition, setProbedCognition] = useState<Record<string, unknown> | null>(null);
@@ -97,6 +98,7 @@ export const SettingsComputePage: React.FC = () => {
   useEffect(() => {
     if (!backendOnline) return;
     narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(() => {});
+    narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(() => {});
     narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(() => {});
     narralumeApi
       .getProviders()
@@ -281,6 +283,29 @@ export const SettingsComputePage: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {liveWorkers.length > 0 && (
+            <div data-testid="settings-live-workers" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {liveWorkers.map((w) => {
+                const m = (w.metrics as Record<string, unknown>) || {};
+                const vramGb = w.vram_bytes ? (Number(w.vram_bytes) / 1024 ** 3).toFixed(1) : '?';
+                const tempC = m.temp_celsius != null ? `${String(m.temp_celsius)}°C` : '';
+                return (
+                  <div key={String(w.id)} className="rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/5 p-3.5 text-[12px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text)]">{String(w.gpu_name || w.id)}</span>
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--success)]/20 px-2 py-0.5 text-[10.5px] font-medium text-[var(--success)]">
+                        {String(w.health || 'online')}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11.5px] text-[var(--muted)]">
+                      节点 ID：{String(w.id)} · 池：{String(w.pool)} · 显存：{vramGb} GB{tempC ? ` · 温度：${tempC}` : ''}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Pairing Code Generator & /api/v1/pairing/redeem */}
           <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">

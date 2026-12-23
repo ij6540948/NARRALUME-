@@ -12,6 +12,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -599,6 +600,12 @@ class NarralumeWorkerAgent:
 
 
 def main() -> None:
+    for _stream in (sys.stdout, sys.stderr):
+        if _stream is not None and hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     ap = argparse.ArgumentParser(description="NARRALUME GPU/Aux Worker")
     ap.add_argument("--controller-url", default=os.getenv("NARRALUME_CONTROLLER_URL", "http://127.0.0.1:8000"))
     ap.add_argument("--worker-id", default=None)
@@ -633,8 +640,18 @@ def main() -> None:
         return
 
     with httpx.Client(timeout=30.0) as client:
-        reg = agent.pair_and_register(client)
-        print(f"[WORKER] Registered {agent.worker_id} -> {reg}")
+        reg = None
+        while reg is None:
+            try:
+                reg = agent.pair_and_register(client)
+                print(f"[WORKER] Registered {agent.worker_id} -> {reg}", flush=True)
+            except KeyboardInterrupt:
+                return
+            except Exception as exc:
+                if args.once:
+                    raise
+                print(f"[WORKER] 等待主控端 {args.controller_url} 就绪 ({type(exc).__name__}: {exc})，{args.interval}s 后自动重试...", flush=True)
+                time.sleep(args.interval)
         if args.once:
             res = agent.poll_once(client)
             print(json.dumps({"once_result": res}, ensure_ascii=False, default=str))
@@ -643,11 +660,15 @@ def main() -> None:
             try:
                 res = agent.poll_once(client)
                 if res:
-                    print(f"[WORKER] Processed job -> {res.get('output_asset_ids') or res.get('error')}")
+                    print(f"[WORKER] Processed job -> {res.get('output_asset_ids') or res.get('error')}", flush=True)
             except KeyboardInterrupt:
                 break
             except Exception as exc:
-                print(f"[WORKER] Poll warning: {exc}")
+                print(f"[WORKER] Poll warning ({type(exc).__name__}): {exc}，尝试重新配对注册...", flush=True)
+                try:
+                    agent.pair_and_register(client)
+                except Exception:
+                    pass
             time.sleep(args.interval)
 
 

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 
 import { MediaLightboxModal, type LightboxAssetItem } from './MediaLightboxModal';
+import { MediaPreview } from './MediaPreview';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -497,7 +498,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   className="flex aspect-[16/10] w-full cursor-pointer items-center justify-center bg-[#141518]"
                 >
                   {thumb ? (
-                    <img src={thumb} alt={a.original_name} className="h-full w-full object-cover" />
+                    <MediaPreview src={thumb} mime={a.mime} alt={a.original_name} className="h-full w-full object-cover" />
                   ) : a.mime.startsWith('video/') ? (
                     <Film className="h-9 w-9 text-[var(--muted-dim)]" />
                   ) : a.mime.startsWith('audio/') ? (
