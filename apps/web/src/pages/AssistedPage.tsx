@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, AudioLines, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
 
+import { Better } from '@/components/Better';
 import { AppShell } from '@/components/AppShell';
 import { Blind } from '@/components/Blind';
 import { Director } from '@/components/Director';
@@ -68,6 +69,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
       </form>
       {tip && <p className="text-[12.5px] leading-relaxed text-[var(--text)]">{tip.advice}</p>}
       <ShotWords project={project} prompt={prompt} references={references} onChange={(p, r) => (setPrompt(p), setReferences(r))} />
+      <Better kind="video" text={prompt} shotId={shot.id} onChange={setPrompt} />
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => void save(false)} className={PILL}>
           只保存

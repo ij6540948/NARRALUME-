@@ -7,6 +7,7 @@ import { Box, Check, ChevronDown, Copy, Film, FolderInput, Lock, Music, Pencil, 
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import { Better } from '@/components/Better';
 import { MoreButton, RightClick, type Action } from '@/components/Actions';
 import { Frame } from '@/components/Frame';
 import { ShotWords } from '@/components/ShotWords';
@@ -153,6 +154,7 @@ const Card: React.FC<CardProps> = ({ project, shot, index, fps, job, picked, pic
               </label>
             </div>
             <ShotWords project={project} prompt={words.prompt} references={words.references} onChange={(prompt, references) => setWords({ prompt, references })} />
+            <Better kind="video" text={words.prompt} shotId={shot.id} onChange={(prompt) => setWords({ ...words, prompt })} />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => onEdit(false)} className={PILL}>
                 不改了

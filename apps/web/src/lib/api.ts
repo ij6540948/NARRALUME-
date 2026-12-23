@@ -319,6 +319,7 @@ export const narralumeApi = {
   recognizeKitItem: (id: string) => apiFetch<KitItem>(`/api/v1/toolbox/items/${id}/recognize`, { method: 'POST', body: '{}' }),
   downloadForKitItem: (id: string) => apiFetch<{ job_id: string }>(`/api/v1/toolbox/items/${id}/download`, { method: 'POST', body: '{}' }),
   deleteKitItem: (id: string) => apiFetch<{ deleted: string }>(`/api/v1/toolbox/items/${id}`, { method: 'DELETE' }),
+  better: (req: { kind: 'video' | 'image' | 'edit'; text: string; want: string; shot_id?: string }) => apiFetch<{ text: string; why: string }>('/api/v1/toolbox/better', { method: 'POST', body: JSON.stringify(req) }),
   polishPrompt: (stage: string, body: string, want: string) => apiFetch<{ text: string; why: string }>(`/api/v1/toolbox/stages/${stage}/polish`, { method: 'POST', body: JSON.stringify({ body, want }) }),
   search: (q: string) => apiFetch<SearchHits>(`/api/v1/search?q=${encodeURIComponent(q)}`),
   makeOptions: () => apiFetch<{ kinds: MakeKind[] }>('/api/v1/make/options'),

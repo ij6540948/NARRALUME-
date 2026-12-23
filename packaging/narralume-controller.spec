@@ -79,7 +79,7 @@ if (SPEC_DIR / "施工总则.md").is_file():
     datas.append((str(SPEC_DIR / "施工总则.md"), "spec"))
 
 # 4. Locked upstream vendor repositories used at runtime
-for vname in ("shuohao-skills", "adcraft", "drama-skills", "oh-story", "screenwriting-skills", "rea-video", "hypit"):
+for vname in ("shuohao-skills", "adcraft", "drama-skills", "oh-story", "prompt-optimizer", "screenwriting-skills", "rea-video", "hypit"):
     vp = VENDOR_DIR / vname
     if vp.is_dir():
         datas.append((str(vp), f"vendor/{vname}"))

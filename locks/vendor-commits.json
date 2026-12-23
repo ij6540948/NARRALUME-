@@ -52,5 +52,12 @@
   "paths": [
    "skills/story-long-analyze/references"
   ]
+ },
+ "prompt-optimizer": {
+  "url": "https://github.com/linshenkx/prompt-optimizer.git",
+  "commit": "d8f8d6242be8f90c110f5d954a8dba522730a38f",
+  "paths": [
+   "packages/core/src/services/template/default-templates"
+  ]
  }
 }

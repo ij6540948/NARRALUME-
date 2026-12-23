@@ -1256,7 +1256,10 @@
   "check": "只回复两个字：正常",
   "polish": {
     "title": "修改后的内容",
-    "methods": [],
+    "methods": [
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/optimize/general-optimize.ts",
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/iterate/iterate.ts"
+    ],
     "prompt": "用户在下面这个环节里存了一段给 AI 用的说明，想改出更好的效果。照用户的要求改，没提到的保持原意；花括号里的占位（例如 { }）必须原样保留，那是系统填内容的地方。text 是改好的完整内容，why 用一两句平常话说改了哪里、为什么。\n\n现在的内容：\n{context}\n\n用户想要：{message}",
     "schema": {
       "type": "object",
@@ -1274,7 +1277,8 @@
           "minLength": 1
         }
       }
-    }
+    },
+    "skill": "novel-storyboard"
   },
   "highlights": {
     "title": "挑精彩段",
@@ -2021,5 +2025,84 @@
       "columns": 4
     },
     "width": 360
+  },
+  "better_video": {
+    "title": "写好的描述",
+    "skill": "novel-storyboard",
+    "methods": [
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/video-optimize/natural.ts",
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/video-optimize/i2v-motion.ts",
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/video-iterate/feedback.ts"
+    ],
+    "prompt": "用户随手写了一段视频画面，照上面的方法把它写成专业的描述，直接拿去生成。context 里 text 是现在这一段；about 是它用在哪（影片的样子、前后镜头、有没有参考图），只用来对得上，不要把里面的内容抄进来。用户没说的细节由你按专业判断补全，但不加新的人物和剧情，不改用户写明的事。text 里尖括号、花括号、@ 开头的标记和时间码是系统认的，一个字都不能动，位置跟着原来那句话走。text 用原来的语言写。why 用一句平常话告诉不懂行的用户，你帮他补了什么。\n\n用户的补充要求（可能没有）：{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "text",
+        "why"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "better_image": {
+    "title": "写好的描述",
+    "skill": "novel-storyboard",
+    "methods": [
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/image-optimize/text2image/general-image-optimize.ts",
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/image-optimize/iterate/image-iterate-general.ts"
+    ],
+    "prompt": "用户随手写了一段图片画面，照上面的方法把它写成专业的描述，直接拿去生成。context 里 text 是现在这一段；about 是它用在哪（影片的样子、前后镜头、有没有参考图），只用来对得上，不要把里面的内容抄进来。用户没说的细节由你按专业判断补全，但不加新的人物和剧情，不改用户写明的事。text 里尖括号、花括号、@ 开头的标记和时间码是系统认的，一个字都不能动，位置跟着原来那句话走。text 用原来的语言写。why 用一句平常话告诉不懂行的用户，你帮他补了什么。\n\n用户的补充要求（可能没有）：{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "text",
+        "why"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "better_edit": {
+    "title": "写好的描述",
+    "skill": "novel-storyboard",
+    "methods": [
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/image-optimize/image2image/image2image-optimize.ts",
+      "../../../prompt-optimizer/packages/core/src/services/template/default-templates/image-optimize/iterate/image-iterate-general.ts"
+    ],
+    "prompt": "用户随手写了一段改图要求，照上面的方法把它写成专业的描述，直接拿去生成。context 里 text 是现在这一段；about 是它用在哪（影片的样子、前后镜头、有没有参考图），只用来对得上，不要把里面的内容抄进来。用户没说的细节由你按专业判断补全，但不加新的人物和剧情，不改用户写明的事。text 里尖括号、花括号、@ 开头的标记和时间码是系统认的，一个字都不能动，位置跟着原来那句话走。text 用原来的语言写。why 用一句平常话告诉不懂行的用户，你帮他补了什么。\n\n用户的补充要求（可能没有）：{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "text",
+        "why"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
   }
 }

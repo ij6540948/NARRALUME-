@@ -13,6 +13,7 @@ from playwright.async_api import Error as BrowserError, Page, async_playwright
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from adapters.media_engine import probe_media
 from adapters.mlt_project import MltProject
@@ -70,7 +71,7 @@ async def _draw(page: Page, project_id: str, order: dict[str, Any], told: Any) -
 
     def broken(why: str) -> None:
         if not failed.done():
-            failed.set_exception(RuntimeError(f"剪辑台没有画出来：{why}{'。它自己报的是：' + '；'.join(said[-3:]) if said else ''}"))
+            failed.set_exception(ApplicationError(f"剪辑台没有画出来：{why}{'。它自己报的是：' + '；'.join(said[-3:]) if said else ''}", non_retryable=True))
 
     def alive(done: float) -> None:
         nonlocal moved
@@ -133,7 +134,7 @@ async def _put_in(job_id: str) -> None:
                 db.commit()
 
         async with async_playwright() as browsers:
-            browser = await browsers.chromium.launch(channel="msedge")  # Windows 自带的浏览器，不用另外下载
+            browser = await browsers.chromium.launch(channel="msedge", args=production.load_config("render.json")["edited_browser"])  # Windows 自带的浏览器，不用另外下载
             try:
                 film = await _draw(await browser.new_page(), project_id, order, told)
                 path, size, sha = await asyncio.to_thread(_keep, film)

@@ -6,9 +6,11 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
 
+import jsonschema
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.ai_director import DirectorError
@@ -17,7 +19,7 @@ from adapters.route_admission import allowed_pools_for_task
 from .. import loras, production, toolbox
 from ..db import get_db
 from ..helpers import load_config
-from ..models import JobModel, ToolboxItemModel
+from ..models import JobModel, ProjectModel, ShotModel, ToolboxItemModel
 
 router = APIRouter(prefix="/api/v1/toolbox", tags=["toolbox"])
 
@@ -243,6 +245,29 @@ def delete_item(item_id: str, db: Session = Depends(get_db)):
 class PolishReq(BaseModel):
     body: str = Field(min_length=1)
     want: str = Field(min_length=1, max_length=100_000)
+
+
+class BetterReq(BaseModel):
+    kind: Literal["video", "image", "edit"]
+    text: str = Field(min_length=1)
+    want: str = ""
+    shot_id: str = ""
+
+
+@router.post("/better")
+def better(req: BetterReq, db: Session = Depends(get_db)):
+    """随手写的一句，照专业方法写成能直接生成的描述。给用户看，用不用、换不换回来由用户定。"""
+    shot = db.get(ShotModel, req.shot_id) if req.shot_id else None
+    d, about = production.director(shot.project_id if shot else "toolbox"), {}
+    if shot:
+        near = db.scalars(select(ShotModel).where(ShotModel.project_id == shot.project_id, ShotModel.order_index.in_((shot.order_index - 1, shot.order_index + 1))).order_by(ShotModel.order_index))
+        about = {"film": production.director_context(db, db.get(ProjectModel, shot.project_id)), "this_shot": {"title": shot.title, "references": (shot.camera or {}).get("references", [])}, "next_to_it": [{"title": s.title, "prompt": s.prompt} for s in near]}
+    name = f"better_{req.kind}"
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            return d.consult(name, d.question(name, {"text": req.text, "about": about}, req.want), Path(tmp))
+        except (DirectorError, ValueError, jsonschema.ValidationError) as exc:
+            raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": getattr(exc, "message", str(exc))}) from exc
 
 
 @router.post("/stages/{stage_id}/polish")

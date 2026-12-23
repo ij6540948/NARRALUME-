@@ -1006,7 +1006,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
-    assert len(stages) == 35 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
+    assert len(stages) == 38 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
 
     # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
     tip = client.get(f"{box}/stages/tip").json()
@@ -1646,6 +1646,33 @@ def test_ai_has_the_last_word():
     assert quality.passed(TakeModel(scores=[black, said(True, True)])) is True
     assert quality.passed(TakeModel(scores=[{**black, "ok": True}, said(False)])) is False
     assert quality.passed(TakeModel(scores=None)) is None
+
+
+def test_rough_words_become_a_real_description(client: TestClient, monkeypatch):
+    """随手写的一句，带着专业方法和前后镜头去问 AI；没登录就如实说。"""
+    from adapters.ai_director import Director, DirectorError
+
+    asked = []
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps({"text": "低机位，<Picture 1> 的男人推门而入", "why": "补了机位和光"}, ensure_ascii=False))
+    url = "/api/v1/toolbox/better"
+    assert client.post(url, json={"kind": "video", "text": "他进门"}).json()["why"] == "补了机位和光"
+    assert "电影感" in asked[0] and "他进门" in asked[0]
+    client.post(url, json={"kind": "edit", "text": "换成夜里", "want": "冷一点"})
+    assert "冷一点" in asked[1] and asked[1] != asked[0]
+    pid = client.post("/api/v1/projects", json={"title": "描述", "prompt": "灯塔"}).json()["id"]
+    for words in ("船靠岸", "他进门", "灯亮了"):
+        client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": words, "prompt": words}})
+    shots = client.get(f"/api/v1/projects/{pid}/shots").json()["items"]
+    client.post(url, json={"kind": "video", "text": "他进门", "shot_id": shots[1]["id"]})
+    assert "船靠岸" in asked[2] and "灯亮了" in asked[2]
+    ways = client.get("/api/v1/toolbox/stages/better_video").json()
+    assert any(s["name"] == "电影感单镜头" for s in ways["builtin"]["skills"]), "给用户看的是方法的名字，不是文件名"
+
+    def down(*_):
+        raise DirectorError("还没有登录")
+
+    monkeypatch.setattr(Director, "_ask", down)
+    assert client.post(url, json={"kind": "image", "text": "猫"}).status_code == 503
 
 
 def test_backup_brings_everything_back(client: TestClient, tmp_path: Path):

@@ -134,6 +134,16 @@
         {
           "id": "image.angles",
           "name": "场景多角度"
+        },
+        {
+          "id": "better_image",
+          "name": "把图片描述写专业",
+          "path": "better_image"
+        },
+        {
+          "id": "better_edit",
+          "name": "把改图要求写专业",
+          "path": "better_edit"
         }
       ]
     },
@@ -156,6 +166,11 @@
         {
           "id": "enhance.video",
           "name": "放大变清晰"
+        },
+        {
+          "id": "better_video",
+          "name": "把视频描述写专业",
+          "path": "better_video"
         }
       ]
     },

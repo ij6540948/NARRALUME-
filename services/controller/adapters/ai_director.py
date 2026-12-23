@@ -55,7 +55,7 @@ class Director(DirectorOutput):
         for part in path.split("."):
             node = node[part]
         docs = {m: (self.skills / node["skill"] / m).read_text(encoding="utf-8") for m in node.get("methods", []) if node.get("skill")}
-        titles = {m: re.search(r"^# (.+)$", body, re.M) for m, body in docs.items()}
+        titles = {m: re.search(r"^(?:# |  name: ')(.+?)(?:',)?$", body, re.M) for m, body in docs.items()}
         return [{"name": titles[m][1] if titles[m] else m, "body": body} for m, body in docs.items()]
 
     def production_types(self) -> list[dict[str, Any]]:

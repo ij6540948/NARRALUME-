@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import { RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
+import { Better } from '@/components/Better';
 import { Frame } from '@/components/Frame';
 import { StageKit } from '@/components/StageKit';
 import { Waveform } from '@/components/WaveformTrack';
@@ -86,6 +87,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; onMade: () => void }> = ({ kinds, onM
         ))}
       </div>
       <textarea data-testid="make-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[15.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
+      {(kind.id === 'video' || kind.id === 'image') && <Better key={kind.id} kind={kind.id === 'video' ? 'video' : files.length ? 'edit' : 'image'} text={text} onChange={setText} />}
       {side && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={side} placeholder={side} className="mb-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-3 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}
       {files.length > 0 && (
         <ul className="mb-3 flex flex-wrap gap-2.5">

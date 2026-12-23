@@ -601,6 +601,28 @@ test('总导演：每一关说了什么、退给谁都看得见，退回几次�
   await page.screenshot({ path: path.join(SHOTS_DIR, '43-总导演.png') });
 });
 
+test('随手写一句，点一下变成专业描述：说清补了什么，能接着提要求，能换回来', async ({ page }) => {
+  await page.goto('/studio');
+  const box = page.getByTestId('make-text');
+  await box.fill('雨夜的老街，一个撑伞的背影');
+  await page.getByTestId('better-go').click();
+  await expect(box).toHaveValue(/低机位中景/);
+  await expect(page.getByTestId('better')).toContainText('你说的背影没动');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '45-写专业.png') });
+  await page.getByLabel('还想怎么改').fill('更冷清一点');
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveValue(/空无一人/);
+  await page.getByRole('button', { name: '换回我写的' }).click();
+  await expect(box).toHaveValue('雨夜的老街，一个撑伞的背影');
+
+  await page.goto(`/projects/${projectId}/assisted`);
+  await page.getByRole('button', { name: '改这个镜头' }).click();
+  await page.getByTestId('better-go').first().click();
+  await expect(page.getByTestId('better').first()).toContainText('换回我写的');
+  await page.getByTestId('better').first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '45-写专业-镜头.png') });
+});
+
 test('备份：选好存到哪，备一份就在列表里，恢复前先讲清楚后果', async ({ page }) => {
   await page.goto('/settings?at=backup');
   const box = page.getByTestId('backup');
