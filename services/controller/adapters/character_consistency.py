@@ -296,6 +296,7 @@ def run_cross_shot_consistency_check(
             "frames_sampled": shot_desc["frames_sampled"],
             "faces_detected": shot_desc["faces_detected"],
             "threshold": threshold,
+            "drifted": not passed,
             "status": "PASS" if passed else "DRIFT_DETECTED",
         }
 

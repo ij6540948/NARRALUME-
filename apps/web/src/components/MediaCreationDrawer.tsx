@@ -80,8 +80,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [negativePrompt, setNegativePrompt] = useState('');
   const [aspect, setAspect] = useState('16:9');
   const [resolution, setResolution] = useState('hd');
+  const [videoResolution, setVideoResolution] = useState('draft');
   const [batchCount, setBatchCount] = useState(1);
-  const [qualityTier, setQualityTier] = useState<'quality' | 'fast'>('quality');
+  const [qualityTier, setQualityTier] = useState<'quality' | 'fast'>('fast');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [seedInput, setSeedInput] = useState('');
   const [presetName, setPresetName] = useState('');
@@ -255,7 +256,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           engine: videoEngine,
           sync_audio: syncAudio,
           aspect,
-          resolution,
+          resolution: videoResolution,
           duration_seconds: durationS,
           batch_count: batchCount,
           seed: seedInput.trim() ? Number(seedInput) : undefined,
@@ -621,6 +622,14 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                             {String(a.original_name)}
                           </option>
                         ))}
+                      </select>
+                    </label>
+                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5">
+                      <span className="text-[var(--muted)]">视频生成清晰度</span>
+                      <select value={videoResolution} onChange={(e) => setVideoResolution(e.target.value)} className="bg-transparent text-right">
+                        <option value="draft">极速低清 + 后期高清放大（工作室默认）</option>
+                        <option value="480p">标准 480p 预览生成</option>
+                        <option value="direct_hd">直接高清直出（高耗时）</option>
                       </select>
                     </label>
                     <label className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5">

@@ -1,10 +1,35 @@
-"""Deterministic technical, duration, black/freeze & audio QC adapter (A24-04, P31)."""
+"""Deterministic technical, duration (±1 frame A28-09), black/freeze & audio QC adapter (A24-04, P31).
+
+Works identically on extensionless SHA-256 AssetVault blobs AND regular named files:
+NEVER gates blackdetect/freezedetect/librosa RMS checks on filename extensions!
+"""
 from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
+
+
+def _parse_fps_str(raw: Any) -> float:
+    try:
+        s = str(raw or "24/1")
+        if "/" in s:
+            n, d = s.split("/", 1)
+            return max(1.0, float(n) / max(1.0, float(d)))
+        return max(1.0, float(s))
+    except Exception:
+        return 24.0
+
+
+def _is_still_image(probe: dict[str, Any]) -> bool:
+    fmt = str(probe.get("format") or "").lower()
+    if any(tok in fmt for tok in ("image2", "png_pipe", "jpeg_pipe", "webp_pipe", "bmp_pipe", "mjpeg")):
+        return True
+    v = probe.get("video") or {}
+    dur = probe.get("duration_s")
+    return bool(v) and (v.get("frames") == 1 or (dur is not None and float(dur) <= 0.05 and not probe.get("audio")))
 
 
 def technical_qc(
@@ -14,8 +39,9 @@ def technical_qc(
     expected_width: int | None = None,
     expected_height: int | None = None,
     require_audio: bool = False,
+    strict_frame_tolerance: bool = False,
 ) -> list[dict[str, Any]]:
-    """Run real PyAV + FFmpeg blackdetect/freezedetect/duration/audio QC on a media file."""
+    """Run real PyAV + FFmpeg blackdetect/freezedetect/duration/audio QC on ANY media file or extensionless vault blob."""
     from adapters.media_engine import analyze_audio_features, find_ffmpeg_binary, probe_media
 
     probe = probe_media(path)
@@ -27,18 +53,37 @@ def technical_qc(
     findings.append({"check": "container.decodable", "status": "PASS", "detail": json.dumps(probe.get("video") or probe.get("audio") or {}), "engine_lock": probe["engine"]})
 
     dur_s = probe.get("duration_s")
-    if expected_duration_s is not None and expected_duration_s > 0 and probe.get("video"):
+    still_img = _is_still_image(probe)
+    if expected_duration_s is not None and expected_duration_s > 0 and probe.get("video") and not still_img:
         if dur_s is None or dur_s <= 0.05:
-            findings.append({"check": "video.duration_match", "status": "FAIL", "detail": f"实测时长={dur_s}s，目标={expected_duration_s:.2f}s", "engine_lock": probe["engine"]})
+            findings.append({"check": "video.duration_match", "status": "FAIL", "detail": f"实测时长={dur_s}s，目标={expected_duration_s:.3f}s", "engine_lock": probe["engine"]})
         else:
-            ratio = float(dur_s) / float(expected_duration_s)
-            if ratio < 0.5:
-                st = "FAIL"
-            elif ratio < 0.75 or ratio > 1.5:
-                st = "WARN"
+            delta_s = abs(float(dur_s) - float(expected_duration_s))
+            fps_v = _parse_fps_str((probe.get("video") or {}).get("fps"))
+            frame_tol = (1.0 / fps_v) + 0.006  # Strict A28-09 ±1 frame tolerance
+            if strict_frame_tolerance:
+                st = "PASS" if delta_s <= frame_tol else "FAIL"
+                tol_note = f"严格 ±1 帧容差 ({frame_tol:.3f}s)"
             else:
-                st = "PASS"
-            findings.append({"check": "video.duration_match", "status": st, "detail": f"实测 {dur_s:.2f}s / 目标 {expected_duration_s:.2f}s（比值 {ratio:.2f}）", "engine_lock": probe["engine"]})
+                # Tight shot-level tolerance (accommodates Wan 4k+1 16fps rounding ~0.25s; rejects 3.75s vs 5.0s!)
+                pass_tol = max(0.25, float(expected_duration_s) * 0.08)
+                warn_tol = max(0.50, float(expected_duration_s) * 0.15)
+                if delta_s <= pass_tol:
+                    st = "PASS"
+                elif delta_s <= warn_tol:
+                    st = "WARN"
+                else:
+                    st = "FAIL"
+                tol_note = f"偏差 {delta_s:.3f}s（通过≤{pass_tol:.2f}s）"
+            findings.append({
+                "check": "video.duration_match",
+                "status": st,
+                "detail": f"实测 {dur_s:.3f}s / 目标 {expected_duration_s:.3f}s（{tol_note}）",
+                "engine_lock": probe["engine"],
+            })
+
+    ffmpeg = find_ffmpeg_binary("ffmpeg")
+    file_size = path.stat().st_size if path.is_file() else 0
 
     if probe.get("video"):
         v = probe["video"]
@@ -48,27 +93,66 @@ def technical_qc(
         ok_res = vw >= min_w and vh >= min_h
         findings.append({"check": "video.resolution_valid", "status": "PASS" if ok_res else "FAIL", "detail": f"{vw}x{vh} @ {v.get('fps')}", "engine_lock": probe["engine"]})
 
-        ffmpeg = find_ffmpeg_binary("ffmpeg")
-        if ffmpeg and path.suffix.lower() in {".mp4", ".mov", ".webm"} and path.stat().st_size > 1024:
-            r_blk = subprocess.run([ffmpeg, "-i", str(path), "-vf", "blackdetect=d=0.5:pix_th=0.08", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=20, check=False)
+        # Stream-based scan: works identically on extensionless SHA-256 AssetVault blobs AND .mp4/.mov/.webm files!
+        if ffmpeg and not still_img and file_size > 256:
+            r_blk = subprocess.run([ffmpeg, "-i", str(path), "-vf", "blackdetect=d=0.5:pix_th=0.08", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
             has_black = "black_start:" in (r_blk.stderr or "")
             findings.append({"check": "video.black_frame_scan", "status": "WARN" if has_black else "PASS", "detail": "检测到连续黑场片段" if has_black else "无异常黑场", "engine_lock": "ffmpeg-blackdetect"})
 
             if dur_s is not None and float(dur_s) >= 2.0:
-                r_frz = subprocess.run([ffmpeg, "-i", str(path), "-vf", "freezedetect=n=-60dB:d=1.5", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=20, check=False)
+                r_frz = subprocess.run([ffmpeg, "-i", str(path), "-vf", "freezedetect=n=-60dB:d=1.5", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
                 has_freeze = "freeze_start:" in (r_frz.stderr or "")
                 findings.append({"check": "video.freeze_frame_scan", "status": "WARN" if has_freeze else "PASS", "detail": "检测到超过 1.5s 画面卡顿/定格" if has_freeze else "无异常画面卡顿", "engine_lock": "ffmpeg-freezedetect"})
 
     if probe.get("audio"):
         sr = probe["audio"].get("sample_rate")
         findings.append({"check": "audio.sample_rate_48k", "status": "PASS" if sr == 48000 else "WARN", "detail": f"sample_rate={sr}", "engine_lock": probe["engine"]})
+        # Stream-based audio RMS scan: NEVER skip on extensionless AssetVault blobs or MP4/AAC containers!
+        af: dict[str, Any] | None = None
+        last_err: str | None = None
         if path.suffix.lower() in {".wav", ".flac", ".ogg"}:
             try:
                 af = analyze_audio_features(path)
-                rms = float(af.get("rms_level") or 0.0)
-                findings.append({"check": "audio.rms_valid", "status": "PASS" if rms > 1e-4 else "FAIL", "detail": f"rms={rms:.5f}, duration={af.get('duration_s')}s", "engine_lock": af.get("engine")})
             except Exception as exc:
-                findings.append({"check": "audio.rms_valid", "status": "WARN", "detail": f"音频能量检测跳过：{exc}", "engine_lock": "librosa"})
+                last_err = str(exc)
+        if af is None and ffmpeg and file_size > 64:
+            try:
+                with tempfile.TemporaryDirectory(prefix="narralume_qc_aud_") as td:
+                    tmp_wav = Path(td) / "qc_audio.wav"
+                    ext = subprocess.run(
+                        [ffmpeg, "-y", "-i", str(path), "-vn", "-ac", "1", "-ar", "48000", "-f", "wav", str(tmp_wav)],
+                        capture_output=True,
+                        text=True,
+                        timeout=25,
+                        check=False,
+                    )
+                    if ext.returncode == 0 and tmp_wav.is_file() and tmp_wav.stat().st_size > 44:
+                        af = analyze_audio_features(tmp_wav)
+                    else:
+                        last_err = (ext.stderr or "ffmpeg audio extract failed")[-160:]
+            except Exception as exc:
+                last_err = str(exc)
+        if af is None:
+            try:
+                af = analyze_audio_features(path)
+            except Exception as exc:
+                last_err = str(exc)
+
+        if af is not None:
+            rms = float(af.get("rms_level") or 0.0)
+            findings.append({
+                "check": "audio.rms_valid",
+                "status": "PASS" if rms > 1e-4 else "FAIL",
+                "detail": f"rms={rms:.5f}, duration={af.get('duration_s')}s",
+                "engine_lock": af.get("engine") or "librosa",
+            })
+        else:
+            findings.append({
+                "check": "audio.rms_valid",
+                "status": "FAIL",
+                "detail": f"音频能量检测执行失败：{last_err or '无法解码音频流'}",
+                "engine_lock": "librosa",
+            })
     elif require_audio:
         findings.append({"check": "audio.stream_present", "status": "FAIL", "detail": "要求含音轨，但产物无音频流", "engine_lock": probe["engine"]})
 

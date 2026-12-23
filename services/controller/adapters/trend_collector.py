@@ -64,6 +64,12 @@ def _parse_feed_xml(xml_text: str, platform: str, market: str, language: str, ca
                 traffic_val = _parse_approx_traffic(child.text)
                 break
         if title:
+            # STRICT METRIC SEPARATION: Google Trends search traffic belongs in `search_interest`, NEVER conflated with video `views`!
+            metrics_obj: dict[str, Any] = (
+                {"search_interest": traffic_val, "views": None, "likes": None}
+                if platform == "GoogleTrends" or traffic_val is not None
+                else {"views": None, "likes": None}
+            )
             rows.append(
                 {
                     "platform": platform,
@@ -72,7 +78,7 @@ def _parse_feed_xml(xml_text: str, platform: str, market: str, language: str, ca
                     "market": market,
                     "language": language,
                     "category": category,
-                    "metrics": {"views": traffic_val, "likes": None},
+                    "metrics": metrics_obj,
                     "source_receipt": link,
                     "collection_scope": "public_rss_feed",
                 }

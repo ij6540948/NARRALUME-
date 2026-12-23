@@ -27,8 +27,57 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _aspect_to_dims(aspect: str) -> tuple[int, int]:
-    return (480, 832) if aspect == "9:16" else ((640, 640) if aspect == "1:1" else (832, 480))
+def _aspect_to_dims(aspect: str, resolution_mode: str = "fast_draft_then_upscale") -> tuple[int, int]:
+    """Studio default generates fast draft resolution (upscaled in post/export); direct_hd & standard_480p remain selectable."""
+    mode = str(resolution_mode or "fast_draft_then_upscale").lower()
+    if mode in {"direct_hd", "hd", "720p", "1080p", "high"}:
+        return (720, 1280) if aspect == "9:16" else ((1024, 1024) if aspect == "1:1" else (1280, 720))
+    if mode in {"standard_480p", "480p", "sd"}:
+        return (480, 832) if aspect == "9:16" else ((640, 640) if aspect == "1:1" else (832, 480))
+    # Default studio workflow: fast low-res generation for high throughput -> NLE edit -> post-production neural upscale
+    return (384, 640) if aspect == "9:16" else ((512, 512) if aspect == "1:1" else (640, 384))
+
+
+def _parse_speaker_and_text(cue: dict[str, Any]) -> tuple[str, str]:
+    """Extract explicit speaker name and clean dialogue line from a sound cue."""
+    raw_text = str(cue.get("text") or "").strip()
+    explicit_spk = str(cue.get("speaker") or "").strip()
+    if explicit_spk:
+        return explicit_spk, raw_text
+    for sep in ("：", ":"):
+        if sep in raw_text:
+            head, tail = raw_text.split(sep, 1)
+            if 1 <= len(head.strip()) <= 20 and tail.strip():
+                return head.strip(), tail.strip()
+    return "", raw_text
+
+
+def _resolve_character_voice(
+    speaker: str,
+    chars: list[CharacterBibleModel],
+) -> tuple[str | None, str, dict[str, Any]]:
+    """Match each dialogue line to THAT speaker's exact CharacterBibleModel voice_profile (never blindly chars[0])."""
+    norm_spk = speaker.strip().lower()
+    if norm_spk:
+        for c in chars:
+            if c.name.strip().lower() == norm_spk:
+                vp = dict(c.voice_profile or {})
+                hint = str(vp.get("voice_id") or vp.get("note") or vp.get("timbre") or f"character:{c.name}")
+                return c.id, hint, vp
+        # Partial match if speaker includes role/alias
+        for c in chars:
+            cname = c.name.strip().lower()
+            if cname and (cname in norm_spk or norm_spk in cname):
+                vp = dict(c.voice_profile or {})
+                hint = str(vp.get("voice_id") or vp.get("note") or vp.get("timbre") or f"character:{c.name}")
+                return c.id, hint, vp
+        # Unregistered named speaker: assign deterministic speaker-specific voice tag (never overwrite with chars[0]!)
+        return None, f"speaker_auto:{speaker.strip()}", {"speaker": speaker.strip(), "auto_assigned": True}
+    if chars:
+        vp = dict(chars[0].voice_profile or {})
+        hint = str(vp.get("voice_id") or vp.get("note") or f"character:{chars[0].name}")
+        return chars[0].id, hint, vp
+    return None, "narrator_default", {}
 
 
 def _project_fps(proj: ProjectModel) -> float:
@@ -133,8 +182,19 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
             db.flush()
         for idx, sh_spec in enumerate(sb["shots"], start=1):
             cues: list[dict[str, Any]] = []
-            if sh_spec.get("dialogue_text"):
-                cues.append({"type": "dialogue", "text": sh_spec["dialogue_text"]})
+            if sh_spec.get("dialogues"):
+                for dl in sh_spec["dialogues"]:
+                    if isinstance(dl, dict) and str(dl.get("line") or dl.get("text") or "").strip():
+                        cues.append({
+                            "type": "dialogue",
+                            "speaker": str(dl.get("speaker") or sh_spec.get("dialogue_speaker") or ""),
+                            "text": str(dl.get("line") or dl.get("text") or "").strip(),
+                            "emotion": str(dl.get("emotion") or ""),
+                            "est_seconds": float(dl.get("est_seconds") or 0.0),
+                        })
+            elif sh_spec.get("dialogue_text"):
+                spk, line = _parse_speaker_and_text({"speaker": sh_spec.get("dialogue_speaker"), "text": sh_spec["dialogue_text"]})
+                cues.append({"type": "dialogue", "speaker": spk, "text": line})
             if sh_spec.get("sfx_text"):
                 cues.append({"type": "sfx", "text": sh_spec["sfx_text"]})
             db.add(ShotModel(project_id=proj.id, scene_id=sh_spec["scene_id"], order_index=len(locked_shots) + idx, title=sh_spec["title"], duration_frames=sh_spec["duration_frames"], prompt=sh_spec["prompt"], camera={"shot_size": sh_spec["shot_size"], "movement": sh_spec["movement"]}, sound_cues=cues, status="storyboard_ready"))
@@ -169,7 +229,9 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
 
     settings_map = proj.settings or {}
     inputs = run.inputs or {}
-    w, h = _aspect_to_dims(str(settings_map.get("aspect", "16:9")))
+    res_mode = str(inputs.get("generation_resolution_mode") or settings_map.get("generation_resolution_mode") or "fast_draft_then_upscale")
+    post_upscale_enabled = bool(inputs.get("post_upscale_pipeline", settings_map.get("post_upscale_pipeline", res_mode == "fast_draft_then_upscale")))
+    w, h = _aspect_to_dims(str(settings_map.get("aspect", "16:9")), res_mode)
     proj_fps = _project_fps(proj)
     gen_fps = float(inputs.get("gen_fps", 16.0))
     explicit_frames = int(inputs["frames"]) if "frames" in inputs and inputs["frames"] is not None else None
@@ -201,6 +263,8 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
             "prompt": prompt_text,
             "width": w,
             "height": h,
+            "generation_resolution_mode": res_mode,
+            "post_upscale_recommended": post_upscale_enabled,
             "frames": fplan["frames"],
             "target_frames": fplan["target_frames"],
             "extend_segments": fplan["extend_segments"],
@@ -231,29 +295,107 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
     audio_jobs = 0
     include_audio = bool(inputs.get("include_audio", True))
     require_aux = bool(inputs.get("require_aux_audio", False))
+    include_lipsync = bool(inputs.get("include_lipsync", True))
+    existing_a1_clips = next(
+        (list(t.get("clips") or []) for t in ((proj.timeline_data or {}).get("tracks") or []) if t.get("id") == "A1"),
+        [],
+    )
+    dialogue_cue_count = sum(
+        1 for sh in shots for c in (sh.sound_cues or []) if isinstance(c, dict) and c.get("text") and str(c.get("type") or "dialogue").lower() != "sfx"
+    )
     audio_status = "DISABLED"
+    speaker_voice_assignments: list[dict[str, Any]] = []
+    lipsync_shot_ids: list[str] = []
+
     if include_audio and (aux_workers or require_aux):
         a_state = "queued" if aux_workers else "WAITING_DEVICE"
-        voice_hint = (chars[0].voice_profile or {}).get("note", "") if chars else ""
         for sh in shots:
             start_f, dur_f = shot_positions[sh.id]
             dur_s = round(dur_f / proj_fps, 2)
-            for cue in (sh.sound_cues or []):
+            shot_size = str((sh.camera or {}).get("shot_size") or "medium").lower()
+            cue_offset_f = 0
+            for c_idx, cue in enumerate(sh.sound_cues or []):
                 if not isinstance(cue, dict) or not cue.get("text"):
                     continue
                 ctype = str(cue.get("type") or "dialogue").lower()
                 if ctype == "sfx":
-                    sjob = JobModel(project_id=proj.id, kind="audio.sfx", input_digest=canonical_sha256({"sfx": cue["text"], "shot_id": sh.id, "dur_s": dur_s}), model_ids=["mmaudio"], params={"shot_id": sh.id, "workflow_run_id": run.id, "prompt": str(cue["text"]), "duration_seconds": dur_s, "timeline_start_frame": start_f, "target_duration_frames": dur_f, "track_id": "A3"}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-sfx-{run.id}-{sh.id}-{uuid.uuid4().hex[:6]}")
+                    sjob = JobModel(
+                        project_id=proj.id,
+                        kind="audio.sfx",
+                        input_digest=canonical_sha256({"sfx": cue["text"], "shot_id": sh.id, "idx": c_idx, "dur_s": dur_s}),
+                        model_ids=["mmaudio"],
+                        params={
+                            "shot_id": sh.id,
+                            "workflow_run_id": run.id,
+                            "prompt": str(cue["text"]),
+                            "duration_seconds": dur_s,
+                            "timeline_start_frame": start_f,
+                            "target_duration_frames": dur_f,
+                            "track_id": "A3",
+                        },
+                        budget={"retries": 2},
+                        state=a_state,
+                        wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线",
+                        idempotency_key=f"auto-sfx-{run.id}-{sh.id}-{c_idx}-{uuid.uuid4().hex[:5]}",
+                    )
                     db.add(sjob)
                     db.flush()
                     job_ids.append(sjob.id)
                     audio_jobs += 1
                 else:
-                    tjob = JobModel(project_id=proj.id, kind="audio.tts", input_digest=canonical_sha256({"tts": cue["text"], "shot_id": sh.id, "lang": lang}), model_ids=["qwen3-tts-0.6b"], params={"shot_id": sh.id, "workflow_run_id": run.id, "text": str(cue["text"]), "language": lang, "voice_hint": voice_hint, "timeline_start_frame": start_f, "target_duration_frames": dur_f, "track_id": "A1"}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-tts-{run.id}-{sh.id}-{uuid.uuid4().hex[:6]}")
+                    spk_name, clean_line = _parse_speaker_and_text(cue)
+                    char_id, voice_hint, voice_prof = _resolve_character_voice(spk_name, chars)
+                    # Estimate non-overlapping sequential placement inside the shot!
+                    est_s = float(cue.get("est_seconds") or max(1.2, min(dur_s, len(clean_line) / 4.5)))
+                    est_f = max(12, min(dur_f, int(round(est_s * proj_fps))))
+                    cue_start_f = start_f + min(cue_offset_f, max(0, dur_f - 12))
+                    rem_f = max(12, (start_f + dur_f) - cue_start_f)
+                    slot_dur_f = min(est_f, rem_f)
+                    cue_offset_f += slot_dur_f
+                    needs_lipsync = bool(include_lipsync and cue.get("lipsync", shot_size in {"closeup", "medium"}))
+                    if needs_lipsync and sh.id not in lipsync_shot_ids:
+                        lipsync_shot_ids.append(sh.id)
+                    tjob = JobModel(
+                        project_id=proj.id,
+                        kind="audio.tts",
+                        input_digest=canonical_sha256({"tts": clean_line, "speaker": spk_name, "voice": voice_hint, "shot_id": sh.id, "idx": c_idx, "lang": lang}),
+                        model_ids=["qwen3-tts-0.6b"],
+                        params={
+                            "shot_id": sh.id,
+                            "workflow_run_id": run.id,
+                            "cue_index": c_idx,
+                            "speaker": spk_name or "narrator",
+                            "character_id": char_id,
+                            "voice_hint": voice_hint,
+                            "voice_profile": voice_prof,
+                            "emotion": str(cue.get("emotion") or ""),
+                            "text": clean_line,
+                            "language": lang,
+                            "lipsync_required": needs_lipsync,
+                            "timeline_start_frame": cue_start_f,
+                            "target_duration_frames": slot_dur_f,
+                            "track_id": "A1",
+                        },
+                        budget={"retries": 2},
+                        state=a_state,
+                        wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线",
+                        idempotency_key=f"auto-tts-{run.id}-{sh.id}-{c_idx}-{uuid.uuid4().hex[:5]}",
+                    )
                     db.add(tjob)
                     db.flush()
                     job_ids.append(tjob.id)
                     audio_jobs += 1
+                    speaker_voice_assignments.append({
+                        "shot_id": sh.id,
+                        "cue_index": c_idx,
+                        "speaker": spk_name or "narrator",
+                        "character_id": char_id,
+                        "voice_hint": voice_hint,
+                        "timeline_start_frame": cue_start_f,
+                        "target_duration_frames": slot_dur_f,
+                        "lipsync_required": needs_lipsync,
+                        "job_id": tjob.id,
+                    })
         if bool(inputs.get("include_bgm", True)) and cursor_frame > 0:
             total_s = round(cursor_frame / proj_fps, 2)
             mjob = JobModel(project_id=proj.id, kind="audio.music", input_digest=canonical_sha256({"bgm": proj.title, "mood": mood, "total_s": total_s}), model_ids=["ace-step-1.5"], params={"workflow_run_id": run.id, "prompt": f"{mood} cinematic underscore for {proj.title}", "duration_seconds": min(total_s, 90.0), "timeline_start_frame": 0, "target_duration_frames": cursor_frame, "track_id": "A2", "loop": True}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-bgm-{run.id}-{uuid.uuid4().hex[:6]}")
@@ -263,21 +405,43 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
             audio_jobs += 1
         audio_status = "DISPATCHED" if aux_workers else "WAITING_AUX_WORKER"
     elif include_audio:
-        audio_status = "SKIPPED_NO_AUX_WORKER"
+        audio_status = "USING_EXISTING_A1" if existing_a1_clips else ("MISSING_AUX_WORKER_DIALOGUE_UNSYNTHESIZED" if dialogue_cue_count > 0 else "SKIPPED_NO_AUX_WORKER")
 
     outputs = dict(run.outputs or {})
-    outputs.update({"dispatched_job_ids": job_ids, "shot_latest_job": shot_latest_job, "shot_retries": outputs.get("shot_retries") or {}, "reused_shots": reused_count, "audio_jobs": audio_jobs, "audio_pipeline_status": audio_status})
+    outputs.update({
+        "dispatched_job_ids": job_ids,
+        "shot_latest_job": shot_latest_job,
+        "shot_retries": outputs.get("shot_retries") or {},
+        "reused_shots": reused_count,
+        "audio_jobs": audio_jobs,
+        "audio_pipeline_status": audio_status,
+        "speaker_voice_assignments": speaker_voice_assignments,
+        "lipsync_shot_ids": lipsync_shot_ids,
+        "generation_resolution_mode": res_mode,
+        "generation_dimensions": [w, h],
+        "post_upscale_recommended": post_upscale_enabled,
+    })
     run.outputs = outputs
     new_state = "RUNNING" if video_workers else "WAITING_DEVICE"
     run.state = new_state
     run.steps = [
-        {**st, "state": new_state, "subtitle": f"0/{len(shot_latest_job)} 镜已完成（复用 {reused_count} 镜）"} if st.get("step_id") == "video_gen" else (
-            {**st, "state": "RUNNING" if audio_jobs and aux_workers else ("WAITING_DEVICE" if audio_status == "WAITING_AUX_WORKER" else "SKIPPED"), "subtitle": f"{audio_jobs} 项对白/音效/配乐排队中" if audio_jobs else "无在线辅助机（未混音）"} if st.get("step_id") == "audio_post" else st
+        {**st, "state": new_state, "subtitle": f"0/{len(shot_latest_job)} 镜已完成（{w}x{h} {res_mode}，复用 {reused_count} 镜）"} if st.get("step_id") == "video_gen" else (
+            {**st, "state": "RUNNING" if audio_jobs and aux_workers else ("WAITING_DEVICE" if audio_status == "WAITING_AUX_WORKER" else ("SUCCEEDED" if audio_status == "USING_EXISTING_A1" else "WARNING")), "subtitle": f"{audio_jobs} 项多角色对白/音效/配乐排队中" if audio_jobs else ("沿用已有 A1 音轨" if audio_status == "USING_EXISTING_A1" else "辅助机离线：对白尚未合成")} if st.get("step_id") == "audio_post" else st
         )
         for st in (run.steps or [])
     ]
-    run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "step": "video_gen", "message": f"已派发 {len(shot_latest_job)} 个真时长视频作业 + {audio_jobs} 个对齐音轨作业（复用 {reused_count} 镜，音频状态={audio_status}）-> {new_state}"}]
-    return {"job_ids": job_ids, "reused": reused_count, "audio_jobs": audio_jobs, "audio_pipeline_status": audio_status, "state": new_state}
+    run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "step": "video_gen", "message": f"已派发 {len(shot_latest_job)} 个真时长视频作业({w}x{h} {res_mode}) + {audio_jobs} 个多角色对齐音轨作业（复用 {reused_count} 镜，音频状态={audio_status}）-> {new_state}"}]
+    return {
+        "job_ids": job_ids,
+        "reused": reused_count,
+        "audio_jobs": audio_jobs,
+        "audio_pipeline_status": audio_status,
+        "speaker_voice_assignments": speaker_voice_assignments,
+        "lipsync_shot_ids": lipsync_shot_ids,
+        "generation_resolution_mode": res_mode,
+        "generation_dimensions": [w, h],
+        "state": new_state,
+    }
 
 
 __all__ = ["plan_video_generation_frames", "execute_auto_preproduction", "dispatch_auto_generation_jobs", "control_run_child_jobs", "advance_runs_on_job_complete", "sync_shots_to_timeline"]

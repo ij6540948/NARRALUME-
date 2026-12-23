@@ -24,7 +24,7 @@ from adapters.asset_vault import AssetVault
 from adapters.dpapi_vault import is_windows_dpapi_available, protect_secret, unprotect_secret
 from adapters.media_engine import find_ffmpeg_binary, render_timeline_headless
 
-from ..config import settings
+from .. import config as ctrl_config
 from ..db import get_db
 from ..helpers import canonical_sha256, emit_event, record_revision
 from ..models import AssetModel, JobModel, ProjectModel, SeriesModel, ShotModel, TakeModel, WorkerModel
@@ -33,11 +33,11 @@ router = APIRouter(prefix="/api/v1", tags=["v4-ops-autonomous"])
 
 
 def _vault() -> AssetVault:
-    return AssetVault(settings.resolved_data_dir() / "vault")
+    return AssetVault(ctrl_config.settings.resolved_data_dir() / "vault")
 
 
 def _cfg_path(name: str) -> Path:
-    p = settings.resolved_data_dir() / name
+    p = ctrl_config.settings.resolved_data_dir() / name
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -142,7 +142,7 @@ def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)
 def check_software_updates():
     """Check latest GitHub Release when online (strictly skipped when offline_mode=True) + local rollback metadata (A19-13, A24-12)."""
     current = "3.2.0"
-    if settings.offline_mode:
+    if ctrl_config.settings.offline_mode:
         return {"current_version": current, "offline_mode": True, "update_available": False, "latest_version": current, "rollback_supported": True, "notice": "纯本地离线模式已跳过外网版本检查"}
     try:
         r = httpx.get("https://api.github.com/repos/ij6540948/NARRALUME-/releases/latest", timeout=3.5, headers={"Accept": "application/vnd.github+json"})
@@ -324,49 +324,140 @@ def render_and_merge_chapters(project_id: str, db: Session = Depends(get_db)):
     return {"status": "succeeded", "chapters_rendered": len(chap_files), "asset_id": asset.id, "download_url": f"/api/v1/assets/{asset.id}/content", "bytes": sz}
 
 
+def _extract_job_output_asset_ids(outputs: Any) -> list[str]:
+    """Safely normalize JobModel.outputs whether stored as list[str], list[dict], or dict."""
+    if not outputs:
+        return []
+    if isinstance(outputs, dict):
+        raw = outputs.get("asset_ids") or ([outputs["asset_id"]] if outputs.get("asset_id") else [])
+        return [str(x) for x in raw if x]
+    if isinstance(outputs, list):
+        out: list[str] = []
+        for item in outputs:
+            if isinstance(item, str) and item:
+                out.append(item)
+            elif isinstance(item, dict):
+                if item.get("asset_id"):
+                    out.append(str(item["asset_id"]))
+                for aid in item.get("asset_ids") or []:
+                    if aid:
+                        out.append(str(aid))
+        return out
+    return []
+
+
 # --- 5. Explainable Multi-Take Scoring, Deduplication & Auto-Selection (A20-17, A28-11) ---
 @router.post("/projects/{project_id}/shots/{shot_id}/auto-select-take")
 def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session = Depends(get_db)):
-    """Deduplicate candidate takes by SHA-256, score via optical-flow smoothness & file integrity, and pick best with explainable rationale (A20-17, A28-11)."""
+    """Deduplicate candidate takes by SHA-256 and score across technical QC, optical flow, character consistency & duration (A20-17, A28-11)."""
+    from adapters.character_consistency import _extract_face_descriptors, _sample_bgr_frames, _score_pair
+    from adapters.media_qc import technical_qc
     from adapters.motion_qc import analyze_video_motion_smoothness
+    from ..models import CharacterBibleModel
 
     shot = db.get(ShotModel, shot_id)
     if not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
     takes = db.scalars(select(TakeModel).where(TakeModel.shot_id == shot_id)).all()
     vault = _vault()
+
+    # Load project character reference descriptors once for real face/costume/body consistency scoring
+    ref_descs: list[dict[str, Any]] = []
+    for ch in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all():
+        for rid in ch.ref_asset_ids or []:
+            ra = db.get(AssetModel, rid)
+            if ra and (rp := vault.object_path(ra.sha256)).is_file():
+                rf = _sample_bgr_frames(rp, max_frames=3)
+                if rf:
+                    ref_descs.append(_extract_face_descriptors(rf))
+
+    target_dur_s = round(max(24, int(shot.duration_frames or 144)) / 24.0, 3)
     seen_sha: set[str] = set()
     duplicates_removed = 0
     scored: list[dict[str, Any]] = []
     for tk in takes:
         job = db.get(JobModel, tk.job_id) if tk.job_id else None
-        out_ids = list((job.outputs or {}).get("asset_ids") or []) if job else []
+        out_ids = _extract_job_output_asset_ids(job.outputs if job else None)
         a = db.get(AssetModel, out_ids[0]) if out_ids else None
         if a and a.sha256 in seen_sha:
             duplicates_removed += 1
             continue
         if a:
             seen_sha.add(a.sha256)
-        score = 0.5
+
+        dims: dict[str, Any] = {
+            "job_completed": bool(job and job.state == "succeeded"),
+            "technical_qc_score": None,
+            "motion_smoothness_score": None,
+            "character_consistency_score": None,
+            "duration_adherence": None,
+        }
         reasons: list[str] = []
+        weighted_sum = 0.0
+        weight_total = 0.0
+
+        # 1. Execution completeness (0.15)
+        exec_s = 1.0 if (job and job.state == "succeeded") else 0.15
+        weighted_sum += 0.15 * exec_s
+        weight_total += 0.15
         if job and job.state == "succeeded":
-            score += 0.25
             reasons.append("任务推理完整成功")
+
         if a and (p := vault.object_path(a.sha256)).is_file():
+            # 2. Real technical QC on extensionless vault blob (0.30)
+            qc_items = technical_qc(p, expected_duration_s=target_dur_s if a.mime.startswith("video/") else None)
+            hard_fails = [f for f in qc_items if f.get("status") == "FAIL"]
+            warns = [f for f in qc_items if f.get("status") == "WARN"]
+            qc_s = max(0.0, 1.0 - 0.45 * len(hard_fails) - 0.15 * len(warns))
+            dims["technical_qc_score"] = round(qc_s, 4)
+            dims["qc_findings_count"] = len(qc_items)
+            dur_f = next((f for f in qc_items if f.get("check") == "video.duration_match"), None)
+            dims["duration_adherence"] = dur_f.get("status") if dur_f else "NOT_APPLICABLE"
+            weighted_sum += 0.30 * qc_s
+            weight_total += 0.30
+            if hard_fails:
+                reasons.append(f"质检存在 {len(hard_fails)} 项硬错误({hard_fails[0]['check']})")
+            elif warns:
+                reasons.append(f"质检通过但含 {len(warns)} 项告警")
+            else:
+                reasons.append(f"技术质检 {len(qc_items)} 项全通过")
+
+            # 3. Motion smoothness (0.30 for video)
             if a.mime.startswith("video/"):
                 try:
                     m = analyze_video_motion_smoothness(p, max_frames=20)
                     sm = float(m.get("smoothness_score", 0.7))
-                    score = round(0.45 + 0.55 * sm, 4)
+                    dims["motion_smoothness_score"] = round(sm, 4)
+                    weighted_sum += 0.30 * sm
+                    weight_total += 0.30
                     reasons.append(f"光流运动流畅度 {round(sm * 100)}%（抖动 {m.get('acceleration_jitter')}）")
                 except Exception:
                     reasons.append("视频文件可读完整")
-            else:
-                score += 0.2
-                reasons.append("高清静帧文件完整")
+
+            # 4. Real character face/costume/body consistency (0.25 when character references exist)
+            if ref_descs:
+                c_frames = _sample_bgr_frames(p, max_frames=3)
+                if c_frames:
+                    c_desc = _extract_face_descriptors(c_frames)
+                    best_cc = max((_score_pair(rd, c_desc) for rd in ref_descs), key=lambda x: x["score"])
+                    cc_s = float(best_cc["score"])
+                    dims["character_consistency_score"] = round(cc_s, 4)
+                    dims["character_consistency_basis"] = best_cc["basis"]
+                    weighted_sum += 0.25 * cc_s
+                    weight_total += 0.25
+                    reasons.append(f"角色一致度 {round(cc_s * 100)}%（{best_cc['basis']}）")
         else:
             reasons.append("候选尚在队列或等待算力产物")
-        scored.append({"take_id": tk.id, "job_id": tk.job_id, "score": round(score, 4), "reasons": reasons})
+
+        final_score = round(weighted_sum / max(0.01, weight_total), 4)
+        scored.append({
+            "take_id": tk.id,
+            "job_id": tk.job_id,
+            "asset_id": a.id if a else None,
+            "score": final_score,
+            "dimensions": dims,
+            "reasons": reasons,
+        })
     scored.sort(key=lambda x: x["score"], reverse=True)
     winner = scored[0] if scored else None
     if winner:
@@ -397,7 +488,7 @@ def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, 
     skipped_human_locked: list[str] = []
 
     for item in cc_res.get("shots") or []:
-        if not item.get("drifted"):
+        if not (item.get("drifted") or item.get("status") == "DRIFT_DETECTED"):
             continue
         sid = str(item.get("shot_id"))
         sh = by_id.get(sid)
@@ -438,13 +529,24 @@ def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, 
 # --- 7. Dynamic Automation Policies, Multi-Episode Series Batch Produce, LoRA Datasets & Style Bible (A20-06/11..14, A28-03/10) ---
 class AutoPolicyReq(BaseModel):
     model_selection_strategy: str = "quality_first_dynamic"  # quality_first_dynamic | throughput_balanced | sync_av_preferred
+    generation_resolution_mode: str = "fast_draft_then_upscale"  # fast_draft_then_upscale (studio default) | direct_hd
+    post_upscale_pipeline: bool = True
     auto_quant_by_vram: bool = True
     max_parallel_episodes: int = 4
 
 
 @router.get("/automation/policies")
 def get_automation_policies():
-    return _load_cfg("automation_policies.json", {"model_selection_strategy": "quality_first_dynamic", "auto_quant_by_vram": True, "max_parallel_episodes": 4})
+    return _load_cfg(
+        "automation_policies.json",
+        {
+            "model_selection_strategy": "quality_first_dynamic",
+            "generation_resolution_mode": "fast_draft_then_upscale",
+            "post_upscale_pipeline": True,
+            "auto_quant_by_vram": True,
+            "max_parallel_episodes": 4,
+        },
+    )
 
 
 @router.patch("/automation/policies")
@@ -682,7 +784,7 @@ def get_privacy_and_observability_audit(db: Session = Depends(get_db)):
     """Structured privacy & zero-leakage observability audit (A24-10, A26-17)."""
     sec = get_system_security()
     return {
-        "offline_mode": settings.offline_mode,
+        "offline_mode": ctrl_config.settings.offline_mode,
         "telemetry_disabled": True,
         "secret_redaction_active": True,
         "dpapi_available": sec.get("dpapi_available", False),

@@ -1,0 +1,421 @@
+"""Dedicated regression test suite verifying ALL 10 independent third-party P0/P1 deep audit findings
+plus the studio fast-draft-then-post-upscale default workflow."""
+from __future__ import annotations
+
+import hashlib
+import os
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture(scope="module")
+def audit_client(tmp_path_factory):
+    data_dir = tmp_path_factory.mktemp("narralume_audit_p0")
+    os.environ["NARRALUME_DATA_DIR"] = str(data_dir)
+    os.environ["NARRALUME_DB_URL"] = f"sqlite:///{(data_dir / 'audit_p0.db').as_posix()}"
+    os.environ["NARRALUME_NO_SEED"] = "1"
+
+    from narralume_controller import config, db, main
+
+    config.settings = config.ControllerSettings()
+    db.engine = db.build_engine(config.settings.resolved_db_url())
+    db.SessionLocal.configure(bind=db.engine)
+    db.init_db(db.engine)
+    app = main.create_app()
+    with TestClient(app) as c:
+        yield c
+
+
+def _ffmpeg() -> str:
+    from adapters.media_engine import find_ffmpeg_binary
+
+    return find_ffmpeg_binary("ffmpeg") or "ffmpeg"
+
+
+def _make_mp4(path: Path, dur_s: float = 2.0, width: int = 480, height: int = 270, color: str | None = None, silent: bool = False) -> bytes:
+    src = f"color=c={color}:s={width}x{height}:d={dur_s}:r=24" if color else f"testsrc=duration={dur_s}:size={width}x{height}:rate=24"
+    aud = f"anullsrc=r=48000:cl=stereo" if silent else f"sine=frequency=440:duration={dur_s}:sample_rate=48000"
+    cmd = [_ffmpeg(), "-y", "-f", "lavfi", "-i", src, "-f", "lavfi", "-t", str(dur_s), "-i", aud, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", "-shortest", str(path)]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return path.read_bytes()
+
+
+def _make_wav(path: Path, dur_s: float = 1.5, freq: int = 520) -> bytes:
+    subprocess.run(
+        [_ffmpeg(), "-y", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration={dur_s}:sample_rate=48000", "-ac", "2", str(path)],
+        check=True,
+        capture_output=True,
+    )
+    return path.read_bytes()
+
+
+def _upload_bytes(client: TestClient, project_id: str, raw: bytes, mime: str, filename: str) -> str:
+    sha = hashlib.sha256(raw).hexdigest()
+    u = client.post("/api/v1/assets/uploads", json={"sha256": sha, "size": len(raw), "media_type": mime, "filename": filename}).json()
+    client.put(f"/api/v1/assets/uploads/{u['upload_id']}/chunks/0", content=raw, headers={"x-chunk-sha256": sha})
+    committed = client.post(f"/api/v1/assets/uploads/{u['upload_id']}/commit", json={"sha256": sha, "project_id": project_id}).json()
+    return committed["id"]
+
+
+def test_p0_1_extensionless_assetvault_blob_runs_black_freeze_and_audio_rms_qc(tmp_path: Path):
+    """P0-1: SHA-256 extensionless AssetVault objects MUST execute blackdetect, freezedetect & librosa audio RMS."""
+    from adapters.asset_vault import AssetVault
+    from adapters.media_qc import technical_qc
+
+    vault = AssetVault(tmp_path / "vault")
+    black_raw = _make_mp4(tmp_path / "black_silent.mp4", dur_s=2.5, width=320, height=256, color="black", silent=True)
+    _, _, black_sha = vault.store_bytes(black_raw)
+    black_blob = vault.object_path(black_sha)
+    assert black_blob.suffix == "", "AssetVault object must be extensionless"
+
+    findings_black = technical_qc(black_blob, expected_duration_s=2.5)
+    by_chk = {f["check"]: f for f in findings_black}
+    assert "video.black_frame_scan" in by_chk and by_chk["video.black_frame_scan"]["status"] == "WARN"
+    assert "video.freeze_frame_scan" in by_chk and by_chk["video.freeze_frame_scan"]["status"] == "WARN"
+    assert "audio.rms_valid" in by_chk and by_chk["audio.rms_valid"]["status"] == "FAIL"
+
+    good_raw = _make_mp4(tmp_path / "good_av.mp4", dur_s=2.5, width=480, height=270, silent=False)
+    _, _, good_sha = vault.store_bytes(good_raw)
+    findings_good = technical_qc(vault.object_path(good_sha), expected_duration_s=2.5)
+    by_good = {f["check"]: f for f in findings_good}
+    assert by_good["video.black_frame_scan"]["status"] == "PASS"
+    assert by_good["video.freeze_frame_scan"]["status"] == "PASS"
+    assert by_good["audio.rms_valid"]["status"] == "PASS"
+
+
+def test_p0_2_strict_duration_tolerance_rejects_375s_for_5s_and_enforces_1_frame_on_masters(tmp_path: Path):
+    """P0-2: 3.75s vs 5.0s target MUST FAIL (never PASS); strict_frame_tolerance enforces ±1 frame (A28-09)."""
+    from adapters.media_qc import technical_qc
+
+    clip_375 = tmp_path / "clip_375.mp4"
+    _make_mp4(clip_375, dur_s=3.75, width=320, height=256)
+    res_shot = {f["check"]: f for f in technical_qc(clip_375, expected_duration_s=5.0, strict_frame_tolerance=False)}
+    assert res_shot["video.duration_match"]["status"] == "FAIL"
+
+    clip_300 = tmp_path / "clip_300.mp4"
+    _make_mp4(clip_300, dur_s=3.0, width=320, height=256)
+    res_ok = {f["check"]: f for f in technical_qc(clip_300, expected_duration_s=3.0, strict_frame_tolerance=True)}
+    assert res_ok["video.duration_match"]["status"] == "PASS"
+
+    res_drift = {f["check"]: f for f in technical_qc(clip_300, expected_duration_s=3.2, strict_frame_tolerance=True)}
+    assert res_drift["video.duration_match"]["status"] == "FAIL"
+
+
+def test_p0_3_auto_select_take_handles_list_outputs_and_scores_multidimensionally(audit_client: TestClient, tmp_path: Path):
+    """P0-3: JobModel.outputs is a list — auto-select-take MUST NOT crash and MUST deduplicate + score 4 dimensions."""
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, TakeModel
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "选片数据结构测试", "prompt": "测试多维选片"}).json()
+    pid = proj["id"]
+    shot_id = proj["shots"][0]["id"]
+    audit_client.post(f"/api/v1/projects/{pid}/commands", json={"command": "update_shot", "payload": {"shot_id": shot_id, "duration_frames": 48}}).raise_for_status()
+
+    good_aid = _upload_bytes(audit_client, pid, _make_mp4(tmp_path / "take_good.mp4", dur_s=2.0, width=480, height=270), "video/mp4", "take_good.mp4")
+    bad_aid = _upload_bytes(audit_client, pid, _make_mp4(tmp_path / "take_black.mp4", dur_s=2.0, width=320, height=256, color="black", silent=True), "video/mp4", "take_black.mp4")
+    audit_client.post("/api/v1/characters", json={"project_id": pid, "name": "主角A", "appearance": "风衣", "ref_asset_ids": [good_aid]}).raise_for_status()
+
+    with SessionLocal() as dbs:
+        j1 = JobModel(project_id=pid, kind="video.generate", input_digest="d1", state="succeeded", outputs=[good_aid], idempotency_key="p03-k1")
+        j2 = JobModel(project_id=pid, kind="video.generate", input_digest="d2", state="succeeded", outputs=[good_aid], idempotency_key="p03-k2")  # duplicate SHA!
+        j3 = JobModel(project_id=pid, kind="video.generate", input_digest="d3", state="succeeded", outputs=[bad_aid], idempotency_key="p03-k3")
+        dbs.add_all([j1, j2, j3])
+        dbs.flush()
+        t1 = TakeModel(shot_id=shot_id, job_id=j1.id, input_digest="d1")
+        t2 = TakeModel(shot_id=shot_id, job_id=j2.id, input_digest="d2")
+        t3 = TakeModel(shot_id=shot_id, job_id=j3.id, input_digest="d3")
+        dbs.add_all([t1, t2, t3])
+        dbs.commit()
+        good_take_id = t1.id
+
+    resp = audit_client.post(f"/api/v1/projects/{pid}/shots/{shot_id}/auto-select-take")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["duplicates_removed"] == 1
+    assert body["selected_take_id"] == good_take_id
+    winner = body["rankings"][0]
+    assert winner["dimensions"]["technical_qc_score"] == 1.0
+    assert winner["dimensions"]["motion_smoothness_score"] is not None
+    assert winner["dimensions"]["character_consistency_score"] is not None
+
+
+def test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default(audit_client: TestClient):
+    """P0-4 + Studio Default: Per-character voice mapping, non-overlapping dialogue frames & fast-draft default vs direct_hd."""
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import ShotModel
+
+    audit_client.post("/api/v1/workers/register", json={"worker_id": "w5070-aud", "hardware": {"pool": "video", "gpu_uuid": "GPU-5070-AUD", "gpu_name": "RTX 5070 Ti 16GB", "vram_bytes": 16 * 1024**3}})
+    audit_client.post("/api/v1/workers/register", json={"worker_id": "w3050-aud", "hardware": {"pool": "aux_cuda", "gpu_uuid": "GPU-3050-AUD", "gpu_name": "RTX 3050 8GB", "vram_bytes": 8 * 1024**3}})
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "双角色配音与低清快跑测试", "prompt": "双人对峙", "settings": {"aspect": "16:9", "confirm_storyboard_before_generate": False}}).json()
+    pid = proj["id"]
+    audit_client.post("/api/v1/characters", json={"project_id": pid, "name": "林川", "voice_profile": {"voice_id": "male_calm_baritone", "note": "低沉冷静男声"}}).raise_for_status()
+    audit_client.post("/api/v1/characters", json={"project_id": pid, "name": "沈砚", "voice_profile": {"voice_id": "female_sharp_alto", "note": "清亮凌厉女声"}}).raise_for_status()
+
+    sh0_id = proj["shots"][0]["id"]
+    with SessionLocal() as dbs:
+        for extra in proj["shots"][1:]:
+            row = dbs.get(ShotModel, extra["id"])
+            if row:
+                dbs.delete(row)
+        sh0 = dbs.get(ShotModel, sh0_id)
+        assert sh0 is not None
+        sh0.duration_frames = 144
+        sh0.camera = {"shot_size": "closeup", "movement": "push_in"}
+        sh0.sound_cues = [
+            {"type": "dialogue", "speaker": "林川", "text": "合同第九页被你换掉了。", "est_seconds": 2.0},
+            {"type": "dialogue", "speaker": "沈砚", "text": "证据拿出来再说话。", "est_seconds": 2.0},
+        ]
+        dbs.commit()
+
+    # 1. Studio default: fast_draft_then_upscale (640x384) + distinct character voices + sequential offsets!
+    run = audit_client.post("/api/v1/workflows/auto-film-v1/runs", json={"project_id": pid, "inputs": {"auto_approve": True, "include_bgm": False}}).json()
+    outs = run["outputs"]
+    assert outs["generation_resolution_mode"] == "fast_draft_then_upscale"
+    assert outs["generation_dimensions"] == [640, 384]
+    assert outs["post_upscale_recommended"] is True
+
+    assigns = outs["speaker_voice_assignments"]
+    assert len(assigns) == 2
+    assert assigns[0]["speaker"] == "林川" and assigns[0]["voice_hint"] == "male_calm_baritone"
+    assert assigns[1]["speaker"] == "沈砚" and assigns[1]["voice_hint"] == "female_sharp_alto"
+    assert assigns[1]["timeline_start_frame"] > assigns[0]["timeline_start_frame"], "Two cues in same shot MUST NOT overlap!"
+    assert assigns[0]["lipsync_required"] is True
+
+    # 2. Explicit direct_hd override on studio endpoint & auto pipeline remains fully available!
+    v_draft = audit_client.post(f"/api/v1/projects/{pid}/videos/generate", json={"prompt": "默认快跑低清镜头", "aspect": "16:9"}).json()
+    j_draft = audit_client.get(f"/api/v1/jobs/{v_draft['jobs'][0]['job_id']}").json()
+    assert j_draft["params"]["width"] == 640 and j_draft["params"]["height"] == 384 and j_draft["params"]["post_upscale_on_export"] is True
+
+    v_hd = audit_client.post(f"/api/v1/projects/{pid}/videos/generate", json={"prompt": "显式高清直出镜头", "aspect": "16:9", "resolution": "direct_hd"}).json()
+    j_hd = audit_client.get(f"/api/v1/jobs/{v_hd['jobs'][0]['job_id']}").json()
+    assert j_hd["params"]["width"] == 1280 and j_hd["params"]["height"] == 720
+
+
+def test_p0_5_originality_audit_never_false_passes_and_samples_multiframe_dhash(tmp_path: Path):
+    """P0-5: Empty inputs MUST return NOT_MEASURED / INCOMPLETE_AUDIT (NEVER PASS); dHash samples multiple frames."""
+    from adapters.viral_adapt_svml import check_multimodal_originality, check_originality_similarity, compute_video_multiframe_dhashes
+
+    empty_txt = check_originality_similarity([], [])
+    assert empty_txt["status"] == "NOT_MEASURED" and empty_txt["max_similarity"] is None
+
+    empty_mm = check_multimodal_originality([], [])
+    assert empty_mm["status"] == "INCOMPLETE_AUDIT"
+    assert len(empty_mm["missing_required_dimensions"]) == 4
+
+    vid = tmp_path / "multi_frame.mp4"
+    _make_mp4(vid, dur_s=2.5, width=320, height=256)
+    hashes = compute_video_multiframe_dhashes(vid, max_frames=5)
+    assert len(hashes) >= 4
+
+
+def test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml(audit_client: TestClient, tmp_path: Path):
+    """P0-6: Real multi-language localization sharing GPU plates, hard budget 422 stop, benchmark cost & Hypit SVML."""
+    from adapters.viral_adapt_svml import expand_svml_variants
+
+    scenes = [
+        {"scene_id": "sc-01", "purpose": "hook", "dialogue": ["You hid the clause on page nine."], "language": "en-US", "estimated_seconds": 3.0},
+        {"scene_id": "sc-02", "purpose": "body", "dialogue": ["Walk away now."], "language": "en-US", "estimated_seconds": 3.0},
+        {"scene_id": "sc-03", "purpose": "cta", "dialogue": ["Watch Episode 2."], "language": "en-US", "estimated_seconds": 3.0},
+    ]
+    variants, reuse_ratio = expand_svml_variants("rec-ml", {"language": ["en-US", "es-ES", "ja-JP"]}, max_variants=3, scenes=scenes, source_language="en-US")
+    assert len(variants) == 3
+    assert reuse_ratio == round(6 / 9, 4), "All 3 languages MUST share the same 3 visual plates (6/9 slots reused)!"
+    es_dlg = variants[1]["slot_bindings"][0]["dialogue"]
+    ja_dlg = variants[2]["slot_bindings"][0]["dialogue"]
+    assert es_dlg != scenes[0]["dialogue"][0] and "página" in es_dlg.lower()
+    assert ja_dlg != scenes[0]["dialogue"][0] and "ページ" in ja_dlg
+    assert '<?svml using="@hypit/markup@1"?>' in variants[0]["svml_template"]
+    assert '<?svml using="@hypit/markup/run@1"?>' in variants[0]["svrun_manifest"]
+    assert variants[0]["hypit_validation"]["svml_structure_valid"] is True
+
+    # Verify hard GPU budget enforcement returns 422 before queuing jobs
+    proj = audit_client.post("/api/v1/projects", json={"title": "预算硬上限测试", "prompt": "批量复创"}).json()
+    prev = audit_client.post(
+        "/api/v3/production/preview",
+        json={"workflow_draft_id": "wfd-budget-test", "project_id": proj["id"], "variant_factors": {"hook": ["a", "b"], "language": ["en-US", "es-ES"]}, "quantity": 4, "budget": {"max_generation_seconds": 10, "enforce_hard_budget": True}},
+    ).json()
+    assert prev["cost_estimate"]["cost_basis"] == "benchmark_calibrated_per_slot_frames_and_resolution"
+    blocked = audit_client.post("/api/v3/production/runs", json={"plan_id": prev["plan_id"], "approval_id": "appr-budget"})
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"]["code"] == "budget_exceeded"
+
+
+def test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml(tmp_path: Path):
+    """P0-7: Explicit xfade preserves EXACT total duration (±1 frame, ZERO shrinkage!), omits unrequested fades & emits rich MLT XML."""
+    from adapters.media_qc import technical_qc
+    from adapters.timeline_compositor import composite_multitrack_ffmpeg
+
+    c1 = tmp_path / "s1.mp4"
+    c2 = tmp_path / "s2.mp4"
+    c3 = tmp_path / "s3.mp4"
+    _make_mp4(c1, dur_s=2.0, width=480, height=270)
+    _make_mp4(c2, dur_s=2.0, width=480, height=270)
+    _make_mp4(c3, dur_s=2.0, width=480, height=270)
+    wav = tmp_path / "bgm.wav"
+    _make_wav(wav, dur_s=6.0)
+
+    render_plan = {
+        "id": "tl-exact-dur",
+        "fps": {"num": 24, "den": 1},
+        "tracks": [
+            {
+                "id": "V1",
+                "kind": "video",
+                "order": 1,
+                "muted": False,
+                "clips": [
+                    {"id": "k1", "asset_id": "a1", "timeline_start_frame": 0, "timeline_duration_frames": 48, "source_pts": 0, "effects": ["cinematic_warm"], "transitions": [{"type": "dissolve", "duration_frames": 12}]},
+                    {"id": "k2", "asset_id": "a2", "timeline_start_frame": 48, "timeline_duration_frames": 48, "source_pts": 0, "transitions": []},  # NO transition -> hard cut!
+                    {"id": "k3", "asset_id": "a3", "timeline_start_frame": 96, "timeline_duration_frames": 48, "source_pts": 0, "transitions": []},
+                ],
+            },
+            {"id": "A2", "kind": "audio", "order": 4, "muted": False, "clips": [{"id": "m1", "kind": "audio.music", "asset_id": "bgm", "timeline_start_frame": 0, "timeline_duration_frames": 144, "source_pts": 0, "gain": 0.6, "fade_in_s": 0.2, "fade_out_s": 0.3}]},
+        ],
+    }
+    resolver = {"a1": c1, "a2": c2, "a3": c3, "bgm": wav}
+    out_mp4 = tmp_path / "exact_6s_master.mp4"
+    res = composite_multitrack_ffmpeg(_ffmpeg(), render_plan, [], resolver, out_mp4, preset="720p_h264", prefer_nvenc=False)
+    assert res["features_applied"]["xfade_transitions"] == 1, "Only clip 1->2 requested xfade; clip 2->3 MUST be a clean cut!"
+
+    qc = {f["check"]: f for f in technical_qc(out_mp4, expected_duration_s=6.0, strict_frame_tolerance=True)}
+    assert qc["video.duration_match"]["status"] == "PASS", f"Expected exact 6.000s ±1f, got: {qc['video.duration_match']}"
+
+    mlt_tree = ET.parse(res["mlt_path"])
+    root = mlt_tree.getroot()
+    services = [el.text for el in root.findall(".//property[@name='mlt_service']")]
+    assert "avfilter.cinematic_warm" in services
+    assert "volume" in services and "fadeInVolume" in services and "fadeOutVolume" in services
+    assert "mix" in services
+
+
+def test_p0_8_breakdown_partial_batch_marked_partial_and_binds_by_shot_id(monkeypatch, tmp_path: Path):
+    """P0-8: Partial batch failure MUST yield PARTIAL (never COMPLETE) & bind evidence strictly by shot_id."""
+    import adapters.viral_breakdown as vb
+
+    vid = tmp_path / "ten_shots.mp4"
+    _make_mp4(vid, dur_s=2.0, width=320, height=256)
+
+    fake_shots = [
+        {"shot_id": f"shot_{i:03d}", "start_tick": (i - 1) * 24, "end_tick": i * 24, "start_s": float(i - 1), "end_s": float(i), "transition_in": "cut"}
+        for i in range(1, 11)
+    ]
+    monkeypatch.setattr(vb, "_run_rea_video_decompose", lambda *a, **kw: None)
+    monkeypatch.setattr(vb, "detect_shot_boundaries", lambda *a, **kw: fake_shots)
+
+    call_no = {"n": 0}
+
+    def _fake_cognition(*args, **kwargs):
+        call_no["n"] += 1
+        if call_no["n"] == 1:
+            return {
+                "ok": True,
+                "route_source": "gemini_cli_live",
+                "data": {
+                    "narrative_arc": "three-act tension",
+                    "shot_semantics": [{"shot_id": "shot_005", "framing": "closeup", "emotion": "shock", "function": "turning_point"}],
+                    "evidence": [{"shot_id": "shot_005", "field": "turning_point", "text": "第5镜特写完成情绪反转", "confidence": 0.88}],
+                },
+            }
+        return {"ok": False, "route_source": "gemini_cli_live", "error": "rate_limit_batch_2"}
+
+    monkeypatch.setattr(vb, "invoke_cognition_json", _fake_cognition)
+    res = vb.analyze_reference_media(vid, tmp_path / "work", "a" * 64, active_provider={"provider_id": "gemini"})
+    assert res["semantics_status"] == "PARTIAL", f"Expected PARTIAL, got {res['semantics_status']}"
+    assert res["semantics_coverage"]["batches_ok"] == 1 and res["semantics_coverage"]["batches_total"] == 2
+    ev_tp = next(e for e in res["evidence"] if e["field"] == "turning_point")
+    assert ev_tp["shot_id"] == "shot_005" and ev_tp["start_tick"] == 96 and ev_tp["end_tick"] == 120
+
+
+def test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier():
+    """P0-9: Google Trends traffic MUST stay in search_interest (views=None) & cohorts compute velocity/accel/outlier/lift."""
+    from adapters.trend_collector import _parse_feed_xml
+    from adapters.viral_cohorts_io import compute_cohort_ranking
+
+    rss = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0" xmlns:ht="https://trends.google.com/trending/rss">
+      <channel><item>
+        <title>AI Short Drama</title>
+        <link>https://trends.google.com/ai-drama</link>
+        <guid>gt-1</guid>
+        <ht:approx_traffic>50,000+</ht:approx_traffic>
+      </item></channel>
+    </rss>"""
+    rows = _parse_feed_xml(rss, "GoogleTrends", "US", "en", "trending_topic", "https://trends.google.com/rss", 5)
+    assert len(rows) == 1
+    assert rows[0]["metrics"]["search_interest"] == 50000
+    assert rows[0]["metrics"]["views"] is None
+
+    cands = [
+        {
+            "id": "c-breakout",
+            "platform": "TikTok",
+            "market": "US",
+            "language": "en",
+            "category": "short_drama",
+            "title": "Low-Follower Breakout",
+            "metrics": {"views": 120000, "followers": 4000, "account_baseline_views": 3000},
+            "snapshots": [
+                {"observed_at": "2026-12-22T00:00:00Z", "metrics": {"views": 10000}},
+                {"observed_at": "2026-12-22T02:00:00Z", "metrics": {"views": 40000}},
+                {"observed_at": "2026-12-22T04:00:00Z", "metrics": {"views": 120000}},
+            ],
+            "published_at": "2026-12-22T00:00:00Z",
+            "observed_at": "2026-12-22T04:00:00Z",
+            "source_receipt": "https://example.com/1",
+        }
+    ]
+    ranked = compute_cohort_ranking(cands, metric="views")
+    top = ranked["ranked_groups"][0]["top_items"][0]
+    assert top["velocity_per_hour"] == 40000.0
+    assert top["acceleration_per_hour2"] == 12500.0
+    assert top["low_follower_outlier_ratio"] == 30.0 and top["is_low_follower_breakout"] is True
+    assert top["baseline_lift"] == 40.0
+
+
+def test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice(audit_client: TestClient, tmp_path: Path):
+    """P0-10: DAG QC node MUST audit all target media outputs (never truncated to assets[-6:])."""
+    proj = audit_client.post("/api/v1/projects", json={"title": "DAG全量质检测试", "prompt": "全量资产校验"}).json()
+    pid = proj["id"]
+    uploaded: list[str] = []
+    for i in range(7):
+        raw = _make_mp4(tmp_path / f"dag_a_{i}.mp4", dur_s=1.0, width=320, height=256)
+        uploaded.append(_upload_bytes(audit_client, pid, raw, "video/mp4", f"dag_a_{i}.mp4"))
+
+    wf = audit_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "full_qc", "kind": "qc", "config": {"require_assets": True}}]}}).json()
+    run = audit_client.post(f"/api/v1/workflows/{wf['id']}/runs", json={"project_id": pid}).json()
+    assert run["state"] == "SUCCEEDED"
+    audited = run["outputs"]["node_outputs"]["full_qc"]["audited_asset_ids"]
+    assert len(audited) == 7, f"DAG QC must audit ALL 7 assets, not assets[-6:] (got {len(audited)})"
+
+
+def test_p0_11_584_matrix_requires_real_junit_execution_and_demotes_unexecuted():
+    """P0-11: generate_584_matrix MUST demote features to CODE_WIRED_UNEXECUTED when mapped pytest test did NOT pass in JUnit XML."""
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[3] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import generate_584_matrix as g584  # type: ignore
+
+    empty_junit = {"files_parsed": [], "passed_count": 0, "failed_count": 0, "passed_names": set(), "passed_by_file": {}}
+    st_missing, _, _ = g584._classify("A24-04", empty_junit, [])
+    assert st_missing == "CODE_WIRED_UNEXECUTED", "Without JUnit passed evidence, A24-04 MUST NOT claim verified!"
+
+    passing_junit = {
+        "files_parsed": ["junit_controller.xml"],
+        "passed_count": 2,
+        "failed_count": 0,
+        "passed_names": {
+            "test_p0_1_extensionless_assetvault_blob_runs_black_freeze_and_audio_rms_qc",
+            "test_p0_2_strict_duration_tolerance_rejects_375s_for_5s_and_enforces_1_frame_on_masters",
+        },
+        "passed_by_file": {"test_audit_p0_remediation": ["test_p0_1_extensionless_assetvault_blob_runs_black_freeze_and_audio_rms_qc"]},
+    }
+    st_ok, _, refs = g584._classify("A24-04", passing_junit, [])
+    assert st_ok == "VERIFIED_EXECUTED_PYTEST" and len(refs) == 2
+

@@ -122,7 +122,17 @@ def generate_storyboard_from_script(
     raw_shots: list[dict[str, Any]] = []
     if res["ok"] and isinstance((res["data"] or {}).get("shots"), list) and res["data"]["shots"]:
         for idx, sh in enumerate(res["data"]["shots"][:16], start=1):
-            raw_shots.append({"scene_id": str(sh.get("scene_id") or f"scene-{min(idx, max(1, len(scenes))):02d}"), "title": str(sh.get("title") or f"镜 {idx:02d}"), "shot_size": str(sh.get("shot_size") or "medium"), "movement": str(sh.get("movement") or "tracking"), "duration_frames": int(sh.get("duration_frames") or 120), "prompt": str(sh.get("prompt") or prompt), "dialogue_text": str(sh.get("dialogue_text") or "")})
+            raw_shots.append({
+                "scene_id": str(sh.get("scene_id") or f"scene-{min(idx, max(1, len(scenes))):02d}"),
+                "title": str(sh.get("title") or f"镜 {idx:02d}"),
+                "shot_size": str(sh.get("shot_size") or "medium"),
+                "movement": str(sh.get("movement") or "tracking"),
+                "duration_frames": int(sh.get("duration_frames") or 120),
+                "prompt": str(sh.get("prompt") or prompt),
+                "dialogue_speaker": str(sh.get("dialogue_speaker") or sh.get("speaker") or ""),
+                "dialogue_text": str(sh.get("dialogue_text") or ""),
+                "dialogues": list(sh.get("dialogues") or []),
+            })
     else:
         idea = clean_subject(prompt, title)
         sizes, moves = ["wide", "medium", "closeup", "over_shoulder", "medium", "closeup"], ["slow_pan", "tracking", "push_in", "static", "orbit", "push_in"]
@@ -132,9 +142,23 @@ def generate_storyboard_from_script(
             sid, sc_sum, dlgs = str(sc.get("scene_id") or f"scene-{idx+1:02d}"), str(sc.get("summary") or idea), (sc.get("dialogues") or [])
             for sub in range(2):
                 sz, mv = sizes[idx % len(sizes)], moves[idx % len(moves)]
-                dlg_line = str(dlgs[sub].get("line", "")) if sub < len(dlgs) and isinstance(dlgs[sub], dict) else ""
-                dlg_spk = str(dlgs[sub].get("speaker", "")) if sub < len(dlgs) and isinstance(dlgs[sub], dict) else ""
-                raw_shots.append({"scene_id": sid, "title": f"镜 {idx+1:02d} · {CAMERA_PRESET_ZH.get(sz, '中景')}（{'建立与动作推进' if sub == 0 else '情绪反应与特写'}）", "shot_size": sz, "movement": mv, "duration_frames": 144 if sub == 0 else 120, "prompt": f"{aspect} {mood}电影质感，{CAMERA_PRESET_ZH.get(sz, '中景')}，{CAMERA_PRESET_ZH.get(mv, '平稳运镜')}；{sc_sum}；角色一致性约束：{char_summary}。", "dialogue_text": f"{dlg_spk}：{dlg_line}".strip("：") if dlg_line else ""})
+                dlg_obj = dlgs[sub] if sub < len(dlgs) and isinstance(dlgs[sub], dict) else None
+                dlg_line = str(dlg_obj.get("line", "")) if dlg_obj else ""
+                dlg_spk = str(dlg_obj.get("speaker", "")) if dlg_obj else ""
+                dlg_emo = str(dlg_obj.get("emotion", "")) if dlg_obj else ""
+                dlg_sec = float(dlg_obj.get("est_seconds") or 0.0) if dlg_obj else 0.0
+                shot_dlgs = [{"speaker": dlg_spk, "line": dlg_line, "emotion": dlg_emo, "est_seconds": dlg_sec or max(1.8, round(len(dlg_line) / 4.5, 2))}] if dlg_line else []
+                raw_shots.append({
+                    "scene_id": sid,
+                    "title": f"镜 {idx+1:02d} · {CAMERA_PRESET_ZH.get(sz, '中景')}（{'建立与动作推进' if sub == 0 else '情绪反应与特写'}）",
+                    "shot_size": sz,
+                    "movement": mv,
+                    "duration_frames": 144 if sub == 0 else 120,
+                    "prompt": f"{aspect} {mood}电影质感，{CAMERA_PRESET_ZH.get(sz, '中景')}，{CAMERA_PRESET_ZH.get(mv, '平稳运镜')}；{sc_sum}；角色一致性约束：{char_summary}。",
+                    "dialogue_speaker": dlg_spk,
+                    "dialogue_text": f"{dlg_spk}：{dlg_line}".strip("：") if dlg_line else "",
+                    "dialogues": shot_dlgs,
+                })
                 idx += 1
 
     balanced = balance_shot_frames(raw_shots, duration_seconds, fps=24)

@@ -199,6 +199,16 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                             for item in technical_qc(p, expected_duration_s=exp_arg):
                                 qc_findings.append({**item, "job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id})
 
+                if (run.outputs or {}).get("audio_pipeline_status") == "MISSING_AUX_WORKER_DIALOGUE_UNSYNTHESIZED":
+                    qc_findings.append({
+                        "job_id": None,
+                        "shot_id": None,
+                        "check": "audio.dialogue_completeness",
+                        "status": "WARN",
+                        "detail": "分镜包含对白台词但 3050 辅助机离线未完成配音合成，需补录/上线辅助机复跑后终审",
+                        "engine_lock": "narralume-audio-audit",
+                    })
+
                 has_hard_fail = bool(fail_jobs) or any(f.get("status") == "FAIL" for f in qc_findings)
                 has_warn = any(f.get("status") == "WARN" for f in qc_findings)
                 export_state, master_asset_id, master_qc = "BLOCKED_BY_QC", None, []
@@ -211,7 +221,15 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                     res = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver, preset=preset)
                     if res.get("status") == "SUCCEEDED" and out_mp4.is_file():
                         _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
-                        master_qc = technical_qc(out_mp4)
+                        tl_v1 = next((t.get("clips") or [] for t in ((proj.timeline_data or {}).get("tracks") or []) if t.get("id") == "V1"), [])
+                        tl_fps_obj = (proj.timeline_data or {}).get("fps") or {"num": 24, "den": 1}
+                        tl_fps = float(tl_fps_obj.get("num", 24)) / max(1.0, float(tl_fps_obj.get("den", 1))) if isinstance(tl_fps_obj, dict) else 24.0
+                        exp_master_s = sum(int(c.get("timeline_duration_frames") or 0) for c in tl_v1 if str(c.get("asset_id", "")) in resolver) / max(1.0, tl_fps)
+                        master_qc = technical_qc(
+                            out_mp4,
+                            expected_duration_s=exp_master_s if exp_master_s > 0.2 else None,
+                            strict_frame_tolerance=True,
+                        )
                         m_asset = AssetModel(project_id=proj.id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "auto_film_master", "workflow_run_id": run.id, "engine": res.get("engine")})
                         db.add(m_asset)
                         db.flush()

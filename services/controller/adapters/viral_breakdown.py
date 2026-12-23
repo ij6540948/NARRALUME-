@@ -330,16 +330,20 @@ def analyze_reference_media(
         except Exception:
             audio_features = None
 
-    # 2. Full-film batched shot-by-shot VLM semantic analysis (batches of 8 shots covering the ENTIRE film, not capped at 6!)
+    # 2. Full-film batched shot-by-shot VLM semantic analysis (NEVER mark COMPLETE unless ALL batches succeeded; bind strictly by shot_id!)
     batch_size = 8
     all_ai_evidence: list[dict[str, Any]] = []
     merged_summary: dict[str, Any] = {}
     vlm_batches_ok = 0
-    for b_start in range(0, len(shots), batch_size):
+    batches_total = (len(shots) + batch_size - 1) // batch_size if shots else 0
+    failed_batches: list[dict[str, Any]] = []
+    shots_by_id = {str(s["shot_id"]): s for s in shots}
+
+    for batch_idx, b_start in enumerate(range(0, len(shots), batch_size)):
         batch_shots = shots[b_start : b_start + batch_size]
         batch_kfs = [p for idx, p in keyframe_files if b_start <= idx < b_start + batch_size]
         ai_res = invoke_cognition_json(
-            '你是 REA-Video 爆款结构逆向分析师（仅提取抽象节奏、景别、情绪曲线与叙事功能，严禁复制原片台词或画面）。严格输出 JSON：{"narrative_arc":"...","hook_strategy":"...","structural_attribution":["..."],"shot_semantics":[{"shot_id":"shot_001","framing":"...","emotion":"...","function":"hook|escalation|turning_point|payoff"}],"evidence":[{"field":"hook_pacing|camera_rhythm|turning_point|emotional_arc","text":"...","confidence":0.82}]}',
+            '你是 REA-Video 爆款结构逆向分析师（仅提取抽象节奏、景别、情绪曲线与叙事功能，严禁复制原片台词或画面）。严格输出 JSON：{"narrative_arc":"...","hook_strategy":"...","structural_attribution":["..."],"shot_semantics":[{"shot_id":"shot_001","framing":"...","emotion":"...","function":"hook|escalation|turning_point|payoff"}],"evidence":[{"shot_id":"shot_001","field":"hook_pacing|camera_rhythm|turning_point|emotional_arc","text":"...","confidence":0.82}]}',
             f"全片总长 {dur_s:.2f}s（共 {len(shots)} 镜），当前批次镜头 {b_start + 1}..{b_start + len(batch_shots)}：{json.dumps(batch_shots, ensure_ascii=False)[:4000]}\n音频实测特征：{audio_features or '无音轨'}",
             active_provider=active_provider,
             image_paths=batch_kfs if batch_kfs else None,
@@ -355,13 +359,24 @@ def analyze_reference_media(
                 merged_summary = dict(data)
             else:
                 merged_summary.setdefault("structural_attribution", []).extend(data.get("structural_attribution") or [])
-            for i, ev in enumerate((data.get("evidence") or [])[:6]):
-                sh = batch_shots[min(i, len(batch_shots) - 1)]
+            for ev in (data.get("evidence") or [])[:8]:
+                if not isinstance(ev, dict):
+                    continue
+                ev_sid = str(ev.get("shot_id") or "").strip()
+                matched_sh = shots_by_id.get(ev_sid)
+                if matched_sh is not None:
+                    ev_start_t, ev_end_t = matched_sh["start_tick"], matched_sh["end_tick"]
+                    bound_sid = matched_sh["shot_id"]
+                else:
+                    # Honest batch-range fallback when LLM omitted shot_id (NEVER blindly bind by loop index!)
+                    ev_start_t, ev_end_t = batch_shots[0]["start_tick"], batch_shots[-1]["end_tick"]
+                    bound_sid = None
                 all_ai_evidence.append({
                     "field": str(ev.get("field") or "narrative_beat"),
+                    "shot_id": bound_sid,
                     "source_sha256": source_sha256,
-                    "start_tick": sh["start_tick"],
-                    "end_tick": sh["end_tick"],
+                    "start_tick": ev_start_t,
+                    "end_tick": ev_end_t,
                     "kind": "inferred",
                     "text": str(ev.get("text") or ""),
                     "confidence": max(0.1, min(0.95, float(ev.get("confidence") or 0.75))),
@@ -371,7 +386,21 @@ def analyze_reference_media(
                     "documented_source": "vendor/rea-video",
                 })
         else:
-            break  # No live LLM configured; avoid repeated timeouts
+            failed_batches.append({
+                "batch_index": batch_idx,
+                "shot_ids": [s["shot_id"] for s in batch_shots],
+                "reason": str(ai_res.get("error") or ai_res.get("route_source") or "cognition_failed"),
+            })
+            # Only stop immediately when NO live LLM provider is configured at all on batch 0
+            if batch_idx == 0 and (not active_provider or str(ai_res.get("route_source", "")).startswith("local_")):
+                break
+
+    if batches_total > 0 and vlm_batches_ok == batches_total:
+        semantics_status = "COMPLETE"
+    elif vlm_batches_ok > 0:
+        semantics_status = "PARTIAL"
+    else:
+        semantics_status = "OBSERVED_ONLY"
 
     evidence: list[dict[str, Any]] = []
     avg_dur = round(sum(max(0.01, s["duration_s"]) for s in shots) / max(1, len(shots)), 2)
@@ -384,6 +413,7 @@ def analyze_reference_media(
     )
     evidence.append({
         "field": "hook_pacing",
+        "shot_id": shots[0]["shot_id"],
         "source_sha256": source_sha256,
         "start_tick": shots[0]["start_tick"],
         "end_tick": shots[0]["end_tick"],
@@ -397,18 +427,25 @@ def analyze_reference_media(
     })
     evidence.extend(all_ai_evidence)
 
-    summary = merged_summary if vlm_batches_ok > 0 else {
-        "avg_shot_seconds": avg_dur,
-        "first_shot_seconds": first_dur,
-        "shot_count": len(shots),
-        "single_continuous_shot": single_take,
-        "rea_video_executed": rea_used,
-        "rea_video_error": (rea_out or {}).get("error") if not rea_used else None,
-        "structural_attribution": [
-            f"首镜时长 {first_dur}s（{'强3秒快切钩子' if first_dur <= 3.2 else '慢入叙事镜头'}）",
-            f"全片切镜密度 {round(len(shots) / max(1.0, dur_s), 2)} 镜/秒",
-        ],
-    }
+    summary = (
+        {**merged_summary, "vlm_batches_ok": vlm_batches_ok, "vlm_batches_total": batches_total, "failed_batches": failed_batches}
+        if vlm_batches_ok > 0
+        else {
+            "avg_shot_seconds": avg_dur,
+            "first_shot_seconds": first_dur,
+            "shot_count": len(shots),
+            "single_continuous_shot": single_take,
+            "rea_video_executed": rea_used,
+            "rea_video_error": (rea_out or {}).get("error") if not rea_used else None,
+            "vlm_batches_ok": 0,
+            "vlm_batches_total": batches_total,
+            "failed_batches": failed_batches,
+            "structural_attribution": [
+                f"首镜时长 {first_dur}s（{'强3秒快切钩子' if first_dur <= 3.2 else '慢入叙事镜头'}）",
+                f"全片切镜密度 {round(len(shots) / max(1.0, dur_s), 2)} 镜/秒",
+            ],
+        }
+    )
     return {
         "media_observed": True,
         "rea_video_executed": rea_used,
@@ -421,7 +458,8 @@ def analyze_reference_media(
         "timebase": timebase,
         "evidence": evidence,
         "narrative_summary": summary,
-        "semantics_status": "COMPLETE" if vlm_batches_ok > 0 else "OBSERVED_ONLY",
+        "semantics_status": semantics_status,
+        "semantics_coverage": {"batches_ok": vlm_batches_ok, "batches_total": batches_total, "failed_batches": failed_batches},
     }
 
 

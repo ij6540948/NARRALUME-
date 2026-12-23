@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from adapters.asset_vault import AssetVault
 from adapters.workbench_library import auto_tag_asset_media
 
-from ..config import settings
+from .. import config as ctrl_config
 from ..db import get_db
 from ..helpers import canonical_sha256, emit_event, record_revision
 from ..models import AssetModel, JobModel, ProjectModel, ShotModel, WorkerModel
@@ -37,11 +37,11 @@ _ACTIVE_DOWNLOADS: dict[str, dict[str, Any]] = {}
 
 
 def _vault() -> AssetVault:
-    return AssetVault(settings.resolved_data_dir() / "vault")
+    return AssetVault(ctrl_config.settings.resolved_data_dir() / "vault")
 
 
 def _state_file(name: str) -> Path:
-    p = settings.resolved_data_dir() / name
+    p = ctrl_config.settings.resolved_data_dir() / name
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -121,10 +121,10 @@ def list_model_downloads():
 
 @router.post("/models/downloads/start")
 def start_resumable_model_download(req: ModelDownloadReq, db: Session = Depends(get_db)):
-    if settings.offline_mode:
+    if ctrl_config.settings.offline_mode:
         raise HTTPException(status_code=403, detail={"code": "offline_mode", "message": "当前处于纯本地离线模式，已禁止外部权重下载（请在设置页手动导入或关闭离线保护）"})
     safe_name = Path(req.filename).name
-    models_root = Path(os.getenv("NARRALUME_MODELS_DIR", str(settings.resolved_data_dir() / "models")))
+    models_root = Path(os.getenv("NARRALUME_MODELS_DIR", str(ctrl_config.settings.resolved_data_dir() / "models")))
     target = models_root / Path(req.target_subdir).name / safe_name
     dl_id = f"dl-{uuid.uuid4().hex[:8]}"
     part = target.with_suffix(target.suffix + ".part")
@@ -229,7 +229,7 @@ async def push_job_preview_frame(job_id: str, request: Request, step: int = 0, t
     raw = await request.body()
     if not raw:
         raise HTTPException(status_code=400, detail={"code": "empty_preview", "message": "预览图像内容为空"})
-    prev_dir = settings.resolved_data_dir() / "live_previews"
+    prev_dir = ctrl_config.settings.resolved_data_dir() / "live_previews"
     prev_dir.mkdir(parents=True, exist_ok=True)
     out_p = prev_dir / f"{job_id}.png"
     out_p.write_bytes(raw)
@@ -241,7 +241,7 @@ async def push_job_preview_frame(job_id: str, request: Request, step: int = 0, t
 
 @router.get("/jobs/{job_id}/preview-frame")
 def get_job_preview_frame(job_id: str):
-    p = settings.resolved_data_dir() / "live_previews" / f"{job_id}.png"
+    p = ctrl_config.settings.resolved_data_dir() / "live_previews" / f"{job_id}.png"
     if not p.is_file():
         raise HTTPException(status_code=404, detail={"code": "no_preview", "message": "该任务暂无实时推理预览帧"})
     return Response(content=p.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
@@ -457,7 +457,7 @@ def create_or_upload_cube_lut(project_id: str, req: LutCreateReq, db: Session = 
     cube_txt = (req.cube_content or "").strip() or _generate_builtin_cube_lut(req.preset)
     if "LUT_3D_SIZE" not in cube_txt and "LUT_1D_SIZE" not in cube_txt:
         raise HTTPException(status_code=422, detail={"code": "invalid_cube", "message": "无效的 .cube LUT 文件（缺少 LUT_3D_SIZE 声明）"})
-    luts_dir = settings.resolved_data_dir() / "luts"
+    luts_dir = ctrl_config.settings.resolved_data_dir() / "luts"
     luts_dir.mkdir(parents=True, exist_ok=True)
     lut_id = f"lut-{uuid.uuid4().hex[:8]}"
     lut_path = luts_dir / f"{lut_id}.cube"

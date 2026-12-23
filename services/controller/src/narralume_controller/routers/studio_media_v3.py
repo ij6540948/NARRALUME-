@@ -44,14 +44,31 @@ def _resolve_pack_assets(db: Session, pack_ids: list[str]) -> tuple[list[str], l
 
 
 def _dims_from_aspect(aspect: str, resolution: str = "hd") -> tuple[int, int]:
-    is_hi = resolution.lower() in {"1080p", "2k", "high", "quality"}
+    low = (resolution or "draft").lower()
+    if low in {"draft", "fast_draft", "fast_draft_then_upscale", "lowres_fast", "low"}:
+        if aspect == "9:16":
+            return (384, 640)
+        if aspect == "1:1":
+            return (512, 512)
+        if aspect == "4:3":
+            return (640, 480)
+        return (640, 384)
+    if low in {"1080p", "2k", "high", "quality", "direct_hd", "hd_direct"}:
+        if aspect == "9:16":
+            return (720, 1280)
+        if aspect == "1:1":
+            return (1024, 1024)
+        if aspect == "4:3":
+            return (1024, 768)
+        return (1280, 720)
+    # Standard 480p / balanced HD keyframe resolution
     if aspect == "9:16":
-        return (720, 1280) if is_hi else (480, 832)
+        return (480, 832)
     if aspect == "1:1":
-        return (1024, 1024) if is_hi else (640, 640)
+        return (640, 640)
     if aspect == "4:3":
-        return (1024, 768) if is_hi else (768, 576)
-    return (1280, 720) if is_hi else (832, 480)
+        return (768, 576)
+    return (832, 480)
 
 
 # 1. Unified Image Studio Generation (A04-01..14, A27-07)
@@ -245,12 +262,13 @@ class VideoStudioGenReq(BaseModel):
     engine: str = "auto"  # auto | minimax_h3 | wan2.2 | wangp
     sync_audio: bool = False
     aspect: str = "16:9"
-    resolution: str = "hd"
+    resolution: str = "draft"  # Studio default: draft (640x384 fast gen -> post upscale) | 480p | direct_hd | 1080p
+    post_upscale_on_export: bool = True
     duration_seconds: float = 5.0
     fps: float = 16.0
     batch_count: int = 1
     seed: int | None = None
-    quality_tier: str = "quality"  # quality | fast
+    quality_tier: str = "fast"  # fast (studio draft default) | quality (direct HD)
     first_frame_asset_id: str | None = None
     last_frame_asset_id: str | None = None
     keyframe_asset_ids: list[str] = Field(default_factory=list)  # >2 multi-keyframe anchors (A06-07)
@@ -297,6 +315,8 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
             "character_ref": bool(req.reference_pack_ids or mentions["reference_packs"]),
             "width": w,
             "height": h,
+            "generation_resolution": req.resolution,
+            "post_upscale_on_export": req.post_upscale_on_export,
             "frames": frames,
             "fps": 24.0 if effective_engine == "minimax_h3" else req.fps,
             "target_duration_seconds": req.duration_seconds,

@@ -22,7 +22,7 @@ from adapters.viral_breakdown import (
     expand_svml_variants,
     render_video_md_blueprint,
 )
-from adapters.viral_factory_exec import dispatch_batch_factory_jobs
+from adapters.viral_factory_exec import dispatch_batch_factory_jobs, estimate_plan_gpu_cost
 
 from ..config import settings
 from ..db import get_db
@@ -300,6 +300,7 @@ def get_trend_cohorts(filters: str | None = None, binning: str = "age_24h", metr
             "category": c.category,
             "title": c.title,
             "metrics": c.metrics,
+            "snapshots": c.snapshots or [],
             "published_at": (c.provenance or {}).get("published_at") or (c.metrics or {}).get("published_at"),
             "observed_at": c.observed_at.isoformat() if c.observed_at else None,
             "source_receipt": (c.provenance or {}).get("source_receipt"),
@@ -412,6 +413,14 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
         "semantics": sem_st if sem_st in {"COMPLETE", "NOT_RUN", "BLOCKED", "WAITING", "NOT_APPLICABLE"} else "WAITING",
     }
     schema_shots = [{"shot_id": s["shot_id"], "start_tick": s["start_tick"], "end_tick": s["end_tick"], "keyframe_asset_ids": s["keyframe_asset_ids"]} for s in shots]
+    schema_evidence = [
+        {k: v for k, v in ev.items() if k != "shot_id"}
+        for ev in (decomposed["evidence"] or [])
+    ]
+    evidence_shot_bindings = [
+        {"index": idx, "field": ev.get("field"), "shot_id": ev.get("shot_id"), "start_tick": ev.get("start_tick"), "end_tick": ev.get("end_tick")}
+        for idx, ev in enumerate(decomposed["evidence"] or [])
+    ]
     analysis = {
         "reference_id": ref.id,
         "revision": ref.analysis_revision,
@@ -420,14 +429,17 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
         "origin_tick": 0,
         "end_tick": schema_shots[-1]["end_tick"],
         "shots": schema_shots,
-        "evidence": decomposed["evidence"],
+        "evidence": schema_evidence,
         "track_status": track_status,
     }
     errs = validate_domain_def("Analysis", analysis)
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
+    analysis["evidence_shot_bindings"] = evidence_shot_bindings
     analysis["media_observed"] = media_obs
     analysis["rea_video_executed"] = bool(decomposed.get("rea_video_executed"))
+    analysis["semantics_status"] = sem_st
+    analysis["semantics_coverage"] = decomposed.get("semantics_coverage")
     analysis["keyframe_dhashes"] = decomposed.get("keyframe_dhashes") or []
     analysis["audio_features"] = decomposed["audio_features"]
     analysis["aux_jobs"] = aux_jobs
@@ -653,7 +665,12 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         "cta": adapted["cta"],
     }
     sim = adapted["similarity"]
-    qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE" if sim["status"] != "PASS" else "ORIGINALITY_VERIFIED_PENDING_HUMAN"
+    if sim["status"] == "WARN_HIGH_OVERLAP":
+        qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
+    elif sim["status"] == "INCOMPLETE_AUDIT":
+        qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
+    else:
+        qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
     adapt = AdaptationModel(
         id=adapt_id,
         recipe_id=rec.id,
@@ -740,26 +757,36 @@ class ProductionPreviewReq(BaseModel):
     project_id: str = "default"
     variant_factors: dict[str, list[Any]] = Field(default_factory=dict)
     quantity: int = 2
-    budget: dict[str, Any] = Field(default_factory=lambda: {"max_generation_seconds": 600, "max_retries": 3})
+    budget: dict[str, Any] = Field(default_factory=lambda: {"max_generation_seconds": 1800, "max_retries": 3})
 
 
 @router.post("/production/preview")
 def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db)):
     adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == req.workflow_draft_id))
     scenes = (adapt.script or {}).get("scenes") if adapt else None
-    variants, reuse_ratio = expand_svml_variants(req.workflow_draft_id, req.variant_factors, req.quantity, scenes=scenes)
+    src_lang = str((adapt.brief or {}).get("target_language") or "en-US") if adapt else "zh-CN"
+    aspect = str((adapt.brief or {}).get("aspect") or "9:16") if adapt else "9:16"
+    res_mode = str((req.budget or {}).get("generation_resolution_mode") or "fast_draft_then_upscale")
+    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
+    active_dict = {"provider_id": active_conn.provider_id, "official_flow_id": active_conn.official_flow_id} if active_conn else None
+
+    variants, reuse_ratio = expand_svml_variants(
+        req.workflow_draft_id,
+        req.variant_factors,
+        req.quantity,
+        scenes=scenes,
+        source_language=src_lang,
+        active_provider=active_dict,
+    )
+    cost_est = estimate_plan_gpu_cost(db, variants, aspect=aspect, resolution_mode=res_mode)
+    cost_est["pool"] = "video (6x16GB RTX 50xx)"
     plan = ProductionPlanModel(
         workflow_draft_id=req.workflow_draft_id,
         project_id=req.project_id,
         variant_factors=req.variant_factors,
         variants=variants,
         budget=req.budget,
-        cost_estimate={
-            "variant_count": len(variants),
-            "reuse_ratio": reuse_ratio,
-            "estimated_gpu_seconds": int(round(len(variants) * 55 * (1.0 - reuse_ratio * 0.5))),
-            "pool": "video (6x16GB RTX 50xx)",
-        },
+        cost_estimate=cost_est,
     )
     db.add(plan)
     db.commit()
@@ -790,7 +817,11 @@ def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
     db.add(run)
     db.flush()
 
-    dispatched = dispatch_batch_factory_jobs(db, plan, run, req.approval_id)
+    try:
+        dispatched = dispatch_batch_factory_jobs(db, plan, run, req.approval_id)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail={"code": "budget_exceeded", "message": str(exc)}) from exc
     job_ids = dispatched["job_ids"]
     ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": job_ids, "measured_reuse": dispatched["measured_reuse"]}, project_id=plan.project_id)
     db.commit()

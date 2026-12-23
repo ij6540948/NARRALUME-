@@ -23,6 +23,7 @@ import {
   Unlock,
   Volume2,
   XCircle,
+  Zap,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
@@ -592,11 +593,11 @@ export const AutoProducePage: React.FC = () => {
                   <div className="flex items-center justify-between text-[13px]">
                     <span className="flex items-center gap-2 text-[var(--muted)]">
                       <Monitor className="h-4 w-4" />
-                      <span>分辨率</span>
+                      <span>成片输出分辨率</span>
                     </span>
                     <StudioSelect
                       testId="auto-resolution-select"
-                      ariaLabel="分辨率"
+                      ariaLabel="成片输出分辨率"
                       value={resolution}
                       onValueChange={(val) =>
                         updateProjectSettings(project.id, {
@@ -605,9 +606,32 @@ export const AutoProducePage: React.FC = () => {
                         })
                       }
                       options={[
-                        { value: '1080p', label: '1080p 标准' },
-                        { value: '720p', label: '720p 预览' },
+                        { value: '1080p', label: '1080p 商业母版' },
+                        { value: '720p', label: '720p 快速预览' },
                         { value: '4K', label: '4K 超清母版' },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[13px]">
+                    <span className="flex items-center gap-2 text-[var(--muted)]">
+                      <Zap className="h-4 w-4" />
+                      <span>素材生成策略</span>
+                    </span>
+                    <StudioSelect
+                      testId="auto-gen-strategy-select"
+                      ariaLabel="素材生成策略"
+                      value={String(project.settings.generation_resolution_mode || 'fast_draft_then_upscale')}
+                      onValueChange={(val) =>
+                        updateProjectSettings(project.id, {
+                          generation_resolution_mode: val,
+                          post_upscale_pipeline: val === 'fast_draft_then_upscale',
+                        })
+                      }
+                      options={[
+                        { value: 'fast_draft_then_upscale', label: '极速低清生成 + 后期放大（默认）' },
+                        { value: 'standard_480p', label: '标准 480p 生成' },
+                        { value: 'direct_hd', label: '直接高清直出（高耗时）' },
                       ]}
                     />
                   </div>

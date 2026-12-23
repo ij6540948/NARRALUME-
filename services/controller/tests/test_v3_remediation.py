@@ -330,8 +330,8 @@ def test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory(v3_cli
     assert m_reuse["reused_scene_slots"] == 2
     assert m_reuse["measured_reuse_ratio"] == round(2 / 6, 4)
 
-    # Complete all unique video + tts jobs -> must render 2 REAL per-variant master MP4s reusing shared assets!
-    slot_mp4_id = _upload_bytes(v3_client, pid, _make_mp4(tmp_path / "slot_clip.mp4", dur_s=2.0, width=480, height=270), "video/mp4", "slot_clip.mp4")
+    # Complete all unique video + tts jobs -> must render 2 REAL per-variant 12.0s (±1f) master MP4s reusing shared assets!
+    slot_mp4_id = _upload_bytes(v3_client, pid, _make_mp4(tmp_path / "slot_clip.mp4", dur_s=4.0, width=480, height=270), "video/mp4", "slot_clip.mp4")
     slot_wav_id = _upload_bytes(v3_client, pid, _make_wav(tmp_path / "slot_tts.wav", dur_s=1.5), "audio/wav", "slot_tts.wav")
     while True:
         lv = v3_client.post("/api/v1/workers/w5070-p1/lease", json={}).json()

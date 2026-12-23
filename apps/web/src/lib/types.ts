@@ -104,6 +104,8 @@ export interface ProjectRecord {
     height?: number;
     duration_seconds?: number;
     confirm_storyboard_before_generate?: boolean;
+    generation_resolution_mode?: string;
+    post_upscale_pipeline?: boolean;
     [k: string]: unknown;
   };
   script_data?: {

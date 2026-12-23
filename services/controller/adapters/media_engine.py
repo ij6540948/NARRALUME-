@@ -217,6 +217,31 @@ def render_timeline_headless(
             "output_path": None,
         }
 
+    # Prefer native Shotcut MLT `melt` engine when installed on host and timeline is MLT-native (no custom sidechain ducking / burn subtitles required)
+    has_audio_ducking = any(t.get("id") == "A1" and t.get("clips") for t in render_plan.get("tracks", [])) and any(t.get("id") == "A2" and t.get("clips") for t in render_plan.get("tracks", []))
+    has_custom_xfade = any(
+        c.get("transitions")
+        for t in render_plan.get("tracks", [])
+        if t.get("kind") == "video"
+        for c in (t.get("clips") or [])
+    )
+    if melt and not burn_subtitles and not has_audio_ducking and not has_custom_xfade and all(not is_img for _, _, is_img in clip_entries):
+        from adapters.timeline_compositor import export_mlt_xml, resolve_preset_geometry
+
+        w, h = resolve_preset_geometry(preset, render_plan)
+        mlt_file = output_path.with_suffix(".mlt")
+        export_mlt_xml(render_plan, asset_resolver, mlt_file, w, h, fps)
+        cmd = [melt, str(mlt_file), "-consumer", f"avformat:{output_path}", "vcodec=libx264", "acodec=aac", "ar=48000"]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if res.returncode == 0 and output_path.is_file() and output_path.stat().st_size > 100:
+            return {
+                "status": "SUCCEEDED",
+                "engine": "mlt-melt",
+                "mlt_path": str(mlt_file),
+                "output_path": str(output_path),
+                "probe": probe_media(output_path),
+            }
+
     if ffmpeg:
         comp_meta = composite_multitrack_ffmpeg(
             ffmpeg,
@@ -237,17 +262,6 @@ def render_timeline_headless(
             "output_path": str(output_path),
             "probe": probe_media(output_path),
         }
-
-    if melt and all(not is_img for _, _, is_img in clip_entries):
-        from adapters.timeline_compositor import export_mlt_xml, resolve_preset_geometry
-
-        w, h = resolve_preset_geometry(preset, render_plan)
-        mlt_file = output_path.with_suffix(".mlt")
-        export_mlt_xml(render_plan, asset_resolver, mlt_file, w, h, fps)
-        cmd = [melt, str(mlt_file), "-consumer", f"avformat:{output_path}", "vcodec=libx264", "acodec=aac", "ar=48000"]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0 and output_path.is_file():
-            return {"status": "SUCCEEDED", "engine": "mlt-melt", "mlt_path": str(mlt_file), "output_path": str(output_path), "probe": probe_media(output_path)}
 
     # Pure PyAV fallback when neither ffmpeg nor melt CLI is present
     try:

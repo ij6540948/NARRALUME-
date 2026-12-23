@@ -145,7 +145,8 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
                         jids: list[str] = []
                         pool_needed = "video" if cap.startswith(("video.", "image.", "enhance.")) else "aux_cuda"
                         online = db.scalars(select(WorkerModel).where(WorkerModel.pool == pool_needed, WorkerModel.health == "online")).all()
-                        for idx, it in enumerate(items[:20]):
+                        max_items = max(1, min(1000, int(cfg.get("max_items", 500))))
+                        for idx, it in enumerate(items[:max_items]):
                             j_state = "queued" if online else "WAITING_DEVICE"
                             jm = JobModel(project_id=proj.id, kind=cap, input_digest=canonical_sha256({"wf": wf_def.id, "node": nid, "idx": idx, "item": it}), model_ids=["wan-2.2-14b-nvfp4-lightx2v"] if pool_needed == "video" else ["default"], params={"workflow_run_id": run.id, "dag_node_id": nid, "loop_index": idx, "item": it, "prompt": str(it)}, budget=run.budget or {"retries": 2}, state=j_state, wait_reason=None if online else f"循环节点 `{nid}` 等待 {pool_needed} 算力机", idempotency_key=f"dag-{run.id[:8]}-{nid}-{idx}-{uuid.uuid4().hex[:4]}")
                             db.add(jm)
@@ -180,10 +181,35 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
                         node_states[nid] = "RUNNING" if online else "WAITING_DEVICE"
                         node_outputs[nid] = {"job_ids": [jm.id], "summary": f"已派发 {cap}"}
                 elif kind == "qc":
-                    assets = db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()
-                    qcf = [f for a in assets[-6:] if (p := vault.object_path(a.sha256)).is_file() and a.mime.startswith(("video/", "audio/")) for f in technical_qc(p)]
-                    node_outputs[nid] = {"findings": qcf, "passed": all(f.get("status") != "FAIL" for f in qcf), "summary": f"QC {len(qcf)} 项"}
-                    node_states[nid] = "SUCCEEDED" if node_outputs[nid]["passed"] else "FAILED"
+                    # Audit ALL outputs produced by upstream DAG nodes in this run (NEVER arbitrary assets[-6:]!)
+                    target_asset_ids: list[str] = list(cfg.get("asset_ids") or [])
+                    for out_v in node_outputs.values():
+                        if isinstance(out_v, dict):
+                            for aid in out_v.get("output_asset_ids") or []:
+                                if aid and aid not in target_asset_ids:
+                                    target_asset_ids.append(str(aid))
+                            if out_v.get("master_asset_id") and str(out_v["master_asset_id"]) not in target_asset_ids:
+                                target_asset_ids.append(str(out_v["master_asset_id"]))
+                    for jlist in node_job_ids.values():
+                        for jid in jlist:
+                            jm = db.get(JobModel, jid)
+                            for aid in (jm.outputs or []) if jm else []:
+                                if aid and str(aid) not in target_asset_ids:
+                                    target_asset_ids.append(str(aid))
+                    if target_asset_ids:
+                        assets = [a for aid in target_asset_ids if (a := db.get(AssetModel, aid)) is not None]
+                    else:
+                        assets = db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()
+                    audited_ids: list[str] = []
+                    qcf: list[dict[str, Any]] = []
+                    for a in assets:
+                        if (p := vault.object_path(a.sha256)).is_file() and a.mime.startswith(("video/", "audio/")):
+                            audited_ids.append(a.id)
+                            for f in technical_qc(p):
+                                qcf.append({**f, "asset_id": a.id})
+                    passed = bool(qcf) and all(f.get("status") != "FAIL" for f in qcf) if cfg.get("require_assets") else all(f.get("status") != "FAIL" for f in qcf)
+                    node_outputs[nid] = {"audited_asset_ids": audited_ids, "findings": qcf, "passed": passed, "summary": f"全量 QC {len(audited_ids)} 资产 / {len(qcf)} 项"}
+                    node_states[nid] = "SUCCEEDED" if passed else "FAILED"
                 elif kind == "export":
                     assets = db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()
                     resolver = {a.id: vault.object_path(a.sha256) for a in assets}

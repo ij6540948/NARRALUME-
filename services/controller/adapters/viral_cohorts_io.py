@@ -34,6 +34,57 @@ def _age_bucket(published_at: str | None, observed_at: str | None) -> str:
         return "unknown_age"
 
 
+def _compute_growth_and_outlier_signals(item: dict[str, Any], metric: str) -> dict[str, float | None]:
+    """Compute real observed velocity (Δ/hr), acceleration (Δ/hr²), low-follower outlier ratio & baseline lift."""
+    m = item.get("metrics") or {}
+    raw_val = m.get(metric)
+    followers = m.get("followers") or m.get("subscriber_count") or m.get("author_followers")
+    baseline_v = m.get("account_baseline_views") or m.get("historical_median_views")
+
+    outlier_ratio: float | None = None
+    if isinstance(raw_val, (int, float)) and isinstance(followers, (int, float)) and followers > 0:
+        outlier_ratio = round(float(raw_val) / float(followers), 4)
+    baseline_lift: float | None = None
+    if isinstance(raw_val, (int, float)) and isinstance(baseline_v, (int, float)) and baseline_v > 0:
+        baseline_lift = round(float(raw_val) / float(baseline_v), 4)
+
+    # Extract chronological snapshots that observed this metric
+    pts: list[tuple[datetime, float]] = []
+    for snap in item.get("snapshots") or []:
+        if not isinstance(snap, dict):
+            continue
+        sv = (snap.get("metrics") or {}).get(metric)
+        ts_raw = snap.get("observed_at")
+        if isinstance(sv, (int, float)) and isinstance(ts_raw, str):
+            try:
+                pts.append((datetime.fromisoformat(ts_raw.replace("Z", "+00:00")), float(sv)))
+            except Exception:
+                continue
+    pts.sort(key=lambda x: x[0])
+
+    velocity: float | None = None
+    acceleration: float | None = None
+    if len(pts) >= 2:
+        dt1 = (pts[-1][0] - pts[-2][0]).total_seconds() / 3600.0
+        if dt1 > 1e-4:
+            velocity = round((pts[-1][1] - pts[-2][1]) / dt1, 4)
+    if len(pts) >= 3:
+        dt_prev = (pts[-2][0] - pts[-3][0]).total_seconds() / 3600.0
+        dt_curr = (pts[-1][0] - pts[-2][0]).total_seconds() / 3600.0
+        if dt_prev > 1e-4 and dt_curr > 1e-4:
+            v_prev = (pts[-2][1] - pts[-3][1]) / dt_prev
+            v_curr = (pts[-1][1] - pts[-2][1]) / dt_curr
+            acceleration = round((v_curr - v_prev) / ((dt_prev + dt_curr) / 2.0), 4)
+
+    return {
+        "velocity_per_hour": velocity,
+        "acceleration_per_hour2": acceleration,
+        "low_follower_outlier_ratio": outlier_ratio,
+        "is_low_follower_breakout": bool(outlier_ratio is not None and outlier_ratio >= 5.0),
+        "baseline_lift": baseline_lift,
+    }
+
+
 def compute_cohort_ranking(candidates: list[dict[str, Any]], metric: str = "views") -> dict[str, Any]:
     """Rank trend candidates strictly within standardized (platform, market, language, category, publish_age) cohorts."""
     if not candidates:
@@ -62,7 +113,17 @@ def compute_cohort_ranking(candidates: list[dict[str, Any]], metric: str = "view
         members: list[dict[str, Any]] = []
         for (item, raw_val), norm_s in zip(pairs, scaled):
             z_score = round((raw_val - mean_v) / std_v, 3) if std_v > 1e-6 else 0.0
-            members.append({"candidate_id": item.get("id"), "title": item.get("title"), "metric_value": raw_val, "cohort_score": round(float(norm_s), 4), "z_score": z_score, "source_receipt": item.get("source_receipt")})
+            signals = _compute_growth_and_outlier_signals(item, metric)
+            members.append({
+                "candidate_id": item.get("id"),
+                "title": item.get("title"),
+                "metric_name": metric,
+                "metric_value": raw_val,
+                "cohort_score": round(float(norm_s), 4),
+                "z_score": z_score,
+                **signals,
+                "source_receipt": item.get("source_receipt"),
+            })
         members.sort(key=lambda x: (x["cohort_score"], x["metric_value"]), reverse=True)
         platform, market, language, category, age_b = key.split("|", 4)
         ranked_groups.append({

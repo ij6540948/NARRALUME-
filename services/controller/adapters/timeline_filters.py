@@ -198,7 +198,12 @@ def normalize_v1_segment(
 
 
 def stitch_v1_with_transitions(ffmpeg: str, segments: list[dict[str, Any]], out_mp4: Path, fps: float) -> tuple[Path, int]:
-    """Join normalized V1 segments using real FFmpeg `xfade` transitions when specified, else clean concat."""
+    """Join normalized V1 segments preserving EXACT target duration (±1 frame, A28-09).
+
+    - Only applies `xfade` on boundaries that EXPLICITLY configure a transition (zero unrequested default fades!).
+    - Extends outgoing clip handle via `tpad=stop_mode=clone:stop_duration=d` before `xfade` so total duration
+      equals `sum(segment.duration_s)` with ZERO shrinkage and 100% A/V sync!
+    """
     if len(segments) == 1:
         out_mp4.write_bytes(segments[0]["path"].read_bytes())
         return out_mp4, 0
@@ -216,24 +221,39 @@ def stitch_v1_with_transitions(ffmpeg: str, segments: list[dict[str, Any]], out_
         cmd.extend(["-i", str(s["path"])])
     filters: list[str] = []
     for idx in range(len(segments)):
-        filters.append(f"[{idx}:v]fps={fps:.3f},settb=AVTB,format=yuv420p[v{idx}]")
+        filters.append(f"[{idx}:v]fps={fps:.3f},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[v{idx}]")
     prev_lbl = "v0"
     running_dur = float(segments[0]["duration_s"])
     trans_count = 0
     for idx in range(1, len(segments)):
-        t_cfg = segments[idx - 1].get("transition") or {}
-        t_type = str(t_cfg.get("type") or "fade").lower()
-        if t_type not in VALID_XFADES:
-            t_type = "fade"
-        t_dur = float(t_cfg.get("duration_s") or (float(t_cfg.get("duration_frames", 12)) / max(1.0, fps)))
-        t_dur = max(0.1, min(t_dur, running_dur * 0.45, float(segments[idx]["duration_s"]) * 0.45))
-        offset = max(0.0, running_dur - t_dur)
+        t_cfg = segments[idx - 1].get("transition")
+        next_dur = float(segments[idx]["duration_s"])
         out_lbl = f"vx{idx}"
-        filters.append(f"[{prev_lbl}][v{idx}]xfade=transition={t_type}:duration={t_dur:.3f}:offset={offset:.3f}[{out_lbl}]")
+        if t_cfg:
+            t_dict = t_cfg if isinstance(t_cfg, dict) else {"type": str(t_cfg)}
+            t_type = str(t_dict.get("type") or "fade").lower()
+            if t_type not in VALID_XFADES:
+                t_type = "fade"
+            t_dur = float(t_dict.get("duration_s") or (float(t_dict.get("duration_frames", 12)) / max(1.0, fps)))
+            t_dur = max(0.08, min(t_dur, running_dur * 0.45, next_dur * 0.45))
+            # Pad outgoing stream tail by `t_dur` so xfade overlap consumes ONLY the padded handle, preserving exact running_dur + next_dur!
+            pad_lbl = f"vp{idx}"
+            filters.append(f"[{prev_lbl}]tpad=stop_mode=clone:stop_duration={t_dur:.4f},setpts=PTS-STARTPTS[{pad_lbl}]")
+            filters.append(f"[{pad_lbl}][v{idx}]xfade=transition={t_type}:duration={t_dur:.4f}:offset={running_dur:.4f}[{out_lbl}]")
+            trans_count += 1
+        else:
+            # Explicit hard cut when no transition was requested on this clip boundary!
+            filters.append(f"[{prev_lbl}][v{idx}]concat=n=2:v=1:a=0,setpts=PTS-STARTPTS[{out_lbl}]")
         prev_lbl = out_lbl
-        running_dur = offset + float(segments[idx]["duration_s"])
-        trans_count += 1
-    cmd.extend(["-filter_complex", ";".join(filters), "-map", f"[{prev_lbl}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-an", str(out_mp4)])
+        running_dur += next_dur
+    cmd.extend([
+        "-filter_complex", ";".join(filters),
+        "-map", f"[{prev_lbl}]",
+        "-t", f"{running_dur:.4f}",
+        "-r", f"{fps:.3f}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-an",
+        str(out_mp4),
+    ])
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"ffmpeg xfade stitch failed: {res.stderr[-400:]}")
@@ -312,28 +332,134 @@ def export_mlt_xml(
     *,
     title: str | None = None,
 ) -> Path:
-    """Serialize multi-track render plan to Shotcut MLT XML for native `melt` execution."""
+    """Serialize full multi-track render plan (gaps, speed, effects, LUT/EQ, audio envelopes, PiP blend & luma transitions) to Shotcut MLT XML."""
     root = ET.Element("mlt", version="7.0.0", title=str(title or render_plan.get("id", "narralume")))
-    ET.SubElement(root, "profile", width=str(width), height=str(height), frame_rate_num=str(int(round(fps))), frame_rate_den="1", sample_aspect_num="1", sample_aspect_den="1")
+    ET.SubElement(
+        root,
+        "profile",
+        width=str(width),
+        height=str(height),
+        frame_rate_num=str(int(round(fps))),
+        frame_rate_den="1",
+        sample_aspect_num="1",
+        sample_aspect_den="1",
+        progressive="1",
+        colorspace="709",
+    )
     tractor = ET.SubElement(root, "tractor", id="tractor0")
     multitrack = ET.SubElement(tractor, "multitrack")
+
+    # Global color grade / LUT filter on master tractor when configured
+    g_color = render_plan.get("color_config") if isinstance(render_plan.get("color_config"), dict) else {}
+    if g_color.get("lut_path") and Path(str(g_color["lut_path"])).is_file():
+        flt = ET.SubElement(tractor, "filter", id="filter_global_lut3d")
+        ET.SubElement(flt, "property", name="mlt_service").text = "avfilter.lut3d"
+        ET.SubElement(flt, "property", name="av.file").text = str(g_color["lut_path"])
+
     p_idx = 0
-    for trk in sorted(render_plan.get("tracks", []), key=lambda t: t.get("order", 0), reverse=True):
+    track_entries: list[tuple[int, str, str]] = []
+    ordered_tracks = sorted(render_plan.get("tracks", []), key=lambda t: t.get("order", 0), reverse=True)
+    for trk in ordered_tracks:
         if trk.get("muted"):
             continue
-        pl = ET.SubElement(root, "playlist", id=f"playlist_{trk.get('id', p_idx)}")
-        for clip in sorted(trk.get("clips", []), key=lambda c: int(c.get("timeline_start_frame", 0))):
+        tkind = str(trk.get("kind") or "video")
+        tid = str(trk.get("id", p_idx))
+        pl = ET.SubElement(root, "playlist", id=f"playlist_{tid}")
+        ET.SubElement(pl, "property", name="narralume:track_kind").text = tkind
+        cursor_f = 0
+        flat_clips = flatten_compound_clips(render_plan, list(trk.get("clips", [])))
+        for c_i, clip in enumerate(sorted(flat_clips, key=lambda c: int(c.get("timeline_start_frame", 0)))):
+            start_f = max(0, int(clip.get("timeline_start_frame", 0)))
+            dur_f = max(1, int(clip.get("timeline_duration_frames", 72)))
+            if start_f > cursor_f:
+                ET.SubElement(pl, "blank", length=str(start_f - cursor_f))
+                cursor_f = start_f
+
+            if tkind == "subtitle":
+                # Emit MLT dynamictext producer for subtitle track round-trip
+                p_idx += 1
+                pid = f"producer_{p_idx}"
+                prod = ET.SubElement(root, "producer", id=pid)
+                ET.SubElement(prod, "property", name="mlt_service").text = "color"
+                ET.SubElement(prod, "property", name="resource").text = "0x00000000"
+                f_txt = ET.SubElement(prod, "filter", id=f"sub_{p_idx}")
+                ET.SubElement(f_txt, "property", name="mlt_service").text = "dynamictext"
+                ET.SubElement(f_txt, "property", name="argument").text = str(clip.get("text") or clip.get("label") or "")
+                ET.SubElement(pl, "entry", producer=pid, **{"in": "0", "out": str(dur_f - 1)})
+                cursor_f = start_f + dur_f
+                continue
+
             p = asset_resolver.get(str(clip.get("asset_id", "")))
             if not p or not p.is_file():
                 continue
             p_idx += 1
             pid = f"producer_{p_idx}"
+            speed, is_rev = parse_clip_speed(clip)
             prod = ET.SubElement(root, "producer", id=pid)
-            ET.SubElement(prod, "property", name="resource").text = str(p)
+            if abs(speed - 1.0) > 0.005 or is_rev:
+                ET.SubElement(prod, "property", name="mlt_service").text = "timewarp"
+                ET.SubElement(prod, "property", name="warp_speed").text = f"{(-speed if is_rev else speed):.4f}"
+                ET.SubElement(prod, "property", name="resource").text = f"{(-speed if is_rev else speed):.4f}:{p}"
+            else:
+                ET.SubElement(prod, "property", name="resource").text = str(p)
+
+            # Per-clip visual effects, transform/PiP & audio envelope filters
+            for e_idx, ef in enumerate(clip.get("effects") or []):
+                ek = str(ef.get("type") if isinstance(ef, dict) else ef).lower().strip()
+                if ek in EFFECT_FILTER_MAP:
+                    ef_el = ET.SubElement(prod, "filter", id=f"ef_{p_idx}_{e_idx}")
+                    ET.SubElement(ef_el, "property", name="mlt_service").text = f"avfilter.{ek}"
+                    ET.SubElement(ef_el, "property", name="narralume:ffmpeg_expr").text = EFFECT_FILTER_MAP[ek]
+            if clip.get("transform") or clip.get("pip"):
+                tr_el = ET.SubElement(prod, "filter", id=f"affine_{p_idx}")
+                ET.SubElement(tr_el, "property", name="mlt_service").text = "affine"
+                ET.SubElement(tr_el, "property", name="narralume:transform_json").text = str(clip.get("transform") or {"pip": clip.get("pip")})
+            if tkind == "audio":
+                gain = float(clip.get("gain", 1.0) or 1.0)
+                if abs(gain - 1.0) > 0.01:
+                    vf = ET.SubElement(prod, "filter", id=f"vol_{p_idx}")
+                    ET.SubElement(vf, "property", name="mlt_service").text = "volume"
+                    ET.SubElement(vf, "property", name="level").text = f"{gain:.3f}"
+                if float(clip.get("fade_in_s", 0.0) or 0.0) > 0:
+                    fi = ET.SubElement(prod, "filter", id=f"fi_{p_idx}")
+                    ET.SubElement(fi, "property", name="mlt_service").text = "fadeInVolume"
+                    ET.SubElement(fi, "property", name="out").text = str(int(round(float(clip["fade_in_s"]) * fps)))
+                if float(clip.get("fade_out_s", 0.0) or 0.0) > 0:
+                    fo = ET.SubElement(prod, "filter", id=f"fo_{p_idx}")
+                    ET.SubElement(fo, "property", name="mlt_service").text = "fadeOutVolume"
+                    ET.SubElement(fo, "property", name="in").text = str(max(0, dur_f - int(round(float(clip["fade_out_s"]) * fps))))
+
             src_in = max(0, int(clip.get("source_pts", 0)))
-            src_out = src_in + max(1, int(clip.get("timeline_duration_frames", 72))) - 1
-            ET.SubElement(pl, "entry", producer=pid, **{"in": str(src_in), "out": str(src_out)})
+            src_out = src_in + dur_f - 1
+            entry_el = ET.SubElement(pl, "entry", producer=pid, **{"in": str(src_in), "out": str(src_out)})
+            if clip.get("transitions"):
+                t0 = clip["transitions"][0]
+                t_type = str(t0.get("type") if isinstance(t0, dict) else t0)
+                t_frames = int(t0.get("duration_frames", 12)) if isinstance(t0, dict) else 12
+                ET.SubElement(entry_el, "property", name="narralume:transition_out").text = f"{t_type}:{t_frames}"
+            cursor_f = start_f + dur_f
+
+        track_idx = len(track_entries)
+        track_entries.append((track_idx, tid, tkind))
         ET.SubElement(multitrack, "track", producer=pl.attrib["id"])
+
+    # Emit MLT tractor transitions: frei0r.cairoblend for V2+ overlays, mix for audio tracks!
+    base_video_idx = next((idx for idx, _, k in track_entries if k == "video"), 0)
+    for idx, tid, tkind in track_entries:
+        if idx == base_video_idx:
+            continue
+        if tkind in {"video", "graphic", "subtitle"}:
+            tr = ET.SubElement(tractor, "transition", id=f"trans_blend_{idx}")
+            ET.SubElement(tr, "property", name="a_track").text = str(base_video_idx)
+            ET.SubElement(tr, "property", name="b_track").text = str(idx)
+            ET.SubElement(tr, "property", name="mlt_service").text = "frei0r.cairoblend"
+        elif tkind == "audio":
+            tr = ET.SubElement(tractor, "transition", id=f"trans_mix_{idx}")
+            ET.SubElement(tr, "property", name="a_track").text = str(base_video_idx)
+            ET.SubElement(tr, "property", name="b_track").text = str(idx)
+            ET.SubElement(tr, "property", name="mlt_service").text = "mix"
+            ET.SubElement(tr, "property", name="always_active").text = "1"
+
     out_mlt.parent.mkdir(parents=True, exist_ok=True)
     ET.ElementTree(root).write(out_mlt, encoding="utf-8", xml_declaration=True)
     return out_mlt
