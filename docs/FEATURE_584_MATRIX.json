@@ -3,7 +3,7 @@
   "baseline_count": 516,
   "overlay_count": 68,
   "conditional_count": 12,
-  "audit_policy": "strict_junit_execution_verified_zero_static_self_certification_v3.6.1",
+  "audit_policy": "strict_junit_execution_verified_zero_static_self_certification_v3.6.2",
   "junit_execution_summary": {
     "files_parsed": [
       "docs/test_evidence/junit_controller.xml",

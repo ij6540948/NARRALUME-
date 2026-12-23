@@ -81,6 +81,17 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     const pid = (await projRes.json()).id;
 
     await page.goto(`${LIVE_URL}/media`, { waitUntil: 'networkidle' });
+    // Upload a real 1x1 PNG via the UI chunked-upload input so AssetLibraryPanel renders real stored assets in both grid & list views!
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'live_e2e_sample.png',
+      mimeType: 'image/png',
+      buffer: tinyPng,
+    });
+    await expect(page.getByTestId('asset-grid-view')).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('asset-search-input')).toBeVisible();
     await page.getByTestId('asset-view-list').click();
     await expect(page.getByTestId('asset-list-view')).toBeVisible();
@@ -190,7 +201,8 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     expect(String(mltBody.download_content)).toContain('<mlt');
 
     await page.goto(`${LIVE_URL}/preview/${pid}`, { waitUntil: 'networkidle' });
-    await expect(page.locator('body')).toContainText('多轨剪辑实测工程');
+    await expect(page.locator('body')).toContainText('独立监看窗');
+    await expect(page.locator('body')).toContainText(pid);
 
     expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);

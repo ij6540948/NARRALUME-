@@ -203,7 +203,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "3.6.1",
+        "version": "3.6.2",
         "schema_version": ctrl_config.settings.schema_version,
         "offline_mode": ctrl_config.settings.offline_mode,
         "mode": ctrl_config.settings.mode,

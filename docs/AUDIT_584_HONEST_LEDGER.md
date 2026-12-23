@@ -1,4 +1,4 @@
-# NARRALUME 叙光 — 584 项功能 JUnit 实跑证据驱动诚实审计台账 (v3.6.1)
+# NARRALUME 叙光 — 584 项功能 JUnit 实跑证据驱动诚实审计台账 (v3.6.2)
 
 > **零静态自证铁律**：本台账由 `scripts/generate_584_matrix.py` 实时读取真实 pytest JUnit XML 实跑报告（`docs/test_evidence/junit_controller.xml` + `junit_worker.xml`）与本机 RTX 5070 Ti 实机证据 JSON 生成。**未在本次 JUnit 实跑中通过或未绑定明确测试的功能，自动降级为 `CODE_WIRED_UNEXECUTED`，绝不伪造已验证通过率。** 独立第三方复审保持 `0 / 584 NOT_REVIEWED`。
 

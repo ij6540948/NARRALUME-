@@ -115,8 +115,17 @@ def execute_step_via_prefect(
     payload: dict[str, Any],
     executor: Any,
 ) -> tuple[Any, dict[str, Any]]:
-    """Synchronously execute a real production step inside Prefect 3 `@flow`/`@task` (returns `(step_output, trace_meta)`)."""
+    """Synchronously execute a real production step inside Prefect 3 `@flow`/`@task` (or in-proc when PyInstaller frozen without external PREFECT_API_URL)."""
+    import sys
+
     queue = resolve_task_queue(capability)
+    if getattr(sys, "frozen", False) and not os.getenv("PREFECT_API_URL"):
+        # Inside a PyInstaller frozen .exe, Prefect's ephemeral server would try to re-launch `sys.executable -m uvicorn`.
+        # Execute the exact Prefect task function body cleanly in-process instead!
+        res = _prefect_execute_step_task.fn(workflow_id, step_name, capability, queue, payload, executor=executor)
+        res["orchestrator_mode"] = "prefect_frozen_inproc"
+        out = res.pop("step_output", None)
+        return out, res
     res = _run_prefect_flow_sync(workflow_id, step_name, capability, queue, payload, executor=executor)
     out = res.pop("step_output", None)
     return out, res
@@ -186,9 +195,15 @@ async def dispatch_durable_workflow(
                 "error": str(exc),
             }
 
+    import sys
+
     prefect_res: dict[str, Any] = {"prefect_executed": False}
     try:
-        prefect_res = await asyncio.to_thread(_run_prefect_flow_sync, workflow_id, "dispatch", capability, queue, payload)
+        if getattr(sys, "frozen", False) and not os.getenv("PREFECT_API_URL"):
+            prefect_res = _prefect_execute_step_task.fn(workflow_id, "dispatch", capability, queue, payload)
+            prefect_res["orchestrator_mode"] = "prefect_frozen_inproc"
+        else:
+            prefect_res = await asyncio.to_thread(_run_prefect_flow_sync, workflow_id, "dispatch", capability, queue, payload)
         prefect_res.pop("step_output", None)
     except Exception as exc:
         prefect_res = {"prefect_executed": False, "prefect_error": str(exc)[:200]}

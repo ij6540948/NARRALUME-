@@ -147,6 +147,11 @@ for pkg in (
     "tiktoken",
     "tiktoken_ext",
     "prefect",
+    "docket",
+    "apprise",
+    "humanize",
+    "pytz",
+    "dateutil",
     "coolname",
     "griffe",
     "pendulum",
@@ -182,7 +187,7 @@ for pkg in (
     except Exception as _exc:
         print(f"[SPEC] skipped optional {pkg}: {_exc}")
 
-for meta_pkg in ("prefect", "litellm", "opentimelineio", "temporalio", "fastmcp"):
+for meta_pkg in ("prefect", "pydocket", "litellm", "opentimelineio", "temporalio", "fastmcp"):
     try:
         datas.extend(copy_metadata(meta_pkg))
     except Exception:
