@@ -972,8 +972,8 @@ def test_p1_23_mlt_melt_native_render_and_a07_video_edit_mode_conditioning(tmp_p
 
     clip1 = tmp_path / "mlt_c1.mp4"
     clip2 = tmp_path / "mlt_c2.mp4"
-    _make_mp4(clip1, dur_s=1.5, width=320, height=256, color="blue")
-    _make_mp4(clip2, dur_s=1.5, width=320, height=256, color="red")
+    _make_mp4(clip1, dur_s=1.6, width=320, height=256, color="blue")
+    _make_mp4(clip2, dur_s=1.6, width=320, height=256, color="red")
     tl = {
         "id": "mlt-native-test",
         "fps": {"num": 24, "den": 1},
@@ -994,10 +994,10 @@ def test_p1_23_mlt_melt_native_render_and_a07_video_edit_mode_conditioning(tmp_p
     out_mp4 = tmp_path / "mlt_master.mp4"
     melt_exe = find_ffmpeg_binary("melt")
     if melt_exe:
-        # Linux CI installs `melt` -> genuine native Shotcut MLT render!
+        # Linux CI installs `melt` -> genuine native Shotcut MLT render (2 x 1.5s = 3.0s exact!)
         res = render_timeline_headless(tl, out_mp4, resolver, preset="720p_h264", prefer_engine="melt")
         assert res["status"] == "SUCCEEDED" and res["engine"] == "mlt-melt"
-        assert out_mp4.is_file() and (res["probe"].get("duration_s") or 0) >= 2.0
+        assert out_mp4.is_file() and abs((res["probe"].get("duration_s") or 0) - 3.0) <= 0.20
     else:
         # Windows test host without Shotcut installed: verify exact `melt` invocation & rich .mlt export!
         captured: dict[str, Any] = {}
@@ -1018,6 +1018,12 @@ def test_p1_23_mlt_melt_native_render_and_a07_video_edit_mode_conditioning(tmp_p
         res = render_with_mlt_melt(tl, out_mp4, resolver, preset="720p_h264", melt_bin="melt")
         assert res["engine"] == "mlt-melt" and Path(res["mlt_path"]).is_file()
         assert "-consumer" in captured["cmd"] and any(str(x).startswith("avformat:") for x in captured["cmd"])
+
+    # Verify strict MLT top-down XML order: <profile> -> <producer>* -> <playlist>* -> <tractor> LAST
+    import xml.etree.ElementTree as _ET
+    mlt_tags = [el.tag for el in _ET.parse(res["mlt_path"]).getroot()]
+    assert mlt_tags[0] == "profile" and mlt_tags[-1] == "tractor"
+    assert mlt_tags.index("producer") < mlt_tags.index("playlist") < mlt_tags.index("tractor")
 
     # Verify A07-07 / A07-13 / A07-14 / A07-15 video edit prompt & atmosphere conditioning
     from typing import Any as _Any

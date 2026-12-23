@@ -261,8 +261,9 @@ def render_timeline_headless(
             "output_path": None,
         }
 
-    # Prefer native Shotcut MLT `melt` engine when installed on host and timeline does not require FFmpeg-only sidechain ducking / burned ASS / xfade / NVENC
+    # Prefer native Shotcut MLT `melt` engine when installed on host and timeline is MLT-native (no FFmpeg-only ducking / burn subtitles / xfade / tpad frame-hold stretch / headless image producer)
     has_audio_ducking = any(t.get("id") == "A1" and t.get("clips") for t in render_plan.get("tracks", [])) and any(t.get("id") == "A2" and t.get("clips") for t in render_plan.get("tracks", []))
+    has_subtitle_clips = any(t.get("kind") == "subtitle" and t.get("clips") for t in render_plan.get("tracks", []))
     has_custom_xfade = any(
         c.get("transitions")
         for t in render_plan.get("tracks", [])
@@ -275,8 +276,24 @@ def render_timeline_headless(
         if t.get("kind") == "video"
         for c in (t.get("clips") or [])
     )
+    needs_tpad_stretch = False
+    if prefer_engine == "auto" and melt:
+        for p, target_dur_s, is_img in clip_entries:
+            if is_img:
+                needs_tpad_stretch = True
+                break
+            src_dur = (probe_media(p).get("duration_s") or 0.0)
+            if src_dur < target_dur_s - 0.05:
+                needs_tpad_stretch = True
+                break
     wants_melt = prefer_engine == "melt" or (
-        prefer_engine == "auto" and not burn_subtitles and not has_audio_ducking and not has_custom_xfade and not has_speed_or_kf
+        prefer_engine == "auto"
+        and not burn_subtitles
+        and not has_audio_ducking
+        and not has_subtitle_clips
+        and not has_custom_xfade
+        and not has_speed_or_kf
+        and not needs_tpad_stretch
     )
     if melt and wants_melt:
         try:

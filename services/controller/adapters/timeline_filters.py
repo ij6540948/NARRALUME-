@@ -332,8 +332,8 @@ def export_mlt_xml(
     *,
     title: str | None = None,
 ) -> Path:
-    """Serialize full multi-track render plan (gaps, speed, effects, LUT/EQ, audio envelopes, PiP blend & luma transitions) to Shotcut MLT XML."""
-    root = ET.Element("mlt", version="7.0.0", title=str(title or render_plan.get("id", "narralume")))
+    """Serialize full multi-track render plan in strict MLT XML order (<profile> -> <producer>* -> <playlist>* -> <tractor>)."""
+    root = ET.Element("mlt", LC_NUMERIC="C", version="7.0.0", title=str(title or render_plan.get("id", "narralume")))
     ET.SubElement(
         root,
         "profile",
@@ -346,17 +346,11 @@ def export_mlt_xml(
         progressive="1",
         colorspace="709",
     )
-    tractor = ET.SubElement(root, "tractor", id="tractor0")
-    multitrack = ET.SubElement(tractor, "multitrack")
 
-    # Global color grade / LUT filter on master tractor when configured
-    g_color = render_plan.get("color_config") if isinstance(render_plan.get("color_config"), dict) else {}
-    if g_color.get("lut_path") and Path(str(g_color["lut_path"])).is_file():
-        flt = ET.SubElement(tractor, "filter", id="filter_global_lut3d")
-        ET.SubElement(flt, "property", name="mlt_service").text = "avfilter.lut3d"
-        ET.SubElement(flt, "property", name="av.file").text = str(g_color["lut_path"])
-
+    producers: list[ET.Element] = []
+    playlists: list[ET.Element] = []
     p_idx = 0
+    max_end_frame = 0
     track_entries: list[tuple[int, str, str]] = []
     ordered_tracks = sorted(render_plan.get("tracks", []), key=lambda t: t.get("order", 0), reverse=True)
     for trk in ordered_tracks:
@@ -364,9 +358,10 @@ def export_mlt_xml(
             continue
         tkind = str(trk.get("kind") or "video")
         tid = str(trk.get("id", p_idx))
-        pl = ET.SubElement(root, "playlist", id=f"playlist_{tid}")
+        pl = ET.Element("playlist", id=f"playlist_{tid}")
         ET.SubElement(pl, "property", name="narralume:track_kind").text = tkind
         cursor_f = 0
+        entry_count = 0
         flat_clips = flatten_compound_clips(render_plan, list(trk.get("clips", [])))
         for c_i, clip in enumerate(sorted(flat_clips, key=lambda c: int(c.get("timeline_start_frame", 0)))):
             start_f = max(0, int(clip.get("timeline_start_frame", 0)))
@@ -379,14 +374,18 @@ def export_mlt_xml(
                 # Emit MLT dynamictext producer for subtitle track round-trip
                 p_idx += 1
                 pid = f"producer_{p_idx}"
-                prod = ET.SubElement(root, "producer", id=pid)
+                prod = ET.Element("producer", id=pid, **{"in": "0", "out": str(dur_f - 1)})
+                ET.SubElement(prod, "property", name="length").text = str(dur_f)
                 ET.SubElement(prod, "property", name="mlt_service").text = "color"
                 ET.SubElement(prod, "property", name="resource").text = "0x00000000"
                 f_txt = ET.SubElement(prod, "filter", id=f"sub_{p_idx}")
                 ET.SubElement(f_txt, "property", name="mlt_service").text = "dynamictext"
                 ET.SubElement(f_txt, "property", name="argument").text = str(clip.get("text") or clip.get("label") or "")
+                producers.append(prod)
                 ET.SubElement(pl, "entry", producer=pid, **{"in": "0", "out": str(dur_f - 1)})
+                entry_count += 1
                 cursor_f = start_f + dur_f
+                max_end_frame = max(max_end_frame, cursor_f)
                 continue
 
             p = asset_resolver.get(str(clip.get("asset_id", "")))
@@ -395,13 +394,18 @@ def export_mlt_xml(
             p_idx += 1
             pid = f"producer_{p_idx}"
             speed, is_rev = parse_clip_speed(clip)
-            prod = ET.SubElement(root, "producer", id=pid)
+            src_in = max(0, int(clip.get("source_pts", 0)))
+            src_out = src_in + dur_f - 1
+            prod = ET.Element("producer", id=pid, **{"in": "0", "out": str(src_out)})
+            ET.SubElement(prod, "property", name="length").text = str(src_out + 1)
             if abs(speed - 1.0) > 0.005 or is_rev:
                 ET.SubElement(prod, "property", name="mlt_service").text = "timewarp"
                 ET.SubElement(prod, "property", name="warp_speed").text = f"{(-speed if is_rev else speed):.4f}"
                 ET.SubElement(prod, "property", name="resource").text = f"{(-speed if is_rev else speed):.4f}:{p}"
             else:
+                ET.SubElement(prod, "property", name="mlt_service").text = "avformat"
                 ET.SubElement(prod, "property", name="resource").text = str(p)
+                ET.SubElement(prod, "property", name="eof").text = "pause"
 
             # Per-clip visual effects, transform/PiP & audio envelope filters
             for e_idx, ef in enumerate(clip.get("effects") or []):
@@ -429,19 +433,43 @@ def export_mlt_xml(
                     ET.SubElement(fo, "property", name="mlt_service").text = "fadeOutVolume"
                     ET.SubElement(fo, "property", name="in").text = str(max(0, dur_f - int(round(float(clip["fade_out_s"]) * fps))))
 
-            src_in = max(0, int(clip.get("source_pts", 0)))
-            src_out = src_in + dur_f - 1
+            producers.append(prod)
             entry_el = ET.SubElement(pl, "entry", producer=pid, **{"in": str(src_in), "out": str(src_out)})
             if clip.get("transitions"):
                 t0 = clip["transitions"][0]
                 t_type = str(t0.get("type") if isinstance(t0, dict) else t0)
                 t_frames = int(t0.get("duration_frames", 12)) if isinstance(t0, dict) else 12
                 ET.SubElement(entry_el, "property", name="narralume:transition_out").text = f"{t_type}:{t_frames}"
+            entry_count += 1
             cursor_f = start_f + dur_f
+            max_end_frame = max(max_end_frame, cursor_f)
 
-        track_idx = len(track_entries)
-        track_entries.append((track_idx, tid, tkind))
-        ET.SubElement(multitrack, "track", producer=pl.attrib["id"])
+        playlists.append(pl)
+        if entry_count > 0:
+            track_idx = len(track_entries)
+            track_entries.append((track_idx, tid, tkind))
+
+    # Strict MLT top-down XML declaration order: 1. producers -> 2. playlists -> 3. tractor LAST!
+    for prod in producers:
+        root.append(prod)
+    for pl in playlists:
+        root.append(pl)
+
+    tractor_attrs = {"id": "tractor0"}
+    if max_end_frame > 0:
+        tractor_attrs["in"] = "0"
+        tractor_attrs["out"] = str(max_end_frame - 1)
+    tractor = ET.SubElement(root, "tractor", **tractor_attrs)
+    multitrack = ET.SubElement(tractor, "multitrack")
+    for _, tid, _ in track_entries:
+        ET.SubElement(multitrack, "track", producer=f"playlist_{tid}")
+
+    # Global color grade / LUT filter on master tractor when configured
+    g_color = render_plan.get("color_config") if isinstance(render_plan.get("color_config"), dict) else {}
+    if g_color.get("lut_path") and Path(str(g_color["lut_path"])).is_file():
+        flt = ET.SubElement(tractor, "filter", id="filter_global_lut3d")
+        ET.SubElement(flt, "property", name="mlt_service").text = "avfilter.lut3d"
+        ET.SubElement(flt, "property", name="av.file").text = str(g_color["lut_path"])
 
     # Emit MLT tractor transitions: frei0r.cairoblend for V2+ overlays, mix for audio tracks!
     base_video_idx = next((idx for idx, _, k in track_entries if k == "video"), 0)
