@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, FileText, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { MediaPreview } from '@/components/MediaPreview';
 import { OpticalModeArt } from '@/components/OpticalModeIcons';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
@@ -196,7 +197,7 @@ export const HomePage: React.FC = () => {
                   }}
                   className="group relative aspect-[16/9.4] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#151515] text-left shadow-[var(--shadow-card)] transition-transform hover:-translate-y-0.5 hover:border-[var(--accent)]"
                 >
-                  <img
+                  <MediaPreview
                     src={proj.cover_url || '/media/coast-closeup.jpg'}
                     alt={proj.title}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"

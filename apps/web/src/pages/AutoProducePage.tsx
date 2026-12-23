@@ -1107,10 +1107,52 @@ export const AutoProducePage: React.FC = () => {
                   </div>
                   <div className="mt-1 text-[11px] text-[var(--muted-dim)]">预算上限 {gpuBudgetMin}m 内</div>
                 </div>
-                <div className="col-span-2 rounded-xl bg-[var(--surface)] p-3.5 text-[12px] text-[var(--muted)]">
-                  {activeProdRunId
-                    ? `当前生产批次：${activeProdRunId} · 已纳入持久化队列，可切至「质检与数据回流」跟踪审核与表现。`
-                    : '点击「预演变体与复用率」后即可查看每组变体的钩子、节奏与复用明细。'}
+                <div className="col-span-2 space-y-2 rounded-xl bg-[var(--surface)] p-3.5 text-[12px] text-[var(--muted)]">
+                  <div>
+                    {activeProdRunId
+                      ? `当前生产批次：${activeProdRunId} · 已纳入持久化队列，可切至「质检与数据回流」跟踪审核与表现。`
+                      : '点击「预演变体与复用率」后即可查看每组变体的钩子、节奏与复用明细。'}
+                  </div>
+                  {activeProdRunId && backendOnline && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          narralumeApi
+                            .productionRunCommand(activeProdRunId, 'pause')
+                            .then(() => setToast('已联动暂停本批次全部子作业'))
+                            .catch((e) => setToast(`操作失败：${String(e)}`))
+                        }
+                        className="rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        暂停批次
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          narralumeApi
+                            .productionRunCommand(activeProdRunId, 'resume')
+                            .then(() => setToast('已恢复本批次全部子作业'))
+                            .catch((e) => setToast(`操作失败：${String(e)}`))
+                        }
+                        className="rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        继续批次
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          narralumeApi
+                            .productionRunCommand(activeProdRunId, 'cancel')
+                            .then(() => setToast('已联动取消本批次未完成作业'))
+                            .catch((e) => setToast(`操作失败：${String(e)}`))
+                        }
+                        className="rounded-full border border-[var(--error)]/50 px-3 py-1 text-[11.5px] text-[var(--error)]"
+                      >
+                        取消批次
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>

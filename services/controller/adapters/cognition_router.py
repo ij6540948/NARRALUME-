@@ -284,19 +284,9 @@ def invoke_cognition_json(
                 raw = str(resp.choices[0].message.content or "").strip()
                 parsed = extract_json_object(raw)
                 if parsed is not None:
-                    return {
-                        "ok": True,
-                        "data": parsed,
-                        "raw_text": raw,
-                        "route_source": route_tag,
-                        "model": model,
-                        "account_id": acct.get("account_id"),
-                        "quota_exhausted": False,
-                        "errors": errors,
-                    }
+                    return {"ok": True, "data": parsed, "raw_text": raw, "route_source": route_tag, "model": model, "account_id": acct.get("account_id"), "quota_exhausted": False, "errors": errors}
                 if attempt == 0:
-                    messages.append({"role": "assistant", "content": raw[:800]})
-                    messages.append({"role": "user", "content": "请严格只输出一个完整合法的 JSON 对象，不要包含解释性文字。"})
+                    messages.extend([{"role": "assistant", "content": raw[:800]}, {"role": "user", "content": "请严格只输出一个完整合法的 JSON 对象，不要包含解释性文字。"}])
                     kwargs["messages"] = messages
                 else:
                     errors.append("litellm returned non-JSON after retry")
@@ -306,14 +296,12 @@ def invoke_cognition_json(
                 errors.append(f"litellm attempt {attempt + 1} failed: {exc}")
                 break
 
-    return {
-        "ok": False,
-        "data": None,
-        "raw_text": "",
-        "route_source": "offline_playbook_synthesis",
-        "model": None,
-        "account_id": acct.get("account_id"),
-        "quota_exhausted": quota_exhausted,
-        "errors": errors,
-        "handoff_available": True,
-    }
+    fallbacks = list((active_provider or {}).get("fallback_accounts") or [])
+    if quota_exhausted and fallbacks:
+        next_acct, rest = fallbacks[0], fallbacks[1:]
+        retry_prov = {**(active_provider or {}), "account_credentials": next_acct, "fallback_accounts": rest}
+        retry_res = invoke_cognition_json(system_prompt, user_prompt, active_provider=retry_prov, history=history, image_paths=image_paths, provider_model=provider_model, timeout_s=timeout_s)
+        retry_res["failover_from_account_id"] = acct.get("account_id")
+        return retry_res
+
+    return {"ok": False, "data": None, "raw_text": "", "route_source": "offline_playbook_synthesis", "model": None, "account_id": acct.get("account_id"), "quota_exhausted": quota_exhausted, "errors": errors, "handoff_available": True}

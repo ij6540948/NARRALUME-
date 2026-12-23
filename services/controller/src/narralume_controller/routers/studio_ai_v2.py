@@ -195,10 +195,15 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
     existing = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
     kept_locked = [sh for sh in existing if sh.locked]
     if req.replace_unlocked:
-        for sh in existing:
-            if not sh.locked:
+        unlocked = [sh for sh in existing if not sh.locked]
+        for sh in unlocked:
+            for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == sh.id)).all():
+                db.delete(tk)
+        if unlocked:
+            db.flush()
+            for sh in unlocked:
                 db.delete(sh)
-        db.flush()
+            db.flush()
     base_ord = len(kept_locked) if req.replace_unlocked else len(existing)
     for idx, sh_spec in enumerate(sb["shots"], start=1):
         cues = [{"type": "dialogue", "text": sh_spec["dialogue_text"]}] if sh_spec.get("dialogue_text") else []
@@ -428,11 +433,47 @@ def duplicate_project(project_id: str, db: Session = Depends(get_db)):
 
 @router.delete("/projects/{project_id}")
 def delete_project(project_id: str, db: Session = Depends(get_db)):
+    from ..models import (
+        AdaptationModel,
+        AgentPlanModel,
+        CognitionTaskModel,
+        ProductionPlanModel,
+        ProductionRunModel,
+        RecipeModel,
+        ReferenceModel,
+        RevisionModel,
+        WorkflowRunModel,
+    )
+
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    for s in db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all():
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all()
+    for s in shots:
+        for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == s.id)).all():
+            db.delete(tk)
+    db.flush()
+    for s in shots:
         db.delete(s)
+    db.flush()
+    for model_cls in (
+        RevisionModel,
+        CharacterBibleModel,
+        AgentPlanModel,
+        AgentSessionModel,
+        WorkflowRunModel,
+        JobModel,
+        AssetModel,
+        CognitionTaskModel,
+        ProductionRunModel,
+        ProductionPlanModel,
+        AdaptationModel,
+        RecipeModel,
+        ReferenceModel,
+    ):
+        for row in db.scalars(select(model_cls).where(model_cls.project_id == project_id)).all():
+            db.delete(row)
+    db.flush()
     db.delete(proj)
     db.commit()
     return {"deleted": True, "project_id": project_id}

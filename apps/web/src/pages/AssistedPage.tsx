@@ -400,7 +400,7 @@ export const AssistedPage: React.FC = () => {
                   }`}
                 >
                   <button type="button" onClick={() => jumpToShot(idx)} className="h-full w-full">
-                    <img
+                    <MediaPreview
                       src={shot.preview_url || '/media/coast-closeup.jpg'}
                       alt={shot.title}
                       className="h-full w-full object-cover"
@@ -713,7 +713,7 @@ export const AssistedPage: React.FC = () => {
                           picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
                         }`}
                       >
-                        <img src={tk.preview_url} alt={tk.label} className="h-12 w-20 shrink-0 rounded-lg object-cover" />
+                        <MediaPreview src={tk.preview_url} alt={tk.label} className="h-12 w-20 shrink-0 rounded-lg object-cover" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1 font-medium text-[var(--text)]">
                             <span className="truncate">{tk.label}</span>
@@ -840,7 +840,7 @@ export const AssistedPage: React.FC = () => {
                                     : 'border-[var(--border-subtle)] bg-[var(--bg)]/50 hover:border-[var(--border)]'
                                 }`}
                               >
-                                <img
+                                <MediaPreview
                                   src={opt.preview_url || '/media/coast-walking.jpg'}
                                   alt={opt.title}
                                   className="h-14 w-22 shrink-0 rounded-lg object-cover"
@@ -1043,7 +1043,7 @@ export const AssistedPage: React.FC = () => {
               <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
                   <div className="mb-2 text-[12px] font-medium text-[var(--muted)]">修改前（当前序列 · {shots.length} 镜）</div>
-                  <img src={activeShot?.preview_url || '/media/coast-closeup.jpg'} alt="修改前" className="aspect-[16/9] w-full rounded-lg object-cover" />
+                  <MediaPreview src={activeShot?.preview_url || '/media/coast-closeup.jpg'} alt="修改前" className="aspect-[16/9] w-full rounded-lg object-cover" />
                   <div className="mt-2 text-[13px] font-medium">{activeShot?.title}</div>
                   <div className="timecode mt-1 text-[11.5px] text-[var(--muted)]">
                     当前总时长：{formatShortDuration(totalFrames)}
@@ -1054,7 +1054,7 @@ export const AssistedPage: React.FC = () => {
                   <div className="mb-2 text-[12px] font-medium text-[var(--accent)]">
                     修改后（拟新增镜头 · {shots.length + 1} 镜）
                   </div>
-                  <img
+                  <MediaPreview
                     src={chosenProposal?.preview_url || '/media/coast-walking.jpg'}
                     alt="修改后"
                     className="aspect-[16/9] w-full rounded-lg object-cover"
@@ -1122,7 +1122,7 @@ export const AssistedPage: React.FC = () => {
                   idx === safeIdx ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)]'
                 }`}
               >
-                <img src={shot.preview_url || '/media/coast-closeup.jpg'} alt={shot.title} className="h-full w-full object-cover" />
+                <MediaPreview src={shot.preview_url || '/media/coast-closeup.jpg'} alt={shot.title} className="h-full w-full object-cover" />
                 <span className="timecode absolute bottom-1 left-1.5 text-[10px] text-white drop-shadow">
                   {String(idx + 1).padStart(2, '0')} · {formatShortDuration(shot.duration_frames)}
                 </span>

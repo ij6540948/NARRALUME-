@@ -70,10 +70,15 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
     if not existing_shots or (run.inputs or {}).get("regenerate_storyboard"):
         sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, active_provider=active_prov)
         locked_shots = [sh for sh in existing_shots if sh.locked]
-        for sh in existing_shots:
-            if not sh.locked:
+        unlocked_shots = [sh for sh in existing_shots if not sh.locked]
+        for sh in unlocked_shots:
+            for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == sh.id)).all():
+                db.delete(tk)
+        if unlocked_shots:
+            db.flush()
+            for sh in unlocked_shots:
                 db.delete(sh)
-        db.flush()
+            db.flush()
         for idx, sh_spec in enumerate(sb["shots"], start=1):
             cues = [{"type": "dialogue", "text": sh_spec["dialogue_text"]}] if sh_spec.get("dialogue_text") else []
             db.add(ShotModel(project_id=proj.id, scene_id=sh_spec["scene_id"], order_index=len(locked_shots) + idx, title=sh_spec["title"], duration_frames=sh_spec["duration_frames"], prompt=sh_spec["prompt"], camera={"shot_size": sh_spec["shot_size"], "movement": sh_spec["movement"]}, sound_cues=cues, status="storyboard_ready"))

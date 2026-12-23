@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, Film, Plus, Users } from 'lucide-react';
+import { BookOpen, Copy, Download, Film, Plus, Trash2, Upload, Users } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { MediaPreview } from '@/components/MediaPreview';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { projects, createProjectFromPrompt, selectProject, backendOnline, setToast } = useStudioStore();
+  const { projects, createProjectFromPrompt, selectProject, bootstrap, backendOnline, setToast } = useStudioStore();
   const [seriesList, setSeriesList] = useState<Array<Record<string, unknown>>>([
     { id: 'ser-coast', title: '海岸灯塔 · 迷你短剧季', logline: '共 6 集 · 系列级主角服装、海岸外景与音色全剧锁定继承', genre: '悬疑情感短剧' },
   ]);
@@ -84,17 +85,43 @@ export const ProjectsPage: React.FC = () => {
               原生支持「系列 → 分集 → 场次 → 镜头 → 版本」统一工程结构，全剧继承角色与视觉圣经。
             </p>
           </div>
-          <button
-            type="button"
-            onClick={async () => {
-              const p = await createProjectFromPrompt('新分集创作项目', 'guided');
-              navigate(`/projects/${p.id}/guided`);
-            }}
-            className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
-          >
-            <Plus className="h-4 w-4" />
-            <span>新建分集项目</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {backendOnline && (
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)]">
+                <Upload className="h-3.5 w-3.5" />
+                <span>导入备份恢复</span>
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      const raw = JSON.parse(await f.text()) as Record<string, unknown>;
+                      const res = await narralumeApi.restoreProjectBackup(raw);
+                      await bootstrap();
+                      setToast(`已校验并恢复项目《${res.title}》`);
+                    } catch (err) {
+                      setToast(`备份校验失败：${String(err)}`);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                const p = await createProjectFromPrompt('新分集创作项目', 'guided');
+                navigate(`/projects/${p.id}/guided`);
+              }}
+              className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
+            >
+              <Plus className="h-4 w-4" />
+              <span>新建分集项目</span>
+            </button>
+          </div>
         </div>
 
         {/* Series & Story Bible */}
@@ -177,7 +204,7 @@ export const ProjectsPage: React.FC = () => {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {projects.map((p) => (
               <div key={p.id} className="surface-card overflow-hidden">
-                <img src={p.cover_url || '/media/coast-closeup.jpg'} alt={p.title} className="aspect-[16/9] w-full object-cover" />
+                <MediaPreview src={p.cover_url || '/media/coast-closeup.jpg'} alt={p.title} className="aspect-[16/9] w-full object-cover" />
                 <div className="space-y-3 p-4">
                   <div>
                     <div className="font-semibold text-[var(--text)]">{p.title}</div>
@@ -198,6 +225,52 @@ export const ProjectsPage: React.FC = () => {
                       </button>
                     ))}
                   </div>
+                  {backendOnline && (
+                    <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11.5px] text-[var(--muted)]">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const dup = await narralumeApi.duplicateProject(p.id);
+                          await bootstrap();
+                          setToast(`已复制工程《${dup.title}》`);
+                        }}
+                        className="flex items-center gap-1 hover:text-[var(--text)]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>复制</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const bk = await narralumeApi.exportProjectBackup(p.id);
+                          const blob = new Blob([JSON.stringify(bk, null, 2)], { type: 'application/json' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `${p.title || p.id}_backup.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                          setToast('已导出带 SHA-256 校验和的离线项目备份包');
+                        }}
+                        className="flex items-center gap-1 hover:text-[var(--text)]"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>备份</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await narralumeApi.deleteProject(p.id);
+                          await bootstrap();
+                          setToast(`已删除工程《${p.title}》`);
+                        }}
+                        className="flex items-center gap-1 hover:text-[var(--error)]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>删除</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

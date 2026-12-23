@@ -186,7 +186,7 @@ const DropTrackLane: React.FC<{
               } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
             >
               {track.kind === 'video' && clip.preview_url && (
-                <img src={clip.preview_url} alt="" className="mr-1.5 h-6 w-10 shrink-0 rounded object-cover" />
+                <MediaPreview src={clip.preview_url} alt="" className="mr-1.5 h-6 w-10 shrink-0 rounded object-cover" />
               )}
               <span className="truncate font-medium">{clip.text || clip.label}</span>
             </button>

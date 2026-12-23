@@ -262,4 +262,15 @@ def resolve_active_cognition_provider(db: Session) -> dict[str, Any] | None:
     }
     if chosen_acct:
         out["account_credentials"] = to_runtime_credentials(chosen_acct)
+        siblings = db.scalars(
+            select(AccountProfileModel).where(
+                AccountProfileModel.vendor == chosen_acct.vendor,
+                AccountProfileModel.id != chosen_acct.id,
+            )
+        ).all()
+        out["fallback_accounts"] = [
+            to_runtime_credentials(s)
+            for s in siblings
+            if effective_quota_status(s.quota_status, s.cooldown_until) not in {"exhausted", "cooldown"}
+        ]
     return out

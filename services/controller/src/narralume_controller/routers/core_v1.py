@@ -198,7 +198,7 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "2.0.0",
+        "version": "2.0.1",
         "schema_version": settings.schema_version,
         "offline_mode": settings.offline_mode,
         "mode": settings.mode,
@@ -501,6 +501,9 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
     elif cmd == "delete_shot":
         shot = db.get(ShotModel, p.get("shot_id", ""))
         if shot and shot.project_id == project_id:
+            for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == shot.id)).all():
+                db.delete(tk)
+            db.flush()
             db.delete(shot)
     elif cmd == "reorder_shots":
         order_ids: list[str] = p.get("shot_ids", [])
@@ -573,12 +576,15 @@ def restore_project(project_id: str, req: RestoreReq, db: Session = Depends(get_
             s.id: s for s in db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all()
         }
         snap_ids = {str(sd.get("id")) for sd in snap["shots"] if sd.get("id")}
-        for old_id, old_sh in existing_by_id.items():
-            if old_id not in snap_ids:
-                for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == old_id)).all():
-                    db.delete(tk)
+        to_delete_shots = [old_sh for old_id, old_sh in existing_by_id.items() if old_id not in snap_ids]
+        for old_sh in to_delete_shots:
+            for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == old_sh.id)).all():
+                db.delete(tk)
+        if to_delete_shots:
+            db.flush()
+            for old_sh in to_delete_shots:
                 db.delete(old_sh)
-        db.flush()
+            db.flush()
         for idx, sd in enumerate(snap["shots"], start=1):
             sid = str(sd.get("id") or uuid.uuid4())
             target_sh = existing_by_id.get(sid)

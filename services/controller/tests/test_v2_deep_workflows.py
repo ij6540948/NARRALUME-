@@ -325,3 +325,42 @@ def test_multi_account_switcher_google_veo_failover_flow_and_colab_bridge(v2_cli
     assert pol["execution_policy"] == "hybrid"
     tok = client.post("/api/v2/cloud/gpu-bridge/token", json={"controller_url": "https://demo.trycloudflare.com"}).json()
     assert "NARRALUME-CLOUD-" in tok["pairing_code"] and "colab.research.google.com" in tok["colab_notebook_url"]
+
+    # 5. Verify Cognition 429 automatic sibling failover across multi-account vault!
+    from types import SimpleNamespace
+    import adapters.cognition_router as cr_mod
+
+    llm_keys_seen: list[str] = []
+
+    def fake_litellm(**kw):
+        llm_keys_seen.append(str(kw.get("api_key")))
+        if "Primary" in str(kw.get("api_key")):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"reply": "ok", "proposals": []}'))])
+
+    monkeypatch.setattr(cr_mod.litellm, "completion", fake_litellm)
+    res_failover = cr_mod.invoke_cognition_json(
+        "sys",
+        "usr",
+        active_provider={
+            "account_credentials": {"account_id": g1["id"], "vendor": "google_gemini", "label": "G1", "auth_mode": "api_key", "api_key": "AIzaSyPrimaryKey", "model": "gemini/gemini-2.5-pro"},
+            "fallback_accounts": [{"account_id": g2["id"], "vendor": "google_gemini", "label": "G2", "auth_mode": "api_key", "api_key": "AIzaSyBackupKey", "model": "gemini/gemini-2.5-pro"}],
+        },
+    )
+    assert res_failover["ok"] is True
+    assert res_failover["account_id"] == g2["id"]
+    assert res_failover["failover_from_account_id"] == g1["id"]
+    assert len(llm_keys_seen) == 2
+
+    # 6. Verify ALL SQLite FK cascade deletes (delete_shot WITH Takes, regenerate storyboard WITH Takes, DELETE project WITH full child tree!)
+    # Create a take on shot0, then delete shot0 -> MUST succeed (no FK crash!)
+    client.post(f"/api/v1/projects/{proj['id']}/shots/{shot0['id']}/takes", json={"capability": "image.generate", "params": {"prompt": "fk test"}}).raise_for_status()
+    client.post(f"/api/v1/projects/{proj['id']}/commands", json={"command": "delete_shot", "payload": {"shot_id": shot0["id"]}}).raise_for_status()
+    # Create a take on remaining shot, then regenerate storyboard with replace_unlocked=True -> MUST succeed!
+    rem_shots = client.get(f"/api/v1/projects/{proj['id']}/shots").json()["items"]
+    client.post(f"/api/v1/projects/{proj['id']}/shots/{rem_shots[0]['id']}/takes", json={"capability": "image.generate", "params": {"prompt": "fk test 2"}}).raise_for_status()
+    client.post(f"/api/v1/projects/{proj['id']}/ai/generate-storyboard", json={"duration_seconds": 24, "replace_unlocked": True}).raise_for_status()
+    # Delete entire project WITH revisions, shots, takes, assets, jobs -> MUST succeed cleanly!
+    del_res = client.delete(f"/api/v1/projects/{proj['id']}").json()
+    assert del_res["deleted"] is True
+    assert client.get(f"/api/v1/projects/{proj['id']}").status_code == 404

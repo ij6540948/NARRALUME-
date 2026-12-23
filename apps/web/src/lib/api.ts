@@ -134,6 +134,11 @@ export const narralumeApi = {
     ),
   exportProjectBackup: (projectId: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/backup`),
+  restoreProjectBackup: (bundle: Record<string, unknown>) =>
+    apiFetch<ProjectRecord>('/api/v1/projects/restore-backup', {
+      method: 'POST',
+      body: JSON.stringify(bundle),
+    }),
   duplicateProject: (projectId: string) =>
     apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}/duplicate`, { method: 'POST', body: '{}' }),
   deleteProject: (projectId: string) =>

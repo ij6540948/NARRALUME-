@@ -93,7 +93,7 @@ const DraggableShotCard: React.FC<{
       }`}
     >
       <div className="relative aspect-[16/9] w-full bg-[#151515]">
-        <img
+        <MediaPreview
           src={shot.preview_url || '/media/coast-lighthouse.jpg'}
           alt={shot.title}
           className="h-full w-full object-cover"
