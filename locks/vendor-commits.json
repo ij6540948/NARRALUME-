@@ -18,5 +18,20 @@
     "checkout": "vendor/screenwriting-skills",
     "url": "https://github.com/jtydhr88/screenwriting-skills.git",
     "commit": "81110874ee98d4415f86efb8310e06b0e778e2d9"
+  },
+  "openmontage": {
+    "url": "https://github.com/OpenMontageInc/OpenMontage.git",
+    "commit": "4daa0566053be270ee6109dee0b0c940bcce7301",
+    "checkout": "vendor/openmontage"
+  },
+  "shuohao-skills": {
+    "url": "https://github.com/eternityspring/shuohao-skills.git",
+    "commit": "6b00bd69f472bc6b89863d390274e2d90424cba0",
+    "checkout": "vendor/shuohao-skills"
+  },
+  "drama-skills": {
+    "url": "https://github.com/zenstory-ai/drama-skills.git",
+    "commit": "76fc60bb0d5ec99464afea746955993dde8f8843",
+    "checkout": "vendor/drama-skills"
   }
 }

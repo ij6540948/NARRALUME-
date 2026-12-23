@@ -1,0 +1,12 @@
+test_feature_omission (__main__.Test.test_feature_omission) ... ok
+test_forged (__main__.Test.test_forged) ... ok
+test_happy (__main__.Test.test_happy) ... ok
+test_incomplete (__main__.Test.test_incomplete) ... ok
+test_jump (__main__.Test.test_jump) ... ok
+test_stale (__main__.Test.test_stale) ... ok
+test_tamper (__main__.Test.test_tamper) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.001s
+
+OK

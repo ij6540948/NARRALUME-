@@ -1,0 +1,38 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> filmforge-studio@1.0.0 test
+> node --test tests/*.test.mjs
+
+✔ sample has four valid media shots and 16 s (4.873438ms)
+✔ new idea creates editable placeholders without inventing AI output (1.414742ms)
+✔ reorder, exact shot boundaries, and end clamp (0.302171ms)
+✔ aspect ratios and even sizes (1.572199ms)
+✔ invalid projects and media rejected (0.684951ms)
+✔ local controller address policy (1.414996ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 227.285948
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> filmforge-studio@1.0.0 build
+> vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1735 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     0.43 kB │ gzip:     0.33 kB
+dist/assets/index-D6GRAEEp.css     34.84 kB │ gzip:     8.47 kB
+dist/assets/index-CVe2D913.js   3,334.46 kB │ gzip: 2,317.54 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 5.05s

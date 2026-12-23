@@ -1,0 +1,9 @@
+test_confidence (__main__.Test.test_confidence) ... ok
+test_observation (__main__.Test.test_observation) ... ok
+test_schema (__main__.Test.test_schema) ... ok
+test_wrong_mode (__main__.Test.test_wrong_mode) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.042s
+
+OK

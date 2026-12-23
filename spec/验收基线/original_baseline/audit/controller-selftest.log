@@ -1,0 +1,11 @@
+test_block_and_reopen (__main__.ControlTests.test_block_and_reopen) ... ok
+test_pass_structure_stale_and_independent_ready (__main__.ControlTests.test_pass_structure_stale_and_independent_ready) ... ok
+test_reject_bad_path_and_floating_source (__main__.ControlTests.test_reject_bad_path_and_floating_source) ... ok
+test_required_cannot_na (__main__.ControlTests.test_required_cannot_na) ... ok
+test_source_plan_no_network (__main__.ControlTests.test_source_plan_no_network) ... ok
+test_static_and_initial (__main__.ControlTests.test_static_and_initial) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 2.368s
+
+OK

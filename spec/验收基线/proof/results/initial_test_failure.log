@@ -1,0 +1,20 @@
+test_dag (__main__.Tests.test_dag) ... ok
+test_evidence_inference (__main__.Tests.test_evidence_inference) ... ok
+test_real_media (__main__.Tests.test_real_media) ... FAIL
+test_trend (__main__.Tests.test_trend) ... ok
+test_trend_conflict (__main__.Tests.test_trend_conflict) ... ok
+test_variants (__main__.Tests.test_variants) ... ok
+
+======================================================================
+FAIL: test_real_media (__main__.Tests.test_real_media)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/6b01dfd7f453/outputs/final/narralume_v3_1/proof/test_local_core.py", line 14, in test_real_media
+    self.assertEqual(a['frame_count'],30);self.assertEqual(len(a['shots']),3)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 3
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.844s
+
+FAILED (failures=1)

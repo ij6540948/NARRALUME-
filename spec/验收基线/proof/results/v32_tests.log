@@ -1,0 +1,32 @@
+test_conditional_na (__main__.TestReview.test_conditional_na) ... ok
+test_contract_missing (__main__.TestReview.test_contract_missing) ... ok
+test_cross_track_jump (__main__.TestReview.test_cross_track_jump) ... ok
+test_duplicate_across_features (__main__.TestReview.test_duplicate_across_features) ... ok
+test_duplicate_json (__main__.TestReview.test_duplicate_json) ... ok
+test_empty_legacy_plan (__main__.TestReview.test_empty_legacy_plan) ... ok
+test_empty_reduced_plan (__main__.TestReview.test_empty_reduced_plan) ... ok
+test_equal_evidence (__main__.TestReview.test_equal_evidence) ... ok
+test_evidence_modified (__main__.TestReview.test_evidence_modified) ... ok
+test_feature_missing (__main__.TestReview.test_feature_missing) ... ok
+test_forged_signature (__main__.TestReview.test_forged_signature) ... ok
+test_full_fixture (__main__.TestReview.test_full_fixture) ... ok
+test_incomplete (__main__.TestReview.test_incomplete) ... ok
+test_path_escape (__main__.TestReview.test_path_escape) ... ok
+test_required_na (__main__.TestReview.test_required_na) ... ok
+test_stale_commit (__main__.TestReview.test_stale_commit) ... ok
+test_traces (__main__.TestReview.test_traces) ... ok
+test_agent_denied (__main__.TestRoute.test_agent_denied) ... ok
+test_aux_no_video (__main__.TestRoute.test_aux_no_video) ... ok
+test_busy (__main__.TestRoute.test_busy) ... ok
+test_catalog_consistency (__main__.TestRoute.test_catalog_consistency) ... ok
+test_exception (__main__.TestRoute.test_exception) ... ok
+test_fabricated_audio_task (__main__.TestRoute.test_fabricated_audio_task) ... ok
+test_scene_cpu (__main__.TestRoute.test_scene_cpu) ... ok
+test_unknown_denied (__main__.TestRoute.test_unknown_denied) ... ok
+test_unqualified (__main__.TestRoute.test_unqualified) ... ok
+test_video (__main__.TestRoute.test_video) ... ok
+
+----------------------------------------------------------------------
+Ran 27 tests in 0.943s
+
+OK

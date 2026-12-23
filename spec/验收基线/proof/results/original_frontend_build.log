@@ -1,0 +1,27 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> filmforge-studio@1.0.0 build
+> vite build --outDir /tmp/filmforge-v32-check-dist
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1735 modules transformed.
+
+(!) outDir /tmp/filmforge-v32-check-dist is not inside project root and will not be emptied.
+Use --emptyOutDir to override.
+
+rendering chunks...
+computing gzip size...
+../../../../tmp/filmforge-v32-check-dist/index.html                     0.43 kB │ gzip:     0.33 kB
+../../../../tmp/filmforge-v32-check-dist/assets/index-D6GRAEEp.css     34.84 kB │ gzip:     8.47 kB
+../../../../tmp/filmforge-v32-check-dist/assets/index-CVe2D913.js   3,334.46 kB │ gzip: 2,317.54 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 3.28s
+
+real	0m4.007s
+user	0m4.115s
+sys	0m1.306s

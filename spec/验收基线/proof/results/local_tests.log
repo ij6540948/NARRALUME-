@@ -1,0 +1,17 @@
+test_chromatic_regression (__main__.Tests.test_chromatic_regression) ... ok
+test_dag (__main__.Tests.test_dag) ... ok
+test_empty_factor_budget (__main__.Tests.test_empty_factor_budget) ... ok
+test_evidence_inference (__main__.Tests.test_evidence_inference) ... ok
+test_invalid_analysis_clock_and_sha (__main__.Tests.test_invalid_analysis_clock_and_sha) ... ok
+test_low_coverage (__main__.Tests.test_low_coverage) ... ok
+test_real_media (__main__.Tests.test_real_media) ... ok
+test_trend (__main__.Tests.test_trend) ... ok
+test_trend_conflict (__main__.Tests.test_trend_conflict) ... ok
+test_variant_nonfinite (__main__.Tests.test_variant_nonfinite) ... ok
+test_variants (__main__.Tests.test_variants) ... ok
+test_vfr_timestamps (__main__.Tests.test_vfr_timestamps) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 1.981s
+
+OK

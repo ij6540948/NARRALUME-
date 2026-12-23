@@ -27,3 +27,6 @@ Thumbs.db
 
 # 官方原版程序（scripts/fetch_runtime.py 按 locks/runtime-binaries.json 下载）
 runtime/
+
+# 方案是完整原文，一个文件都不能少
+!spec/**

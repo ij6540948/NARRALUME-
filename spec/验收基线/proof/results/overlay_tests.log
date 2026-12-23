@@ -1,0 +1,9 @@
+test_benchmark_rejects_bad_metrics (__main__.Tests.test_benchmark_rejects_bad_metrics) ... ok
+test_empty_false_pass (__main__.Tests.test_empty_false_pass) ... ok
+test_no_features_false_pass (__main__.Tests.test_no_features_false_pass) ... ok
+test_static (__main__.Tests.test_static) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.018s
+
+OK
