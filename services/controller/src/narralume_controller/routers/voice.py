@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import re
 import threading
+from pathlib import Path
 
 import av
 import numpy as np
@@ -28,6 +29,13 @@ def _samples(sound: bytes) -> np.ndarray:
     return np.concatenate([f.to_ndarray().ravel() for f in [*frames, *resampler.resample(None)]] or [np.zeros(0)]).astype(np.float32)
 
 
+def _place(parts: list[str]) -> Path:
+    found = find_resource(*parts)
+    if found is None:
+        raise HTTPException(status_code=503, detail={"code": "voice_not_ready", "message": f"口述要用的语音包没装好（缺 {parts[-1]}），重新装一遍叙光就有了。现在可以先打字"})
+    return found
+
+
 def hear(sound: bytes) -> str:
     global _rest
     cfg = load_config("voice.json")
@@ -36,11 +44,11 @@ def hear(sound: bytes) -> str:
         if _rest:
             _rest.cancel()
         if not _ears:
-            home = find_resource(*cfg["model"])
+            home = _place(cfg["model"])
             _ears.append(sherpa_onnx.OfflineRecognizer.from_sense_voice(model=str(home / "model.int8.onnx"), tokens=str(home / "tokens.txt"), **cfg["recognizer"]))
         listen = sherpa_onnx.VadModelConfig()
         listen.sample_rate = RATE
-        for k, v in {**cfg["pause"], "model": str(find_resource(*cfg["pause"]["model"]))}.items():
+        for k, v in {**cfg["pause"], "model": str(_place(cfg["pause"]["model"]))}.items():
             setattr(listen.silero_vad, k, v)
         vad = sherpa_onnx.VoiceActivityDetector(listen, buffer_size_in_seconds=len(samples) / RATE + 10)
         step = listen.silero_vad.window_size

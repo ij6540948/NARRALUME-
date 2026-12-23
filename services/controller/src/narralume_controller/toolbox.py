@@ -137,20 +137,20 @@ def apply_writing(db: Session, project_id: str, config: dict[str, Any]) -> dict[
     return config
 
 
-def dress(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str]) -> tuple[dict[str, Any], list[str]]:
-    """生成任务提交时，按这个环节选用的模型、提示词、工作流来做。原来的描述另外留着，随时能对照。"""
+def dress(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str], kept: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
+    """生成任务提交时，按这个环节选用的模型、提示词、工作流来做。原来的描述另外留着，随时能对照。kept 是以前存下来的选法，给了就不看现在选的。"""
     flows_config = load_config("generation_workflows.json")
     if model_ids == ["default"] and flows_config["off"] and capability in flows_config["capabilities"]:
         params = {**params, "not_models": flows_config["off"]}
     if not any(s["id"] == capability for g in groups() for s in g["stages"]):
         return params, model_ids
-    picked, automatic = choice(db, project_id, capability), model_ids == ["default"]
+    picked, automatic = choice(db, project_id, capability) if kept is None else kept, model_ids == ["default"]
     frame = _body(db, picked.get("prompt"))
     if frame and params.get("prompt"):
         params = {**params, "original_prompt": params["prompt"], "prompt": frame.replace(WHOLE, params["prompt"])}
     flow = db.get(ToolboxItemModel, picked["workflow"]) if picked.get("workflow") else None
     if flow and automatic:
-        return {**params, "workflow": {"id": flow.id, "version": flow.current}}, model_ids
+        return {**params, "workflow": {"id": flow.id, "version": picked.get("workflow_version", flow.current)}}, model_ids
     if automatic and picked.get("model") in {e["model"] for e in flows(capability)}:
         model_ids = [picked["model"]]
     from . import loras  # 它要用这里的存取，放到用时再引
@@ -158,13 +158,13 @@ def dress(db: Session, project_id: str, capability: str, params: dict[str, Any],
     return loras.wear(db, capability, picked, params, model_ids)
 
 
-def engine(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str], as_is: bool = False) -> list[str]:
+def engine(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str], as_is: bool = False, kept: dict[str, Any] | None = None) -> list[str]:
     """这个任务该用哪个本地引擎：用户指定的优先，其次按两个引擎各管什么来分；都没说就由领到任务的电脑按装了什么来定。"""
     name = model_ids[0]
     offered = engines_of([e for e in flows(capability) if name in {"default", e["model"]}])
     if len(offered) < 2 or "@" in name or params.get("workflow"):
         return model_ids
-    picked = "" if as_is else choice(db, project_id, capability).get("engine", "")
+    picked = "" if as_is else (choice(db, project_id, capability) if kept is None else kept).get("engine", "")
     known = load_config("generation_workflows.json")["engines"]
     wanted = next((k for k, v in known.items() if (params.get("duration_s") or 0) > v.get("over_seconds", float("inf"))), picked)
     return [f"{name}@{wanted}"] if wanted in offered else model_ids
@@ -194,6 +194,8 @@ def now(item: ToolboxItemModel) -> dict[str, Any]:
 
 
 def _check_body(spec: dict[str, Any], kind: str, body: Any) -> None:
+    if kind == "preset":  # 工作台里存下来的一套填法，存之前已经核对过
+        return
     if kind not in kinds(spec):
         raise _refuse("wrong_kind", f"“{spec['name']}”这个环节用不上这种东西")
     if kind == "workflow":

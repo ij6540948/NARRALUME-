@@ -1102,13 +1102,66 @@ def test_project_wall_and_search(client: TestClient):
 
 def test_make_things_without_a_project(client: TestClient):
     """工作台直接做：给了参考图就走改图，一次几份随机数各不相同，画幅换算成宽高。"""
-    assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "talk", "voice", "music", "sfx", "cover"]
+    assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "keys", "talk", "voice", "music", "sfx", "cover"]
     jobs = client.post("/api/v1/make", json={"kind": "image", "text": "雨夜老街", "ratio": "9:16", "size": "高清", "count": 3, "negative": "文字"}).json()["items"]
     assert len({j["params"]["seed"] for j in jobs}) == 3 and jobs[0]["kind"] == "image.generate" and jobs[0]["params"]["height"] > jobs[0]["params"]["width"]
     assert client.post("/api/v1/make", json={"kind": "voice", "text": "你好", "say": "低沉"}).json()["items"][0]["params"]["control"] == "低沉"
     assert client.post("/api/v1/make", json={"kind": "video", "text": "跑", "count": 101}).status_code == 422
     assert client.post("/api/v1/make", json={"kind": "image", "text": "改", "asset_ids": ["没有"]}).status_code == 404
     assert len(client.get("/api/v1/make").json()["items"]) == 4
+
+
+def test_made_things_can_be_traced_repeated_and_kept(client: TestClient, tmp_path: Path):
+    """工作台做过的每一份：查得到怎么做的，能原样再做，能存成常用做法；当时用的东西没了就说清楚，不悄悄换。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller import db
+    from narralume_controller.models import AssetModel, JobModel
+
+    pics = []
+    for i, c in enumerate(("red", "green", "blue", "white")):
+        file = tmp_path / f"{i}.png"
+        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={c}:s=64x{36 + 2 * i}", "-frames:v", "1", str(file)], check=True)
+        pics.append(_upload(client, file)["id"])
+    make = lambda **q: client.post("/api/v1/make", json=q)  # noqa: E731
+
+    # 多图连片：每两张之间一段；少了多了都不收
+    keys = make(kind="keys", text="往前推", ratio="16:9", size="480p", seconds=6, asset_ids=pics).json()["items"][0]
+    assert keys["model_ids"] == ["wan-keyframes"] and keys["params"]["length"] == 49 and keys["input_assets"] == pics
+    assert make(kind="keys", text="推", asset_ids=pics[:1]).json()["detail"]["code"] == "need_more_files" and make(kind="keys", text="推", asset_ids=[*pics, *pics]).status_code == 422
+
+    # 画风写进描述，原话另外留着；怎么做的都查得到，包括电脑报回来的校验值
+    looks = client.get("/api/v1/make/options").json()["looks"]
+    assert make(kind="image", text="灯塔", look="没有").status_code == 422
+    client.put("/api/v1/toolbox/stages/image.generate/choice", json={"model": "qwen-image"})
+    job = make(kind="image", text="灯塔", look=looks[-1]["id"], size="高清").json()["items"][0]
+    assert job["params"]["original_prompt"] == "灯塔" and job["params"]["prompt"].startswith("灯塔\n\n") and job["model_ids"] == ["qwen-image"]
+    with db.SessionLocal() as s:
+        row = s.get(JobModel, job["id"])
+        row.state, row.events = "succeeded", [*row.events, {"state": "succeeded", "metrics": {"engine": "comfyui:image_qwen_image", "worker_id": "w-1", "workflow_sha": "ab12", "models": {"q.safetensors": "cd34"}}}]
+        s.commit()
+    how = client.get(f"/api/v1/make/{job['id']}/how").json()
+    rows = {r["name"]: r["value"] for r in how["rows"]}
+    assert rows["描述"] == "灯塔" and rows["画风"] == looks[-1]["name"] and "Qwen Image" in rows["模型"] and rows["随机数"] == str(job["params"]["seed"])
+    assert rows["工作流校验值"] == "ab12" and rows["模型文件 q.safetensors"] == "cd34" and rows["哪台电脑"] == "w-1"
+
+    # 换了默认模型，原样再做和常用做法还是用当时那个
+    kept = client.post("/api/v1/make/presets", json={"name": "我的灯塔", "asked": how["asked"]}).json()
+    client.put("/api/v1/toolbox/stages/image.generate/choice", json={"model": "z-image-turbo"})
+    again = client.post(f"/api/v1/make/{job['id']}/again").json()
+    assert again["id"] != job["id"] and again["model_ids"][0].startswith("qwen-image") and again["params"]["seed"] == job["params"]["seed"]
+    asked = next(p for p in client.get("/api/v1/make/presets").json()["items"] if p["id"] == kept["id"])["asked"]
+    assert make(**asked).json()["items"][0]["model_ids"] == ["qwen-image"] and make(kind="image", text="灯塔").json()["items"][0]["model_ids"] == ["z-image-turbo"]
+
+    # 当时的模型停用了、素材没了，直接说
+    client.put("/api/v1/models/qwen-image", json={"on": False})
+    assert "停用" in make(**asked).json()["detail"]["message"] and client.post(f"/api/v1/make/{job['id']}/again").json()["detail"]["code"] == "gone"
+    client.put("/api/v1/models/qwen-image", json={"on": True})
+    client.put("/api/v1/toolbox/stages/image.generate/choice", json={})
+    with db.SessionLocal() as s:
+        s.delete(s.get(AssetModel, pics[0]))
+        s.commit()
+    assert "参考素材" in client.post(f"/api/v1/make/{keys['id']}/again").json()["detail"]["message"]
+    assert client.delete(f"/api/v1/toolbox/items/{kept['id']}").status_code == 200
 
 
 def test_photo_talks_and_hum_becomes_a_song(client: TestClient, tmp_path):

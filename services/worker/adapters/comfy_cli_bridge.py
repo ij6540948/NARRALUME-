@@ -99,6 +99,23 @@ def remove_models(url: str, files: list[dict[str, str]], on_event: Callable[[flo
                 raise ComfyCliError(f"{f['filename']} 没有删掉，可能正在用。{(res.stderr or res.stdout)[-300:]}")
 
 
+def digests(url: str, files: list[dict[str, str]], kept: Path) -> dict[str, str]:
+    """这份工作流用到的模型文件的校验值。文件很大，算过的记下来，文件没变就不再算。"""
+    folders, known, out = _folders(url), json.loads(kept.read_text(encoding="utf-8")) if kept.is_file() else {}, {}
+    for f in files:
+        file = next((h / f["filename"] for h in folders.get(f["folder"], []) if (h / f["filename"]).is_file()), None)
+        if file is None:
+            continue
+        key = f"{file}|{file.stat().st_size}|{file.stat().st_mtime_ns}"
+        if key not in known:
+            with file.open("rb") as f_in:
+                known[key] = hashlib.file_digest(f_in, "sha256").hexdigest()
+        out[f["filename"]] = known[key]
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
 def recognize(url: str, workflow: Path, work_dir: Path) -> dict[str, Any]:
     """用官方命令行认一份工作流：哪些位置能填内容、这台电脑还缺哪些模型。"""
     slots = call("workflow", "slots", str(workflow), *_catalog_args(url, work_dir))["slots"]
@@ -190,7 +207,7 @@ def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str
     name, _, engine = model.partition("@")
     for entry in catalog["capabilities"].get(capability, []):
         fits = all(media.get(kind) for kind in entry["inputs"]) and engine in {"", entry.get("engine", "comfyui")}
-        if fits and (ready is None or entry["template"] in ready) and name in {"default", entry["model"]} and entry["model"] not in (off or []):
+        if fits and (ready is None or entry["template"] in ready) and name in {"default", entry["model"]} and entry["model"] not in (off or []) and all(len(media.get(k, [])) >= n for k, n in entry.get("min_inputs", {}).items()):
             return entry
     raise ComfyCliError(f"没有适用于 {capability}（模型 {model}）的官方模板，或缺少所需素材")
 
@@ -218,11 +235,11 @@ def run_template(
     else:
         fetch_template(url, entry["template"], workflow)
     nodes = _catalog_args(url, work_dir)
-    values = [f"{address}={json.dumps(value)}" for address, value in entry.get("set", {}).items()]
+    values, gone = [f"{address}={json.dumps(value)}" for address, value in entry.get("set", {}).items()], set()
     for name, address in entry["slots"].items():
         if params.get(name) not in (None, ""):
             value = catalog["value_maps"].get(name, {}).get(params[name], params[name])
-            values.append(f"{address}={value}")
+            values += [f"{a}={value}" for a in (address, *entry.get("also", {}).get(address, []))]  # 同一个内容要填好几处的，一起填
     for kind, addresses in entry["inputs"].items():
         files, more = media[kind], entry.get("more_inputs", {}).get(kind)
         for src in files:
@@ -230,13 +247,16 @@ def run_template(
         for address, src in zip(addresses, files):
             values.append(f"{address}={src.name}")
         for address in addresses[len(files) :]:  # 模板预留的图比实际多，把空位节点删掉，免得混进示例图
-            call("workflow", "delete-node", str(workflow), address.split(".")[0], *nodes)
+            for node in (address.split(".")[0], *entry.get("drop_with", {}).get(address, [])):  # 只给这张图用的步骤一起拿掉
+                call("workflow", "delete-node", str(workflow), node, *nodes)
+                gone.add(node)
         if len(files) > len(addresses) and not more or more and len(files) > more["max"]:
             raise ComfyCliError(f"这个模板最多接受 {more['max'] if more else len(addresses)} 个{kind}素材，现在有 {len(files)} 个")
         for i, src in enumerate(files[len(addresses) :], len(addresses)):
             node = call("workflow", "add-node", str(workflow), more["class_type"], *nodes)["op"]["node_id"]
             call("workflow", "connect", str(workflow), f"{node}.{more['output']}", more["target"].replace("{i}", str(i)).replace("{n}", str(i + 1)), *nodes)
             values.append(f"{node}.{more['widget']}={src.name}")
+    values = [v for v in values if v.partition(".")[0] not in gone]
     if values:
         call("workflow", "set-slot", str(workflow), *values, *nodes)
     if params.get("loras") and "graph" not in entry:

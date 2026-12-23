@@ -725,7 +725,40 @@ export interface MakeKind {
   negative?: boolean;
   say?: string;
   lyrics?: string;
+  /** 固定用这个模型，不给换。 */
+  model?: string;
   max_count: number;
+  /** 最少给几张；ordered 是图有先后。 */
+  min_files?: number;
+  ordered?: boolean;
+  looks?: boolean;
+}
+/** 工作台里填的一整套，存下来能原样填回去。 */
+export interface MakeAsk {
+  kind: string;
+  text: string;
+  negative: string;
+  say: string;
+  lyrics: string;
+  ratio: string;
+  size: string;
+  seconds: number | null;
+  asset_ids: string[];
+  look: string;
+  choice: Record<string, unknown> | null;
+}
+export interface MakePreset {
+  id: string;
+  name: string;
+  asked: MakeAsk;
+}
+/** 一份东西是怎么做出来的。 */
+export interface HowItWasMade {
+  id: string;
+  rows: Array<{ name: string; value: string }>;
+  asset_ids: string[];
+  asked: MakeAsk | null;
+  outputs: string[];
 }
 export interface SeriesRecord {
   id: string;

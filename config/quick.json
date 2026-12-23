@@ -1,5 +1,5 @@
 {
-  "说明": "工作台里直接做一张图、一段视频、一句配音、一首音乐。with_files 是给了参考素材时改用的能力；sizes 是清晰度（百万像素）。needs 是没给素材就做不了时说的话；model 是固定用哪个模型；then 是做完配音接着拿照片出片，over_seconds 秒以上换 long 那个模型。",
+  "说明": "工作台里直接做一张图、一段视频、一句配音、一首音乐。with_files 是给了参考素材时改用的能力；sizes 是清晰度（百万像素）。needs 是没给素材就做不了时说的话；model 是固定用哪个模型；then 是做完配音接着拿照片出片，over_seconds 秒以上换 long 那个模型。 min_files 是最少给几张；ordered 是图有先后；per_part 是每两张之间算一段，按每秒几格、几格一档换成格数；looks 是能不能选画风。",
   "kinds": [
     {
       "id": "image",
@@ -15,7 +15,8 @@
         "超清": 4.19
       },
       "negative": true,
-      "max_count": 100
+      "max_count": 100,
+      "looks": true
     },
     {
       "id": "video",
@@ -41,6 +42,38 @@
         15
       ],
       "negative": false,
+      "max_count": 100,
+      "looks": true
+    },
+    {
+      "id": "keys",
+      "name": "多图连片",
+      "capability": "video.generate",
+      "with_files": "video.generate",
+      "model": "wan-keyframes",
+      "accept": "image/*",
+      "min_files": 2,
+      "max_files": 6,
+      "ordered": true,
+      "needs": "按先后放 2 到 6 张图",
+      "hint": "从第一张怎么变到最后一张？比如：镜头一路往前推，天色从傍晚到深夜",
+      "sizes": {
+        "480p": 0.41,
+        "720p": 0.92
+      },
+      "seconds": [
+        4,
+        6,
+        8,
+        10,
+        15,
+        20
+      ],
+      "per_part": {
+        "fps": 24,
+        "step": 4
+      },
+      "looks": true,
       "max_count": 100
     },
     {

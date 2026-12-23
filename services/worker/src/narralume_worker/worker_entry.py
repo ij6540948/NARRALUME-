@@ -24,7 +24,7 @@ from adapters import comfy_cli_bridge as comfy
 from adapters import mlt_render, tool_runner
 from adapters.gpu_discovery import config_path, probe_local_hardware, vitals
 from adapters.temporal_worker import connect, serve
-from adapters.local_engine import EngineError, LocalEngine
+from adapters.local_engine import EngineError, LocalEngine, engines_root
 from adapters.wangp.bridge import WanGP
 
 VERSION = "1.4.0"
@@ -52,6 +52,7 @@ class NarralumeWorkerAgent:
         self.catalog = comfy.load_catalog(config_path("generation_workflows.json"))
         self.tools = tool_runner.load(config_path("tools.json"))
         self.templates: set[str] = set()
+        self.files: dict[str, list[dict[str, str]]] = {}
         self.flows: set[tuple[str, str]] = set()  # 主引擎、第二引擎真能做的；它们做不了的才找别的工具
         kinds = {"comfyui": LocalEngine, "wangp": WanGP}
         self.engines = {k: kinds[k](k, spec) for k, spec in self.catalog["engines"].items() if k in self.hardware["engines"]}
@@ -107,7 +108,7 @@ class NarralumeWorkerAgent:
                             missing[name] = [{"error": str(exc)[:300]}]
                     if up and not missing[name]:
                         ready.append([task, entry["model"]])
-        self.templates = {name for name, lack in missing.items() if not lack}
+        self.templates, self.files = {name for name, lack in missing.items() if not lack}, files
         engines["comfyui"] = {"url": url, "installed": up, "ready": ready, "missing": {k: v for k, v in missing.items() if v}, "files": files}
         if "comfyui" in self.engines:
             engines["comfyui"]["problem"] = self.engines["comfyui"].problem
@@ -313,6 +314,7 @@ class NarralumeWorkerAgent:
                             if params.get("loras") and "graph" not in entry:
                                 comfy.fetch_loras(url, params["loras"], self._bring, lambda p, name: emit("running", p, name), stop)
                             outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
+                            extra |= {"workflow_sha": hashlib.sha256((work_dir / "workflow.json").read_bytes()).hexdigest(), "models": comfy.digests(url, self.files.get(entry["template"], []), engines_root() / "model-digests.json")}
                             self._keep()
                         except Exception:  # 没做成多半是显存不够，全部还回去再来
                             comfy.release_memory(url)

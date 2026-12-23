@@ -1,4 +1,4 @@
-import type { LibraryModel, ModelEntry, BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { HowItWasMade, MakeAsk, MakePreset, LibraryModel, ModelEntry, BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -328,7 +328,11 @@ export const narralumeApi = {
   better: (req: { kind: 'video' | 'image' | 'edit'; text: string; want: string; shot_id?: string }) => apiFetch<{ text: string; why: string }>('/api/v1/toolbox/better', { method: 'POST', body: JSON.stringify(req) }),
   polishPrompt: (stage: string, body: string, want: string) => apiFetch<{ text: string; why: string }>(`/api/v1/toolbox/stages/${stage}/polish`, { method: 'POST', body: JSON.stringify({ body, want }) }),
   search: (q: string) => apiFetch<SearchHits>(`/api/v1/search?q=${encodeURIComponent(q)}`),
-  makeOptions: () => apiFetch<{ kinds: MakeKind[] }>('/api/v1/make/options'),
+  makeOptions: () => apiFetch<{ kinds: MakeKind[]; looks: Array<{ id: string; name: string }> }>('/api/v1/make/options'),
+  howMade: (job: string) => apiFetch<HowItWasMade>(`/api/v1/make/${job}/how`),
+  makeAgain: (job: string) => apiFetch<JobRecord>(`/api/v1/make/${job}/again`, { method: 'POST', body: '{}' }),
+  listPresets: () => apiFetch<{ items: MakePreset[] }>('/api/v1/make/presets'),
+  keepPreset: (name: string, asked: MakeAsk) => apiFetch<MakePreset>('/api/v1/make/presets', { method: 'POST', body: JSON.stringify({ name, asked }) }),
   make: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/make', { method: 'POST', body: JSON.stringify(body) }),
   listMade: () => apiFetch<{ items: JobRecord[] }>('/api/v1/make'),
   listTrash: () => apiFetch<{ items: ProjectRecord[] }>('/api/v1/projects?filters=trash'),

@@ -23,7 +23,7 @@
   },
   {
    "id": "prop",
-   "name": "道具",
+   "name": "道具、商品",
    "hint": "比如：祖父留下的铜壳怀表，表盖有一道划痕",
    "ask": "cast_prop",
    "anchor": "main",

@@ -556,6 +556,67 @@ test('工作台：不建项目直接出图，几份一起排队，进度就在�
   await page.screenshot({ path: path.join(SHOTS_DIR, '14-工作台排队.png') });
 });
 
+test('工作台：几张图按先后连成片，选画风，查怎么做的，左右对比，存成常用做法再填回来', async ({ page, request }) => {
+  const pics = [still('连片1.png', 'navy'), still('连片2.png', 'teal'), still('连片3.png', 'olive')];
+  const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
+  const id = 'gpu-maker';
+  const { worker_token } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code, worker_public_id: id, nonce: '1' } })).json();
+  const headers = { Authorization: `Bearer ${worker_token}` };
+  await request.post('/api/v1/workers/register', { headers, data: { worker_id: id, hardware: { pool: 'aux_cuda', gpu_name: 'NVIDIA GeForce RTX 3060', gpu_uuid: id, vram_bytes: 12 * 2 ** 30 } } });
+  await request.post('/api/v3/cluster/qualifications', { headers, data: { device_uuid: id, pool: 'aux_cuda', task_type: 'image.generate', model_lock: 'default', evidence_hash: '0'.repeat(64) } });
+
+  await page.goto('/studio');
+  await page.getByTestId('make-keys').click();
+  await page.getByTestId('make-text').fill('镜头一路往前推');
+  await expect(page.getByTestId('make-go')).toBeDisabled();
+  await page.locator('form[data-tour="make"] input[type=file]').setInputFiles(pics);
+  await expect(page.getByRole('button', { name: '第 3 张往前挪' })).toBeVisible();
+  const order = () => page.locator('form[data-tour="make"] li img').evaluateAll((all) => all.map((i) => (i as HTMLImageElement).src));
+  const before = await order();
+  await page.getByRole('button', { name: '第 3 张往前挪' }).click();
+  expect(await order()).toEqual([before[0], before[2], before[1]]);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '53-多图连片.png') });
+  await page.getByTestId('make-go').click();
+  await expect(page.getByTestId('made').first()).toContainText('镜头一路往前推');
+
+  // 做两张图，由电脑交回来
+  await page.getByTestId('make-image').click();
+  await page.getByRole('button', { name: /^画风/ }).click();
+  await page.getByRole('button', { name: '水墨国画' }).click();
+  for (const [i, words] of ['灯塔与海', '灯塔与雪'].entries()) {
+    await page.getByTestId('make-text').fill(words);
+    const sent = page.waitForResponse((r) => r.url().endsWith('/api/v1/make') && r.request().method() === 'POST');
+    await page.getByTestId('make-go').click();
+    const job = (await (await sent).json()).items[0].id;
+    const lease = await (await request.post(`/api/v1/workers/${id}/lease`, { headers, data: { job_id: job } })).json();
+    const asset = await upload(request, still(`灯塔${i}.png`, i ? 'gray' : 'maroon'), 'image/png');
+    const done = await request.post(`/api/v1/workers/${id}/jobs/${job}/commit`, { headers, data: { attempt_id: lease.attempt_id, fence: lease.fence, output_asset_ids: [asset], metrics: { engine: 'comfyui:image_minimax_h3_t2i', worker_id: id, workflow_sha: `ab${i}` } } });
+    expect(done.ok(), await done.text()).toBe(true);
+  }
+  await page.reload();
+  await page.getByTestId('made').filter({ hasText: '灯塔与雪' }).getByTitle('看是怎么做的').click();
+  const how = page.getByTestId('how-made');
+  await expect(how.getByTestId('how-rows')).toContainText('水墨国画');
+  await expect(how.getByTestId('how-rows')).toContainText('MiniMax H3 出图');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '54-怎么做的.png') });
+  await how.getByRole('button', { name: '和“灯塔与海”比' }).click();
+  await expect(how.getByTestId('differences')).toContainText('灯塔与海');
+  await expect(how.getByTestId('differences')).not.toContainText('水墨国画');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '55-左右对比.png') });
+  await how.getByLabel('常用做法叫什么').fill('水墨灯塔');
+  await how.getByRole('button', { name: '存下来' }).click();
+  await how.getByLabel('关上').click();
+  await page.getByRole('button', { name: /^常用做法/ }).click();
+  await page.getByRole('button', { name: '水墨灯塔', exact: true }).click();
+  await expect(page.getByTestId('make-text')).toHaveValue('灯塔与雪');
+  await expect(page.getByRole('button', { name: /^画风/ })).toContainText('水墨国画');
+  await expect(page.getByTestId('drop-choice')).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '56-常用做法.png') });
+  await page.getByTestId('made').filter({ hasText: '灯塔与海' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '当参考图' }).click();
+  await expect(page.locator('form[data-tour="make"] li img')).toHaveCount(1);
+});
+
 test('口播和哼成歌：没给照片或录音开不了工，给了就排上', async ({ page }) => {
   const face = path.join(SHOTS_DIR, '人像.png');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=360x640', '-frames:v', '1', face]);

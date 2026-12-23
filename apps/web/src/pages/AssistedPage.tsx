@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import { ImgComparisonSlider } from '@img-comparison-slider/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, AudioLines, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
@@ -7,6 +6,7 @@ import { ArrowRight, AudioLines, BookOpen, History, Images, Layers2, Loader2, Lo
 import { Better } from '@/components/Better';
 import { AppShell } from '@/components/AppShell';
 import { Blind } from '@/components/Blind';
+import { Compare, Differences, type Side } from '@/components/Compare';
 import { Director } from '@/components/Director';
 import { NeedsYou, ShotLive } from '@/components/LiveStage';
 import { Frame } from '@/components/Frame';
@@ -82,42 +82,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
   );
 };
 
-/** 滑杆两边各放一版：图片直接比，视频两边同时放、对着同一刻。 */
-const Compare: React.FC<{ now: ShotTake; other: ShotTake; children: React.ReactNode }> = ({ now, other, children }) => {
-  const left = useRef<HTMLVideoElement>(null);
-  const right = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const sync = () => {
-    if (left.current && right.current && Math.abs(left.current.currentTime - right.current.currentTime) > 0.08) right.current.currentTime = left.current.currentTime;
-  };
-  const toggle = () => {
-    for (const v of [left.current, right.current]) if (v) void (playing ? v.pause() : v.play());
-    setPlaying(!playing);
-  };
-  const side = (t: ShotTake, slot: string, ref: React.RefObject<HTMLVideoElement | null>) =>
-    t.mime?.startsWith('video/') ? <video ref={ref} slot={slot} src={t.preview_url!} muted loop playsInline onTimeUpdate={sync} className="block aspect-video w-full bg-black object-contain" /> : <img slot={slot} src={t.preview_url!} alt="" className="block aspect-video w-full bg-black object-contain" />;
-  const moving = [now, other].some((t) => t.mime?.startsWith('video/'));
-  return (
-    <div data-testid="compare" className="space-y-2">
-      <ImgComparisonSlider className="mx-auto block w-full max-w-[calc((100vh-470px)*16/9)] overflow-hidden rounded-xl outline-none">
-        {side(now, 'first', left)}
-        {side(other, 'second', right)}
-      </ImgComparisonSlider>
-      <div className="flex items-center justify-between text-[12px] text-[var(--muted)]">
-        <span>左边：在用的</span>
-        <span className="flex gap-2">
-          {moving && (
-            <button type="button" onClick={toggle} className={PILL}>
-              {playing ? '停' : '两边一起放'}
-            </button>
-          )}
-          {children}
-        </span>
-        <span>右边：选中的</span>
-      </div>
-    </div>
-  );
-};
+const side = (t: ShotTake, label: string): Side => ({ url: t.preview_url!, video: Boolean(t.mime?.startsWith('video/')), label });
 
 /** 这个镜头出过的每一版：点一版就和在用的并着看，满意了再换。 */
 const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ project, shot }) => {
@@ -134,12 +99,13 @@ const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
       {ready.length === 0 && <p className="text-[12.5px] text-[var(--muted)]">这个镜头还没有出过画面。</p>}
       {ready.length === 1 && <p className="text-[12.5px] text-[var(--muted)]">只有这一版。再出一版就能并着比。</p>}
       {now && other && (
-        <Compare key={`${now.id}${other.id}`} now={now} other={other}>
+        <Compare key={`${now.id}${other.id}`} left={side(now, '在用的')} right={side(other, '选中的')}>
           <button type="button" data-testid="use-take" disabled={shot.locked} onClick={() => void selectTake(project.id, shot.id, other.id)} className="btn-iris rounded-full px-4 py-1.5 text-[12.5px] font-medium disabled:opacity-50">
             换成右边这版
           </button>
         </Compare>
       )}
+      {now?.job_id && other?.job_id && <Differences left={now.job_id} right={other.job_id} />}
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
         {ready.map((t, i) => (
           <button key={t.id} type="button" aria-pressed={t === other} onClick={() => setLook(t.id)} className={`overflow-hidden rounded-xl border text-left ${t.selected || t === other ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>

@@ -161,7 +161,8 @@
     "video2x-upscale": "Real-ESRGAN 快速放大",
     "video2x-smooth": "RIFE 快速补帧",
     "flux3-klein": "FLUX.3 小模型（AMD 也能画）",
-    "redo-part": "首尾两帧之间重演"
+    "redo-part": "首尾两帧之间重演",
+    "wan-keyframes": "Wan 2.2 多图连片"
   },
   "capabilities": {
     "video.generate": [
@@ -319,6 +320,76 @@
           "width": "251.value_3",
           "height": "251.value_4",
           "seed": "251.noise_seed"
+        }
+      },
+      {
+        "model": "wan-keyframes",
+        "template": "templates-6-key-frames",
+        "inputs": {
+          "image": [
+            "62.image",
+            "122.image",
+            "124.image",
+            "126.image",
+            "128.image",
+            "130.image"
+          ]
+        },
+        "min_inputs": {
+          "image": 2
+        },
+        "slots": {
+          "prompt": "140.text",
+          "width": "140.width",
+          "height": "140.height",
+          "length": "140.length",
+          "seed": "140.noise_seed"
+        },
+        "also": {
+          "140.text": [
+            "228.text",
+            "245.text",
+            "262.text",
+            "279.text"
+          ],
+          "140.width": [
+            "228.width",
+            "245.width",
+            "262.width",
+            "279.width"
+          ],
+          "140.height": [
+            "228.height",
+            "245.height",
+            "262.height",
+            "279.height"
+          ],
+          "140.length": [
+            "228.length",
+            "245.length",
+            "262.length",
+            "279.length"
+          ],
+          "140.noise_seed": [
+            "228.noise_seed",
+            "245.noise_seed",
+            "262.noise_seed",
+            "279.noise_seed"
+          ]
+        },
+        "drop_with": {
+          "124.image": [
+            "228"
+          ],
+          "126.image": [
+            "245"
+          ],
+          "128.image": [
+            "262"
+          ],
+          "130.image": [
+            "279"
+          ]
         }
       },
       {

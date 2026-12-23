@@ -94,15 +94,16 @@ def add_job(
     priority: int = 0,
     idempotency_key: str | None = None,
     as_is: bool = False,
+    kept: dict[str, Any] | None = None,
 ) -> JobModel:
-    """as_is：用户当场指定好了怎么做，不再套这个环节平时的设置。"""
+    """as_is：用户当场指定好了怎么做，不再套这个环节平时的设置。kept：照以前存下来的选法做。"""
     pools = allowed_pools_for_task(capability)
     if not pools:
         raise HTTPException(status_code=422, detail={"code": "unsupported_capability", "message": f"还没有登记这种任务：{capability}"})
     model_ids = model_ids or ["default"]
     if not as_is:
-        params, model_ids = toolbox.dress(db, project_id, capability, params, model_ids)
-    model_ids = toolbox.engine(db, project_id, capability, params, model_ids, as_is)
+        params, model_ids = toolbox.dress(db, project_id, capability, params, model_ids, kept)
+    model_ids = toolbox.engine(db, project_id, capability, params, model_ids, as_is, kept)
     if capability.startswith("image.") and params.get("aspect_ratio") and not params.get("width"):  # 有的出图模型只认宽高
         params = {**params, **{k: v for k, v in frame(params["aspect_ratio"], params.get("megapixels") or load_config("platform.json")["sheet_megapixels"]).items() if k in {"width", "height"}}}
     job = JobModel(

@@ -115,6 +115,27 @@ def test_catalog_picks_official_template_by_media_and_model():
     assert comfy.choose(catalog, "video.generate", "default", image, off=[first])["model"] != first  # 停用的不再自动挑到
 
 
+def test_pictures_in_a_row_need_two_and_files_are_fingerprinted_once(tmp_path, monkeypatch):
+    """多图连片至少两张才接；模型文件的校验值算过一次就记住，文件变了才重算。"""
+    import hashlib
+    import json
+
+    from adapters import comfy_cli_bridge as comfy
+
+    catalog = comfy.load_catalog(config_path("generation_workflows.json"))
+    pictures = [Path(f"{i}.png") for i in range(4)]
+    assert comfy.choose(catalog, "video.generate", "wan-keyframes", {"image": pictures})["template"] == "templates-6-key-frames"
+    with pytest.raises(comfy.ComfyCliError):
+        comfy.choose(catalog, "video.generate", "wan-keyframes", {"image": pictures[:1]})
+
+    (tmp_path / "a.safetensors").write_bytes(b"weights")
+    monkeypatch.setattr(comfy, "_folders", lambda url: {"vae": [tmp_path]})
+    kept, files = tmp_path / "kept/digests.json", [{"folder": "vae", "filename": "a.safetensors"}, {"folder": "vae", "filename": "none.safetensors"}]
+    assert comfy.digests("", files, kept) == {"a.safetensors": hashlib.sha256(b"weights").hexdigest()}
+    kept.write_text(json.dumps(dict.fromkeys(json.loads(kept.read_text(encoding="utf-8")), "记住的")), encoding="utf-8")
+    assert comfy.digests("", files, kept) == {"a.safetensors": "记住的"}
+
+
 def test_official_command_really_deletes_a_model(tmp_path, monkeypatch):
     """用官方命令行真删一个假文件：只删点名的，旁边的不动。"""
     from adapters import comfy_cli_bridge as comfy

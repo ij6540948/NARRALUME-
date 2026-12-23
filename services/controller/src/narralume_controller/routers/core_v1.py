@@ -1280,6 +1280,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
         shot_id = (job.params or {}).get("shot_id") or (take.shot_id if take else None)
         if take:
             take.output_asset_ids = req.output_asset_ids
+            take.workflow_sha, take.actual_seed = req.metrics.get("workflow_sha", ""), (job.params or {}).get("seed") or 0
         shot = db.get(ShotModel, shot_id) if shot_id else None
         if shot:
             if take and not shot.selected_take_id and not (take.params or {}).get("blind"):  # 盲比的要用户选了才算
@@ -1420,9 +1421,16 @@ async def film_scene_in_one_go(project_id: str, scene_id: str, db: Session = Dep
 def _made_with(db: Session, take: TakeModel) -> str:
     """这一版是哪个模型、哪个引擎做的，照电脑交活时报的写。"""
     job = db.get(JobModel, take.job_id) if take.job_id else None
-    if not job or not job.model_ids:
-        return ""
-    used = next((e["metrics"].get("engine", "") for e in reversed(job.events or []) if e.get("metrics")), "").partition(":")[0]
+    return job_made_with(job) if job and job.model_ids else ""
+
+
+def reported(job: JobModel) -> dict[str, Any]:
+    """电脑交活时报的：用了哪个引擎和配方、哪台电脑、工作流和模型的校验值。"""
+    return next((e["metrics"] for e in reversed(job.events or []) if e.get("metrics")), {})
+
+
+def job_made_with(job: JobModel) -> str:
+    used = reported(job).get("engine", "").partition(":")[0]
     return toolbox.made_with(f"{job.model_ids[0].partition('@')[0]}@{used or job.model_ids[0].partition('@')[2]}")
 
 

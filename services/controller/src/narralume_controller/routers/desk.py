@@ -13,12 +13,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, or_, select, update
 from sqlalchemy.orm import Session
 
-from .. import production
+from .. import casting, production, toolbox
 from ..config import settings
 from ..db import get_db
 from ..helpers import load_config, record_revision
-from ..models import AssetModel, Base, CastModel, CharacterBibleModel, JobModel, ProjectModel, SeriesModel, ShotModel, TakeModel, WorkflowRunModel
-from .core_v1 import _serialize_job, _serialize_project, _stop_run
+from ..models import AssetModel, Base, CastModel, CharacterBibleModel, JobModel, ProjectModel, SeriesModel, ShotModel, TakeModel, ToolboxItemModel, WorkflowRunModel
+from .core_v1 import _serialize_job, _serialize_project, _stop_run, job_made_with, reported
 
 router = APIRouter(prefix="/api/v1", tags=["desk"])
 
@@ -32,7 +32,7 @@ def _kinds() -> list[dict[str, Any]]:
 
 @router.get("/make/options")
 def make_options():
-    return {"kinds": _kinds()}
+    return {"kinds": _kinds(), "looks": [{"id": x["id"], "name": x["name"]} for x in casting.looks()]}
 
 
 class MakeReq(BaseModel):
@@ -46,6 +46,35 @@ class MakeReq(BaseModel):
     seconds: float | None = Field(default=None, gt=0, le=36000)
     count: int = Field(default=1, ge=1, le=500)
     asset_ids: list[str] = Field(default_factory=list, max_length=500)
+    look: str = ""  # 画风
+    choice: dict[str, Any] | None = None  # 照以前存下来的模型和工作流做；不写就用现在选的
+
+
+def _used(kind: dict[str, Any], files: list[str]) -> str:
+    return kind.get("with_files", kind["capability"]) if files else kind["capability"]
+
+
+def _still_there(db: Session, capability: str, picked: dict[str, Any], files: list[str]) -> None:
+    """照旧的做法再做之前，先看当时用的东西还在不在；缺什么说什么，不悄悄换别的。"""
+    gone = ["参考素材"] if any(db.get(AssetModel, a) is None for a in files) else []
+    for key, name in (("workflow", "工作流"), ("prompt", "提示词")):
+        item = db.get(ToolboxItemModel, picked[key]) if picked.get(key) else None
+        if picked.get(key) and (item is None or picked.get("workflow_version", 0) >= len(item.versions) and key == "workflow"):
+            gone.append(name)
+    if any(db.get(ToolboxItemModel, x) is None for x in picked.get("loras", [])):
+        gone.append("画风或人物模型")
+    model, entries = picked.get("model", ""), toolbox.flows(capability)
+    if model and entries and model not in {e["model"] for e in entries}:
+        gone.append(f"模型“{toolbox.made_with(model)}”（停用或去掉了）")
+    if gone:
+        raise HTTPException(status_code=409, detail={"code": "gone", "message": f"当时用的{'、'.join(gone)}已经没有了，换一个再做"})
+
+
+def _now_picked(db: Session, capability: str) -> dict[str, Any]:
+    """这个环节现在的选法，连同工作流是哪一版，一起记下来。"""
+    picked = toolbox.choice(db, "", capability)
+    flow = db.get(ToolboxItemModel, picked["workflow"]) if picked.get("workflow") else None
+    return {**picked, "workflow_version": flow.current} if flow else dict(picked)
 
 
 @router.post("/make")
@@ -56,17 +85,32 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这种做法，或者一次要的太多"})
     if kind.get("needs") and not req.asset_ids:
         raise HTTPException(status_code=422, detail={"code": "need_file", "message": kind["needs"]})
+    if len(req.asset_ids) < kind.get("min_files", 0):
+        raise HTTPException(status_code=422, detail={"code": "need_more_files", "message": kind["needs"]})
     if any(db.get(AssetModel, a) is None for a in req.asset_ids):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考素材不存在"})
+    if kind.get("model"):
+        _still_there(db, _used(kind, req.asset_ids), {"model": kind["model"]}, [])
+    look = next((x for x in casting.looks() if x["id"] == req.look), None) if kind.get("looks") else None
+    if req.look and look is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_look", "message": "没有这种画风"})
     params: dict[str, Any] = {"text": req.text} if kind["capability"] == "audio.tts" else {"prompt": req.text}
     extra = {"negative_prompt": req.negative if kind.get("negative") else "", "control": req.say, "lyrics": req.lyrics, "duration_s": req.seconds if "seconds" in kind else None}
     params |= {k: v for k, v in extra.items() if v}
+    if look:
+        params |= {"original_prompt": req.text, "prompt": f"{req.text}\n\n{look['scene']}"}
+    if part := kind.get("per_part"):  # 每两张图之间算一段，把总长平分，换成这个模型认的格数
+        params["length"] = max(1, round((req.seconds or kind["seconds"][0]) / (len(req.asset_ids) - 1) * part["fps"] / part["step"])) * part["step"] + 1
     if "sizes" in kind:
         params |= production.frame(req.ratio or production.load_config("platform.json")["project_defaults"]["aspect"], kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
-    capability, files = kind.get("with_files", kind["capability"]) if req.asset_ids else kind["capability"], req.asset_ids
+    capability, files = _used(kind, req.asset_ids), req.asset_ids
+    picked = req.choice if req.choice is not None else _now_picked(db, capability)
+    if req.choice is not None:
+        _still_there(db, capability, picked, files)
+    asked = {**req.model_dump(exclude={"count", "choice"}), "choice": picked}
     if "then" in kind:  # 先配音，配好了接着拿这张照片出片
         params, files = params | {"photo": req.asset_ids[0]}, []
-    jobs = [production.add_job(db, DESK, capability, {**params, "seed": random.randrange(2**31), "made": req.kind}, asset_ids=files, model_ids=[kind.get("model", "default")]) for _ in range(req.count)]
+    jobs = [production.add_job(db, DESK, capability, {**params, "seed": random.randrange(2**31), "made": req.kind, "asked": asked}, asset_ids=files, model_ids=[kind.get("model", "default")], kept=picked) for _ in range(req.count)]
     db.commit()
     for job in jobs:
         await production.launch_job(db, job)
@@ -77,6 +121,78 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
 def made(limit: int = 500, db: Session = Depends(get_db)):
     jobs = db.scalars(select(JobModel).where(JobModel.project_id == DESK, JobModel.params["made"].as_string().is_not(None), JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(max(1, min(limit, 200))))
     return {"items": [_serialize_job(j) for j in jobs]}
+
+
+def _job(db: Session, job_id: str) -> JobModel:
+    job = db.get(JobModel, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "已经没有这一份了"})
+    return job
+
+
+def _model_used(job: JobModel) -> str:
+    """当时真正用的模型：自动挑的，照电脑报回来的配方对出来。"""
+    name = job.model_ids[0] if job.model_ids else "default"
+    engine, _, template = reported(job).get("engine", "").partition(":")
+    found = next((e for e in load_config("generation_workflows.json")["capabilities"].get(job.kind, []) if e["template"] == template), None)
+    return f"{found['model']}@{engine}" if name.partition("@")[0] == "default" and found else name
+
+
+@router.get("/make/{job_id}/how")
+def how_it_was_made(job_id: str, db: Session = Depends(get_db)):
+    """这一份是怎么做出来的：描述、模型、设置、用到的素材，以及工作流和模型文件的校验值。"""
+    job = _job(db, job_id)
+    p, back = job.params or {}, reported(job)
+    said = p.get("original_prompt") or p.get("prompt") or p.get("text") or ""
+    flow = db.get(ToolboxItemModel, p["workflow"]["id"]) if p.get("workflow") else None
+    look = next((x["name"] for x in casting.looks() if x["id"] == (p.get("asked") or {}).get("look")), "")
+    rows = {
+        "描述": said, "实际交给模型的描述": p.get("prompt", "") if p.get("prompt", "") != said else "", "不想出现的": p.get("negative_prompt", ""), "画风": look,
+        "模型": toolbox.made_with(_model_used(job)) or job_made_with(job), "自己的工作流": f"{flow.name}，第 {p['workflow']['version'] + 1} 版" if flow else "",
+        "画风和人物模型": "、".join(x.get("name") or x["filename"] for x in p.get("loras", [])),
+        "尺寸": f"{p['width']}×{p['height']}" if p.get("width") else "", "时长": f"{(p.get('asked') or {}).get('seconds') or p.get('duration_s')} 秒" if p.get("duration_s") or p.get("length") else "",
+        "随机数": str(p.get("seed", "")), "哪台电脑": back.get("worker_id", ""), "工作流校验值": back.get("workflow_sha", ""),
+        **{f"模型文件 {k}": v for k, v in (back.get("models") or {}).items()},
+    }
+    return {"id": job.id, "rows": [{"name": k, "value": v} for k, v in rows.items() if v], "asset_ids": job.input_assets or [], "asked": p.get("asked"), "outputs": job.outputs or []}
+
+
+@router.post("/make/{job_id}/again")
+async def make_again(job_id: str, db: Session = Depends(get_db)):
+    """原样再做一份：模型、设置、随机数、素材都照旧，原来那一份不动。"""
+    job = _job(db, job_id)
+    if job.project_id != DESK:
+        raise HTTPException(status_code=422, detail={"code": "not_here", "message": "片子里的镜头，到那部片子里去重拍"})
+    model, bound, p = _model_used(job), (job.params or {}).get("workflow") or {}, job.params or {}
+    needed = [*(job.input_assets or []), *([p["photo"]] if p.get("photo") else []), *(x["asset_id"] for x in p.get("loras", []) if x.get("asset_id"))]
+    _still_there(db, job.kind, {"model": "" if model.startswith("default") else model.partition("@")[0], "workflow": bound.get("id"), "workflow_version": bound.get("version", 0)}, needed)
+    new = production.add_job(db, DESK, job.kind, dict(p), asset_ids=job.input_assets, model_ids=[model], as_is=True)
+    db.commit()
+    await production.launch_job(db, new)
+    return _serialize_job(new)
+
+
+class PresetReq(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    asked: MakeReq
+
+
+@router.get("/make/presets")
+def list_presets(db: Session = Depends(get_db)):
+    return {"items": [{"id": i.id, "name": i.name, "asked": toolbox.now(i)["body"]} for i in reversed(toolbox.of_kind(db, "preset"))]}
+
+
+@router.post("/make/presets")
+def keep_preset(req: PresetReq, db: Session = Depends(get_db)):
+    """把现在填的存成常用做法，连同当时选的模型和工作流版本。"""
+    kind = next((k for k in _kinds() if k["id"] == req.asked.kind), None)
+    if kind is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这种做法"})
+    capability = _used(kind, req.asked.asset_ids)
+    picked = req.asked.choice if req.asked.choice is not None else _now_picked(db, capability)
+    item = toolbox.add(db, capability, "preset", req.name, {**req.asked.model_dump(), "choice": picked}, "存下来")
+    db.commit()
+    return {"id": item.id, "name": item.name, "asked": toolbox.now(item)["body"]}
 
 
 def _projects(db: Session, ids: list[str]) -> list[ProjectModel]:

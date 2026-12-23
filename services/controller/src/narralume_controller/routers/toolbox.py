@@ -137,7 +137,7 @@ async def new_item(stage_id: str, req: NewItemReq, db: Session = Depends(get_db)
     if req.kind == "workflow":
         e = known[req.template]
         item = toolbox.add(db, stage_id, "workflow", req.name, {"nodes": []}, "从自带的复制")
-        item.versions = [{**item.versions[0], "template": req.template, "fill": {k: e[k] for k in ("slots", "inputs", "more_inputs", "set") if k in e}}]
+        item.versions = [{**item.versions[0], "template": req.template, "fill": {k: e[k] for k in ("slots", "inputs", "more_inputs", "set", "also", "drop_with", "min_inputs") if k in e}}]
     else:
         item = toolbox.add(db, stage_id, req.kind, req.name, req.body)
     db.commit()
