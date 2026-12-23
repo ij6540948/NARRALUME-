@@ -6,7 +6,8 @@
   <arguments>--config-file "%BASE%\..\config\temporal-server.yaml" start --service history --service matching --service frontend --service internal-frontend --service worker</arguments>
   <env name="TEMPORAL_BIND_IP" value="0.0.0.0"/>
   <env name="TEMPORAL_DYNAMIC_FILE" value="%BASE%\..\config\temporal-dynamic.yaml"/>
-  <env name="TEMPORAL_SQLITE_FILE" value="%ProgramData%\Narralume\temporal\temporal.db"/>
+  <env name="NARRALUME_DATABASE_KEY" value="%ProgramData%\Narralume\postgres\key"/>
+  <depend>NarralumeDatabase</depend>
   <logpath>%ProgramData%\Narralume\logs</logpath>
   <log mode="roll-by-size"><sizeThreshold>5120</sizeThreshold><keepFiles>4</keepFiles></log>
   <onfailure action="restart" delay="5 sec"/>

@@ -53,6 +53,16 @@ class JobWorkflow:
             raise
 
 
+@workflow.defn(name="NarralumeBackup")
+class BackupWorkflow:
+    @workflow.run
+    async def run(self) -> None:
+        await workflow.execute_activity(
+            "make_backup", start_to_close_timeout=timedelta(hours=20), heartbeat_timeout=timedelta(seconds=60),
+            retry_policy=RetryPolicy(initial_interval=timedelta(minutes=10), maximum_attempts=3),
+        )
+
+
 @workflow.defn(name="NarralumeProduction")
 class ProductionWorkflow:
     def __init__(self) -> None:

@@ -102,5 +102,23 @@
       "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1288-addada6/sd-master-addada6-bin-win-vulkan-x64.zip",
       "sha256": "0dcd9653125f842912ee925caa1b2f483f1494934fcc5aff9709dcedc55032a0"
     }
+  },
+  "postgres": {
+    "version": "18.7",
+    "windows": {
+      "url": "https://get.enterprisedb.com/postgresql/postgresql-18.7-1-windows-x64-binaries.zip",
+      "sha256": "ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33"
+    }
+  },
+  "restic": {
+    "version": "0.20.0",
+    "windows": {
+      "url": "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_windows_amd64.zip",
+      "sha256": "bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe"
+    },
+    "linux": {
+      "url": "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2",
+      "sha256": "0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7"
+    }
   }
 }

@@ -3,23 +3,35 @@ log:
   stdout: true
   level: warn
 persistence:
-  defaultStore: sqlite-default
-  visibilityStore: sqlite-default
-  numHistoryShards: 1
+  defaultStore: main
+  visibilityStore: visibility
+  numHistoryShards: 512  # 建库后不能再改，按官方给正式生产的数一次给够
   datastores:
-    sqlite-default:
-      sql:
-        pluginName: "sqlite"
-        databaseName: {{ env "TEMPORAL_SQLITE_FILE" | quote }}
-        connectAddr: "localhost"
+    main:
+      sql: &database
+        pluginName: "postgres12"
+        databaseName: "temporal"
+        connectAddr: "127.0.0.1:{{ default "17432" (env "NARRALUME_DATABASE_PORT") }}"
         connectProtocol: "tcp"
-        connectAttributes:
-          mode: "rwc"
-          setup: "true"
-          journal_mode: "wal"
-          synchronous: "2"
-        maxConns: 1
-        maxIdleConns: 1
+        user: "narralume"
+        # 口令只在数据库目录里有一份，用的时候现读
+        passwordCommand:
+{{- if eq (env "OS") "Windows_NT" }}
+          command: "cmd"
+          args: ["/d", "/c", "type", {{ env "NARRALUME_DATABASE_KEY" | quote }}]
+{{- else }}
+          command: "cat"
+          args: [{{ env "NARRALUME_DATABASE_KEY" | quote }}]
+{{- end }}
+        maxConns: 60
+        maxIdleConns: 20
+        maxConnLifetime: "1h"
+    visibility:
+      sql:
+        <<: *database
+        databaseName: "temporal_visibility"
+        maxConns: 20
+        maxIdleConns: 5
 global:
   membership:
     maxJoinDuration: 30s

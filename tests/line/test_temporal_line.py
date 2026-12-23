@@ -36,7 +36,7 @@ def _wait(check, seconds: float, what: str):
 class Line:
     def __init__(self, tmp: Path) -> None:
         self.tmp, self.procs = tmp, {}
-        self.env = {**os.environ, "PYTHONUTF8": "1", "NARRALUME_DATA_DIR": str(tmp / "data"), "TEMPORAL_SQLITE_FILE": (tmp / "temporal.db").as_posix(), "NARRALUME_PAIRING_CODE": "NARRALUME-LOCAL-PAIR", "NARRALUME_PORT": "18101"}
+        self.env = {**os.environ, "PYTHONUTF8": "1", "NARRALUME_DATA_DIR": str(tmp / "data"), "NARRALUME_DATABASE_PORT": "17497", "NARRALUME_DATABASE_KEY": str(tmp / "postgres/key"), "NARRALUME_PAIRING_CODE": "NARRALUME-LOCAL-PAIR", "NARRALUME_PORT": "18101"}
         self.env["PATH"] = os.pathsep.join([str(ROOT / "tests/line/stand_in_ai"), str(ROOT / "apps/hypit/node_modules/.bin"), self.env["PATH"]])
 
     def start(self, name: str, *cmd: str, cwd: Path = ROOT) -> None:
@@ -47,6 +47,10 @@ class Line:
         p = self.procs.pop(name)
         p.kill()
         p.wait()
+
+    def database(self, do: str) -> None:
+        svc = ROOT / "services/controller"
+        subprocess.run([str(svc / ".venv" / BIN / "python"), "-m", "narralume_controller.desktop_entry", "--database", do], cwd=svc, env=self.env, check=True, timeout=120)
 
     def temporal(self) -> None:
         self.start("temporal", os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(ROOT / "config/temporal-server.yaml"), "start", "--service", "history", "--service", "matching", "--service", "frontend", "--service", "internal-frontend", "--service", "worker")
@@ -68,8 +72,10 @@ class Line:
 
 
 @pytest.fixture(scope="module")
-def line(tmp_path_factory):
+def line(tmp_path_factory, request):
     ln = Line(tmp_path_factory.mktemp("line"))
+    request.addfinalizer(lambda: ln.database("down"))
+    ln.database("up")
     ln.temporal()
     ln.controller()
     ln.connected()
@@ -385,7 +391,7 @@ def test_variants_share_the_same_shots(line):
     line.start("gpu", python, str(ROOT / "tests/line/stand_in_gpu.py"), HOST, cwd=svc)
     line.start("aux", python, str(ROOT / "tests/line/stand_in_gpu.py"), HOST, "aux_cuda", cwd=svc)
     made = [{"variant_id": v, "title": v, "change": "结尾", "idea": "咖啡"} for v in ("v001", "v002")]
-    with Session(create_engine(f"sqlite:///{(line.tmp / 'data/narralume.db').as_posix()}")) as db:
+    with Session(create_engine(f"postgresql+psycopg://narralume:{(line.tmp / 'postgres/key').read_text()}@127.0.0.1:17497/narralume")) as db:
         db.add(recipe := RecipeModel(project_id="library", analysis_revision_ids=[]))
         db.flush()
         db.add(AdaptationModel(recipe_id=recipe.id, project_id="library", brief={"aspect": "9:16", "seconds": 11, "target_language": "zh-CN"}, script={}, alternatives=made, status="approved", workflow_draft_id="wfd-line"))

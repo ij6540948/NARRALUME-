@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium, expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -598,6 +599,24 @@ test('总导演：每一关说了什么、退给谁都看得见，退回几次�
   await expect(chief).toContainText('放行');
   await chief.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS_DIR, '43-总导演.png') });
+});
+
+test('备份：选好存到哪，备一份就在列表里，恢复前先讲清楚后果', async ({ page }) => {
+  await page.goto('/settings?at=backup');
+  const box = page.getByTestId('backup');
+  await box.getByLabel('存到哪').fill('随便写');
+  await box.getByRole('button', { name: '就存这里' }).click();
+  await expect(box.getByRole('alert')).toContainText('完整的位置');
+  await box.getByLabel('存到哪').fill(path.join(mkdtempSync(path.join(tmpdir(), 'nrlm-backup-')), '叙光备份'));
+  await box.getByRole('button', { name: '就存这里' }).click();
+  await expect(box).toContainText('还没有备份');
+  await page.getByTestId('backup-now').click();
+  await expect(box).toContainText('正在备份');
+  await expect(box.getByRole('listitem')).toHaveCount(1, { timeout: 45_000 });
+  await box.getByRole('button', { name: '回到这一天' }).click();
+  await expect(box).toContainText('这之后做的会从平台里消失');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '44-备份.png') });
+  await box.getByRole('button', { name: '算了' }).click();
 });
 
 test('自动工作流：工作台能进，工作流服务没开时说清楚，能再试', async ({ page }) => {

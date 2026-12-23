@@ -30,7 +30,7 @@ from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import edited, live, quality, review, scheduling, sound, toolbox, variants
+from . import backup, edited, live, quality, review, scheduling, sound, toolbox, variants
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -63,11 +63,7 @@ def can_do(db: Session, kind: str) -> bool:
 
 def is_online(worker: WorkerModel) -> bool:
     seen = worker.last_seen
-    if seen is None:
-        return False
-    if seen.tzinfo is None:
-        seen = seen.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc) - seen < OFFLINE_AFTER
+    return seen is not None and datetime.now(timezone.utc) - seen < OFFLINE_AFTER
 
 
 def online_workers(db: Session, pools: list[str]) -> list[WorkerModel]:
@@ -820,4 +816,4 @@ def prepare_step(run_id: str, step_id: str, again: bool = False) -> list[dict[st
         return specs
 
 
-ACTIVITIES = [edited.draw_edited, chief_check, find_place, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]
+ACTIVITIES = [backup.make_backup, edited.draw_edited, chief_check, find_place, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]

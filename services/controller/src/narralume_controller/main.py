@@ -13,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from . import production
 from .config import settings
 from .db import init_db
-from .routers import assist, blind, canvas, cast, core_v1, desk, flows, library, publish, sound, toolbox, touchup, v3_cluster_cognition, v3_viral_factory, voice
+from .helpers import load_config
+from .routers import assist, backup, blind, canvas, cast, core_v1, desk, flows, library, publish, sound, toolbox, touchup, v3_cluster_cognition, v3_viral_factory, voice
 from .worker_auth import lan_guard
 
 
@@ -21,7 +22,7 @@ from .worker_auth import lan_guard
 async def lifespan(_app: FastAPI):
     init_db()
     settings.current_pairing_code()  # 同一台电脑上的执行服务一启动就要读它
-    temporal = asyncio.create_task(production.orchestrator.serve(production.ACTIVITIES))
+    temporal = asyncio.create_task(production.orchestrator.serve(production.ACTIVITIES, load_config("backup.json")["hour"]))
     yield
     temporal.cancel()
     with suppress(asyncio.CancelledError):
@@ -38,6 +39,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(desk.router)
+    app.include_router(backup.router)
     app.include_router(assist.router)
     app.include_router(touchup.router)
     app.include_router(blind.router)

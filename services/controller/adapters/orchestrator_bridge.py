@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
 import temporalio.service
@@ -13,15 +13,16 @@ from google.protobuf.field_mask_pb2 import FieldMask
 from temporalio.api.activity.v1 import ActivityOptions
 from temporalio.api.common.v1 import Priority, WorkflowExecution
 from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest, UpdateActivityOptionsRequest
-from temporalio.client import Client, WorkflowFailureError
+from temporalio.client import Client, Schedule, ScheduleActionStartWorkflow, ScheduleAlreadyRunningError, ScheduleIntervalSpec, ScheduleSpec, ScheduleUpdate, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
 from .temporal_tokens import TemporalTokens
-from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, JobWorkflow, ProductionWorkflow
+from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, BackupWorkflow, JobWorkflow, ProductionWorkflow
 
 log = logging.getLogger("narralume.temporal")
+BACKUP = "daily-backup"
 
 
 class OrchestratorUnavailable(RuntimeError):
@@ -60,12 +61,25 @@ class Orchestrator:
                 connected = False
         return {"active_engine": "temporal", "endpoint": self.address, "namespace": self.namespace, "connected": connected}
 
-    async def serve(self, activities: list[Callable[..., Any]]) -> None:
+    async def back_up_daily(self, client: Client, hour: int) -> None:
+        """每天这个钟点（本机时间）备份一次；当时没开机，开机后补上。"""
+        offset = (timedelta(hours=hour) - datetime.now().astimezone().utcoffset()) % timedelta(days=1)
+        plan = Schedule(action=ScheduleActionStartWorkflow(BackupWorkflow.run, id=BACKUP, task_queue=CONTROL_QUEUE), spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(days=1), offset=offset)]))
+        try:
+            await client.create_schedule(BACKUP, plan)
+        except ScheduleAlreadyRunningError:
+            await client.get_schedule_handle(BACKUP).update(lambda _: ScheduleUpdate(schedule=plan))
+
+    async def back_up_now(self) -> None:
+        await self.client.get_schedule_handle(BACKUP).trigger()
+
+    async def serve(self, activities: list[Callable[..., Any]], backup_hour: int) -> None:
         """连上后常驻处理主控自己的流程；断线由 SDK 自动重连，启动时服务未就绪则等待。"""
         while True:
             try:
                 client = await self.connect()
-                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[JobWorkflow, ProductionWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
+                await self.back_up_daily(client, backup_hour)
+                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, JobWorkflow, ProductionWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
             except (RPCError, RuntimeError) as exc:
                 log.warning("Temporal 未就绪，3 秒后再连：%s", exc)
                 await asyncio.sleep(3)

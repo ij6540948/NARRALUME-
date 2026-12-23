@@ -22,17 +22,17 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture(scope="module")
-def client(tmp_path_factory):
-    data_dir = tmp_path_factory.mktemp("narralume_test_data")
-    os.environ["NARRALUME_DATA_DIR"] = str(data_dir)
-    os.environ["NARRALUME_DB_URL"] = f"sqlite:///{(data_dir / 'test.db').as_posix()}"
+def client(tmp_path_factory, request):
+    data_dir = tmp_path_factory.mktemp("narralume_test_data") / "data"
+    os.environ |= {"NARRALUME_DATA_DIR": str(data_dir), "NARRALUME_DATABASE_PORT": "17498"}
 
     from narralume_controller import config, db, main
 
-    config.settings = config.ControllerSettings()
-    db.engine = db.build_engine(config.settings.resolved_db_url())
+    database = config.settings.database()
+    request.addfinalizer(database.stop)
+    database.up()
+    db.engine = db.build_engine()  # 口令是刚刚建库时才有的
     db.SessionLocal.configure(bind=db.engine)
-    db.init_db(db.engine)
     app = main.create_app()
     # 测试里主控不占真端口，单独把它的公钥放到一个地址上，供调度服务核对令牌
     keys = data_dir / "keys/api/v1/auth/jwks.json"
@@ -42,7 +42,7 @@ def client(tmp_path_factory):
     threading.Thread(target=site.serve_forever, daemon=True).start()
     temporal = subprocess.Popen(
         [os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(REPO_ROOT / "config/temporal-server.yaml"), "start", "--service", "history", "--service", "matching", "--service", "frontend", "--service", "internal-frontend", "--service", "worker"],
-        env={**os.environ, "TEMPORAL_DYNAMIC_FILE": (REPO_ROOT / "config/temporal-dynamic.yaml").as_posix(), "TEMPORAL_SQLITE_FILE": (data_dir / "temporal.db").as_posix(), "NARRALUME_PORT": str(site.server_port)},
+        env={**os.environ, "TEMPORAL_DYNAMIC_FILE": (REPO_ROOT / "config/temporal-dynamic.yaml").as_posix(), "NARRALUME_DATABASE_KEY": str(database.key_file), "NARRALUME_PORT": str(site.server_port)},
         stdout=subprocess.DEVNULL,
     )
     try:
@@ -54,6 +54,8 @@ def client(tmp_path_factory):
             yield c
     finally:
         temporal.kill()
+        temporal.wait()
+        db.engine.dispose()
 
 
 def test_other_computers_need_pairing(client: TestClient):
@@ -437,19 +439,24 @@ def test_preferences_and_handing_a_stage_to_any_ai(client: TestClient):
     assert client.post(url, json={"stage": "story", "answer": "重复提交"}).status_code == 409
 
 
-def test_alembic_migration(tmp_path: Path):
+def test_tables_can_go_up_and_back(client: TestClient):
+    """表结构：代码里的定义和升级步骤对得上；另开一个库，能升到最新，也能退回去。"""
     from alembic import command
-    from alembic.config import Config
+    from narralume_controller import config, db
+    from sqlalchemy import create_engine, inspect, text
 
-    mig_db = tmp_path / "alembic_verify.db"
-    os.environ["NARRALUME_DB_URL"] = f"sqlite:///{mig_db.as_posix()}"
-    from narralume_controller import config as ctrl_cfg
-
-    ctrl_cfg.settings = ctrl_cfg.ControllerSettings()
-    alembic_cfg = Config(str(REPO_ROOT / "services/controller/alembic.ini"))
-    alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "services/controller/alembic"))
-    command.upgrade(alembic_cfg, "head")
-    assert mig_db.is_file() and mig_db.stat().st_size > 0
+    command.check(db.migrations())  # 改了表定义却没写升级步骤，这里就会报
+    with db.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+        c.execute(text("create database try_up"))
+    live, db.engine = db.engine, create_engine(config.settings.resolved_db_url().set(database="try_up"))
+    try:
+        command.upgrade(db.migrations(), "head")
+        assert {"projects", "jobs", "assets"} <= set(inspect(db.engine).get_table_names())
+        command.downgrade(db.migrations(), "base")
+        assert set(inspect(db.engine).get_table_names()) == {"alembic_version"}
+    finally:
+        db.engine.dispose()
+        db.engine = live
 
 
 def test_project_format_is_not_fixed(client):
@@ -1639,3 +1646,33 @@ def test_ai_has_the_last_word():
     assert quality.passed(TakeModel(scores=[black, said(True, True)])) is True
     assert quality.passed(TakeModel(scores=[{**black, "ok": True}, said(False)])) is False
     assert quality.passed(TakeModel(scores=None)) is None
+
+
+def test_backup_brings_everything_back(client: TestClient, tmp_path: Path):
+    """备份：没做完的位置当场拒绝；存一份、改坏、恢复，项目和素材都回来；做到一半的标成没做完。放最后，它会换掉整个库。"""
+    import asyncio
+
+    from narralume_controller import backup, production
+    from narralume_controller.helpers import save_preference
+
+    url = "/api/v1/platform/backup"
+    assert client.put(url, json={"place": "随便"}).status_code == 422
+    assert client.put(url, json={"place": str(production.settings.resolved_data_dir() / "里面")}).status_code == 422
+    assert client.put(url, json={"place": str(tmp_path / "存这里")}).json()["items"] == []
+    pid = client.post("/api/v1/projects", json={"title": "备份前", "prompt": "灯塔"}).json()["id"]
+    _, _, sha = production.vault().store_bytes("一张图".encode())
+    asyncio.run(backup.doing("正在备份", backup.make))
+    kept = client.get(url).json()["items"]
+    assert len(kept) == 1 and kept[0]["bytes"] > 0 and client.get(url).json()["error"] == ""
+
+    client.patch(f"/api/v1/projects/{pid}", json={"title": "改坏了"})
+    later = client.post("/api/v1/projects", json={"title": "备份后"}).json()["id"]
+    production.vault().object_path(sha).unlink()
+    backup.restore(kept[0]["id"])
+    assert client.get(f"/api/v1/projects/{pid}").json()["title"] == "备份前"
+    assert client.get(f"/api/v1/projects/{later}").status_code == 404
+    assert production.vault().object_path(sha).read_bytes() == "一张图".encode()
+    assert not backup.busy(), "做到一半的都标成没做完，不会假装还在做"
+
+    save_preference("backup.json", {"place": str(tmp_path / "没有" / "这里")})
+    assert client.get(url).json()["error"]

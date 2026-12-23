@@ -81,7 +81,7 @@ def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> 
         if worker.pool in rules["last_resort"] and any(pools.index(w.pool) < pools.index(worker.pool) for w in workers.values() if able(w, job, abilities)):
             continue
         guards = sum(1 for q, _ in others if q == queue)
-        waited = (datetime.now(timezone.utc) - job.created_at.replace(tzinfo=timezone.utc)).total_seconds()
+        waited = (datetime.now(timezone.utc) - job.created_at).total_seconds()
         first = min(urgency(db.get(ProjectModel, j.project_id), j) for j in jobs)
         starving = waited > rules["patience_minutes"] * 60 and not guards
         rank = (first, not starving, queue != now, guards / len(jobs), -waited)

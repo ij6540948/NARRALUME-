@@ -205,9 +205,9 @@ def search(q: str, limit: int = 8, db: Session = Depends(get_db)):
     top, like = max(1, min(limit, 30)), f"%{word}%"
     alive = [p for p in db.scalars(select(ProjectModel).order_by(desc(ProjectModel.updated_at))) if "trashed_at" not in (p.settings or {})]
     titles = {p.id: p.title for p in alive}
-    shots = db.scalars(select(ShotModel).where(ShotModel.project_id.in_(titles), or_(ShotModel.title.like(like), ShotModel.prompt.like(like))).limit(top)).all()
-    cast = db.scalars(select(CastModel).where(CastModel.name.like(like)).order_by(desc(CastModel.updated_at)).limit(top)).all()
-    assets = db.scalars(select(AssetModel).where(AssetModel.original_name.like(like)).order_by(desc(AssetModel.created_at)).limit(top)).all()
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id.in_(titles), or_(ShotModel.title.ilike(like), ShotModel.prompt.ilike(like))).limit(top)).all()
+    cast = db.scalars(select(CastModel).where(CastModel.name.ilike(like)).order_by(desc(CastModel.updated_at)).limit(top)).all()
+    assets = db.scalars(select(AssetModel).where(AssetModel.original_name.ilike(like)).order_by(desc(AssetModel.created_at)).limit(top)).all()
     kinds = {k["id"]: k["name"] for k in load_config("cast.json")["kinds"]}
     return {
         "projects": [{"id": p.id, "title": p.title, "mode": p.active_mode, "cover_url": p.cover_url} for p in alive if word.lower() in f"{p.title}\n{p.prompt}".lower()][:top],

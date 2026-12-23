@@ -1,4 +1,4 @@
-import type { ScriptStudy, SoundDeskData, AssetRecord, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { BackupState, ScriptStudy, SoundDeskData, AssetRecord, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -161,6 +161,10 @@ export const narralumeApi = {
   directorTip: (projectId: string, shotId?: string, request = '') =>
     apiFetch<DirectorTip>(`/api/v1/projects/${projectId}/director/tip`, { method: 'POST', body: JSON.stringify({ shot_id: shotId, request }) }),
   listTakes: (projectId: string, shotId: string) => apiFetch<{ items: ShotTake[] }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`),
+  backup: () => apiFetch<BackupState>('/api/v1/platform/backup'),
+  chooseBackup: (place: string) => apiFetch<BackupState>('/api/v1/platform/backup', { method: 'PUT', body: JSON.stringify({ place }) }),
+  runBackup: () => apiFetch<{ doing: string }>('/api/v1/platform/backup/run', { method: 'POST', body: '{}' }),
+  restoreBackup: (id: string) => apiFetch<{ doing: string }>('/api/v1/platform/backup/restore', { method: 'POST', body: JSON.stringify({ id }) }),
   platformOptions: () => apiFetch<PlatformOptions>('/api/v1/platform/options'),
   useOwnSheet: (projectId: string, name: string, assetId: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/sheets/${encodeURIComponent(name)}/media`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) }),

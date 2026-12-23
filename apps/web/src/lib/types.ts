@@ -242,6 +242,15 @@ export interface BlindTest {
   favourite: string | null;
 }
 
+/** 备份：存到哪、有哪几份、现在在做什么。 */
+export interface BackupState {
+  place: string;
+  hour: number;
+  doing: string;
+  error: string;
+  items: Array<{ id: string; at: string; bytes: number | null; added: number | null }>;
+}
+
 export interface PlatformOptions {
   aspects: Array<{ id: string; width: number; height: number }>;
   render_presets: Array<{ id: string; name: string; description: string; kind: 'film' | 'sound' | 'picture'; ext: string; faster: boolean }>;

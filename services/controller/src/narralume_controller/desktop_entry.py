@@ -147,7 +147,13 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=int(os.getenv("NARRALUME_PORT", "8000")))
     ap.add_argument("--no-browser", action="store_true", default=os.getenv("NARRALUME_NO_BROWSER") == "1")
     ap.add_argument("--smoke-check", action="store_true", help="Verify bundled assets & APIs and exit")
+    ap.add_argument("--database", choices=["up", "down", "install", "uninstall"], help="准备、起停本机数据库，或装成系统服务")
     args, _ = ap.parse_known_args()
+
+    if args.database:
+        database = settings.database()
+        {"up": database.up, "down": database.stop, "install": database.install, "uninstall": database.uninstall}[args.database]()
+        return
 
     log_file = _setup_logging()
     logger = logging.getLogger("narralume.desktop")

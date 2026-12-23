@@ -7,6 +7,11 @@ import sys
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
+
+from adapters.local_database import USER, LocalDatabase
+
+from .paths import find_resource
 
 
 def _default_data_dir() -> Path:
@@ -23,7 +28,10 @@ class ControllerSettings(BaseSettings):
 
     host: str = "0.0.0.0"
     port: int = 8000
-    db_url: str = ""
+    database_port: int = 17432
+    postgres_bin: str = ""
+    temporal_sql_tool: str = ""
+    restic: str = ""
     data_dir: str = str(_default_data_dir())
     static_dir: str = ""
     mode: str = "local"
@@ -52,11 +60,16 @@ class ControllerSettings(BaseSettings):
             file.write_text(f"{secrets.token_hex(3)}-{secrets.token_hex(3)}".upper(), encoding="utf-8")
         return file.read_text(encoding="utf-8").strip()
 
-    def resolved_db_url(self) -> str:
-        if self.db_url:
-            return self.db_url
-        db_file = self.resolved_data_dir() / "narralume.db"
-        return f"sqlite:///{db_file.as_posix()}"
+    def database(self) -> LocalDatabase:
+        """这台主控的数据库，放在数据目录旁边；程序随安装包带。"""
+        exe = ".exe" if os.name == "nt" else ""
+        programs = self.postgres_bin or find_resource("postgres", "bin") or find_resource("runtime", "postgres", "pgsql", "bin") or "postgres-bin"
+        tool = self.temporal_sql_tool or find_resource("temporal", f"temporal-sql-tool{exe}") or find_resource("runtime", "temporal", f"temporal-sql-tool{exe}") or "temporal-sql-tool"
+        return LocalDatabase(self.resolved_data_dir().parent / "postgres", Path(programs), Path(tool), self.database_port)
+
+    def resolved_db_url(self) -> URL:
+        key = self.database().key_file
+        return URL.create("postgresql+psycopg", USER, key.read_text(encoding="ascii") if key.is_file() else None, "127.0.0.1", self.database_port, "narralume")
 
 
 settings = ControllerSettings()

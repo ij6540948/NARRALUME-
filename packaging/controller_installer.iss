@@ -27,7 +27,7 @@ Name: "{commonappdata}\Narralume\data"; Permissions: users-modify
 Name: "{commonappdata}\Narralume\data\canvas"; Permissions: users-modify
 Name: "{commonappdata}\Narralume\data\flows"
 Name: "{commonappdata}\Narralume\data\inbox"; Permissions: users-modify
-Name: "{commonappdata}\Narralume\temporal"
+Name: "{commonappdata}\Narralume\postgres"; Permissions: networkservice-full users-modify
 Name: "{commonappdata}\Narralume\logs"; Permissions: users-modify
 
 [Files]
@@ -35,6 +35,12 @@ Source: "..\services\controller\dist\NarralumeController\*"; DestDir: "{app}"; F
 Source: "..\services\worker\dist\NarralumeWorker\*"; DestDir: "{app}\worker"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\shotcut\Shotcut\*"; DestDir: "{app}\shotcut"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\temporal\temporal-server.exe"; DestDir: "{app}\temporal"; Flags: ignoreversion
+Source: "..\runtime\temporal\temporal-sql-tool.exe"; DestDir: "{app}\temporal"; Flags: ignoreversion
+Source: "..\runtime\postgres\pgsql\bin\*"; DestDir: "{app}\postgres\bin"; Excludes: "stackbuilder.exe,wx*.dll,*.lib"; Flags: ignoreversion
+Source: "..\runtime\postgres\pgsql\lib\*"; DestDir: "{app}\postgres\lib"; Excludes: "*.lib"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\postgres\pgsql\share\*"; DestDir: "{app}\postgres\share"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\postgres\pgsql\server_license.txt"; DestDir: "{app}\postgres"; Flags: ignoreversion
+Source: "..\runtime\restic\restic_0.20.0_windows_amd64.exe"; DestDir: "{app}\restic"; DestName: "restic.exe"; Flags: ignoreversion
 Source: "..\config\temporal-server.yaml"; DestDir: "{app}\config"; Flags: ignoreversion
 Source: "..\config\temporal-dynamic.yaml"; DestDir: "{app}\config"; Flags: ignoreversion
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-temporal.exe"; Flags: ignoreversion
@@ -67,6 +73,7 @@ Name: "{autostartup}\叙光 NARRALUME"; Filename: "{app}\NarralumeController.exe
 ; 只对局域网放行：8000 是叙光，17233 是给算力机派活的调度
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Narralume"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Narralume"" dir=in action=allow protocol=TCP localport=8000,17233 remoteip=localsubnet"; Flags: runhidden
+Filename: "{app}\NarralumeController.exe"; Parameters: "--database install"; Flags: runhidden; StatusMsg: "正在准备数据库…"
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "install"; Flags: runhidden
 Filename: "{app}\services\narralume-worker.exe"; Parameters: "install"; Flags: runhidden
 Filename: "{app}\services\narralume-canvas.exe"; Parameters: "install"; Flags: runhidden
@@ -90,6 +97,7 @@ Filename: "{app}\services\narralume-worker.exe"; Parameters: "uninstall"; Flags:
 Filename: "{app}\services\narralume-canvas.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveCanvas"
 Filename: "{app}\services\narralume-flows.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveFlows"
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveTemporal"
+Filename: "{app}\NarralumeController.exe"; Parameters: "--database uninstall"; Flags: runhidden; RunOnceId: "RemoveDatabase"
 
 [UninstallDelete]
 Type: files; Name: "{app}\叙光.url"
@@ -107,5 +115,6 @@ begin
   Exec(ExpandConstant('{app}\services\narralume-worker.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im NarralumeController.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{app}\services\narralume-temporal.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\net.exe'), 'stop NarralumeDatabase', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;

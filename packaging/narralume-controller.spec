@@ -11,7 +11,6 @@ DEPLOY_DIR = ROOT / "deploy"
 SPEC_DIR = ROOT / "spec"
 VENDOR_DIR = ROOT / "vendor"
 ALEMBIC_DIR = ROOT / "services" / "controller" / "alembic"
-ALEMBIC_INI = ROOT / "services" / "controller" / "alembic.ini"
 
 datas = [(str(ROOT / "config" / n), "config") for n in sorted(p.name for p in (ROOT / "config").glob("*.json"))]
 binaries = []
@@ -23,7 +22,6 @@ hiddenimports = [
     "uvicorn.protocols.websockets.auto",
     "uvicorn.lifespan.on",
     "fastapi",
-    "sqlalchemy.dialects.sqlite",
     "sqlalchemy.dialects.postgresql",
     "temporalio",
     "opentimelineio",
@@ -49,6 +47,7 @@ hiddenimports = [
     "adapters.ai_client",
     "adapters.ai_director",
     "adapters.director_output",
+    "adapters.local_database",
     "adapters.media_engine",
     "adapters.mlt_project",
     "adapters.orchestrator_bridge",
@@ -95,8 +94,6 @@ datas.append((str(ROOT / "services" / "controller" / "adapters" / "character_ref
 # 5. Alembic DB migrations & engine bootstrap scripts
 if ALEMBIC_DIR.is_dir():
     datas.append((str(ALEMBIC_DIR), "alembic"))
-if ALEMBIC_INI.is_file():
-    datas.append((str(ALEMBIC_INI), "."))
 
 # 6. Collect native binaries, lazy submodules & package metadata/plugins required in frozen builds
 for pkg in (

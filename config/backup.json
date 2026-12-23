@@ -1,0 +1,8 @@
+{
+  "说明": "备份：每天几点存、存到哪、留多久。place 是另一块硬盘的文件夹，或文件服务器上的共享文件夹，在设置页里选。keep 是每天、每周、每月各留几份。skip 是不用备份的（传到一半的、能重新算出来的）。look_again 是每次备份后随机抽多少已存的内容重新读一遍，防硬盘悄悄坏掉。",
+  "place": "",
+  "hour": 4,
+  "keep": { "daily": 14, "weekly": 8, "monthly": 12 },
+  "skip": ["data/vault/uploads", "data/vault/proxies"],
+  "look_again": "2%"
+}

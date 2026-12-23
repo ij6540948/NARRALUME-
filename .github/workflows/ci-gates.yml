@@ -42,6 +42,9 @@ jobs:
       - name: Install FFmpeg & pull locked vendor repos
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null && sudo apt-get install -y -qq postgresql-18
+          echo "NARRALUME_POSTGRES_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+          echo "NARRALUME_RESTIC=$GITHUB_WORKSPACE/runtime/restic/restic" >> "$GITHUB_ENV"
           bash scripts/setup_vendor_repos.sh
           python scripts/fetch_runtime.py
 
@@ -134,6 +137,9 @@ jobs:
       - name: 准备上游、调度程序和主控
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null && sudo apt-get install -y -qq postgresql-18
+          echo "NARRALUME_POSTGRES_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+          echo "NARRALUME_RESTIC=$GITHUB_WORKSPACE/runtime/restic/restic" >> "$GITHUB_ENV"
           bash scripts/setup_vendor_repos.sh
           python scripts/fetch_runtime.py
           (cd services/controller && uv sync --extra dev)

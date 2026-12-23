@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Check, Copy, Loader2, Moon, RefreshCw, Sun } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { Backup } from '@/components/Backup';
 import { StageList } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -30,6 +31,7 @@ const PLACES = [
   ['machines', '电脑和显卡'],
   ['models', '模型'],
   ['defaults', '新项目默认'],
+  ['backup', '备份和恢复'],
   ['look', '外观'],
 ] as const;
 
@@ -339,6 +341,12 @@ export const SettingsComputePage: React.FC = () => {
             </>
           )}
         </Section>
+        )}
+
+        {at === 'backup' && (
+          <Section title="备份和恢复" hint="项目、剧本、素材、成片和设置每天存一份到别处，只存有变化的部分。主控坏了，在另一台电脑装好叙光，选同一个位置，就能回到最近一天接着做。">
+            <Backup />
+          </Section>
         )}
 
         {at === 'look' && (
