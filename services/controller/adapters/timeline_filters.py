@@ -278,9 +278,18 @@ def apply_overlay_tracks_ffmpeg(
     return out_video, len(overlays)
 
 
-def export_mlt_xml(render_plan: dict[str, Any], asset_resolver: dict[str, Path], out_mlt: Path, width: int, height: int, fps: float) -> Path:
+def export_mlt_xml(
+    render_plan: dict[str, Any],
+    asset_resolver: dict[str, Path],
+    out_mlt: Path,
+    width: int = 1920,
+    height: int = 1080,
+    fps: float = 24.0,
+    *,
+    title: str | None = None,
+) -> Path:
     """Serialize multi-track render plan to Shotcut MLT XML for native `melt` execution."""
-    root = ET.Element("mlt", version="7.0.0", title=str(render_plan.get("id", "narralume")))
+    root = ET.Element("mlt", version="7.0.0", title=str(title or render_plan.get("id", "narralume")))
     ET.SubElement(root, "profile", width=str(width), height=str(height), frame_rate_num=str(int(round(fps))), frame_rate_den="1", sample_aspect_num="1", sample_aspect_den="1")
     tractor = ET.SubElement(root, "tractor", id="tractor0")
     multitrack = ET.SubElement(tractor, "multitrack")
