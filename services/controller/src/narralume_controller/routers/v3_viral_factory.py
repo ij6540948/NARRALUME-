@@ -18,7 +18,7 @@ from adapters.ai_director import DirectorError, look
 from adapters.route_admission import allowed_pools_for_task
 from adapters.viral_breakdown import LOOK, compute_cohort_ranking
 
-from .. import activity, production, viral
+from .. import activity, live, production, viral
 from .. import variants as variants_kit
 from ..config import settings
 from ..db import get_db
@@ -299,11 +299,66 @@ def _reference(ref: ReferenceModel, db: Session) -> dict[str, Any]:
         "url": data.get("url"),
         "asset_id": ref.source_asset_id,
         "ready": bool(ref.video_md),
+        "text": bool(data.get("text")),
+        "studied": bool(data.get("study")),
         "summary": data.get("summary"),
         "cover": (data.get("assets") or {}).get("shot_001.jpg"),
         "job": {"id": job.id, "kind": job.kind, "state": job.state, "progress": job.progress, "detail": job.wait_reason or (job.events or [{}])[-1].get("log_delta")} if job else None,
         "created_at": ref.created_at.isoformat(),
     }
+
+
+def _consult(name: str, key: str, context: dict[str, Any], message: str, handoff: bool, reply: str, **fields: str) -> dict[str, Any]:
+    """问外接 AI 一件事：主控上的客户端去问，或者把内容交给用户自己拿去问、再把回答贴回来。"""
+    d = production.director(key)
+    prompt = d.question(name, context, message, **fields)
+    if handoff:
+        return {"prompt": prompt}
+    try:
+        if reply:
+            return d.read_answer(name, reply)
+        cwd = settings.resolved_data_dir() / "director" / f"{name}-{uuid.uuid4().hex[:12]}"
+        cwd.mkdir(parents=True)
+        with live.stoppable(key) as stop:
+            return d.consult(name, prompt, cwd, stop=stop)
+    except jsonschema.ValidationError as exc:
+        raise HTTPException(status_code=422, detail={"code": "bad_answer", "message": f"回答缺了东西：{exc.message}"}) from exc
+    except (DirectorError, ValueError) as exc:
+        raise HTTPException(status_code=422 if reply else 503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+
+
+@router.post("/writing/{key}/stop")
+def stop_writing(key: str):
+    return {"stopped": live.stop(key)}
+
+
+class AskReq(BaseModel):
+    handoff: bool = False
+    answer: str = ""
+
+
+@router.post("/references/{reference_id}/study")
+def study_reference(reference_id: str, req: AskReq, db: Session = Depends(get_db)):
+    """深拆剧本：每段起什么作用、情绪怎么走、为什么火、哪些能学哪些不能搬。"""
+    ref = _get(db, ReferenceModel, reference_id, "参考内容")
+    if not ref.video_md:
+        raise HTTPException(status_code=409, detail={"code": "not_ready", "message": "先拆完镜头，再深拆剧本"})
+    text_only = "analysis" not in (ref.analysis_data or {})
+    url = ref.analysis_data.get("url")
+    numbers = db.scalar(select(TrendCandidateModel.metrics).where(TrendCandidateModel.provenance["source_receipt"].as_string() == url).limit(1)) if url else None
+    answer = _consult("study", ref.id, {"title": ref.analysis_data.get("title"), "real_numbers": numbers, "source": ref.video_md}, "", req.handoff, req.answer, unit="全文的百分之几（0 到 100）" if text_only else "秒")
+    if req.handoff:
+        return answer
+    ref.analysis_data = {**ref.analysis_data, "study": {**answer, "unit": "percent" if text_only else "second"}}
+    db.commit()
+    return {"study": ref.analysis_data["study"]}
+
+
+@router.get("/references/{reference_id}/study")
+def get_study(reference_id: str, db: Session = Depends(get_db)):
+    ref = _get(db, ReferenceModel, reference_id, "参考内容")
+    data = ref.analysis_data or {}
+    return {"study": data.get("study"), "text": ref.video_md if data.get("text") else None}
 
 
 @router.get("/references")
@@ -318,6 +373,11 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
         raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "先说明这条参考片可以怎么用"})
     source = req.source_asset_id_or_metadata
     url, asset = str(source.get("url") or "").strip(), db.get(AssetModel, source["asset_id"]) if source.get("asset_id") else None
+    if words := str(source.get("text") or "").strip():  # 剧本、小说、文案：没有画面可拆，直接深拆剧本
+        ref = ReferenceModel(project_id=req.project_id, permission=req.permission, immutable_source_hash=canonical_sha256({"text": words}), video_md=words, analysis_data={"title": source.get("title") or words[:24], "text": True})
+        db.add(ref)
+        db.commit()
+        return {"reference_id": ref.id, "immutable_source_hash": ref.immutable_source_hash}
     if asset is None and not re.match(r"https?://\S+$", url):
         raise HTTPException(status_code=422, detail={"code": "source_required", "message": "给一个视频链接，或者选一个已经传上来的视频"})
     if asset is not None and not asset.mime.startswith("video/"):
@@ -348,6 +408,8 @@ async def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Ses
     ref = _get(db, ReferenceModel, reference_id, "参考视频")
     if req.engine_policy == "ai" and not req.consent_id:
         raise HTTPException(status_code=403, detail={"code": "consent_required", "message": "镜头画面要发给你登录的 AI，先点同意"})
+    if ref.analysis_data.get("text"):
+        raise HTTPException(status_code=422, detail={"code": "no_pictures", "message": "这是一段文字，没有镜头可拆，直接深拆剧本就行"})
     seen = {"ai": {"eyes": "ai", "consent": {"id": req.consent_id, "at": datetime.now(timezone.utc).isoformat()}}, "local": {"eyes": "local"}}
     ref.analysis_data = {k: v for k, v in ref.analysis_data.items() if k not in {"eyes", "consent"}} | seen.get(req.engine_policy, {})
     if ref.source_asset_id:
@@ -456,8 +518,8 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
     traits = req.editable_features or [
         {"source_reference_id": r.id, "source_sha256": r.immutable_source_hash, "timebase": a["timebase"], "start_tick": e["start_tick"], "end_tick": e["end_tick"], "trait": e["text"], "transfer_rule": "abstract_only", "permission_receipt": r.permission}
         for r in refs
-        for a in [r.analysis_data["analysis"]]
-        for e in a["evidence"]
+        for a in [r.analysis_data.get("analysis")]
+        for e in (a["evidence"] if a else [])
     ]
     rec = RecipeModel(
         project_id=req.project_id, revision=req.revision, analysis_revision_ids=[r.id for r in refs], traits=traits, conflicts=[],
@@ -539,6 +601,10 @@ def _past_results(db: Session, recipe_ids: list[str]) -> list[dict[str, Any]]:
     return [{"version": names(plan).get(f["variant_id"]), "metrics": f["metrics"], "hours": f["exposure_hours"], "paid": f["paid_promotion"]} for run, plan in db.execute(q) for f in run.feedback_records or []]
 
 
+def _studies(refs: list[ReferenceModel]) -> list[dict[str, Any]]:
+    return [r.analysis_data["study"] for r in refs if (r.analysis_data or {}).get("study")]
+
+
 @router.post("/recipes/{recipe_id}/adapt")
 def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_db)):
     """外接 AI 吃透拆解，写出几个真正不同的原创版本。"""
@@ -557,24 +623,12 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
     mode = next(m for m in cfg["modes"] if m["id"] == req.mode)
     refs = [_get(db, ReferenceModel, i, "参考视频") for i in rec.analysis_revision_ids]
     same = [r.id for r in db.scalars(select(RecipeModel)) if set(r.analysis_revision_ids) & set(rec.analysis_revision_ids)]
-    context = {"brief": brief, "references": [r.video_md for r in refs], "past_results": _past_results(db, same)}
+    context = {"brief": brief, "references": [r.video_md for r in refs], "studies": _studies(refs), "past_results": _past_results(db, same)}
     names = [v["name"] for v in cfg["vary"] if v["id"] in req.vary]
-    d = production.director(rec.id)
     message = req.request or "按参考片的路子，做一个全新的原创版本"
-    prompt = d.question("adapt", context, message, quantity=str(req.quantity), vary="、".join(names) or "由你决定", how=mode["how"])
+    answer = _consult("adapt", rec.id, context, message, req.handoff, req.answer, quantity=str(req.quantity), vary="、".join(names) or "由你决定", how=mode["how"])
     if req.handoff:
-        return {"prompt": prompt}
-    try:
-        if req.answer:
-            answer = d.read_answer("adapt", req.answer)
-        else:
-            cwd = settings.resolved_data_dir() / "director" / f"adapt-{uuid.uuid4().hex[:12]}"
-            cwd.mkdir(parents=True)
-            answer = d.consult("adapt", prompt, cwd)
-    except jsonschema.ValidationError as exc:
-        raise HTTPException(status_code=422, detail={"code": "bad_answer", "message": f"回答缺了东西：{exc.message}"}) from exc
-    except (DirectorError, ValueError) as exc:
-        raise HTTPException(status_code=422 if req.answer else 503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+        return answer
     alternatives = [{"variant_id": f"v{i:03d}", **a} for i, a in enumerate(answer["alternatives"], 1)]
     adapt = AdaptationModel(recipe_id=rec.id, project_id=rec.project_id, brief=brief, script={"summary": answer["summary"]}, alternatives=alternatives, qa_state="PENDING_REVIEW")
     db.add(adapt)
@@ -603,7 +657,59 @@ def get_adaptation(adaptation_id: str, db: Session = Depends(get_db)):
 class AdaptCmdReq(BaseModel):
     expected_revision: int
     script: dict[str, Any] | None = None
-    alternatives: list[dict[str, str]] | None = None
+    alternatives: list[dict[str, Any]] | None = None
+
+
+def _drafts(db: Session, adaptation_id: str) -> tuple[AdaptationModel, dict[str, Any]]:
+    """改编稿和审稿、改稿都要看的背景：给谁看、参考片学什么、以前发出去的数据。"""
+    adapt = _get(db, AdaptationModel, adaptation_id, "改编方案")
+    rec = _get(db, RecipeModel, adapt.recipe_id, "配方")
+    refs = [_get(db, ReferenceModel, i, "参考内容") for i in rec.analysis_revision_ids]
+    return adapt, {"brief": adapt.brief, "studies": _studies(refs), "past_results": _past_results(db, [rec.id])}
+
+
+class JudgeReq(AskReq):
+    alternatives: list[dict[str, Any]] = Field(min_length=1)  # 用户正看着的稿子，手改过的也算
+
+
+@router.post("/adaptations/{adaptation_id}/judge")
+def judge_adaptation(adaptation_id: str, req: JudgeReq, db: Session = Depends(get_db)):
+    """另开一次审稿：稿子只标代号，逐项打分、说最弱在哪、怎么改。"""
+    adapt, about = _drafts(db, adaptation_id)
+    names = {chr(ord("A") + i): a["variant_id"] for i, a in enumerate(req.alternatives)}
+    versions = [{"version": n, "idea": a["idea"]} for n, a in zip(names, req.alternatives)]
+    items = load_config("director.json")["judge"]["items"]
+    answer = _consult("judge", adapt.recipe_id, {**about, "versions": versions}, "", req.handoff, req.answer, items="、".join(items))
+    if req.handoff:
+        return answer
+    said = {names.get(v["version"]): v for v in answer["versions"]}
+    adapt.alternatives = [{**a, "judge": {**said[a["variant_id"]], "total": round(sum(s["score"] for s in said[a["variant_id"]]["scores"]) / len(said[a["variant_id"]]["scores"]), 1)}} if a["variant_id"] in said else a for a in req.alternatives]
+    adapt.script = {**(adapt.script or {}), "pick": names.get(answer["pick"]), "pick_why": answer["pick_why"]}
+    db.commit()
+    return {"alternatives": adapt.alternatives, "pick": adapt.script["pick"], "pick_why": answer["pick_why"]}
+
+
+class ImproveReq(JudgeReq):
+    variant_id: str
+    request: str = Field(default="", max_length=2000)
+
+
+@router.post("/adaptations/{adaptation_id}/improve")
+def improve_adaptation(adaptation_id: str, req: ImproveReq, db: Session = Depends(get_db)):
+    """照审稿意见改一个版本；改之前那稿留着，能换回去。"""
+    adapt, about = _drafts(db, adaptation_id)
+    mine = next((a for a in req.alternatives if a["variant_id"] == req.variant_id), None)
+    if mine is None or not mine.get("judge"):
+        raise HTTPException(status_code=409, detail={"code": "not_judged", "message": "先审稿，才知道要改哪里"})
+    now = {k: mine[k] for k in ("title", "change", "idea")}
+    context = {**about, "version": now, "judge": mine["judge"], "others": [a["idea"] for a in req.alternatives if a is not mine]}
+    answer = _consult("improve", adapt.recipe_id, context, req.request or "照审稿意见改", req.handoff, req.answer)
+    if req.handoff:
+        return answer
+    better = {"variant_id": req.variant_id, **answer, "before": now}
+    adapt.alternatives = [better if a is mine else a for a in req.alternatives]
+    db.commit()
+    return {"alternatives": adapt.alternatives}
 
 
 @router.post("/adaptations/{adaptation_id}/commands")

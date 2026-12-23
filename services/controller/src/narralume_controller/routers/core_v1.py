@@ -36,7 +36,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, loras, one_scene, part, production, quality, scheduling, sound, toolbox, viral
+from .. import activity, casting, live, loras, one_scene, part, production, quality, review, scheduling, sound, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -1231,7 +1231,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
         proj = db.get(ProjectModel, job.project_id)
         if proj and (job.params or {}).get("sheet"):
             production.set_sheet(db, proj, job.params["sheet"], first_asset_id)
-        if proj and job.kind == "render.final" and job.params.get("kind", "film") == "film":
+        if proj and job.kind in quality.FILMS and job.params.get("kind", "film") == "film":
             proj.status = "completed"
             proj.settings = {**(proj.settings or {}), "film": {"asset_id": first_asset_id, "seconds": (db.get(AssetModel, first_asset_id).media_info or {}).get("duration_s")}}
 
@@ -1263,7 +1263,7 @@ async def sse_events(cursor: int | None = None, last_event_id: str | None = Head
         now = live.writing(project_id) if project_id else None
         if now != shown:
             shown = now
-            yield ServerSentEvent(event="writing", data=now)
+            yield ServerSentEvent(event="writing", data=now) if now else ServerSentEvent(event="writing", raw_data="null")  # 空内容浏览器收不到，写完了要明说
         await asyncio.sleep(0.4)
 
 
@@ -1557,6 +1557,17 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
     return resp
 
 
+@router.post("/projects/{project_id}/film/seen")
+def film_seen(project_id: str, db: Session = Depends(get_db)):
+    """用户自己看过成片，说可以交付。换了新的成片要重新看。"""
+    project = db.get(ProjectModel, project_id)
+    if project is None or not (project.settings or {}).get("film"):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "还没有成片"})
+    project.settings = {**project.settings, "film": {**project.settings["film"], "seen": True}}
+    db.commit()
+    return quality.delivery(db, project)
+
+
 # 35. POST /api/v1/projects/{project_id}/renders
 class RenderReq(BaseModel):
     timeline_revision: str | None = None
@@ -1700,6 +1711,28 @@ def director_tip(project_id: str, req: DirectorTipReq, db: Session = Depends(get
         raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
     camera = {**shot.camera, "summary": tip["summary"], "references": [r for r in tip["references"] if r in context["sheets"]]}
     return {"shot_id": shot.id, "advice": tip["advice"], "change": {"prompt": tip["prompt"], "camera": camera}}
+
+
+@router.post("/projects/{project_id}/review")
+def ai_review(project_id: str, db: Session = Depends(get_db)):
+    """请 AI 看一遍做好的镜头。只提意见，要不要照着改由用户定。"""
+    if db.get(ProjectModel, project_id) is None or not production.has_film(db, project_id):
+        raise HTTPException(status_code=409, detail={"code": "no_film", "message": "先出几个镜头，AI 才有东西看"})
+    try:
+        return review.watch(project_id)
+    except (DirectorError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+
+
+@router.post("/projects/{project_id}/shots/{shot_id}/advice")
+def use_advice(project_id: str, shot_id: str, db: Session = Depends(get_db)):
+    """照 AI 审片写的改法改这个镜头。"""
+    project, shot = db.get(ProjectModel, project_id), db.get(ShotModel, shot_id)
+    take = db.get(TakeModel, shot.selected_take_id) if shot and shot.selected_take_id else None
+    if take is None or shot.project_id != project_id or shot.locked or not review.take_advice(db, project, shot, take):
+        raise HTTPException(status_code=409, detail={"code": "no_advice", "message": "这个镜头没有能照着改的意见，或者锁着"})
+    db.commit()
+    return {"prompt": shot.prompt}
 
 
 @router.get("/platform/options")

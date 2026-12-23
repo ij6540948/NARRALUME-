@@ -1,4 +1,4 @@
-import type { SoundDeskData, AssetRecord, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { ScriptStudy, SoundDeskData, AssetRecord, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -153,6 +153,11 @@ export const narralumeApi = {
   filmScene: (projectId: string, sceneId: string) => apiFetch<{ job: JobRecord }>(`/api/v1/projects/${projectId}/scenes/${encodeURIComponent(sceneId)}/film`, { method: 'POST' }),
   /** 改过人物、气质或描述以后，还是旧样子的镜头。 */
   outOfDate: (projectId: string) => apiFetch<{ items: { shot_id: string; number: number; title: string; locked: boolean; why: string[] }[] }>(`/api/v1/projects/${projectId}/out-of-date`),
+  /** 用户看过成片，说可以交付。 */
+  filmSeen: (projectId: string) => apiFetch<Delivery>(`/api/v1/projects/${projectId}/film/seen`, { method: 'POST' }),
+  /** 请 AI 看一遍做好的镜头，只提意见。 */
+  aiReview: (projectId: string) => apiFetch<{ overall: string }>(`/api/v1/projects/${projectId}/review`, { method: 'POST' }),
+  takeAdvice: (projectId: string, shotId: string) => apiFetch<{ prompt: string }>(`/api/v1/projects/${projectId}/shots/${shotId}/advice`, { method: 'POST' }),
   directorTip: (projectId: string, shotId?: string, request = '') =>
     apiFetch<DirectorTip>(`/api/v1/projects/${projectId}/director/tip`, { method: 'POST', body: JSON.stringify({ shot_id: shotId, request }) }),
   listTakes: (projectId: string, shotId: string) => apiFetch<{ items: ShotTake[] }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`),
@@ -231,9 +236,9 @@ export const narralumeApi = {
   markTrend: (id: string, action: 'save' | 'exclude') =>
     apiFetch<Record<string, unknown>>(`/api/v3/trends/candidates/${id}/disposition`, { method: 'POST', body: JSON.stringify({ action }) }),
   listReferences: () => apiFetch<{ items: ReferenceVideo[] }>('/api/v3/references'),
-  addReference: async (source: { url?: string; asset_id?: string; title?: string }, permission: string) => {
+  addReference: async (source: { url?: string; asset_id?: string; title?: string; text?: string }, permission: string) => {
     const ref = await apiFetch<{ reference_id: string }>('/api/v3/references', { method: 'POST', body: JSON.stringify({ permission, source_asset_id_or_metadata: source }) });
-    await narralumeApi.analyzeReference(ref.reference_id);
+    if (!source.text) await narralumeApi.analyzeReference(ref.reference_id);
     return ref.reference_id;
   },
   /** 上次选了让谁看画面，这次照旧；选订阅的那次就是同意。 */
@@ -242,6 +247,11 @@ export const narralumeApi = {
   /** 一段录音变成文字，在主控这台电脑上听写。 */
   voiceText: (sound: Blob) => apiFetch<{ text: string }>('/api/v1/voice/text', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: sound }),
   listEyes: () => apiFetch<{ items: Eyes[] }>('/api/v3/references/eyes'),
+  getStudy: (id: string) => apiFetch<{ study: ScriptStudy | null; text: string | null }>(`/api/v3/references/${id}/study`),
+  studyScript: (id: string, how: { handoff?: boolean; answer?: string } = {}) => apiFetch<{ study?: ScriptStudy; prompt?: string }>(`/api/v3/references/${id}/study`, { method: 'POST', body: JSON.stringify(how) }),
+  stopWriting: (key: string) => apiFetch<{ stopped: boolean }>(`/api/v3/writing/${key}/stop`, { method: 'POST' }),
+  judgeVariants: (id: string, alternatives: Variant[]) => apiFetch<{ alternatives: Variant[]; pick: string | null; pick_why: string }>(`/api/v3/adaptations/${id}/judge`, { method: 'POST', body: JSON.stringify({ alternatives }) }),
+  improveVariant: (id: string, alternatives: Variant[], variant_id: string) => apiFetch<{ alternatives: Variant[] }>(`/api/v3/adaptations/${id}/improve`, { method: 'POST', body: JSON.stringify({ alternatives, variant_id }) }),
   referenceAnalysis: (id: string) => apiFetch<ReferenceAnalysis>(`/api/v3/references/${id}/analysis`),
   editAnalysis: (id: string, command: 'split' | 'merge' | 'retime' | 'describe', revision: number, payload: { shot_id: string; tick?: number; look?: Record<string, string> }) =>
     apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analysis/commands`, { method: 'POST', body: JSON.stringify({ command, expected_revision: revision, payload }) }),

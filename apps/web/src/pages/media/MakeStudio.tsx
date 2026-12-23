@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, ExternalLink, MessageSquareShare, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, MessageSquareShare, RotateCcw, Sparkles, Square, Undo2, WandSparkles, X } from 'lucide-react';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { StageKit } from '@/components/StageKit';
@@ -14,6 +14,7 @@ import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { BatchCost, ReferenceVideo, Variant, ViralOptions } from '@/lib/types';
 import { Breakdown } from './Breakdown';
 import { growth, type StudioSeed } from './Radar';
+import { Script } from './Script';
 import { Choice, compact, Option, PILL, PRIMARY, Ring, Spin } from './ui';
 
 const LENGTHS = [15, 30, 60, 90, 180, 300];
@@ -51,6 +52,49 @@ const Waiting: React.FC<{ item?: ReferenceVideo; url?: string; title: string; on
   );
 };
 
+/** 审稿人对这一版的意见：先看总分和最弱的一处，想细看再展开。 */
+const Verdict: React.FC<{ variant: Variant; picked: string; busy: boolean; onImprove: () => void }> = ({ variant, picked, busy, onImprove }) => {
+  const j = variant.judge!;
+  return (
+    <div data-testid="verdict" className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3 text-[13.5px] leading-relaxed text-[var(--text)]">
+      <p className="flex items-baseline gap-3">
+        <strong className="text-[20px] font-semibold">{j.total}</strong>
+        <span className="text-[13px] text-[var(--muted)]">满分 5 分{picked && `。审稿人会先拍这个：${picked}`}</span>
+      </p>
+      <p>
+        <span className="text-[var(--muted)]">最弱的地方：</span>
+        {j.weakest}
+      </p>
+      <p>
+        <span className="text-[var(--muted)]">怎么改：</span>
+        {j.fix}
+      </p>
+      {j.close && (
+        <p className="text-[var(--warning)]">和参考片撞了：{j.close}</p>
+      )}
+      <details>
+        <summary className="cursor-pointer text-[13px] text-[var(--muted)]">每一项的分数</summary>
+        <table className="mt-2 w-full text-left text-[13px]">
+          <tbody>
+            {j.scores.map((s) => (
+              <tr key={s.item} className="border-t border-[var(--border-subtle)] align-baseline">
+                <th scope="row" className="w-[34%] py-1.5 pr-3 font-normal text-[var(--muted)]">{s.item}</th>
+                <td className={`w-8 py-1.5 font-semibold ${s.score < 3 ? 'text-[var(--warning)]' : ''}`}>{s.score}</td>
+                <td className="py-1.5">{s.why}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-[13px]"><span className="text-[var(--muted)]">最值得留的：</span>{j.best}</p>
+      </details>
+      <button type="button" data-testid="improve" disabled={busy} onClick={onImprove} className={PILL}>
+        <WandSparkles className="h-3.5 w-3.5" />
+        照这个意见改
+      </button>
+    </div>
+  );
+};
+
 /** 同款工作室：左边看懂它，右边写你的。拆解没完也能先写要求，拆完自动接着写方案。 */
 export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onClose: () => void; onStarted: () => void }> = ({ seed, options, onClose, onStarted }) => {
   const { setToast, bootstrap } = useStudioStore();
@@ -67,12 +111,13 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const [vary, setVary] = useState<string[]>([options.vary[0].id]);
   const [recipe, setRecipe] = useState('');
   const [revision, setRevision] = useState(1);
-  const [stage, setStage] = useState<'idle' | 'queued' | 'writing' | 'scripting' | 'starting'>('idle');
+  const [stage, setStage] = useState<'idle' | 'queued' | 'studying' | 'writing' | 'judging' | 'improving' | 'scripting' | 'starting'>('idle');
   const [elsewhere, setElsewhere] = useState('');
-  const [draft, setDraft] = useState<{ id: string; summary: string; variants: Variant[]; chosen: string[] } | null>(null);
+  const [draft, setDraft] = useState<{ id: string; summary: string; variants: Variant[]; chosen: string[]; pick?: string | null; pickWhy?: string } | null>(null);
+  const [reading, setReading] = useState('');
   const [plan, setPlan] = useState<{ id: string; cost: BatchCost } | null>(null);
   const [script, setScript] = useState<{ draft: string; prompt: string } | null>(null);
-  const writing = useWriting(stage === 'writing' || stage === 'scripting' ? recipe : '');
+  const writing = useWriting(stage === 'studying' ? reading : ['writing', 'judging', 'improving', 'scripting'].includes(stage) ? recipe : '');
   const all = useQuery({
     queryKey: ['references'],
     queryFn: narralumeApi.listReferences,
@@ -110,6 +155,28 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
     setElsewhere('');
     setStage('idle');
   };
+  /** 另找一次 AI 当审稿人。没审成不耽误用稿子。 */
+  const judge = async (id: string, variants: Variant[]) => {
+    setStage('judging');
+    try {
+      const res = await narralumeApi.judgeVariants(id, variants);
+      setDraft((d) => d && { ...d, variants: res.alternatives, pick: res.pick, pickWhy: res.pick_why });
+      setStage('idle');
+    } catch (err) {
+      fail(err);
+    }
+  };
+  const improve = async (variantId: string) => {
+    setStage('improving');
+    setPlan(null);
+    try {
+      const res = await narralumeApi.improveVariant(draft!.id, draft!.variants, variantId);
+      setDraft((d) => d && { ...d, variants: res.alternatives });
+      setStage('idle');
+    } catch (err) {
+      fail(err);
+    }
+  };
   const write = async () => {
     setDraft(null);
     setElsewhere('');
@@ -122,12 +189,20 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   };
   useEffect(() => {
     if (stage !== 'queued' || !ready) return;
-    setStage('writing');
     void (async () => {
       try {
+        for (const r of refs.filter((x) => !x.studied)) {
+          setReading(r.id);
+          setStage('studying');
+          await narralumeApi.studyScript(r.id);
+          await reload();
+        }
+        setStage('writing');
         const id = await narralumeApi.createRecipe(ids);
         setRecipe(id);
-        accept(await narralumeApi.writeVariants(id, brief));
+        const written = await narralumeApi.writeVariants(id, brief);
+        accept(written);
+        await judge(written.adaptation_id, written.alternatives);
       } catch (err) {
         fail(err);
       }
@@ -177,7 +252,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
       fail(err);
     }
   };
-  const change = (id: string, patch: Partial<Variant>) => (setPlan(null), setDraft((d) => d && { ...d, variants: d.variants.map((v) => (v.variant_id === id ? { ...v, ...patch } : v)) }));
+  const change = (id: string, patch: Partial<Variant>) => (setPlan(null), setDraft((d) => d && { ...d, variants: d.variants.map((v) => (v.variant_id === id ? { ...v, ...patch, ...('idea' in patch && !patch.judge ? { judge: undefined } : {}) } : v)) }));
   const up = candidate ? growth(candidate) : null;
   const busy = stage !== 'idle';
 
@@ -227,7 +302,9 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     <span>{new Date(candidate.observed_at).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}看到的数据</span>
                   </p>
                 )}
-                {current?.ready ? (
+                {current?.text ? (
+                  <Script key={current.id} item={current} />
+                ) : current?.ready ? (
                   <Breakdown key={current.id} item={current} />
                 ) : (
                   <Waiting
@@ -318,6 +395,8 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                   </div>
                   <div className="flex">
                     <StageKit stage="adapt" name="写稿" className={PILL} />
+                    <StageKit stage="judge" name="审稿" className={`${PILL} ml-2`} />
+                    <StageKit stage="improve" name="改稿" className={`${PILL} ml-2`} />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <button type="button" data-testid="make-elsewhere" disabled={busy || (ids.length > 0 && !ready)} title={ids.length > 0 && !ready ? '拆完才能拿去问' : undefined} onClick={() => void ask()} className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50">
@@ -339,7 +418,19 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     </button>
                   </p>
                 )}
-                {stage === 'writing' && (writing ? <NowWriting writing={writing} className="h-[46vh]" /> : <p className="flex items-center gap-2.5 text-[13.5px] text-[var(--muted)]"><Spin /> 正在把参考片和你的要求交给 AI</p>)}
+                {['studying', 'writing', 'judging', 'improving'].includes(stage) && (
+                  <div data-testid="writing-now" className="space-y-3">
+                    <p role="status" className="flex items-center gap-2.5 text-[13.5px] text-[var(--muted)]">
+                      <Spin />
+                      {{ studying: '先把参考片的剧本拆透，再动笔', writing: '拆透了，正在写你的版本', judging: '写好了，换一个没参与写的来审稿打分。稿子已经能看能改', improving: '正在照意见改，原稿会留着' }[stage as 'studying' | 'writing' | 'judging' | 'improving']}
+                      <button type="button" onClick={() => void narralumeApi.stopWriting(stage === 'studying' ? reading : recipe)} className={`${PILL} ml-auto`}>
+                        <Square className="h-3.5 w-3.5" />
+                        停下
+                      </button>
+                    </p>
+                    {writing && <NowWriting writing={writing} className={stage === 'judging' ? 'h-[22vh]' : 'h-[46vh]'} />}
+                  </div>
+                )}
                 {elsewhere && (
                   <section className="space-y-3 rounded-2xl border border-[var(--border)] p-4">
                     <h2 className="text-[14px] font-medium">复制下面的内容，发给你常用的 AI，再把它的完整回答贴回来</h2>
@@ -349,6 +440,13 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                 {draft && (
                   <div className="space-y-4">
                     <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">{draft.summary}</p>
+                    {draft.variants.some((v) => !v.judge) && (
+                      <button type="button" data-testid="judge" disabled={busy} onClick={() => void judge(draft.id, draft.variants)} className={PILL}>
+                        <Check className="h-3.5 w-3.5" />
+                        {draft.variants.some((v) => v.judge) ? '改过了，再审一遍' : '找人审稿打分'}
+                      </button>
+                    )}
+                    {draft.variants.some((v) => v.judge) && <p className="text-[12.5px] text-[var(--muted)]">分数是审稿意见，不是播放量预测。发布后把真实数据填回来，下次审稿会对照着看。</p>}
                     {draft.variants.map((v) => {
                       const on = draft.chosen.includes(v.variant_id);
                       return (
@@ -360,7 +458,17 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                             </button>
                           </div>
                           <p className="text-[13px] text-[var(--accent)]">{v.change}</p>
-                          <textarea value={v.idea} onChange={(e) => change(v.variant_id, { idea: e.target.value })} aria-label="内容" className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-[var(--text)] focus:outline-none" style={{ fieldSizing: 'content', minHeight: '5lh' } as React.CSSProperties} />
+                          <textarea value={v.idea} onChange={(e) => change(v.variant_id, { idea: e.target.value })} aria-label="内容" className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-[var(--text)] focus:outline-none" style={{ fieldSizing: 'content', minHeight: '2lh' } as React.CSSProperties} />
+                          {v.before && (
+                            <p className="flex items-baseline justify-between gap-3 text-[13px] text-[var(--muted)]">
+                              <span>这次改了：{v.changed}</span>
+                              <button type="button" disabled={busy} onClick={() => change(v.variant_id, { ...v.before!, before: undefined, changed: undefined })} className="flex shrink-0 items-center gap-1 text-[var(--accent)]">
+                                <Undo2 className="h-3.5 w-3.5" />
+                                换回原稿
+                              </button>
+                            </p>
+                          )}
+                          {v.judge && <Verdict variant={v} picked={draft.pick === v.variant_id ? (draft.pickWhy ?? '') : ''} busy={busy} onImprove={() => void improve(v.variant_id)} />}
                         </article>
                       );
                     })}

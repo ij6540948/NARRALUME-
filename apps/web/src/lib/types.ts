@@ -94,6 +94,8 @@ export interface ProjectRecord {
     duration_seconds?: number;
     confirm_storyboard_before_generate?: boolean;
     auto_redo?: number;
+    /** 自动成片时请外接 AI 看画面，不满意的改了重拍。 */
+    auto_review?: boolean;
     auto_music?: boolean;
     /** 不用画面自带的说话声，全部重新配音再对口型。 */
     auto_dub?: boolean;
@@ -296,6 +298,10 @@ export interface ReferenceVideo {
   url: string | null;
   asset_id: string | null;
   ready: boolean;
+  /** 贴进来的剧本或小说，没有画面。 */
+  text: boolean;
+  /** 剧本深拆过了。 */
+  studied: boolean;
   summary: string | null;
   cover: string | null;
   job: { id: string; kind: string; state: string; progress: number | null; detail: string | null } | null;
@@ -327,6 +333,27 @@ export interface Variant {
   title: string;
   change: string;
   idea: string;
+  judge?: { total: number; scores: Array<{ item: string; score: number; why: string }>; best: string; weakest: string; fix: string; close: string };
+  /** 照意见改过：改了什么，改之前是什么样。 */
+  changed?: string;
+  before?: { title: string; change: string; idea: string };
+}
+
+/** 剧本深拆。位置的单位：片子用秒，文字用全文的百分比。 */
+export interface ScriptStudy {
+  unit: 'second' | 'percent';
+  one_line: string;
+  genre: string;
+  want: string;
+  beats: Array<{ from: number; to: number; role: string; what: string; why: string; feeling: number }>;
+  promises: Array<{ what: string; at: number; paid: number | null }>;
+  people: Array<{ who: string; role: string; want: string; blocked: string }>;
+  lines: Array<{ at: number; way: string }>;
+  reasons: Array<{ why: string; proof: string; from: number; to: number; sure: '高' | '中' | '低' }>;
+  weak: string[];
+  keep: Array<{ name: string; how: string; fits: string; fails: string; swap: string }>;
+  avoid: string[];
+  unsure: string[];
 }
 
 export interface FlowCard {
@@ -430,11 +457,22 @@ export interface Attention {
   sheet?: string | null;
   number?: number | null;
   reason?: string | null;
+  /** AI 写好的改法。 */
+  advice?: string | null;
+}
+export interface Delivery {
+  asset_id: string;
+  state: 'ok' | 'seen' | 'checking' | 'wrong' | 'unchecked';
+  reasons: string[];
+  /** AI 审片对整条片子的看法。 */
+  said: string;
 }
 export interface ProjectActivity {
   writing: LiveWriting | null;
   items: LiveItem[];
   attention: Attention[];
+  /** 成片能不能交付，差在哪。还没有成片就是空的。 */
+  delivery: Delivery | null;
   seconds_left: number | null;
   history: Array<{ ts: string; step_id: string | null; state: string | null }>;
 }

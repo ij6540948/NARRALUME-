@@ -1,6 +1,8 @@
 """AI 正在写的内容：写到哪就给界面看到哪。"""
 from __future__ import annotations
 
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
 from typing import Any, Callable, Iterator
@@ -8,6 +10,7 @@ from typing import Any, Callable, Iterator
 import json_repair
 
 _WRITING: dict[str, dict[str, Any]] = {}
+_STOPS: dict[str, threading.Event] = {}
 
 
 def _write(key: str, title: str, text: str | None) -> None:
@@ -21,6 +24,23 @@ def _write(key: str, title: str, text: str | None) -> None:
 
 def watcher(key: str) -> Callable[[str, str | None], None]:
     return partial(_write, key)
+
+
+@contextmanager
+def stoppable(key: str) -> Iterator[threading.Event]:
+    """这段时间里用户能叫停 key 这一处正在写的内容。"""
+    _STOPS[key] = stop = threading.Event()
+    try:
+        yield stop
+    finally:
+        if _STOPS.get(key) is stop:
+            del _STOPS[key]
+
+
+def stop(key: str) -> bool:
+    if key in _STOPS:
+        _STOPS[key].set()
+    return key in _STOPS
 
 
 def _sentences(node: Any) -> Iterator[str]:

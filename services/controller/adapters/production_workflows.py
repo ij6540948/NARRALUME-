@@ -137,7 +137,7 @@ class ProductionWorkflow:
                 while jobs and step.get("repeat"):  # 出完再检查，不合格的重拍，直到没有要做的
                     await workflow.wait_condition(lambda: not self.paused)
                     jobs = await workflow.execute_activity(
-                        "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
+                        "prepare_step", args=[run_id, step_id, True], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
                     )
                     await asyncio.gather(*[self._until_done(j) for j in jobs])
                 await self._mark(run_id, step_id, "SUCCEEDED")

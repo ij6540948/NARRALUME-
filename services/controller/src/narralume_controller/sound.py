@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary, probe_media
 
-from . import production
+from . import production, quality
 from .helpers import lay_sounds, load_config, pace_of
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel
 
@@ -111,14 +111,15 @@ def cast_voices(db: Session, project: ProjectModel, run_id: str, existing: dict[
 
 
 def finish(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel]) -> list[JobModel]:
-    """自动成片出完片：画面自己带声音的不动；没声音的，或者用户要求全部重新配音的，配对白、对口型、配音效；最后配乐。"""
+    """自动成片出完片：画面自己带声音的不动；没声音的、说的不是那句词的，或者用户要求全部重新配音的，配对白、对口型、配音效；最后配乐。"""
     able = {k: production.can_do(db, k) for k in ("audio.tts", "audio.sfx", "audio.lip")}
     first, then = [], []
     for shot in shots_of(db, project.id):
         film = db.get(AssetModel, shot.preview_url.split("/")[-2]) if shot.preview_url else None
         if film is None or shot.locked or not film.mime.startswith("video/"):
             continue
-        quiet, redo, lines = not (film.media_info or {}).get("audio"), project.settings.get("auto_dub"), shot.sound_cues or []
+        quiet, lines = not (film.media_info or {}).get("audio"), shot.sound_cues or []
+        redo = project.settings.get("auto_dub") or quality.unspoken(db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None)
         key = f"{run_id}:{{}}:{shot.id}".format
         if able["audio.tts"] and (quiet or redo):
             first += [speak(db, project, shot, i, key(f"say{i}")) for i, x in enumerate(lines) if not x.get("say") and key(f"say{i}") not in existing]

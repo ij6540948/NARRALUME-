@@ -57,9 +57,39 @@
           "path": "tip"
         },
         {
+          "id": "study",
+          "name": "深拆爆款剧本",
+          "path": "study"
+        },
+        {
           "id": "adapt",
           "name": "照爆款写新版本",
           "path": "adapt"
+        },
+        {
+          "id": "judge",
+          "name": "给版本审稿打分",
+          "path": "judge"
+        },
+        {
+          "id": "improve",
+          "name": "照审稿意见改稿",
+          "path": "improve"
+        },
+        {
+          "id": "review",
+          "name": "看画面审片",
+          "path": "review"
+        },
+        {
+          "id": "highlights",
+          "name": "长片里找精彩段落",
+          "path": "highlights"
+        },
+        {
+          "id": "hypit_write",
+          "name": "写批量版本的稿子",
+          "path": "hypit_write"
         }
       ]
     },
@@ -129,6 +159,11 @@
       "name": "声音",
       "stages": [
         {
+          "id": "music_brief",
+          "name": "想配乐要什么样",
+          "path": "music_brief"
+        },
+        {
           "id": "audio.tts",
           "name": "配音"
         },
@@ -139,6 +174,32 @@
         {
           "id": "audio.sfx",
           "name": "音效"
+        }
+      ]
+    },
+    {
+      "id": "after",
+      "name": "翻译、发布和工具",
+      "stages": [
+        {
+          "id": "translate_lines",
+          "name": "翻译台词",
+          "path": "translate_lines"
+        },
+        {
+          "id": "publish_copy",
+          "name": "写标题和文案",
+          "path": "publish_copy"
+        },
+        {
+          "id": "polish",
+          "name": "润色提示词",
+          "path": "polish"
+        },
+        {
+          "id": "flow_write",
+          "name": "写工作流",
+          "path": "flow_write"
         }
       ]
     }

@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Box, Check, Download, Film, Images, Loader2, Lock, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Check, Download, Eye, Film, Images, Loader2, Lock, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 
 import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
+import { NeedsYou } from '@/components/LiveStage';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
+import { useActivity } from '@/lib/useActivity';
 import { AssetTray, ShotBoard, shotState } from '@/components/ShotBoard';
 import { FilmLook, OutOfDate } from '@/components/ShotWords';
 import { SoundDesk } from '@/components/SoundDesk';
@@ -200,6 +202,9 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
   const [tray, setTray] = useState(false);
   const [tip, setTip] = useState<DirectorTip | null>(null);
   const [asking, setAsking] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [said, setSaid] = useState('');
+  const doubts = useActivity(project.id)?.attention.filter((a) => a.kind === 'check') ?? [];
   const shots = project.shots ?? [];
   const run = workflowRuns[project.id];
   const drawing = run && !RUN_ENDED.includes(run.state) && ['QUEUED', 'RUNNING', 'PAUSED'].includes(run.steps.find((s) => s.step_id === 'storyboard')?.state ?? '');
@@ -216,8 +221,25 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
       setAsking(false);
     }
   };
+  const review = async () => {
+    setReviewing(true);
+    try {
+      setSaid((await narralumeApi.aiReview(project.id)).overall);
+    } catch (err) {
+      setToast((err as Error).message);
+    } finally {
+      setReviewing(false);
+    }
+  };
   const addButton = (
     <div className="w-full space-y-2.5">
+      {shots.some((s) => s.selected_take_id) && (
+        <button type="button" data-testid="ai-review" title="把每个镜头抽几个时刻交给你登录的 AI 看，哪里不对、怎么改都写出来" disabled={reviewing} onClick={() => void review()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)] disabled:opacity-50">
+          {reviewing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Eye className="h-4 w-4" />}
+          <span>{reviewing ? 'AI 正在看画面' : '请 AI 看做好的画面'}</span>
+        </button>
+      )}
+      {said && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{said}</p>}
       <Link to={`/projects/${project.id}/stage`} data-testid="open-stage" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
         <Box className="h-4 w-4" />
         <span>先预演走位和镜头</span>
@@ -243,6 +265,7 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
         <div className="mb-4 space-y-4 empty:hidden">
           <OutOfDate project={project} />
         </div>
+        <NeedsYou project={project} items={doubts} />
         {shots.length > 0 ? <ShotBoard project={project} fps={fps} /> : <p className="surface-card p-10 text-center text-[13.5px] text-[var(--muted)]">还没有镜头。回到“创意”让 AI 来排，或者自己一个个加。</p>}
       </div>
       <aside className="surface-card sticky top-4 flex h-fit max-h-[calc(100vh-7rem)] flex-col gap-4 overflow-y-auto p-5">

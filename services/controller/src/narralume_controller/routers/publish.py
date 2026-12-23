@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from .. import production
+from .. import production, quality
 from ..db import get_db
 from ..helpers import load_config
 from ..models import AssetModel, JobModel, ProjectModel, PublishAccountModel, QualificationModel, WorkerModel
@@ -171,6 +171,10 @@ class PublishReq(BaseModel):
 async def publish(req: PublishReq, db: Session = Depends(get_db)):
     """用户点了“发布”才走到这里。先全部核对完，再一个账号一个任务发出去。"""
     film = _film(db, req.asset_id)
+    project = db.get(ProjectModel, film.project_id)
+    ready = quality.delivery(db, project) if project else None
+    if ready and ready["asset_id"] == film.id and ready["state"] not in {"ok", "seen"}:
+        raise HTTPException(status_code=409, detail={"code": "not_ready", "message": "这条成片还不能交付：" + ("；".join(ready["reasons"]) or "正在检查，等查完")})
     config, platforms = load_config("publish.json")["schedule"], _platforms()
     when = req.schedule.replace(tzinfo=None) if req.schedule else None
     if when and not timedelta(hours=config["after_hours"]) <= when - datetime.now() <= timedelta(days=config["within_days"]):

@@ -39,6 +39,25 @@ if (asked.includes('判断这个镜头的「底层画面」')) {
 if (asked.includes('你是短视频拆解专家')) {
   say({ summary: '咖啡师请客的一条短片。', format: '剧情', hook: '开口就问凭什么卖四十', highlights: ['第 1 秒抛出反问，让人想听答案'], segments: [], characters: [{ id: 'A', name: '咖啡师', kind: 'person', look: '围裙，短发', role: '主角', voice: '', shots: [1] }], scenes: [], props: [], aspects: {}, overall_production: '实拍', warnings: [] });
 }
+if (asked.includes('你是专门研究爆款的剧本医生')) {
+  await new Promise((done) => setTimeout(done, 1500)); // 留一会儿，看得到正在写、能停
+  say(JSON.parse(readFileSync(new URL('./study.json', import.meta.url), 'utf-8')));
+}
+if (asked.includes('你是没参与写稿的审稿人')) {
+  const items = ['开头抓不抓人', '主角想要什么清不清楚', '情绪有没有一层层推上去', '转折和兑现', '新鲜，不像参考片', 'AI 拍得出来', '看完想不想转发或接着看'];
+  const marks = (list) => items.map((item, i) => ({ item, score: list[i], why: '稿子里写到了，但还能再具体' }));
+  say({
+    pick: 'B',
+    pick_why: '产地这条线有画面，也没人拍过',
+    versions: [
+      { version: 'A', scores: marks([4, 3, 2, 2, 3, 5, 3]), best: '推杯子到镜头前那一下', weakest: '请客来得没有理由', fix: '中间加一位赶时间的客人，先被价格劝退再被留下', close: '' },
+      { version: 'B', scores: marks([4, 4, 3, 4, 4, 4, 4]), best: '地图上的八千公里', weakest: '中段只有讲解', fix: '让一袋豆子自己走完这条路', close: '' },
+    ],
+  });
+}
+if (asked.includes('照审稿意见改这一个版本')) {
+  say({ title: '这杯我请', change: '先劝退再请客', idea: '咖啡师问凭什么卖四十。赶时间的客人看了价格转身要走，咖啡师把刚做好的拿铁推到他面前：先喝，不值不收钱。客人喝完站住了，把四十块压在杯底。', changed: '加了一位被价格劝退的客人，请客有了理由' });
+}
 if (asked.includes('先吃透拆解里的结构和节奏')) {
   say({
     summary: '同一个咖啡师、同一句开场，换两种收尾。',

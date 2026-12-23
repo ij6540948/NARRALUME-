@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Film, ListTodo, Loader2, Maximize, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, ListTodo, Loader2, Maximize, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
-import { LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
+import { DeliveryNote, LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
 import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
 import { ShotPlayer } from '@/components/ShotPlayer';
 import { StageList } from '@/components/StageKit';
@@ -26,11 +26,12 @@ const EMPTY_STEPS: Array<Pick<WorkflowStep, 'step_id' | 'title'>> = [
   { step_id: 'storyboard', title: '分镜设计' },
   { step_id: 'references', title: '角色与场景图' },
   { step_id: 'video_gen', title: '视频生成' },
+  { step_id: 'review', title: 'AI 审片' },
   { step_id: 'sound', title: '配音、音效和配乐' },
   { step_id: 'export', title: '合成导出' },
 ];
 /** 页面上五张卡，画角色场景算在“视频生成”里，配音配乐算在“合成导出”里；卡里写着正在做哪件。 */
-const CARDS = [['idea'], ['script'], ['storyboard'], ['references', 'video_gen'], ['sound', 'export']];
+const CARDS = [['idea'], ['script'], ['storyboard'], ['references', 'review', 'video_gen'], ['sound', 'export']];
 /** 每张卡点进去是引导制作的哪一页。 */
 const CARD_PAGE: Record<string, { page: number; label: string }> = {
   idea: { page: 1, label: '创意' },
@@ -172,6 +173,9 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
         <Setting icon={ScanSearch} label="检查没过自动重拍">
           <StudioSelect ariaLabel="检查没过自动重拍" value={String(s.auto_redo ?? 1)} onValueChange={(v) => set({ auto_redo: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `最多 ${n} 次` : '不重拍' }))} />
         </Setting>
+        <Setting icon={Eye} label="请 AI 看画面审片">
+          <StudioSwitch ariaLabel="请 AI 看画面审片" checked={s.auto_review !== false} onCheckedChange={(v) => set({ auto_review: v })} />
+        </Setting>
         <Setting icon={Music} label="自动配乐">
           <StudioSwitch ariaLabel="自动配乐" checked={s.auto_music !== false} onCheckedChange={(v) => set({ auto_music: v })} />
         </Setting>
@@ -237,9 +241,7 @@ export const AutoProducePage: React.FC = () => {
         : now?.step_id === 'video_gen' && active
           ? `正在生成镜头 ${Math.min(ready + 1, shots.length)} / ${shots.length}`
           : `${now?.title ?? ''}${STATE_NAMES[run.state] ?? ''}`;
-  const flaws = project.settings.film?.asset_id === film ? project.settings.film?.check?.filter((c) => !c.ok) : undefined;
-  const checked = flaws && (flaws.length ? `自动检查提醒：${flaws.map((c) => `${c.name}（${c.detail}）`).join('；')}。是故意的就不用管。` : '自动检查过了，没有黑屏和卡住的地方。');
-  const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，左边能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : (checked ?? '') + '在左边看成片，想改哪一步都可以点下面的卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
+  const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，左边能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : '在左边看成片，想改哪一步都可以点下面的卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
 
   const open = async (stepId: string) => {
     await updateGuidedStep(project.id, CARD_PAGE[stepId].page);
@@ -284,6 +286,7 @@ export const AutoProducePage: React.FC = () => {
                 <span className="timecode text-[14px] text-[var(--text)]">{percent}%</span>
               </div>
               <p className="line-clamp-4 text-[13.5px] leading-relaxed text-[var(--muted)]">{detail}</p>
+              {!active && <DeliveryNote projectId={project.id} />}
               <div className="flex flex-wrap items-center gap-2.5">
                 {(!run || run.state === 'SUCCEEDED') && (
                   <button type="button" data-testid="auto-start" disabled={starting || !(project.prompt || shots.length)} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium disabled:opacity-50">

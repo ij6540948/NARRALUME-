@@ -9,11 +9,13 @@ import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { Eyes, ReferenceVideo } from '@/lib/types';
+import { Script } from './Script';
 import { PILL, PRIMARY, Spin } from './ui';
 
 /** 拆解分成哪几块看；文件名是拆解工具自己给的。 */
 const PARTS = [
   ['shots', '镜头', ''],
+  ['script', '剧本', ''],
   ['content', '讲了什么', 'content.md'],
   ['sound', '声音', 'sound.md'],
   ['rhythm', '节奏', 'rhythm.md'],
@@ -201,6 +203,7 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
         ) : (
           Object.keys(data.looks).length === 0 && <OpenEyes onPick={openEyes} />
         ))}
+      {part === 'script' && <Script item={item} at={at} onSeek={(seconds) => seek(seconds * fps)} />}
       {part === 'sound' && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {(

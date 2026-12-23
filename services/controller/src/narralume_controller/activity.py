@@ -101,6 +101,7 @@ def scene(db: Session, project_id: str) -> dict[str, Any]:
         "writing": live.writing(project_id),
         "items": items,
         "attention": _attention(run, items, _doubts(db, project_id, items)),
+        "delivery": quality.delivery(db, db.get(ProjectModel, project_id)),
         "seconds_left": _left(db, [db.get(JobModel, i["job_id"]) for i in items]),
         "history": [{k: entry.get(k) for k in ("ts", "step_id", "state")} for entry in (run.logs or [])[-60:]] if run else [],
     }

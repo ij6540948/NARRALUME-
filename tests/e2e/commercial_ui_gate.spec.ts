@@ -543,6 +543,16 @@ test('爆款变体：写好几个版本，开做前先告诉要做多少、哪�
   await page.goto('/media?topic=一杯咖啡凭什么卖四十');
   await page.getByTestId('make-write').click();
   await expect(page.getByTestId('variant')).toHaveCount(2, { timeout: 20_000 });
+  // 写好自动换一个审稿人打分，照意见改一版，原稿还能换回来
+  await expect(page.getByTestId('verdict')).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.getByTestId('variant').nth(1)).toContainText('审稿人会先拍这个');
+  await page.getByTestId('improve').first().click();
+  const fixed = page.getByTestId('variant').first();
+  await expect(fixed).toContainText('加了一位被价格劝退的客人', { timeout: 20_000 });
+  await page.getByTestId('variant').nth(1).getByText('每一项的分数').click();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '42-审稿打分.png') });
+  await fixed.getByRole('button', { name: '换回原稿' }).click();
+  await expect(fixed.getByLabel('内容')).toHaveValue(/这杯我请/);
   await page.getByTestId('make-together').click();
   const plan = page.getByTestId('batch-plan');
   await expect(plan).toContainText('2 个版本一共要做 5 件', { timeout: 55_000 });
@@ -553,6 +563,24 @@ test('爆款变体：写好几个版本，开做前先告诉要做多少、哪�
   await expect(page.getByTestId('make-studio')).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId('film').filter({ hasText: '八千公里' }).first()).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS_DIR, '28-变体在做.png') });
+});
+
+test('深拆剧本：贴一段剧本就能拆，看得到正在写、能停，拆完有情绪曲线、为什么火、能学什么', async ({ page }) => {
+  await page.goto('/media');
+  await page.getByTestId('script-open').click();
+  await page.getByTestId('script-text').fill('第一场，会议室。主管把稿子扔回桌上。\n第二场，走廊。她翻出一份旧合同。');
+  await page.getByTestId('script-go').click();
+  await page.getByTestId('study-script').click();
+  await page.getByRole('button', { name: '停下' }).click();
+  await expect(page.getByTestId('study-script')).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId('study-script').click();
+  const study = page.getByTestId('script-study');
+  await expect(study).toContainText('借一份旧合同翻盘', { timeout: 20_000 });
+  await expect(page.getByTestId('feeling-curve').locator('path.recharts-area-curve')).toBeVisible();
+  await expect(study).toContainText('它为什么能火');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '41-深拆剧本.png') });
+  await study.getByText('只属于它，不能照搬').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '41-深拆剧本-下半.png') });
 });
 
 test('自动工作流：工作台能进，工作流服务没开时说清楚，能再试', async ({ page }) => {

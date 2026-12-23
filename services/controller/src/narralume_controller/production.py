@@ -27,7 +27,7 @@ from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
-from . import edited, live, quality, scheduling, sound, toolbox, variants
+from . import edited, live, quality, review, scheduling, sound, toolbox, variants
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -350,7 +350,7 @@ async def start_run(db: Session, proj: ProjectModel, inputs: dict[str, Any], *, 
     keep = has_shots and not inputs.get("rewrite")
     # 已经有分镜（自己排的或导入的）就从出图开始；用户明确要重写时才重写，锁定的镜头也保留
     steps = [
-        {**s, "state": "SUCCEEDED" if keep and s.get("ai") else "QUEUED", "needs_approval": s["step_id"] in approvals and s["step_id"] not in inputs.get("confirmed", [])}
+        {**s, "state": "SUCCEEDED" if keep and s.get("ai") and s["step_id"] != review.STEP else "QUEUED", "needs_approval": s["step_id"] in approvals and s["step_id"] not in inputs.get("confirmed", [])}
         for s in (load_config("hypit.json")["steps"] if workflow_id == variants.WORKFLOW else cfg["steps"])
     ]
     run = WorkflowRunModel(
@@ -585,10 +585,18 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     return {"params": params, "asset_ids": refs, "model_ids": models}
 
 
+def has_film(db: Session, project_id: str) -> bool:
+    """有没有自动做出来的镜头可看。"""
+    return db.scalar(select(TakeModel.id).join(ShotModel, ShotModel.selected_take_id == TakeModel.id).where(ShotModel.project_id == project_id, TakeModel.job_id.is_not(None)).limit(1)) is not None
+
+
 @activity.defn(name="next_ai_stage")
 def next_ai_stage(run_id: str, step_id: str, done: list[str]) -> str:
     with dbm.SessionLocal() as db:
-        cwd = director_dir(db.get(ProjectModel, db.get(WorkflowRunModel, run_id).project_id))
+        project = db.get(ProjectModel, db.get(WorkflowRunModel, run_id).project_id)
+        if step_id == review.STEP:
+            return review.STEP if not done and project_setting(db, project.id, "auto_review") and has_film(db, project.id) else ""
+        cwd = director_dir(project)
     return next((n for n, s in director().stages(cwd).items() if s["step"] == step_id and n not in done), "")
 
 
@@ -597,12 +605,15 @@ async def run_ai_stage(run_id: str, stage: str) -> None:
     with dbm.SessionLocal() as db:
         project_id = db.get(WorkflowRunModel, run_id).project_id
         cwd = director_dir(db.get(ProjectModel, project_id))
-    d = director(project_id)
-    output = cwd / d.stages(cwd)[stage]["output"]
-    if output.is_file() and not await asyncio.to_thread(d.problems, stage, cwd):
-        return  # 已有且通过检查的成果不重写
     stop = threading.Event()
-    task = asyncio.create_task(asyncio.to_thread(d.run_stage, stage, cwd, stop))
+    if stage == review.STEP:
+        task = asyncio.create_task(asyncio.to_thread(review.in_run, run_id, project_id, stop))
+    else:
+        d = director(project_id)
+        output = cwd / d.stages(cwd)[stage]["output"]
+        if output.is_file() and not await asyncio.to_thread(d.problems, stage, cwd):
+            return  # 已有且通过检查的成果不重写
+        task = asyncio.create_task(asyncio.to_thread(d.run_stage, stage, cwd, stop))
     try:
         while not (await asyncio.wait({task}, timeout=5))[0]:
             activity.heartbeat()
@@ -699,9 +710,13 @@ def record_step(run_id: str, step_id: str, state: str, detail: str) -> None:
 
 
 @activity.defn(name="prepare_step")
-def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
+def prepare_step(run_id: str, step_id: str, again: bool = False) -> list[dict[str, Any]]:
     with dbm.SessionLocal() as db:
         run = db.get(WorkflowRunModel, run_id)
+        if step_id == "export" and again:
+            jobs = quality.film_round(db, db.get(ProjectModel, run.project_id), run_id, {j.idempotency_key: j for j in run_jobs(db, run_id)})
+            db.commit()
+            return [{**job_spec(db, j), "optional": True} for j in jobs]
         if step_id == "export":
             key = f"{run_id}:export"
             old = next((j for j in run_jobs(db, run_id) if j.idempotency_key == key), None)
@@ -737,8 +752,10 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
                     spec = sheet_job(project, name)
                     jobs.append(_step_job(db, run, existing, f"sheet:{name}", spec["kind"], spec["params"], asset_ids=spec["asset_ids"]))
             extras = sound.cast_voices(db, project, run_id, existing)
+        elif step_id == review.STEP:  # 它说不行的，照它改好的再拍
+            extras = quality.next_round(db, project, run_id, existing, film)
         elif step_id == "sound":
-            extras = sound.finish(db, project, run_id, existing)
+            extras = sound.finish(db, project, run_id, existing) or quality.next_round(db, project, run_id, existing)
         elif step_id == "video_gen":
             for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
                 if shot.locked or shot.selected_take_id or shot.status in ("needs_media", "needs_design"):

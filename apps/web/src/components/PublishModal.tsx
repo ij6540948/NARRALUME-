@@ -3,6 +3,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, Plus, QrCode, Send, Sparkles, Trash2, X } from 'lucide-react';
 
+import { DeliveryNote } from '@/components/LiveStage';
+
 import { narralumeApi } from '@/lib/api';
 import type { PublishAccount, PublishPlatform } from '@/lib/types';
 import { Choice, Option, PILL, PRIMARY, Spin } from '@/pages/media/ui';
@@ -137,6 +139,7 @@ export const PublishModal: React.FC = () => {
         <Dialog.Content data-testid="publish-modal" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 grid h-[min(780px,92vh)] w-[calc(100%-32px)] max-w-[1080px] -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl">
           <div className="min-h-0 space-y-4 overflow-y-auto bg-[var(--surface-raised)] p-5">
             <Dialog.Title className="text-[17px] font-semibold">发布《{publishing.title}》</Dialog.Title>
+            {publishing.projectId && <DeliveryNote projectId={publishing.projectId} assetId={publishing.assetId} />}
             <video ref={player} controls playsInline src={`/api/v1/assets/${publishing.assetId}/content`} className="max-h-[360px] w-full rounded-xl bg-black" />
             <div className="flex items-center gap-3">
               {cover && <img src={`/api/v1/assets/${cover}/content`} alt="封面" className="h-[72px] rounded-lg object-cover" />}

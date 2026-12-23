@@ -45,5 +45,12 @@
   "url": "https://github.com/HBAI-Ltd/Toonflow-app.git",
   "commit": "51faf98863adbcdfce8058bd8cf01cc772f4f53f",
   "checkout": "vendor/toonflow"
+ },
+ "oh-story": {
+  "url": "https://github.com/zenstory-ai/oh-story.git",
+  "commit": "78d4ed89746b484f9288e3fc6bea79b0549e305b",
+  "paths": [
+   "skills/story-long-analyze/references"
+  ]
  }
 }

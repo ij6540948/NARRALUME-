@@ -306,8 +306,8 @@ class Director:
         jsonschema.validate(answer, self.cfg[name]["schema"])
         return answer
 
-    def consult(self, name: str, prompt: str, cwd: Path) -> dict[str, Any]:
-        return self.read_answer(name, self._ask(prompt, cwd, title=self.cfg[name]["title"], model=self.cfg[name].get("model", "")))
+    def consult(self, name: str, prompt: str, cwd: Path, pictures: list[Path] | None = None, stop: threading.Event | None = None) -> dict[str, Any]:
+        return self.read_answer(name, self._ask(prompt, cwd, stop, self.cfg[name]["title"], self.cfg[name].get("model", ""), pictures))
 
 
 def look(director: Director, content: list[dict[str, Any]], title: str) -> str:

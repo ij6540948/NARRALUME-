@@ -1,6 +1,7 @@
 """出片后的自动检查：毛病由 FFmpeg、VBench 和本机看图模型找，这里只读它们写的结果、对照 config/quality.json 的尺度、记到这一版上。
 
 硬毛病不过，自动成片会按设定的次数重拍；还是不过就留着最好的一版，请用户看一眼。用户自己选的、自己传的不动。
+整条成片能不能交付也由这里说：都查过、都没毛病才算能交付；没查完或没过的，要用户看过点头。
 """
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from rapidfuzz import fuzz, utils
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,7 +18,8 @@ from . import production
 from .helpers import load_config
 from .models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkflowRunModel
 
-LOOK, SCORE, LIPS, MATCH = "quality.technical", "quality.score", "quality.lips", "quality.match"
+LOOK, SCORE, LIPS, MATCH, SAID = "quality.technical", "quality.score", "quality.lips", "quality.match", "asr.transcribe"
+FILMS = {"render.final", "variant.build"}
 
 
 def _spans(text: str, key: str, length: float) -> list[tuple[float, float]]:
@@ -30,7 +33,7 @@ def _spans(text: str, key: str, length: float) -> list[tuple[float, float]]:
 def look(files: dict[str, str], length: float, wanted: float | None, lines: bool, film: bool = False) -> list[dict[str, Any]]:
     cfg, out = load_config("quality.json"), []
     for c in cfg["checks"]:
-        if c.get("when") == "lines" and not lines or film and "film" not in c:
+        if c.get("when") == "lines" and not lines or film and "film" not in c or c.get("film_only") and not film:
             continue
         spans = _spans(files.get(c["file"], ""), c["key"], length)
         longest = max(spans, key=lambda s: s[1] - s[0], default=(0.0, 0.0))
@@ -38,7 +41,7 @@ def look(files: dict[str, str], length: float, wanted: float | None, lines: bool
             longest = (0.0, length)
         took = longest[1] - longest[0]
         bad = took >= length * 0.95 if c.get("whole") else took > c["film" if film else "more_than_s"]
-        out.append({"id": c["id"], "name": c["name"], "ok": not bad, "detail": f"第 {longest[0]:.1f} 秒起，{took:.1f} 秒" if bad and not c.get("whole") else ""})
+        out.append({"id": c["id"], "name": c["name"], "ok": not bad, "detail": f"第 {longest[0]:.1f} 秒起，{took:.1f} 秒" if bad and not c.get("whole") else "", **({"soft": True} if c.get("soft") else {})})
     if not film:
         jumps = re.findall(rf"^{re.escape(cfg['jump']['key'])}=([\d.]+)", files.get(cfg["jump"]["file"], ""), re.M)
         out.append({"id": "jump", "name": cfg["jump"]["name"], "ok": not jumps, "detail": f"第 {float(jumps[0]):.1f} 秒" if jumps else ""})
@@ -49,6 +52,11 @@ def look(files: dict[str, str], length: float, wanted: float | None, lines: bool
 
 def passed(take: TakeModel) -> bool | None:
     return all(s["ok"] or s.get("soft") for s in take.scores) if take.scores else None
+
+
+def unspoken(take: TakeModel | None) -> bool:
+    """该有台词，却没声音，或者说的不是那句词：要重新配。"""
+    return any(s["id"] in {"silence", "said"} and not s["ok"] for s in (take.scores or [])) if take else False
 
 
 def _rank(take: TakeModel) -> tuple[int, float]:
@@ -91,23 +99,37 @@ def _match(db: Session, take: TakeModel, shot: ShotModel) -> dict[str, Any] | No
 
 
 def _more(db: Session, take: TakeModel, shot: ShotModel) -> list[str]:
-    """硬毛病都没有，再看打分和口型，查过的不重复查。"""
+    """硬毛病都没有，再听台词、看打分和口型，查过的不重复查。"""
     if not passed(take):
         return []
+    dubbed = (take.params or {}).get("source") == "lips"  # 只换了嘴和声音，画面在换之前查过了
     done = {s["id"] for s in take.scores} | ({SCORE} if any("value" in s for s in take.scores) else set())
     seen = done & {i["id"] for i in load_config("quality.json")["match"]["items"]}
-    return [k for k, need in ((SCORE, SCORE not in done), (LIPS, "lips" not in done and bool(shot.sound_cues)), (MATCH, not seen and _match(db, take, shot) is not None)) if need and production.can_do(db, k)]
+    talks = any(not x.get("say") for x in shot.sound_cues or []) and not unspoken(take) and bool((_film(db, take).media_info or {}).get("audio"))
+    wanted = ((SAID, "said" not in done and talks), (SCORE, SCORE not in done and not dubbed), (LIPS, "lips" not in done and bool(shot.sound_cues)), (MATCH, not seen and not dubbed and _match(db, take, shot) is not None))
+    return [k for k, need in wanted if need and production.can_do(db, k)]
 
 
 def after(db: Session, job: JobModel) -> list[JobModel]:
     """做完一件活后接着要做的检查。自动成片里出的镜头由流程自己安排检查。"""
-    if job.kind in {LOOK, SCORE, LIPS, MATCH}:
+    if job.kind in {LOOK, SCORE, LIPS, MATCH} or job.kind == SAID and job.params.get("take_id"):
         return _record(db, job)
-    if job.kind == "render.final" and job.outputs:
-        return [production.add_job(db, job.project_id, LOOK, {"film": job.outputs[0]}, asset_ids=[job.outputs[0]], as_is=True)]
-    take = db.scalar(select(TakeModel).where(TakeModel.job_id == job.id))
     in_run = db.get(WorkflowRunModel, (job.idempotency_key or "").split(":")[0]) is not None
+    if job.kind in FILMS:
+        return [_check_film(db, job.project_id, job.outputs[0])] if job.outputs and not in_run and job.params.get("kind", "film") == "film" else []
+    take = db.scalar(select(TakeModel).where(TakeModel.job_id == job.id))
     return [_check(db, take, job.project_id, LOOK)] if take and not in_run and _film(db, take) else []
+
+
+def _check_film(db: Session, project_id: str, asset_id: str, key: str | None = None) -> JobModel:
+    return production.add_job(db, project_id, LOOK, {"film": asset_id}, asset_ids=[asset_id], idempotency_key=key, as_is=True)
+
+
+def film_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel]) -> list[JobModel]:
+    """自动成片合成完，整条再查一遍才算这一步做完。"""
+    film = (project.settings.get("film") or {}).get("asset_id")
+    key = f"{run_id}:film:{film}"
+    return [_check_film(db, project.id, film, key)] if film and key not in existing else []
 
 
 def _record(db: Session, job: JobModel) -> list[JobModel]:
@@ -135,6 +157,12 @@ def _record(db: Session, job: JobModel) -> list[JobModel]:
         found = json.loads(next(iter(files.values())))
         asked = [i for i in load_config("quality.json")["match"]["items"] if i["id"] in found]
         take.scores = [*(s for s in take.scores if s["id"] not in found), *({"id": i["id"], "name": i["name"], "ok": found[i["id"]]["ok"], "soft": i.get("soft", False), "detail": found[i["id"]]["why"]} for i in asked)]
+    elif job.kind == SAID:
+        rule = load_config("quality.json")["said"]
+        heard = "".join(s["text"] for s in json.loads(next(t for n, t in files.items() if n.endswith(".json")))["segments"])
+        wrote = "".join(x["text"] for x in shot.sound_cues or [])
+        like = round(fuzz.ratio(heard, wrote, processor=utils.default_process))
+        take.scores = [*(s for s in take.scores if s["id"] != "said"), {"id": "said", "name": rule["name"], "ok": like >= rule["min"], "soft": True, "detail": "" if like >= rule["min"] else f"听到的是“{heard.strip()[:40]}”"}]
     elif job.kind == LIPS:
         found = json.loads(next(iter(files.values())))
         off = found["verdict"] == "may_not_follow"
@@ -157,9 +185,14 @@ def _keep_best(db: Session, shot: ShotModel) -> None:
         production.show_on_shot(db, shot, best.output_asset_ids[0])
 
 
-def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel], remake: Any) -> list[JobModel]:
-    """自动成片这一轮出完之后：没查的去查，不合格的按次数重拍；都妥了就返回空的。"""
-    chances = int(project.settings.get("auto_redo", load_config("quality.json")["redo"]["default"]))
+def chances(project: ProjectModel) -> int:
+    """一个镜头最多自动重拍几次。"""
+    return int(project.settings.get("auto_redo", load_config("quality.json")["redo"]["default"]))
+
+
+def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel], remake: Any = None) -> list[JobModel]:
+    """自动成片这一轮出完之后：没查的去查，不合格的按次数重拍；都妥了就返回空的。没给 remake 就只查不拍。"""
+    most = chances(project)
     todo = []
     mine: dict[str, list[TakeModel]] = defaultdict(list)
     for t in db.scalars(select(TakeModel).join(ShotModel, TakeModel.shot_id == ShotModel.id).where(ShotModel.project_id == project.id).order_by(TakeModel.created_at)):
@@ -173,7 +206,7 @@ def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[s
             steps = [LOOK] if not t.scores else _more(db, t, shot)
             waiting += [_check(db, t, project.id, k, f"{run_id}:{k}:{t.id}") for k in steps if f"{run_id}:{k}:{t.id}" not in existing]
         now = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
-        if not waiting and not shot.locked and now in takes and not now.approved and passed(now) is False and len(takes) <= chances:
+        if remake and not waiting and not shot.locked and now in takes and not now.approved and passed(now) is False and len(takes) <= most:
             waiting = [remake(shot, f"redo{len(takes)}:{shot.id}")]
         todo += waiting
     return todo
@@ -185,5 +218,31 @@ def doubts(db: Session, project_id: str) -> list[dict[str, Any]]:
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)):
         take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
         if take and not take.approved and passed(take) is False:
-            out.append({"shot_id": shot.id, "job_id": take.job_id, "take_id": take.id, "number": shot.order_index, "reason": "；".join(s["name"] + (f"（{s['detail']}）" if s["detail"] else "") for s in take.scores if not s["ok"])})
+            out.append({"shot_id": shot.id, "job_id": take.job_id, "take_id": take.id, "number": shot.order_index, "advice": next((s["fix"] for s in take.scores if s.get("fix")), None), "reason": "；".join(s["name"] + (f"（{s['detail']}）" if s["detail"] else "") for s in take.scores if not s["ok"])})
     return out
+
+
+def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
+    """这条成片能不能交付，差在哪。"""
+    film, must = project.settings.get("film") or {}, load_config("quality.json")["must"]
+    if not film.get("asset_id"):
+        return None
+    wrong = [f"{c['name']}（{c['detail']}）" if c["detail"] else c["name"] for c in film.get("check") or [] if not c["ok"]]
+    wrong += [f"镜头 {d['number']}：{d['reason']}" for d in doubts(db, project.id)]
+    unchecked = []
+    for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
+        take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
+        if take is None or not take.job_id or take.approved or shot.locked or not _film(db, take):  # 自己传的、自己定过的，用户说了算
+            continue
+        if unspoken(take) and any(not x.get("say") for x in shot.sound_cues or []):
+            wrong.append(f"镜头 {shot.order_index}：台词没有配上")
+        seen, dubbed = {s["id"] for s in take.scores or []}, (take.params or {}).get("source") == "lips"
+        compared = dubbed or seen & {i["id"] for i in load_config("quality.json")["match"]["items"]} or _match(db, take, shot) is None
+        if LOOK in must and not take.scores or MATCH in must and passed(take) and not compared:
+            unchecked.append(str(shot.order_index))
+    busy = db.scalar(select(JobModel.id).where(JobModel.project_id == project.id, JobModel.kind.in_((LOOK, SCORE, LIPS, MATCH)), JobModel.state.in_(production.ACTIVE_JOB_STATES)).limit(1))
+    missing = [*(["整条成片还没查"] if not film.get("check") else []), *([f"镜头 {'、'.join(unchecked)} 没有全部查过"] if unchecked else [])]
+    if why := (project.settings.get("review") or {}).get("error"):
+        missing.append(f"AI 没有审成片：{why}")
+    state = "seen" if film.get("seen") else "checking" if busy else "wrong" if wrong else "unchecked" if missing else "ok"
+    return {"asset_id": film["asset_id"], "state": state, "reasons": [*wrong, *missing], "said": (project.settings.get("review") or {}).get("overall", "")}

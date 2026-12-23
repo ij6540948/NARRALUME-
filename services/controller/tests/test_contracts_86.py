@@ -351,14 +351,42 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     # 改编：AI 拿到的是真拆解；版本改完确认后各开一部真项目
     asked = []
 
-    def answer(self, prompt, cwd, stop=None, title="", model=""):
+    def answer(self, prompt, cwd, stop=None, title="", model="", pictures=None):
         asked.append(prompt)
         return json.dumps({"summary": "学它三秒亮出冲突", "alternatives": [{"title": f"版本{n}", "change": f"换开头{n}", "idea": f"故事{n}"} for n in "甲乙"]}, ensure_ascii=False)
 
     monkeypatch.setattr(Director, "_ask", answer)
+    # 深拆剧本：带真实播放量去问；缺段落的回答不收；拆完写版本、审稿都带上
+    study = {"one_line": "店员三秒亮出冲突，最后翻盘", "genre": "职场", "want": "看小人物赢", "beats": [{"from": 0, "to": 3, "role": "钩子", "what": "被骂", "why": "替他不平", "feeling": 6}, {"from": 3, "to": 20, "role": "兑现", "what": "亮出工牌", "why": "解气", "feeling": 9}], "promises": [{"what": "他是谁", "at": 1, "paid": 18}], "people": [], "lines": [], "reasons": [{"why": "开头就有不公平", "proof": "第一句就是骂", "from": 0, "to": 2, "sure": "中"}], "weak": ["结尾太急"], "keep": [{"name": "先压后扬", "how": "先让人受气再翻盘", "fits": "短片", "fails": "铺垫太长", "swap": "身份"}], "avoid": ["工牌这个道具"], "unsure": []}
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(study, ensure_ascii=False))
+    assert client.post(f"/api/v3/references/{ref}/study", json={"answer": json.dumps({**study, "beats": []}, ensure_ascii=False)}).status_code == 422
+    assert client.post(f"/api/v3/references/{ref}/study", json={}).json()["study"]["unit"] == "second"
+    assert "videomd-timeline" in asked[0] and '"views": ' in asked[0] and "情绪模块" in asked[0] and "拆解维度" in asked[0]
+    assert next(r for r in client.get("/api/v3/references").json()["items"] if r["id"] == ref)["studied"]
+    words = client.post("/api/v3/references", json={"permission": "public_reference_abstract_only", "source_asset_id_or_metadata": {"text": "第一场。她把离婚协议推过来。"}}).json()["reference_id"]
+    assert client.post(f"/api/v3/references/{words}/analyze", json={}).status_code == 422
+    assert client.post(f"/api/v3/references/{words}/study", json={}).json()["study"]["unit"] == "percent" and "百分之几" in asked[1]
+    assert client.get(f"/api/v3/references/{words}/study").json()["text"].startswith("第一场") and client.post("/api/v3/recipes", json={"reference_analysis_ids": [words]}).status_code == 200
+    asked.clear()
+    monkeypatch.setattr(Director, "_ask", answer)
     rec = client.post("/api/v3/recipes", json={"reference_analysis_ids": [ref]}).json()["recipe_id"]
     adp = client.post(f"/api/v3/recipes/{rec}/adapt", json={"target_market": "US", "language": "en-US", "mode": "localize", "vary": ["hook"], "quantity": 2, "request": "卖我的咖啡"}).json()
     assert "videomd-timeline" in asked[0] and "卖我的咖啡" in asked[0] and "开头" in asked[0] and "不是逐字翻译" in asked[0]
+    assert "先压后扬" in asked[0] and "工牌这个道具" in asked[0] and "改编压缩" in asked[0]
+    # 审稿：只给代号，不说是谁写的；照意见改完留着原稿
+    url, marks = f"/api/v3/adaptations/{adp['adaptation_id']}", [{"item": n, "score": s, "why": "有依据"} for n, s in (("开头", 4), ("转折", 2), ("新鲜", 3))]
+    assert client.post(f"{url}/improve", json={"alternatives": adp["alternatives"], "variant_id": "v001"}).status_code == 409
+    said = {"pick": "B", "pick_why": "转折更狠", "versions": [{"version": v, "scores": marks, "best": "开头", "weakest": "转折太软", "fix": "让她先输一次", "close": ""} for v in "AB"]}
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(said, ensure_ascii=False))
+    judged = client.post(f"{url}/judge", json={"alternatives": adp["alternatives"]}).json()
+    assert judged["pick"] == "v002" and judged["alternatives"][0]["judge"]["total"] == 3.0 and "版本甲" not in asked[1] and "AI 拍得出来" in asked[1]
+    better = {"title": "版本甲", "change": "先输后赢", "idea": "她先丢了客户，再用同一只壶赢回来，结尾递给老板一杯。", "changed": "加了一次失败"}
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(better, ensure_ascii=False))
+    fixed = client.post(f"{url}/improve", json={"alternatives": judged["alternatives"], "variant_id": "v001"}).json()["alternatives"]
+    assert fixed[0]["before"]["idea"] == "故事甲" and fixed[0]["changed"] == "加了一次失败" and "judge" not in fixed[0] and "让她先输一次" in asked[2]
+    assert client.post(f"/api/v3/writing/{rec}/stop").json() == {"stopped": False}
+    del asked[1:]
+    monkeypatch.setattr(Director, "_ask", answer)
     # 没装客户端也能做：问的内容拿走，回答贴回来
     take = client.post(f"/api/v3/recipes/{rec}/adapt", json={"request": "卖我的咖啡", "handoff": True}).json()["prompt"]
     assert "videomd-timeline" in take and len(asked) == 1
@@ -759,7 +787,9 @@ def test_shots_are_checked_and_better_take_wins(client, tmp_path):
     found = {c["id"]: c for c in quality.look({"video.txt": black + "lavfi.scd.time=2.5\n"}, 6.0, 10.0, True)}
     assert [k for k, c in found.items() if not c["ok"]] == ["black", "freeze", "silence", "jump", "short"] and found["freeze"]["detail"] == "第 3.2 秒起，2.8 秒"
     assert all(c["ok"] for c in quality.look({"video.txt": "lavfi.scd.mafd=0.1\n", "audio.txt": "lavfi.silence_start=1\nlavfi.silence_end=2\n"}, 6.0, 6.0, True))
-    assert [c["id"] for c in quality.look({"video.txt": black}, 60.0, None, False, film=True)] == ["black", "freeze"]
+    assert [c["id"] for c in quality.look({"video.txt": black}, 60.0, None, False, film=True) if not c["ok"]] == ["freeze", "mute"]  # 整片尺度宽，但不能从头到尾没声音
+    dumb = TakeModel(scores=quality.look({"video.txt": ""}, 6.0, 6.0, True))
+    assert quality.passed(dumb) and quality.unspoken(dumb)  # 没声音不重拍，去配音
 
     project = client.post("/api/v1/projects", json={"title": "质检", "prompt": "x"}).json()["id"]
     shot = client.post(f"/api/v1/projects/{project}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾"}}).json()
@@ -905,7 +935,7 @@ def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
     said = [json.dumps({**intake, "face": {**intake["face"], "en": "anime style face"}}, ensure_ascii=False), json.dumps(intake, ensure_ascii=False)]
     asked = []
 
-    def answer(self, prompt, cwd, stop=None, title="", model=""):
+    def answer(self, prompt, cwd, stop=None, title="", model="", pictures=None):
         asked.append(prompt)
         return said[len(asked) - 1]
 
@@ -969,7 +999,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
-    assert len(stages) == 23 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
+    assert len(stages) == 34 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
 
     # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
     tip = client.get(f"{box}/stages/tip").json()
@@ -999,7 +1029,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
     assert "狠狠改：换个机位" in said and "第一篇" in said and '"{message}"' in said and "【方法 " not in said and asked.cfg["tip"]["model"] == "sonnet"
     assert "狠狠改" not in production.director().question("tip", {}, "x")
     assert client.put(f"{box}/stages/tip/choice", json={"project_id": film, "follow": True}).json()["own"] is False
-    monkeypatch.setattr(Director, "_ask", lambda self, prompt, cwd, **_: json.dumps({"text": "改好：{message}{context}", "why": "更直接"}, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, cwd, *_: json.dumps({"text": "改好：{message}{context}", "why": "更直接"}, ensure_ascii=False))
     assert client.post(f"{box}/stages/tip/polish", json={"body": "原文{message}", "want": "直接点"}).json()["why"] == "更直接"
 
     # 工作流：先存着，显卡电脑认过才能选；做任务时绑定那一版
@@ -1496,3 +1526,54 @@ def test_redo_only_a_few_seconds(client: TestClient, tmp_path: Path):
         assert joined.kind == "media.proxy" and joined.input_assets == [video, video]
         assert (joined.params["mode"], joined.params["seconds"], joined.params["slower"]) == ("splice", 4.0, round(4 / 6, 5))
         assert db.query(TakeModel).filter_by(shot_id=shot).one().job_id == joined.id
+
+
+def test_film_is_not_deliverable_until_checked(client: TestClient, tmp_path: Path):
+    """成片能不能交付：没查完、有毛病都不算；说错词的要重新配；用户看过点头才能发。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller import quality
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel
+
+    pid = client.post("/api/v1/projects", json={"title": "交付", "prompt": "x"}).json()["id"]
+    client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾"}})
+    raw = tmp_path / "film.mp4"
+    subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-f", "lavfi", "-i", "testsrc=d=3:s=320x180:r=24", "-f", "lavfi", "-i", "sine=d=3", "-shortest", str(raw)], check=True)
+    film = _upload(client, raw)["id"]
+    heard = tmp_path / "said.json"
+    heard.write_text(json.dumps({"segments": [{"start": 0, "end": 1, "text": "今天天气真好"}]}, ensure_ascii=False), encoding="utf-8")
+
+    def state() -> dict:
+        return client.get(f"/api/v1/projects/{pid}/activity").json()["delivery"]
+
+    assert state() is None  # 还没有成片
+    fine = [{"id": "black", "name": "画面黑掉", "ok": True, "detail": ""}]
+    with SessionLocal() as db:
+        db.get(AssetModel, film).project_id = pid
+        shot = db.query(ShotModel).filter_by(project_id=pid).one()
+        shot.sound_cues = [{"at": 0, "seconds": 1, "text": "上船喽"}]
+        job = JobModel(project_id=pid, kind="video.generate", idempotency_key=uuid.uuid4().hex, params={}, input_assets=[], outputs=[film], state="succeeded")
+        db.add(job)
+        db.flush()
+        take = TakeModel(shot_id=shot.id, job_id=job.id, output_asset_ids=[film])
+        db.add(take)
+        db.flush()
+        shot.selected_take_id = take.id
+        project = db.get(ProjectModel, pid)
+        project.settings = {**project.settings, "film": {"asset_id": film}}
+        db.commit()
+        assert state()["state"] == "unchecked" and len(state()["reasons"]) == 2
+        take.scores = fine
+        project.settings = {**project.settings, "film": {"asset_id": film, "check": fine}}
+        db.commit()
+        assert state()["state"] == "ok"
+        check = quality._check(db, take, pid, quality.SAID)
+        db.commit()
+        check.outputs, check.state = [_upload(client, heard)["id"]], "succeeded"
+        quality.after(db, check)
+        db.commit()
+        assert quality.passed(take) and quality.unspoken(take)
+    assert state()["state"] == "wrong" and "台词没有配上" in state()["reasons"][0]
+    refused = client.post("/api/v1/publish", json={"asset_id": film, "project_id": pid, "posts": [{"account_id": "x", "title": "x"}]})
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "not_ready"
+    assert client.post(f"/api/v1/projects/{pid}/film/seen").json()["state"] == "seen"

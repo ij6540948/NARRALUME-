@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BellRing, Check, ImageUp, Loader2, MonitorCheck, Pencil, RotateCcw, Square } from 'lucide-react';
+import { BellRing, Check, Eye, ImageUp, Loader2, MonitorCheck, Pencil, RotateCcw, Square } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { JOB_TEXT, RunControls } from '@/components/RunPanel';
 import { narralumeApi } from '@/lib/api';
 import { JOB_NAMES } from '@/lib/jobNames';
-import { spell, useNow } from '@/lib/useActivity';
+import { spell, useActivity, useNow } from '@/lib/useActivity';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { Attention, LiveItem, LiveWriting, ProjectActivity, ProjectRecord } from '@/lib/types';
 
@@ -44,6 +44,44 @@ export const NowWriting: React.FC<{ writing: LiveWriting; className?: string }> 
   );
 };
 
+const DELIVERY = { ok: '查过了，可以交付', seen: '你看过了，可以交付', checking: '正在检查', wrong: '还不能交付', unchecked: '还没有查完' } as const;
+
+/** 成片能不能交付：差在哪都写出来，用户看过点头也算数。 */
+export const DeliveryNote: React.FC<{ projectId: string; assetId?: string | null }> = ({ projectId, assetId }) => {
+  const delivery = useActivity(projectId)?.delivery;
+  const setToast = useStudioStore((s) => s.setToast);
+  const watchRun = useStudioStore((s) => s.watchRun);
+  if (!delivery || (assetId && assetId !== delivery.asset_id)) return null;
+  const stuck = delivery.state === 'wrong' || delivery.state === 'unchecked';
+  const seen = async () => {
+    try {
+      await narralumeApi.filmSeen(projectId);
+      await watchRun(projectId);
+    } catch (err) {
+      setToast((err as Error).message);
+    }
+  };
+  return (
+    <section data-testid="delivery" data-state={delivery.state} className="space-y-2 border-l-2 pl-3.5 text-[13px]" style={{ borderColor: stuck ? 'var(--warning)' : 'var(--border)' }}>
+      <h2 className="font-medium text-[var(--text)]">{DELIVERY[delivery.state]}</h2>
+      {delivery.state !== 'seen' && delivery.reasons.length > 0 && (
+        <ul className="max-h-28 space-y-1 overflow-y-auto text-[12.5px] leading-relaxed text-[var(--muted)]">
+          {delivery.reasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+      {delivery.said && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">AI 审片说：{delivery.said}</p>}
+      {stuck && (
+        <button type="button" data-testid="film-seen" onClick={() => void seen()} className={PILL}>
+          <Eye className="h-3.5 w-3.5" />
+          我看过了，可以交付
+        </button>
+      )}
+    </section>
+  );
+};
+
 /** 要你拿主意的事，一件一条，每条都给得出下一步。 */
 export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> = ({ project, items }) => {
   const navigate = useNavigate();
@@ -58,6 +96,14 @@ export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> 
   };
   const retake = async (shotId: string) => {
     if (await shoot(project.id, shotId)) setToast('排上了，出好自动检查');
+  };
+  const follow = async (shotId: string) => {
+    try {
+      await narralumeApi.takeAdvice(project.id, shotId);
+      await retake(shotId);
+    } catch (err) {
+      setToast((err as Error).message);
+    }
   };
   const look = async (page: number) => {
     await updateGuidedStep(project.id, page);
@@ -128,6 +174,12 @@ export const NeedsYou: React.FC<{ project: ProjectRecord; items: Attention[] }> 
             )}
             {a.kind === 'check' && (
               <>
+                {a.advice && (
+                  <button type="button" data-testid="follow-advice" title={a.advice} onClick={() => void follow(a.shot_id!)} className={PILL}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    照 AI 写的改了再拍
+                  </button>
+                )}
                 <button type="button" data-testid="retake" onClick={() => void retake(a.shot_id!)} className={PILL}>
                   <RotateCcw className="h-3.5 w-3.5" />
                   再拍一版

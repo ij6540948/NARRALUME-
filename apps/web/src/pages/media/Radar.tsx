@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bookmark, Check, EyeOff, Flame, Link2, Play, Plus, RefreshCw, Search, Upload, X } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, EyeOff, Flame, Link2, Play, Plus, RefreshCw, Search, ScrollText, Upload, X } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { narralumeApi } from '@/lib/api';
@@ -40,7 +40,7 @@ const Continue: React.FC<{ items: ReferenceVideo[]; onOpen: (seed: StudioSeed) =
           <li key={r.id} className="w-[220px] shrink-0">
             <button type="button" data-testid="continue-reference" onClick={() => onOpen({ references: [r.id] })} className="group block w-full text-left">
               <span className="relative block overflow-hidden rounded-xl border border-[var(--border-subtle)] group-hover:border-[var(--accent)]">
-                <Frame src={r.cover ? `/api/v1/assets/${r.cover}/content` : null} alt={r.title} empty={working ? '' : r.ready ? '' : '没有拆完，点开重来'} className="aspect-video w-full object-cover" />
+                <Frame src={r.cover ? `/api/v1/assets/${r.cover}/content` : null} alt={r.title} empty={working ? '' : r.text ? '文字稿' : r.ready ? '' : '没有拆完，点开重来'} className="aspect-video w-full object-cover" />
                 {working && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/45">
                     <Ring value={r.job!.progress === null ? null : Math.round(r.job!.progress * 100)} label="拆解进度" />
@@ -190,6 +190,14 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
       await cache.invalidateQueries({ queryKey: ['references'] });
       onOpen({ references: [id] });
     });
+  const [script, setScript] = useState<string | null>(null);
+  const addScript = () =>
+    attempt(async () => {
+      const id = await narralumeApi.addReference({ text: script!.trim() }, 'public_reference_abstract_only');
+      await cache.invalidateQueries({ queryKey: ['references'] });
+      setScript(null);
+      onOpen({ references: [id] });
+    });
   const mark = (c: TrendCandidate, action: 'save' | 'exclude') =>
     attempt(async () => {
       await narralumeApi.markTrend(c.id, action);
@@ -235,7 +243,26 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
             {link ? '拆开看看' : '找爆款'}
           </button>
         </div>
+        {script !== null && (
+          <div data-speak className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 focus-within:border-[var(--accent)]">
+            <textarea autoFocus data-testid="script-text" rows={8} value={script} onChange={(e) => setScript(e.target.value)} aria-label="剧本或小说原文" placeholder="把剧本、小说章节或者口播稿贴在这里。会拆出它的结构、情绪和手法，再照着改编成你的" className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
+            <div className="flex items-center justify-between gap-3">
+              <label className={`${PILL} cursor-pointer`}>
+                打开文本文件
+                <input type="file" hidden accept=".txt,.md,.srt" onChange={(e) => void e.target.files?.[0]?.text().then(setScript)} />
+              </label>
+              <button type="button" data-testid="script-go" disabled={busy || !script.trim()} onClick={() => void addScript()} className={PRIMARY}>
+                {busy ? <Spin /> : <ArrowRight className="h-4 w-4" />}
+                拆剧本
+              </button>
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-center gap-2">
+          <button type="button" data-testid="script-open" aria-pressed={script !== null} onClick={() => setScript(script === null ? '' : null)} className={PILL}>
+            <ScrollText className="h-3.5 w-3.5" />
+            拆一段剧本或小说
+          </button>
           {!link &&
             search.windows.map((w) => (
               <button key={w.id} type="button" aria-pressed={period === w.id} onClick={() => setPeriod(w.id)} className={PILL}>

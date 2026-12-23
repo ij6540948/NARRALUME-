@@ -37,7 +37,7 @@ class Line:
     def __init__(self, tmp: Path) -> None:
         self.tmp, self.procs = tmp, {}
         self.env = {**os.environ, "PYTHONUTF8": "1", "NARRALUME_DATA_DIR": str(tmp / "data"), "TEMPORAL_SQLITE_FILE": (tmp / "temporal.db").as_posix(), "NARRALUME_PAIRING_CODE": "NARRALUME-LOCAL-PAIR", "NARRALUME_PORT": "18101"}
-        self.env["PATH"] = os.pathsep.join([str(ROOT / "apps/hypit/node_modules/.bin"), self.env["PATH"]])
+        self.env["PATH"] = os.pathsep.join([str(ROOT / "tests/line/stand_in_ai"), str(ROOT / "apps/hypit/node_modules/.bin"), self.env["PATH"]])
 
     def start(self, name: str, *cmd: str, cwd: Path = ROOT) -> None:
         log = (self.tmp / f"{name}.log").open("ab")
@@ -328,17 +328,20 @@ def test_bad_take_is_reshot_by_itself(line):
     line.worker()
     svc = ROOT / "services/worker"
     line.start("gpu", str(svc / ".venv" / BIN / "python"), str(ROOT / "tests/line/stand_in_gpu.py"), HOST, cwd=svc)
-    pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "重拍", "prompt": "x", "settings": {"confirm_storyboard_before_generate": False}}).json()["id"]
+    pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "重拍", "prompt": "x", "settings": {"confirm_storyboard_before_generate": False, "auto_redo": 2}}).json()["id"]
     httpx.post(f"{HOST}/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾里的船", "duration_frames": 72}}).raise_for_status()
     wf = httpx.post(f"{HOST}/api/v1/workflows", json={"schema": {}}).json()["id"]
     run = httpx.post(f"{HOST}/api/v1/workflows/{wf}/runs", json={"project_id": pid, "inputs": {"render_preset": "h264_standard"}}, timeout=30).json()
     _wait(lambda: _run(run["id"])["state"] == "SUCCEEDED", 90, f"重拍后成片，现在是 {_run(run['id'])}")
     line.stop("gpu")
     shot = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots").json()["items"][0]
-    new, old = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots/{shot['id']}/takes").json()["items"]
-    assert (new["selected"], new["passed"], old["selected"], old["passed"]) == (True, True, False, False)
-    film = _wait(lambda: httpx.get(f"{HOST}/api/v1/projects/{pid}").json()["settings"]["film"].get("check"), 30, "成片检查")
-    assert film and all(c["ok"] for c in film)
+    takes = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots/{shot['id']}/takes").json()["items"]
+    assert [(t["selected"], t["passed"]) for t in takes] == [(True, True), (False, False), (False, False)], "黑的重拍一次，AI 看了说船没动，照它写的再拍一次"
+    assert "靠岸" in shot["prompt"]
+    settings = httpx.get(f"{HOST}/api/v1/projects/{pid}").json()["settings"]
+    assert [c["id"] for c in settings["film"]["check"] if not c["ok"]] == ["mute"], "这一步做完，整条成片也查过了"
+    ready = httpx.get(f"{HOST}/api/v1/projects/{pid}/activity").json()["delivery"]
+    assert ready["state"] == "wrong" and ready["reasons"] == ["整条片子没有声音"] and "船不动" in ready["said"], ready
 
 
 def test_silent_film_gets_voice_sound_and_lips(line):
