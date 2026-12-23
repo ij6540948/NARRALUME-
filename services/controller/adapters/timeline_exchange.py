@@ -54,7 +54,7 @@ def export_subtitles(title: str, timeline: dict[str, Any], media: Media, out: Pa
     if not len(subs):
         raise ValueError("时间线上还没有字幕，没有可以导出的内容")
     out.parent.mkdir(parents=True, exist_ok=True)
-    subs.save(str(out), format_="srt")
+    subs.save(str(out), format_=out.suffix[1:])
     return {"subtitle_count": len(subs)}
 
 
@@ -80,4 +80,4 @@ def export_package(title: str, timeline: dict[str, Any], media: Media, out: Path
     return {"media_count": len(media)}
 
 
-EXPORTERS = {"otio": (".otio", export_otio), "package": (".zip", export_package), "srt": (".srt", export_subtitles)}
+EXPORTERS = {"otio": (".otio", export_otio), "package": (".zip", export_package), "srt": (".srt", export_subtitles), "vtt": (".vtt", export_subtitles)}

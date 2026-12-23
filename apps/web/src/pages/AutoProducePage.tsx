@@ -148,7 +148,7 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
           <StudioSelect ariaLabel="输出画幅" value={String(s.aspect)} onValueChange={(aspect) => set({ aspect })} options={(options?.aspects ?? []).map((a) => ({ value: a.id, label: a.id }))} />
         </Setting>
         <Setting icon={Maximize} label="分辨率">
-          <StudioSelect ariaLabel="分辨率" value={String(s.render_preset)} onValueChange={(render_preset) => set({ render_preset })} options={(options?.render_presets ?? []).map((p) => ({ value: p.id, label: p.name }))} />
+          <StudioSelect ariaLabel="分辨率" value={String(s.render_preset)} onValueChange={(render_preset) => set({ render_preset })} options={(options?.render_presets ?? []).filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
         </Setting>
         <Setting icon={Timer} label="成片时长">
           <span className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]">

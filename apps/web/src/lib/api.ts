@@ -84,7 +84,7 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ preset }),
     }),
-  exportProject: (projectId: string, payload: { format: string; preset?: string; aspect?: string; loudness?: string }) =>
+  exportProject: (projectId: string, payload: { format: string; preset?: string; aspect?: string; loudness?: string; fast?: boolean; at?: number }) =>
     apiFetch<{ id?: string; state: string; wait_reason?: string | null; download_url?: string; download_filename?: string; draft?: string }>(`/api/v1/projects/${projectId}/exports`, { method: 'POST', body: JSON.stringify(payload) }),
   pairingCode: (renew = false) =>
     apiFetch<{ pairing_code: string }>('/api/v1/pairing/code', renew ? { method: 'POST' } : undefined),

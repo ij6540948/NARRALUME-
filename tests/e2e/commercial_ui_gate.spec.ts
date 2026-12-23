@@ -155,15 +155,22 @@ test('导出：字幕和工程包真能拿到文件，缺画面时说清楚', as
   await page.goto(`/projects/${projectId}/guided`);
   await page.getByTestId('topbar-export-btn').click();
   await expect(page.getByTestId('commercial-export-modal')).toBeVisible();
-  for (const id of ['srt', 'package']) {
+  await page.getByTestId('export-opt-h264_standard').click(); // 默认勾着，先去掉
+  for (const id of ['srt', 'vtt', 'package']) {
     await page.getByTestId(`export-opt-${id}`).click();
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-confirm-btn').click()]);
     const content = readFileSync(await file.path());
-    if (id === 'srt') expect(content.toString('utf-8')).toContain('-->');
-    else expect(content.subarray(0, 2).toString()).toBe('PK');
+    if (id === 'package') expect(content.subarray(0, 2).toString()).toBe('PK');
+    else expect(content.toString('utf-8')).toContain('-->');
+    if (id === 'vtt') expect(content.toString('utf-8')).toContain('WEBVTT');
+    await page.getByTestId(`export-opt-${id}`).click();
   }
-  await page.getByTestId('export-opt-h264_standard').click();
+  for (const id of ['h264_standard', 'webm_vp9', 'png']) await page.getByTestId(`export-opt-${id}`).click();
+  await page.getByRole('button', { name: '9:16' }).click();
   await page.getByTestId('export-confirm-btn').click();
+  await expect(page.getByTestId('export-status').locator('li')).toHaveCount(1); // 六样都卡在同一个原因上，只说一遍
+  await expect(page.getByTestId('export-status')).toContainText('都没导出来');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '40-导出.png') });
   await expect(page.locator('body')).toContainText('还没有画面');
 });
 

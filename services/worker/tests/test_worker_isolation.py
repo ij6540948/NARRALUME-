@@ -305,3 +305,24 @@ def test_joining_a_redone_part_keeps_every_frame(tmp_path):
         subprocess.run([*line[:1], "-v", "error", *line[1:]], check=True)
         seen = subprocess.run([shutil.which("ffprobe"), "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(tmp_path / "joined.mp4")], capture_output=True, text=True, check=True)
         assert int(seen.stdout.strip(", \n")) == 120
+
+
+@pytest.mark.skipif(not shutil.which("melt"), reason="要有 MLT")
+def test_shaky_film_becomes_steady(tmp_path):
+    """防抖：帧数和大小不变，晃动明显变小。"""
+    import re
+    import subprocess
+
+    from adapters.gpu_discovery import config_path
+
+    ffmpeg, shaky, out = shutil.which("ffmpeg"), tmp_path / "shaky.mp4", tmp_path / "out"
+    out.mkdir()
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1000x600:r=24:d=3", "-vf", "crop=640:360:'180+12*sin(n*1.7)+9*sin(n*3.1)':'120+10*cos(n*2.3)'", "-pix_fmt", "yuv420p", str(shaky)], check=True)
+    _, made = tool_runner.run(tool_runner.load(config_path("tools.json")), config_path("tools.json").parent, "media.proxy", {"mode": "steady", "shakiness": 5, "smoothing": 15}, [shaky], out, os.environ["PATH"], lambda *a: None, threading.Event())
+
+    def look(film: Path) -> tuple[float, str]:
+        said = subprocess.run([ffmpeg, "-hide_banner", "-i", str(film), "-vf", "vmafmotion", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8").stderr
+        return float(re.search(r"Motion avg: ([\d.]+)", said)[1]), re.findall(r"frame=\s*(\d+)", said)[-1]
+
+    before, after = look(shaky), look(made[0])
+    assert after[1] == before[1] == "72" and after[0] < before[0] * 0.7

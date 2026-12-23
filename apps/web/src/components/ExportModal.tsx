@@ -1,19 +1,33 @@
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Download, FileCode2, FileText, Film, Loader2, Scissors, X } from 'lucide-react';
+import { Check, Download, Loader2, RotateCcw, X } from 'lucide-react';
 
 import { jobText } from '@/components/RunPanel';
-import { StudioSelect } from '@/components/StudioControls';
+import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
+import { fpsOf } from '@/lib/time';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
 const FILES = [
-  { id: 'package', title: '剪辑工程包', desc: '工程、字幕和全部素材打成一包，解开后用 Premiere 或达芬奇打开', icon: FileCode2 },
-  { id: 'jianying', title: '转到剪映', desc: '画面、声音、字幕、叠化和位置都带过去，打开剪映就在草稿里', icon: Scissors },
-  { id: 'srt', title: '字幕文件', desc: '上传视频平台时单独加的字幕', icon: FileText },
+  { id: 'package', name: '剪辑工程包', description: '工程、字幕和全部素材打成一包，用 Premiere 或达芬奇打开' },
+  { id: 'jianying', name: '转到剪映', description: '画面、声音、字幕、叠化和位置都带过去，在剪映草稿里' },
+  { id: 'srt', name: '字幕 SRT', description: '上传视频平台时单独加的字幕' },
+  { id: 'vtt', name: '字幕 VTT', description: '网页播放器用的字幕' },
 ];
+const LINK = 'shrink-0 text-[var(--accent)] underline underline-offset-2';
+
+interface Order {
+  key: string;
+  label: string;
+  file: string;
+  film: boolean;
+  body: Parameters<typeof narralumeApi.exportProject>[1];
+  jobId?: string;
+  said?: string;
+  failed?: boolean;
+}
 
 const save = (url: string, name?: string) => {
   const a = document.createElement('a');
@@ -21,116 +35,186 @@ const save = (url: string, name?: string) => {
   a.download = name ?? '';
   a.click();
 };
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
+/** 导出：勾几种就出几种，每种各走各的，没成的单独重来。 */
 export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean) => void; project: ProjectRecord }> = ({ open, onOpenChange, project }) => {
   const { jobs, watchRun, setPublishing } = useStudioStore();
-  const options = usePlatformOptions();
-  const [format, setFormat] = useState('');
-  const [aspect, setAspect] = useState('');
+  const options = usePlatformOptions().data;
+  const presets = options?.render_presets ?? [];
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const [aspects, setAspects] = useState<string[]>([String(project.settings.aspect)]);
   const [loudness, setLoudness] = useState('');
+  const [fast, setFast] = useState(false);
+  const [at, setAt] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [jobId, setJobId] = useState('');
+  const [orders, setOrders] = useState<Order[]>([]);
 
-  const presets = options.data?.render_presets ?? [];
-  const chosen = format || String(project.settings.render_preset ?? presets[0]?.id ?? '');
-  const isFilm = presets.some((p) => p.id === chosen);
-  const job = jobs[project.id]?.find((j) => j.id === jobId);
-  const running = Boolean(jobId && !(job && JOB_ENDED.includes(job.state)));
-  const film = job?.state === 'succeeded' ? job.outputs?.[0] : undefined;
+  const chosen = picked ?? [String(project.settings.render_preset ?? presets[0]?.id ?? '')];
+  const toggle = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  const rendered = presets.filter((p) => chosen.includes(p.id));
+  const long = (project.shots ?? []).reduce((sum, s) => sum + s.duration_frames, 0) / fpsOf(project);
+  const sameTrouble = orders.length > 1 && orders.every((o) => o.failed && o.said === orders[0].said); // 都是同一个原因，说一遍就够
+  const jobOf = (o: Order) => jobs[project.id]?.find((j) => j.id === o.jobId);
 
-  const start = async () => {
-    setBusy(true);
-    setMessage('');
-    setJobId('');
+  const send = async (o: Order) => {
+    const settle = (patch: Partial<Order>) => setOrders((all) => all.map((x) => (x.key === o.key ? { ...x, ...patch } : x)));
+    settle({ said: '', failed: false, jobId: undefined });
     try {
-      const res = await narralumeApi.exportProject(project.id, isFilm ? { format: 'mp4', preset: chosen, aspect: aspect || undefined, loudness: loudness || undefined } : { format: chosen });
-      if (res.draft) {
-        setMessage(`已经放进剪映草稿，名字叫“${res.draft}”。剪映开着的话，关掉再打开就能看到。`);
-      } else if (res.download_url) {
+      const res = await narralumeApi.exportProject(project.id, o.body);
+      if (res.draft) settle({ said: `已经放进剪映草稿，名字叫“${res.draft}”。剪映开着的话，关掉再打开就能看到。` });
+      else if (res.download_url) {
         save(res.download_url, res.download_filename);
-        setMessage('已经开始下载。');
+        settle({ said: '已经开始下载。' });
       } else if (res.id) {
-        setJobId(res.id);
+        settle({ jobId: res.id });
         void watchRun(project.id);
       }
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '导出没有成功');
-    } finally {
-      setBusy(false);
+      settle({ said: err instanceof Error ? err.message : '没有成功', failed: true });
     }
   };
+  const start = async () => {
+    const made: Order[] = [
+      ...rendered.flatMap((p) =>
+        (p.kind === 'sound' ? aspects.slice(0, 1) : aspects).map((aspect) => ({
+          key: `${p.id}${aspect}`,
+          label: p.kind === 'sound' || aspects.length === 1 ? p.name : `${p.name} ${aspect}`,
+          file: `${project.title}${aspects.length > 1 && p.kind !== 'sound' ? ` ${aspect.replace(':', '比')}` : ''}.${p.ext}`,
+          film: p.kind === 'film' && p.ext === 'mp4',
+          body: { format: 'mp4', preset: p.id, aspect, loudness: loudness || undefined, fast, at: p.kind === 'picture' ? at : undefined },
+        })),
+      ),
+      ...FILES.filter((f) => chosen.includes(f.id)).map((f) => ({ key: f.id, label: f.name, file: '', film: false, body: { format: f.id } })),
+    ];
+    setBusy(true);
+    setOrders(made);
+    for (const o of made) await send(o);
+    setBusy(false);
+  };
 
-  const items = [...presets.map((p) => ({ id: p.id, title: p.name, desc: p.description, icon: Film })), ...FILES];
+  const group = (title: string, items: Array<{ id: string; name: string; description: string }>) => (
+    <fieldset>
+      <legend className="pb-1.5 text-[13px] text-[var(--muted)]">{title}</legend>
+      <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+        {items.map((p) => (
+          <button key={p.id} type="button" role="checkbox" aria-checked={chosen.includes(p.id)} data-testid={`export-opt-${p.id}`} onClick={() => toggle(p.id)} className="group flex w-full items-center gap-3 px-1 py-2 text-left hover:bg-[var(--surface-hover)]">
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-[var(--border)] group-aria-checked:border-[var(--accent)] group-aria-checked:bg-[var(--accent)]">{chosen.includes(p.id) && <Check className="h-3 w-3 text-[var(--bg)]" strokeWidth={3} />}</span>
+            <span className="w-[124px] shrink-0 text-[13.5px]">{p.name}</span>
+            <span className="min-w-0 truncate text-[12.5px] text-[var(--muted)]" title={p.description}>{p.description}</span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65" />
-        <Dialog.Content data-testid="commercial-export-modal" className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-32px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--text)] shadow-2xl">
-          <div className="flex items-center justify-between">
-            <Dialog.Title className="text-[18px] font-semibold">导出《{project.title}》</Dialog.Title>
-            <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
+        <Dialog.Content data-testid="commercial-export-modal" className="fixed left-1/2 top-1/2 z-50 flex max-h-[92vh] w-[calc(100%-32px)] max-w-[640px] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl">
+          <header className="flex shrink-0 items-start justify-between gap-4 px-6 pb-3 pt-5">
+            <div>
+              <Dialog.Title className="text-[17px] font-semibold">导出《{project.title}》</Dialog.Title>
+              <Dialog.Description className="mt-1 text-[13px] text-[var(--muted)]">按现在的时间线导出，可以一次勾好几种。</Dialog.Description>
+            </div>
+            <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]">
               <X className="h-4 w-4" />
             </Dialog.Close>
-          </div>
-          <Dialog.Description className="mt-1 text-[13px] text-[var(--muted)]">按现在的时间线导出，剪辑、字幕和调色都算在内。</Dialog.Description>
+          </header>
 
-          <div role="radiogroup" aria-label="导出内容" className="mt-4 space-y-2">
-            {items.map(({ id, title, desc, icon: Icon }) => (
-              <button key={id} type="button" role="radio" aria-checked={chosen === id} data-testid={`export-opt-${id}`} onClick={() => setFormat(id)} className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left ${chosen === id ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--border)]'}`}>
-                <Icon className="h-4 w-4 shrink-0 text-[var(--accent)]" />
-                <span>
-                  <span className="block text-[14px] font-semibold">{title}</span>
-                  <span className="block text-[12px] text-[var(--muted)]">{desc}</span>
-                </span>
-              </button>
-            ))}
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-5">
+            {group('整条片子', presets.filter((p) => p.kind === 'film'))}
+            {group('单独拿出来', presets.filter((p) => p.kind !== 'film'))}
+            {group('给别的软件', FILES)}
+
+            {rendered.length > 0 && options && (
+              <div className="space-y-3 text-[13px]">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-[var(--muted)]">画幅</span>
+                  <span className="flex flex-wrap justify-end gap-1.5">
+                    {options.aspects.map((a) => (
+                      <button key={a.id} type="button" aria-pressed={aspects.includes(a.id)} onClick={() => setAspects(!aspects.includes(a.id) ? [...aspects, a.id] : aspects.length > 1 ? aspects.filter((x) => x !== a.id) : aspects)} className="rounded-md border border-[var(--border)] px-2.5 py-1 tabular-nums text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--text)]">
+                        {a.id}
+                      </button>
+                    ))}
+                  </span>
+                </div>
+                {rendered.some((p) => p.kind !== 'picture') && (
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[var(--muted)]">声音大小按哪种标准</span>
+                    <StudioSelect ariaLabel="声音标准" value={loudness || options.loudness_targets[0].id} onValueChange={setLoudness} options={options.loudness_targets.map((l) => ({ value: l.id, label: l.name }))} />
+                  </div>
+                )}
+                {rendered.some((p) => p.kind === 'picture') && (
+                  <label className="flex items-center justify-between gap-4">
+                    <span className="shrink-0 text-[var(--muted)]">要哪一刻的画面</span>
+                    <input type="range" min={0} max={Math.max(long, 0.1)} step={0.1} value={at} onChange={(e) => setAt(Number(e.target.value))} className="min-w-0 flex-1 accent-[var(--accent)]" />
+                    <output className="w-10 text-right tabular-nums">{clock(at)}</output>
+                  </label>
+                )}
+                {rendered.some((p) => p.faster) && (
+                  <label className="flex items-center justify-between gap-4">
+                    <span>
+                      <span className="text-[var(--muted)]">用显卡加快合成</span>
+                      <span className="block text-[12px] text-[var(--muted)]">快很多，文件会大一些；那台电脑用不了就自动照平常的来</span>
+                    </span>
+                    <StudioSwitch ariaLabel="用显卡加快合成" checked={fast} onCheckedChange={setFast} />
+                  </label>
+                )}
+              </div>
+            )}
           </div>
 
-          {isFilm && options.data && (
-            <div className="mt-4 grid grid-cols-2 gap-3 text-[12.5px] text-[var(--muted)]">
-              <div className="space-y-1.5">
-                <span>画幅</span>
-                <StudioSelect ariaLabel="画幅" value={aspect || String(project.settings.aspect)} onValueChange={setAspect} className="w-full" options={options.data.aspects.map((a) => ({ value: a.id, label: a.id }))} />
-              </div>
-              <div className="space-y-1.5">
-                <span>声音大小按哪种标准</span>
-                <StudioSelect ariaLabel="声音标准" value={loudness || options.data.loudness_targets[0].id} onValueChange={setLoudness} className="w-full" options={options.data.loudness_targets.map((l) => ({ value: l.id, label: l.name }))} />
-              </div>
-            </div>
+          {orders.length > 0 && (
+            <ul data-testid="export-status" aria-live="polite" className="max-h-[30vh] shrink-0 divide-y divide-[var(--border-subtle)] overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg)] px-6 text-[13px]">
+              {(sameTrouble ? [{ ...orders[0], label: '都没导出来' }] : orders).map((o) => {
+                const job = jobOf(o);
+                const running = !o.said && !(job && JOB_ENDED.includes(job.state));
+                const file = job?.state === 'succeeded' ? job.outputs?.[0] : undefined;
+                const failed = o.failed || job?.state === 'failed';
+                return (
+                  <li key={o.key} className="flex items-center gap-3 py-2.5">
+                    {running && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent)] motion-reduce:animate-none" />}
+                    <span className="shrink-0">{o.label}</span>
+                    <span className={`min-w-0 flex-1 ${failed ? 'text-[var(--warning)]' : 'text-[var(--muted)]'}`}>{o.said || (file ? '做好了' : job?.state === 'failed' ? `没做成：${job.wait_reason}` : job ? jobText(job).replace('出片', '合成').replace('显卡机', '电脑') : '正在提交')}</span>
+                    {file && (
+                      <button type="button" onClick={() => save(`/api/v1/assets/${file}/content`, o.file)} className={LINK}>
+                        保存到电脑
+                      </button>
+                    )}
+                    {file && o.film && (
+                      <button
+                        type="button"
+                        data-testid="export-publish"
+                        onClick={() => {
+                          onOpenChange(false);
+                          setPublishing({ title: project.title, assetId: file, projectId: project.id });
+                        }}
+                        className={LINK}
+                      >
+                        发布到平台
+                      </button>
+                    )}
+                    {failed && (
+                      <button type="button" onClick={() => void (sameTrouble ? start() : send(o))} className={`flex items-center gap-1 ${LINK}`}>
+                        <RotateCcw className="h-3 w-3" />
+                        重来
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
 
-          {(message || jobId) && (
-            <div role="status" data-testid="export-status" className="mt-4 flex items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 px-3.5 py-2.5 text-[13px]">
-              {running && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent)] motion-reduce:animate-none" />}
-              <span className="flex-1">{message || (film ? '成片做好了。' : job?.state === 'failed' ? `没有合成：${job.wait_reason}` : `${jobText(job).replace('出片', '合成').replace('显卡机', '执行机') || '已提交'}，关掉窗口也会继续。`)}</span>
-              {film && (
-                <button type="button" onClick={() => save(`/api/v1/assets/${film}/content`, `${project.title}.mp4`)} className="shrink-0 text-[var(--accent)] underline underline-offset-2">
-                  保存到电脑
-                </button>
-              )}
-              {film && (
-                <button
-                  type="button"
-                  data-testid="export-publish"
-                  onClick={() => {
-                    onOpenChange(false);
-                    setPublishing({ title: project.title, assetId: film, projectId: project.id });
-                  }}
-                  className="shrink-0 text-[var(--accent)] underline underline-offset-2"
-                >
-                  发布到平台
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="mt-5 flex justify-end">
-            <button type="button" data-testid="export-confirm-btn" disabled={busy || running || !chosen} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[13.5px] font-medium disabled:opacity-50">
+          <footer className="flex shrink-0 items-center justify-between gap-4 border-t border-[var(--border-subtle)] px-6 py-3.5">
+            <span className="text-[12.5px] text-[var(--muted)]">{orders.some((o) => o.jobId) ? '关掉窗口也会接着做' : ''}</span>
+            <button type="button" data-testid="export-confirm-btn" disabled={busy || chosen.length === 0} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[13.5px] font-medium disabled:opacity-50">
               <Download className="h-4 w-4" />
-              <span>{busy ? '正在准备' : running ? '正在合成' : '导出'}</span>
+              {busy ? '正在提交' : '导出'}
             </button>
-          </div>
+          </footer>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

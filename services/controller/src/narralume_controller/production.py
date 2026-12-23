@@ -135,7 +135,7 @@ def project_setting(db: Session, project_id: str, key: str) -> Any:
     return {**load_config("platform.json")["project_defaults"], **(db.get(ProjectModel, project_id).settings or {})}[key]
 
 
-def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: str | None = None, aspect: str | None = None, loudness: str | None = None) -> JobModel:
+def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: str | None = None, aspect: str | None = None, loudness: str | None = None, fast: bool = False, at: float | None = None) -> JobModel:
     project = db.get(ProjectModel, project_id)
     config = load_config("render.json")
     if preset not in config["presets"]:
@@ -156,7 +156,12 @@ def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: s
         plan = MltProject(project.timeline_data or {"tracks": []}, config, preset, known).build()
     except TimelineNotReady as exc:
         raise HTTPException(status_code=409, detail={"code": "timeline_not_ready", "message": str(exc)}) from exc
-    return add_job(db, project_id, "render.final", {"preset": preset, "aspect": aspect, "plan": plan}, asset_ids=plan["asset_ids"], idempotency_key=idempotency_key)
+    chosen = config["presets"][preset]
+    if chosen.get("kind") == "picture":
+        plan["frame"] = min(max(0, round((at or 0) * project_fps(project))), max(0, plan["total_frames"] - 1))
+    elif fast:
+        plan["faster"] = config["faster"].get(chosen["consumer"].get("vcodec"), [])
+    return add_job(db, project_id, "render.final", {"preset": preset, "aspect": aspect, "kind": chosen.get("kind", "film"), "plan": plan}, asset_ids=plan["asset_ids"], idempotency_key=idempotency_key)
 
 
 def job_spec(db: Session, job: JobModel) -> dict[str, Any]:

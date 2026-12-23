@@ -1,19 +1,255 @@
 {
-  "说明": "成片规格、调色与特效都对应 MLT 自带功能，改这里即可，不用改代码。",
+  "说明": "成片规格、调色与特效都对应 MLT 自带功能，改这里即可，不用改代码。 presets 里 kind 是导出来的东西：不写是整条片子，sound 只要声音，picture 是一张画面。faster 是能用显卡加快的编码，按顺序试，都不行就照原来的用处理器。",
   "presets": {
-    "h264_standard": {"name": "标准 1080p", "description": "日常发布用，清晰、文件小", "scale": 1, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "256k"}},
-    "2160p_h264": {"name": "超清 4K", "description": "大屏和存档用，文件大、合成久", "scale": 2, "consumer": {"vcodec": "libx264", "crf": "18", "preset": "medium", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "320k"}},
-    "1080p_master": {"name": "高码率母版", "description": "要拿去再剪、再调色时用", "scale": 1, "consumer": {"vcodec": "libx264", "crf": "12", "preset": "slow", "pix_fmt": "yuv420p", "movflags": "+faststart", "acodec": "aac", "ab": "320k"}}
+    "h264_standard": {
+      "name": "标准 1080p",
+      "description": "日常发布用，清晰、文件小",
+      "scale": 1,
+      "consumer": {
+        "vcodec": "libx264",
+        "crf": "18",
+        "preset": "medium",
+        "pix_fmt": "yuv420p",
+        "movflags": "+faststart",
+        "acodec": "aac",
+        "ab": "256k"
+      }
+    },
+    "2160p_h264": {
+      "name": "超清 4K",
+      "description": "大屏和存档用，文件大、合成久",
+      "scale": 2,
+      "consumer": {
+        "vcodec": "libx264",
+        "crf": "18",
+        "preset": "medium",
+        "pix_fmt": "yuv420p",
+        "movflags": "+faststart",
+        "acodec": "aac",
+        "ab": "320k"
+      }
+    },
+    "1080p_master": {
+      "name": "高码率母版",
+      "description": "要拿去再剪、再调色时用",
+      "scale": 1,
+      "consumer": {
+        "vcodec": "libx264",
+        "crf": "12",
+        "preset": "slow",
+        "pix_fmt": "yuv420p",
+        "movflags": "+faststart",
+        "acodec": "aac",
+        "ab": "320k"
+      }
+    },
+    "hevc_small": {
+      "name": "小体积 H.265",
+      "description": "同样清楚，文件小一半，老设备可能放不了",
+      "scale": 1,
+      "consumer": {
+        "vcodec": "libx265",
+        "crf": "20",
+        "preset": "medium",
+        "pix_fmt": "yuv420p",
+        "vtag": "hvc1",
+        "movflags": "+faststart",
+        "acodec": "aac",
+        "ab": "256k"
+      }
+    },
+    "prores_mov": {
+      "name": "MOV 母版",
+      "description": "ProRes 422 HQ，交给专业软件调色，文件很大",
+      "ext": "mov",
+      "scale": 1,
+      "consumer": {
+        "f": "mov",
+        "vcodec": "prores_ks",
+        "vprofile": "3",
+        "pix_fmt": "yuv422p10le",
+        "acodec": "pcm_s24le"
+      }
+    },
+    "webm_vp9": {
+      "name": "WebM",
+      "description": "放在网页里用",
+      "ext": "webm",
+      "scale": 1,
+      "consumer": {
+        "f": "webm",
+        "vcodec": "libvpx-vp9",
+        "vb": "0",
+        "crf": "31",
+        "row-mt": "1",
+        "cpu-used": "2",
+        "pix_fmt": "yuv420p",
+        "acodec": "libopus",
+        "ab": "160k"
+      }
+    },
+    "wav": {
+      "name": "声音 WAV",
+      "description": "整条片子的声音，不压缩",
+      "kind": "sound",
+      "ext": "wav",
+      "scale": 1,
+      "consumer": {
+        "f": "wav",
+        "vn": 1,
+        "video_off": 1,
+        "ar": 48000,
+        "acodec": "pcm_s24le"
+      }
+    },
+    "mp3": {
+      "name": "声音 MP3",
+      "description": "整条片子的声音，文件小",
+      "kind": "sound",
+      "ext": "mp3",
+      "scale": 1,
+      "consumer": {
+        "f": "mp3",
+        "vn": 1,
+        "video_off": 1,
+        "ar": 48000,
+        "acodec": "libmp3lame",
+        "ab": "320k"
+      }
+    },
+    "png": {
+      "name": "一张画面 PNG",
+      "description": "字幕和调色都在，拿来做封面",
+      "kind": "picture",
+      "ext": "png",
+      "scale": 1,
+      "consumer": {
+        "f": "image2",
+        "vcodec": "png",
+        "audio_off": 1,
+        "update": 1
+      }
+    }
   },
-  "loudness_targets": [{"id": "-14", "name": "网络平台"}, {"id": "-16", "name": "手机短视频"}, {"id": "-23", "name": "电视台"}],
-  "loudness": {"mlt_service": "dynamic_loudness", "target_loudness": "-14", "window": "3"},
-  "subtitle": {"mlt_service": "subtitle", "geometry": "10%/78%:80%x16%:100%", "family": "Microsoft YaHei", "size": "52", "weight": "600", "fgcolour": "#ffffffff", "bgcolour": "#00000000", "olcolour": "#cc000000", "outline": "3", "halign": "center", "valign": "bottom"},
-  "color": {"mlt_service": "avfilter.eq", "map": {"exposure": "av.brightness", "contrast": "av.contrast", "saturation": "av.saturation"}, "offset": {"av.contrast": 1, "av.saturation": 1}},
-  "color_balance": {"mlt_service": "avfilter.colorbalance", "map": {"shadows": ["av.rs", "av.gs", "av.bs"], "highlights": ["av.rh", "av.gh", "av.bh"]}},
+  "loudness_targets": [
+    {
+      "id": "-14",
+      "name": "网络平台"
+    },
+    {
+      "id": "-16",
+      "name": "手机短视频"
+    },
+    {
+      "id": "-23",
+      "name": "电视台"
+    }
+  ],
+  "loudness": {
+    "mlt_service": "dynamic_loudness",
+    "target_loudness": "-14",
+    "window": "3"
+  },
+  "subtitle": {
+    "mlt_service": "subtitle",
+    "geometry": "10%/78%:80%x16%:100%",
+    "family": "Microsoft YaHei",
+    "size": "52",
+    "weight": "600",
+    "fgcolour": "#ffffffff",
+    "bgcolour": "#00000000",
+    "olcolour": "#cc000000",
+    "outline": "3",
+    "halign": "center",
+    "valign": "bottom"
+  },
+  "color": {
+    "mlt_service": "avfilter.eq",
+    "map": {
+      "exposure": "av.brightness",
+      "contrast": "av.contrast",
+      "saturation": "av.saturation"
+    },
+    "offset": {
+      "av.contrast": 1,
+      "av.saturation": 1
+    }
+  },
+  "color_balance": {
+    "mlt_service": "avfilter.colorbalance",
+    "map": {
+      "shadows": [
+        "av.rs",
+        "av.gs",
+        "av.bs"
+      ],
+      "highlights": [
+        "av.rh",
+        "av.gh",
+        "av.bh"
+      ]
+    }
+  },
   "effects": {
-    "screen_blend": {"mlt_service": "cairoblend_mode", "mode": "screen"},
-    "multiply_blend": {"mlt_service": "cairoblend_mode", "mode": "multiply"},
-    "fade_in": {"mlt_service": "brightness", "frames": 12},
-    "fade_out": {"mlt_service": "brightness", "frames": 12}
+    "screen_blend": {
+      "mlt_service": "cairoblend_mode",
+      "mode": "screen"
+    },
+    "multiply_blend": {
+      "mlt_service": "cairoblend_mode",
+      "mode": "multiply"
+    },
+    "fade_in": {
+      "mlt_service": "brightness",
+      "frames": 12
+    },
+    "fade_out": {
+      "mlt_service": "brightness",
+      "frames": 12
+    }
+  },
+  "faster": {
+    "libx264": [
+      {
+        "vcodec": "h264_nvenc",
+        "rc": "vbr",
+        "cq": "19",
+        "vb": "0",
+        "preset": "p5"
+      },
+      {
+        "vcodec": "h264_amf",
+        "rc": "cqp",
+        "qp_i": "18",
+        "qp_p": "20",
+        "quality": "quality"
+      },
+      {
+        "vcodec": "h264_qsv",
+        "global_quality": "19",
+        "preset": "slow"
+      }
+    ],
+    "libx265": [
+      {
+        "vcodec": "hevc_nvenc",
+        "rc": "vbr",
+        "cq": "19",
+        "vb": "0",
+        "preset": "p5"
+      },
+      {
+        "vcodec": "hevc_amf",
+        "rc": "cqp",
+        "qp_i": "18",
+        "qp_p": "20",
+        "quality": "quality"
+      },
+      {
+        "vcodec": "hevc_qsv",
+        "global_quality": "19",
+        "preset": "slow"
+      }
+    ]
   }
 }

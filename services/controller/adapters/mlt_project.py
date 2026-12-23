@@ -179,4 +179,4 @@ class MltProject:
         if lines:
             _filter(main, {**self.cfg["subtitle"], "resource": "{{subtitles}}"})
         _filter(main, self.cfg["loudness"])
-        return {"mlt": ET.tostring(self.root, encoding="unicode"), "srt": srt, "asset_ids": self.used, "total_frames": total, "consumer": self.preset["consumer"]}
+        return {"mlt": ET.tostring(self.root, encoding="unicode"), "srt": srt, "asset_ids": self.used, "total_frames": total, "consumer": self.preset["consumer"], "ext": self.preset.get("ext", "mp4")}

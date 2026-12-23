@@ -183,6 +183,27 @@ def test_mlt_renders_real_multitrack(line, video):
     level = subprocess.run(["ffmpeg", "-i", str(final), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True)
     assert float(level.stderr.split("max_volume:")[1].split("dB")[0]) > -30, "成片应有声音"
 
+    # 别的格式一起交上去，各出各的，打开来核对是不是真的那种格式
+    wanted = {
+        "hevc_small": ("hevc", "aac"), "prores_mov": ("prores", "pcm_s24le"), "webm_vp9": ("vp9", "opus"), "wav": ("pcm_s24le",), "mp3": ("mp3",), "png": ("png",), "h264_standard": ("h264", "aac"),
+    }
+    sent = {}
+    for preset in wanted:
+        r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/exports", json={"format": "mp4", "preset": preset, "aspect": "9:16", "fast": preset == "h264_standard", "at": 4}, timeout=30)
+        assert r.status_code == 200, r.text
+        sent[preset] = r.json()["id"]
+    for preset, codecs in wanted.items():
+        made = httpx.get(f"{HOST}/api/v1/assets/{_until(sent[preset], 'succeeded', 200)['outputs'][0]}/content", timeout=60).content
+        out = line.tmp / f"{preset}.bin"
+        out.write_bytes(made)
+        seen = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)], capture_output=True, text=True, check=True).stdout)["streams"]
+        assert tuple(s["codec_name"] for s in seen) == codecs, (preset, seen)
+        if seen[0]["codec_type"] == "video":
+            assert (seen[0]["width"], seen[0]["height"]) == (1080, 1920), preset
+    assert _pixel(line.tmp / "png.bin", 0, 540, 960)[2] > 180, "要的是第 4 秒，那时是蓝色"
+    kept = httpx.get(f"{HOST}/api/v1/projects/{project['id']}").json()["settings"]["film"]["asset_id"]
+    assert httpx.get(f"{HOST}/api/v1/assets/{kept}/content", timeout=60).headers["content-type"].startswith("video/"), "只导声音或画面，不能把成片换掉"
+
 
 def test_render_without_pictures_is_refused(line, video):
     project = httpx.post(f"{HOST}/api/v1/projects", json={"title": "空", "prompt": "x"}).json()

@@ -239,7 +239,7 @@ export interface BlindTest {
 
 export interface PlatformOptions {
   aspects: Array<{ id: string; width: number; height: number }>;
-  render_presets: Array<{ id: string; name: string; description: string }>;
+  render_presets: Array<{ id: string; name: string; description: string; kind: 'film' | 'sound' | 'picture'; ext: string; faster: boolean }>;
   loudness_targets: Array<{ id: string; name: string }>;
   subtitle: SubtitleLook;
   defaults: Record<string, unknown>;

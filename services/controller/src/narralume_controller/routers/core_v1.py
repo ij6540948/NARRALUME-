@@ -1231,7 +1231,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
         proj = db.get(ProjectModel, job.project_id)
         if proj and (job.params or {}).get("sheet"):
             production.set_sheet(db, proj, job.params["sheet"], first_asset_id)
-        if proj and job.kind == "render.final":
+        if proj and job.kind == "render.final" and job.params.get("kind", "film") == "film":
             proj.status = "completed"
             proj.settings = {**(proj.settings or {}), "film": {"asset_id": first_asset_id, "seconds": (db.get(AssetModel, first_asset_id).media_info or {}).get("duration_s")}}
 
@@ -1563,6 +1563,8 @@ class RenderReq(BaseModel):
     preset: str | None = None
     aspect: str | None = None
     loudness: str | None = None
+    fast: bool = False  # 能用显卡编码就用，不行自动用处理器
+    at: float | None = Field(default=None, ge=0)  # 只要一张画面时，第几秒
     idempotency_key: str | None = None
 
 
@@ -1570,7 +1572,7 @@ class RenderReq(BaseModel):
 async def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
     if not db.get(ProjectModel, project_id):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    job = production.add_render_job(db, project_id, req.preset or production.project_setting(db, project_id, "render_preset"), req.idempotency_key, req.aspect, req.loudness)
+    job = production.add_render_job(db, project_id, req.preset or production.project_setting(db, project_id, "render_preset"), req.idempotency_key, req.aspect, req.loudness, req.fast, req.at)
     db.commit()
     await production.launch_job(db, job)
     return _serialize_job(job)
@@ -1582,6 +1584,8 @@ class ExportReq(BaseModel):
     preset: str | None = None
     aspect: str | None = None
     loudness: str | None = None
+    fast: bool = False
+    at: float | None = Field(default=None, ge=0)
     idempotency_key: str | None = None
 
 
@@ -1592,7 +1596,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     if req.format == "mp4":
-        return await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, idempotency_key=req.idempotency_key), db=db)
+        return await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, fast=req.fast, at=req.at, idempotency_key=req.idempotency_key), db=db)
     if req.format not in {*EXPORTERS, "jianying"}:
         raise HTTPException(status_code=422, detail={"code": "unknown_format", "message": f"不支持导出这种格式：{req.format}"})
     ids = {c.get("asset_id") for t in (proj.timeline_data or {}).get("tracks", []) for c in t["clips"]}
@@ -1704,7 +1708,7 @@ def platform_options():
     cfg, render = production.load_config("platform.json"), production.load_config("render.json")
     return {
         "aspects": [{"id": k, "width": w, "height": h} for k, (w, h) in cfg["aspects"].items()],
-        "render_presets": [{"id": k, "name": v["name"], "description": v["description"]} for k, v in render["presets"].items()],
+        "render_presets": [{"id": k, "name": v["name"], "description": v["description"], "kind": v.get("kind", "film"), "ext": v.get("ext", "mp4"), "faster": v["consumer"].get("vcodec") in render["faster"]} for k, v in render["presets"].items()],
         "loudness_targets": render["loudness_targets"],
         "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")},
         "defaults": cfg["project_defaults"],

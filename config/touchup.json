@@ -130,6 +130,47 @@
             "hint": "修好以后应该是什么样？可以不写",
             "optional": true
           }
+        },
+        {
+          "id": "steady",
+          "name": "防抖",
+          "what": "手持晃的片子变稳，四边会稍微裁掉一点",
+          "takes": [
+            "video"
+          ],
+          "capability": "media.proxy",
+          "params": {
+            "mode": "steady"
+          },
+          "choices": [
+            {
+              "id": "how",
+              "name": "多稳",
+              "items": [
+                {
+                  "name": "自然",
+                  "params": {
+                    "shakiness": 5,
+                    "smoothing": 15
+                  }
+                },
+                {
+                  "name": "很稳",
+                  "params": {
+                    "shakiness": 8,
+                    "smoothing": 40
+                  }
+                },
+                {
+                  "name": "轻轻稳一下",
+                  "params": {
+                    "shakiness": 3,
+                    "smoothing": 8
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },

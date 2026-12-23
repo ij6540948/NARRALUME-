@@ -216,6 +216,44 @@
     ],
     "media.proxy": [
       {
+        "name": "Vid.Stab",
+        "when": {
+          "mode": "steady"
+        },
+        "first": [
+          [
+            "melt",
+            "-silent",
+            "{input}",
+            "-filter",
+            "vidstab",
+            "filename=shake.trf",
+            "shakiness={shakiness}",
+            "smoothing={smoothing}",
+            "-consumer",
+            "xml:steady.mlt",
+            "all=1",
+            "real_time=-1"
+          ]
+        ],
+        "command": [
+          "melt",
+          "-silent",
+          "steady.mlt",
+          "-consumer",
+          "avformat:{out}/steady.mp4",
+          "vcodec=libx264",
+          "crf=16",
+          "pix_fmt=yuv420p",
+          "movflags=+faststart",
+          "acodec=aac",
+          "ab=256k"
+        ],
+        "outputs": [
+          "steady.mp4"
+        ]
+      },
+      {
         "name": "FFmpeg",
         "when": {
           "mode": "splice"
