@@ -1,42 +1,62 @@
-"""V3 Viral Creative Factory & Lifecycle Contracts (X03 Trends, X04 References/Recipes, X05 Adaptations, X06 Production/QC/Feedback)."""
+"""爆款线接口：热点（X03）、参考与配方（X04）、改编（X05）、批量制作与回流（X06）。"""
 from __future__ import annotations
 
-import hashlib
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Depends, HTTPException
+import jsonschema
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
-from adapters.asset_vault import AssetVault
-from adapters.media_engine import detect_shot_boundaries
-from adapters.trend_collector import collect_live_trends
-from adapters.viral_breakdown import compute_cohort_ranking, expand_svml_variants, render_video_md_blueprint
+from adapters.ai_director import DirectorError
+from adapters.viral_breakdown import compute_cohort_ranking
 
-from .. import production
+from .. import activity, production, viral
 from ..config import settings
 from ..db import get_db
-from ..helpers import canonical_sha256, check_idempotency, emit_event, save_idempotency, validate_domain_def
+from ..helpers import canonical_sha256, check_idempotency, emit_event, load_config, save_idempotency, validate_domain_def
 from ..models import (
     AdaptationModel,
     AssetModel,
     JobModel,
     ProductionPlanModel,
     ProductionRunModel,
+    ProjectModel,
     RecipeModel,
     ReferenceModel,
+    ShotModel,
     TrendCandidateModel,
     TrendImportModel,
+    WorkflowRunModel,
 )
+from .core_v1 import IdemOnlyReq, RunResumeReq, pause_run, resume_run, stop_run
 
 router = APIRouter(prefix="/api/v3", tags=["v3-viral-factory"])
 
 
-def _vault() -> AssetVault:
-    return AssetVault(settings.resolved_data_dir() / "vault")
+LIBRARY = "library"  # 还没进某部片子的热点和参考放这里
+
+
+def _get(db: Session, model: Any, key: str, name: str) -> Any:
+    row = db.get(model, key)
+    if not row:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"{name}不存在"})
+    return row
+
+
+@router.get("/viral/options")
+def viral_options():
+    """界面上能选的来源、市场和可变化的地方。"""
+    cfg = load_config("viral.json")
+    return {
+        "sources": [{k: s[k] for k in ("id", "name", "hint", "needs_keyword", "windows", "region")} for s in cfg["sources"]],
+        **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality")},
+    }
 
 
 # 61. POST /api/v3/trends/imports
@@ -79,59 +99,30 @@ def create_trend_import(req: TrendImportReq, db: Session = Depends(get_db)):
     }
 
 
-# 61b. POST /api/v3/trends/collect (Live RSSHub / Public Atom-RSS Trend Collector)
+# 61b. POST /api/v3/trends/collect
 class TrendCollectReq(BaseModel):
-    market: str = "US"
-    rsshub_routes: list[str] = Field(default_factory=list)
-    custom_feed_urls: list[str] = Field(default_factory=list)
-    limit: int = 10
+    source: str
+    keyword: str = Field(default="", max_length=200)
+    window: str = ""
+    market: str = ""
 
 
 @router.post("/trends/collect")
-def collect_trends_live(req: TrendCollectReq, db: Session = Depends(get_db)):
-    live = collect_live_trends(
-        market=req.market,
-        rsshub_routes=req.rsshub_routes,
-        custom_feed_urls=req.custom_feed_urls,
-        limit=req.limit,
-    )
-    rows = live.get("rows") or []
-    imp = TrendImportModel(
-        source_id="live_rsshub_public_collector",
-        market=req.market,
-        time_range="live",
-        status="committed",
-        rows=rows,
-        rejected_rows=[],
-        coverage={"market": req.market, "sample_count": len(rows), "sources_tried": live.get("sources_tried", [])},
-        provenance={"collected_at": live.get("collected_at"), "errors": live.get("errors", [])},
-    )
-    db.add(imp)
-    db.flush()
-    created_ids: list[str] = []
-    for row in rows:
-        cand = TrendCandidateModel(
-            import_id=imp.id,
-            platform=row.get("platform", "RSSHub"),
-            source_id=str(row.get("source_id", uuid.uuid4())),
-            title=row.get("title", ""),
-            market=row.get("market", req.market),
-            language=row.get("language", "en"),
-            category=row.get("category", "short_drama"),
-            metrics=row.get("metrics", {}),
-            provenance={"source_receipt": row.get("source_receipt"), "collection_scope": row.get("collection_scope", "live_rss")},
-        )
-        db.add(cand)
-        db.flush()
-        created_ids.append(cand.id)
+async def collect_trends_live(req: TrendCollectReq, db: Session = Depends(get_db)):
+    """开一次真采集，做完自动进热点库。"""
+    source = next((s for s in load_config("viral.json")["sources"] if s["id"] == req.source), None)
+    if source is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_source", "message": f"没有这个来源：{req.source}"})
+    if source["needs_keyword"] and not req.keyword.strip():
+        raise HTTPException(status_code=422, detail={"code": "keyword_required", "message": "写一个想看的题材再搜"})
+    window = next((w["id"] for w in source["windows"] if w["id"] == req.window), source["windows"][0]["id"] if source["windows"] else "")
+    fill = {"keyword": quote_plus(req.keyword.strip()), "window": window}
+    params = {k: re.sub(r"\{(\w+)\}", lambda m: fill[m[1]], v) if isinstance(v, str) else v for k, v in source["params"].items()}
+    job = production.add_job(db, LIBRARY, "trend.collect", {**params, "keyword": req.keyword.strip(), "market": req.market})
     db.commit()
-    return {
-        "import_id": imp.id,
-        "collected_count": len(created_ids),
-        "candidate_ids": created_ids,
-        "sources_tried": live.get("sources_tried", []),
-        "errors": live.get("errors", []),
-    }
+    await production.launch_job(db, job)
+    db.commit()
+    return {"job_id": job.id, "state": job.state, "wait_reason": job.wait_reason}
 
 
 # 62. GET /api/v3/trends/imports/{import_id}
@@ -166,22 +157,8 @@ def commit_trend_import(import_id: str, req: TrendCommitReq, db: Session = Depen
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "趋势导入记录不存在"})
     if req.expected_revision is not None and req.expected_revision != imp.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "导入映射版本冲突"})
-    created_ids = []
-    for row in imp.rows or []:
-        cand = TrendCandidateModel(
-            import_id=imp.id,
-            platform=row.get("platform", "YouTube/Shorts"),
-            source_id=str(row.get("source_id", uuid.uuid4())),
-            title=row.get("title", "未命名趋势样本"),
-            market=row.get("market", imp.market),
-            language=row.get("language", "en"),
-            category=row.get("category", "short_drama"),
-            metrics=row.get("metrics", {}),
-            provenance={"source_receipt": row.get("source_receipt"), "collection_scope": row.get("collection_scope", "authorized_import")},
-        )
-        db.add(cand)
-        db.flush()
-        created_ids.append(cand.id)
+    rows = [{**r, "title": r.get("title") or "未命名", "source_id": str(r.get("source_id") or r["source_receipt"]), "url": r["source_receipt"], "metrics": r.get("metrics") or {}} for r in imp.rows or []]
+    created_ids = viral.save_candidates(db, rows, imp.id, platform="", market=imp.market, category="authorized_import", scope="authorized_import")
     imp.status = "committed"
     imp.revision += 1
     resp = {"import_id": imp.id, "status": imp.status, "revision": imp.revision, "candidate_ids": created_ids, "invalid_lines": imp.rejected_rows}
@@ -200,16 +177,24 @@ def list_trend_candidates(
     date_range: str | None = None,
     sort: str | None = None,
     cursor: str | None = None,
+    limit: int = Query(default=60, ge=1, le=500),
+    saved: bool = False,
     db: Session = Depends(get_db),
 ):
-    q = select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded").order_by(desc(TrendCandidateModel.observed_at))
+    q = select(TrendCandidateModel).where(TrendCandidateModel.disposition == "saved" if saved else TrendCandidateModel.disposition != "excluded").order_by(desc(TrendCandidateModel.observed_at))
     if platform:
         q = q.where(TrendCandidateModel.platform == platform)
     if market:
         q = q.where(TrendCandidateModel.market == market)
     if language:
         q = q.where(TrendCandidateModel.language == language)
-    rows = db.scalars(q).all()
+    if cohort:
+        q = q.where(TrendCandidateModel.category == cohort)
+    if sort == "views":
+        q = q.order_by(None).order_by(desc(TrendCandidateModel.metrics["views"].as_integer()), desc(TrendCandidateModel.observed_at))
+    offset = int(cursor) if cursor and cursor.isdigit() else 0
+    rows = db.scalars(q.offset(offset).limit(limit + 1)).all()
+    more, rows = len(rows) > limit, rows[:limit]
     items = [
         {
             "id": c.id,
@@ -223,16 +208,19 @@ def list_trend_candidates(
             "revision": c.revision,
             "metrics": c.metrics,
             "provenance": c.provenance,
+            "snapshots": c.snapshots,
             "observed_at": c.observed_at.isoformat(),
         }
         for c in rows
     ]
+    groups = db.execute(select(TrendCandidateModel.category, func.count(), func.max(TrendCandidateModel.observed_at)).where(TrendCandidateModel.platform == platform).group_by(TrendCandidateModel.category)).all() if platform else []
     return {
         "items": items,
+        "topics": [{"name": n, "count": c, "observed_at": at.isoformat()} for n, c, at in sorted(groups, key=lambda g: g[2], reverse=True)],
         "sample_count": len(items),
         "provenance": "authorized_imports_and_public_signals_only",
         "missingness": "unknown_fields_kept_null_never_fabricated",
-        "next_cursor": None,
+        "next_cursor": str(offset + limit) if more else None,
     }
 
 
@@ -292,28 +280,51 @@ def get_trend_cohorts(filters: str | None = None, binning: str = "age_24h", metr
 
 # 68. POST /api/v3/references
 class ReferenceCreateReq(BaseModel):
-    project_id: str
+    project_id: str = LIBRARY
     source_asset_id_or_metadata: dict[str, Any] = Field(default_factory=dict)
     permission: str
     source_snapshot_id: str | None = None
 
 
+def _reference(ref: ReferenceModel, db: Session) -> dict[str, Any]:
+    data = ref.analysis_data or {}
+    job = db.get(JobModel, data["job_id"]) if data.get("job_id") else None
+    return {
+        "id": ref.id,
+        "title": data.get("title"),
+        "url": data.get("url"),
+        "asset_id": ref.source_asset_id,
+        "ready": bool(ref.video_md),
+        "summary": data.get("summary"),
+        "cover": (data.get("assets") or {}).get("shot_001.jpg"),
+        "job": {"id": job.id, "kind": job.kind, "state": job.state, "progress": job.progress, "detail": job.wait_reason or (job.events or [{}])[-1].get("log_delta")} if job else None,
+        "created_at": ref.created_at.isoformat(),
+    }
+
+
+@router.get("/references")
+def list_references(project_id: str = LIBRARY, db: Session = Depends(get_db)):
+    rows = db.scalars(select(ReferenceModel).where(ReferenceModel.project_id == project_id).order_by(desc(ReferenceModel.created_at)).limit(100)).all()
+    return {"items": [_reference(r, db) for r in rows]}
+
+
 @router.post("/references")
 def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
     if req.permission not in {"owned", "licensed", "public_reference_abstract_only"}:
-        raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "缺少合法素材授权声明"})
-    asset_id = req.source_asset_id_or_metadata.get("asset_id")
-    src_hash = hashlib.sha256(canonical_sha256(req.source_asset_id_or_metadata).encode("utf-8")).hexdigest()
-    if asset_id:
-        asset = db.get(AssetModel, asset_id)
-        if asset:
-            src_hash = asset.sha256
+        raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "先说明这条参考片可以怎么用"})
+    source = req.source_asset_id_or_metadata
+    url, asset = str(source.get("url") or "").strip(), db.get(AssetModel, source["asset_id"]) if source.get("asset_id") else None
+    if asset is None and not re.match(r"https?://\S+$", url):
+        raise HTTPException(status_code=422, detail={"code": "source_required", "message": "给一个视频链接，或者选一个已经传上来的视频"})
+    if asset is not None and not asset.mime.startswith("video/"):
+        raise HTTPException(status_code=422, detail={"code": "not_a_video", "message": "参考片要是视频"})
     ref = ReferenceModel(
         project_id=req.project_id,
-        source_asset_id=asset_id,
+        source_asset_id=asset.id if asset else None,
         source_snapshot_id=req.source_snapshot_id,
         permission=req.permission,
-        immutable_source_hash=src_hash,
+        immutable_source_hash=asset.sha256 if asset else canonical_sha256({"url": url}),
+        analysis_data={"title": source.get("title") or (asset.original_name if asset else url), "url": url or None},
     )
     db.add(ref)
     db.commit()
@@ -323,67 +334,33 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
 # 69. POST /api/v3/references/{reference_id}/analyze
 class ReferenceAnalyzeReq(BaseModel):
     requested_tracks: list[str] = Field(default_factory=lambda: ["shots", "audio", "semantics"])
-    engine_policy: str = "pyscenedetect_rea_video"
+    engine_policy: str = "rea-video"
     consent_id: str | None = None
 
 
 @router.post("/references/{reference_id}/analyze")
-def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session = Depends(get_db)):
-    ref = db.get(ReferenceModel, reference_id)
-    if not ref:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考视频不存在"})
-    shots = [{"shot_id": "shot_001", "start_tick": 0, "end_tick": 144, "keyframe_asset_ids": []}]
-    track_status = {"shots": "COMPLETE", "asr": "NOT_RUN", "ocr": "NOT_RUN", "semantics": "WAITING"}
+async def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session = Depends(get_db)):
+    """有链接先把片子取回来，再逐镜拆解；两步都是看得见进度、能停的任务。"""
+    ref = _get(db, ReferenceModel, reference_id, "参考视频")
     if ref.source_asset_id:
-        asset = db.get(AssetModel, ref.source_asset_id)
-        if asset:
-            p = _vault().object_path(asset.sha256)
-            if p.is_file() and asset.mime.startswith("video/"):
-                detected = detect_shot_boundaries(p)
-                if detected:
-                    shots = [{"shot_id": d["shot_id"], "start_tick": d["start_tick"], "end_tick": d["end_tick"], "keyframe_asset_ids": []} for d in detected]
-
-    analysis = {
-        "reference_id": ref.id,
-        "revision": ref.analysis_revision,
-        "source_sha256": ref.immutable_source_hash,
-        "timebase": "24/1",
-        "origin_tick": 0,
-        "end_tick": shots[-1]["end_tick"],
-        "shots": shots,
-        "evidence": [
-            {
-                "field": "hook_pacing",
-                "source_sha256": ref.immutable_source_hash,
-                "start_tick": shots[0]["start_tick"],
-                "end_tick": shots[0]["end_tick"],
-                "kind": "observed",
-                "text": "首镜切入时长已由 PySceneDetect 实测记录，仅提取抽象叙事节奏结构",
-                "confidence": 0.92,
-                "method": "pyscenedetect_content_detector",
-                "engine_lock": "scenedetect-0.7.4",
-                "asset_ids": [ref.source_asset_id] if ref.source_asset_id else [],
-                "documented_source": "vendor/rea-video",
-            }
-        ],
-        "track_status": track_status,
-    }
-    errs = validate_domain_def("Analysis", analysis)
-    if errs:
-        raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
-    ref.analysis_data = analysis
-    ref.video_md = render_video_md_blueprint(ref.id, analysis)
+        job = viral.break_down(db, ref)
+    else:
+        job = production.add_job(db, ref.project_id, "media.ingest", {"url": ref.analysis_data["url"], "reference_id": ref.id})
+        ref.analysis_data = {**ref.analysis_data, "job_id": job.id}
     db.commit()
-    return {"run_id": f"anl-{ref.id[:8]}", "staged_results": analysis, "video_md": ref.video_md}
+    await production.launch_job(db, job)
+    db.commit()
+    return {"run_id": job.id, "state": job.state, "wait_reason": job.wait_reason}
 
 
 # 70. GET /api/v3/references/{reference_id}/analysis
 @router.get("/references/{reference_id}/analysis")
 def get_reference_analysis(reference_id: str, revision: int | None = None, db: Session = Depends(get_db)):
-    ref = db.get(ReferenceModel, reference_id)
-    if not ref or not ref.analysis_data:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "拆解结果不存在"})
-    return {**ref.analysis_data, "video_md": ref.video_md}
+    ref = _get(db, ReferenceModel, reference_id, "参考视频")
+    data = ref.analysis_data or {}
+    if not data.get("analysis"):
+        raise HTTPException(status_code=404, detail={"code": "not_ready", "message": "还没有拆解结果"})
+    return {**data["analysis"], "summary": data["summary"], "assets": data["assets"], "video_md": ref.video_md}
 
 
 # 71. POST /api/v3/references/{reference_id}/analysis/commands
@@ -395,64 +372,55 @@ class AnalysisCmdReq(BaseModel):
 
 @router.post("/references/{reference_id}/analysis/commands")
 def reference_analysis_commands(reference_id: str, req: AnalysisCmdReq, db: Session = Depends(get_db)):
-    ref = db.get(ReferenceModel, reference_id)
-    if not ref:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考视频不存在"})
+    """工具切错镜头时手工改：在某一帧切开、和下一镜合并、挪结束点。"""
+    ref = _get(db, ReferenceModel, reference_id, "参考视频")
     if req.expected_revision != ref.analysis_revision:
-        raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "拆解版本冲突"})
-    data = dict(ref.analysis_data or {})
-    shots = list(data.get("shots", []))
-    if req.command == "split" and shots:
-        s0 = shots[0]
-        mid = (s0["start_tick"] + s0["end_tick"]) // 2
-        shots = [
-            {**s0, "end_tick": mid},
-            {"shot_id": f"{s0['shot_id']}_b", "start_tick": mid, "end_tick": s0["end_tick"], "keyframe_asset_ids": []},
-            *shots[1:],
-        ]
-    elif req.command == "merge" and len(shots) >= 2:
-        shots = [{**shots[0], "end_tick": shots[1]["end_tick"]}, *shots[2:]]
-    elif req.command == "retime" and shots and "end_tick" in req.payload:
-        shots[0] = {**shots[0], "end_tick": int(req.payload["end_tick"])}
+        raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "拆解已经更新过，刷新后再改"})
+    analysis = (ref.analysis_data or {}).get("analysis") or {}
+    shots = [dict(s) for s in analysis.get("shots", [])]
+    at = next((i for i, s in enumerate(shots) if s["shot_id"] == req.payload.get("shot_id")), None)
+    if at is None:
+        raise HTTPException(status_code=422, detail={"code": "shot_required", "message": "先选中要改的镜头"})
+    shot, following = shots[at], shots[at + 1] if at + 1 < len(shots) else None
+    tick = int(req.payload.get("tick", 0))
+    if req.command == "split" and shot["start_tick"] < tick < shot["end_tick"]:
+        shots[at : at + 1] = [{**shot, "end_tick": tick}, {**shot, "shot_id": f"{shot['shot_id']}_{tick}", "start_tick": tick, "keyframe_asset_ids": []}]
+    elif req.command == "merge" and following:
+        shots[at : at + 2] = [{**shot, "end_tick": following["end_tick"]}]
+    elif req.command == "retime" and following and shot["start_tick"] < tick < following["end_tick"]:
+        shot["end_tick"] = following["start_tick"] = tick
+    else:
+        raise HTTPException(status_code=422, detail={"code": "invalid_command", "message": "这个位置不能这样改"})
     ref.analysis_revision += 1
-    data["revision"] = ref.analysis_revision
-    data["shots"] = shots
-    ref.analysis_data = data
-    ref.video_md = render_video_md_blueprint(ref.id, data)
+    analysis = {**analysis, "revision": ref.analysis_revision, "shots": shots}
+    ref.analysis_data = {**ref.analysis_data, "analysis": analysis}
     db.commit()
-    return {"revision": ref.analysis_revision, "audit_receipt": canonical_sha256(data), "analysis": data}
+    return {"revision": ref.analysis_revision, "audit_receipt": canonical_sha256(analysis), "analysis": analysis}
 
 
 # 72. POST /api/v3/recipes
 class RecipeCreateReq(BaseModel):
-    project_id: str
-    reference_analysis_ids: list[str]
+    project_id: str = LIBRARY
+    reference_analysis_ids: list[str] = Field(default_factory=list)
     editable_features: list[dict[str, Any]] = Field(default_factory=list)
     revision: int = 1
 
 
 @router.post("/recipes")
 def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
+    """配方就是拆解里的逐镜手法；可以混合几条参考片，也可以不参考、只按自己的想法出多个版本。"""
+    refs = [_get(db, ReferenceModel, i, "参考视频") for i in req.reference_analysis_ids]
+    if any(not r.video_md for r in refs):
+        raise HTTPException(status_code=409, detail={"code": "not_ready", "message": "参考片还没有拆解完"})
     traits = req.editable_features or [
-        {
-            "source_reference_id": req.reference_analysis_ids[0] if req.reference_analysis_ids else "ref-0",
-            "source_sha256": "0" * 64,
-            "timebase": "24/1",
-            "start_tick": 0,
-            "end_tick": 72,
-            "trait": "3秒视觉悬念钩子与冷调景别递进",
-            "transfer_rule": "abstract_only",
-            "permission_receipt": None,
-        }
+        {"source_reference_id": r.id, "source_sha256": r.immutable_source_hash, "timebase": a["timebase"], "start_tick": e["start_tick"], "end_tick": e["end_tick"], "trait": e["text"], "transfer_rule": "abstract_only", "permission_receipt": r.permission}
+        for r in refs
+        for a in [r.analysis_data["analysis"]]
+        for e in a["evidence"]
     ]
     rec = RecipeModel(
-        project_id=req.project_id,
-        revision=req.revision,
-        analysis_revision_ids=req.reference_analysis_ids or ["anl-1"],
-        traits=traits,
-        conflicts=[],
-        originality_constraints=["严禁复制他人台词/肖像/音乐/原镜头画面，仅迁移抽象叙事结构与节奏配方"],
-        provenance={"engine": "rea_video+hypit_svml"},
+        project_id=req.project_id, revision=req.revision, analysis_revision_ids=[r.id for r in refs], traits=traits, conflicts=[],
+        originality_constraints=load_config("viral.json")["originality"], provenance={"engine": "rea-video", "references": {r.id: r.analysis_revision for r in refs}},
     )
     db.add(rec)
     db.commit()
@@ -503,74 +471,74 @@ def recipe_commands(recipe_id: str, req: RecipeCmdReq, db: Session = Depends(get
 class RecipeAdaptReq(BaseModel):
     target_market: str = "US"
     language: str = "en-US"
-    audience: str = "18-35 drama fans"
-    goal: str = "completion_rate"
-    mode: str = "localize"
+    audience: str = "看同类内容的观众"
+    goal: str = "看完并互动"
+    platform: str = "短视频平台"
+    mode: str = "structure"
     constraints: list[str] = Field(default_factory=list)
     consent_id: str | None = None
     seconds: float = 60.0
     aspect: str = "9:16"
+    request: str = Field(default="", max_length=8000)
+    vary: list[str] = Field(default_factory=list)
+    quantity: int = Field(default=2, ge=1)
+    handoff: bool = False  # 不让主控上的客户端写，把要问的内容交给用户自己拿去问
+    answer: str = ""  # 用户从别的 AI 拿回来的回答
+
+
+def _past_results(db: Session, recipe_ids: list[str]) -> list[dict[str, Any]]:
+    """同一批参考片做过的版本，发布后的真实数据。"""
+    q = (
+        select(ProductionRunModel, ProductionPlanModel)
+        .join(ProductionPlanModel, ProductionPlanModel.id == ProductionRunModel.plan_id)
+        .join(AdaptationModel, AdaptationModel.workflow_draft_id == ProductionPlanModel.workflow_draft_id)
+        .where(AdaptationModel.recipe_id.in_(recipe_ids))
+    )
+    names = lambda plan: {v["variant_id"]: v["change"] for v in plan.variants}  # noqa: E731
+    return [{"version": names(plan).get(f["variant_id"]), "metrics": f["metrics"], "hours": f["exposure_hours"], "paid": f["paid_promotion"]} for run, plan in db.execute(q) for f in run.feedback_records or []]
 
 
 @router.post("/recipes/{recipe_id}/adapt")
 def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_db)):
-    rec = db.get(RecipeModel, recipe_id)
-    if not rec:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "配方不存在"})
+    """外接 AI 吃透拆解，写出几个真正不同的原创版本。"""
+    rec = _get(db, RecipeModel, recipe_id, "配方")
+    cfg = load_config("viral.json")
+    if req.quantity > cfg["max_variants"]:
+        raise HTTPException(status_code=422, detail={"code": "too_many", "message": f"一次最多做 {cfg['max_variants']} 个版本"})
     brief = {
-        "recipe_id": rec.id,
-        "recipe_revision": rec.revision,
-        "target_market": req.target_market,
-        "target_language": req.language,
-        "platform": "Shorts/Reels/TikTok",
-        "audience_description": req.audience,
-        "market_evidence_ids": [],
-        "mode": req.mode,
-        "seconds": req.seconds,
-        "aspect": req.aspect,
-        "goal": req.goal,
-        "constraints": req.constraints,
-        "excluded_assets": [],
-        "consent_id": req.consent_id,
+        "recipe_id": rec.id, "recipe_revision": rec.revision, "target_market": req.target_market, "target_language": req.language, "platform": req.platform,
+        "audience_description": req.audience, "market_evidence_ids": [], "mode": req.mode, "seconds": req.seconds, "aspect": req.aspect, "goal": req.goal,
+        "constraints": [*rec.originality_constraints, *req.constraints], "excluded_assets": [], "consent_id": req.consent_id,
     }
     errs = validate_domain_def("AdaptationBrief", brief)
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
-
-    adapt_id = str(uuid.uuid4())
-    script = {
-        "script_id": f"scr-{adapt_id[:8]}",
-        "revision": 1,
-        "brief_id": adapt_id,
-        "logline": f"[{req.target_market}/{req.language}] 原创跨文化本土化短剧剧本（仅承接抽象节奏配方）",
-        "scenes": [
-            {
-                "scene_id": "sc-01",
-                "purpose": "Opening 3s visual hook",
-                "characters": ["Original Lead"],
-                "dialogue": ["Original localized line respecting cultural context."],
-                "narration": None,
-                "causal_link": "Establishes inciting mystery",
-                "language": req.language,
-                "estimated_seconds": max(3.0, req.seconds / 2.0),
-            }
-        ],
-        "source_evidence_ids": rec.analysis_revision_ids,
-        "inferred_claims": [],
-        "cta": "Follow for Episode 2",
-    }
-    adapt = AdaptationModel(
-        id=adapt_id,
-        recipe_id=rec.id,
-        project_id=rec.project_id,
-        brief=brief,
-        script=script,
-        alternatives=[{"variant": "A", "hook": "Visual mystery opening"}, {"variant": "B", "hook": "Dialogue tension opening"}],
-        qa_state="ORIGINALITY_VERIFIED_PENDING_HUMAN",
-    )
+    mode = next(m for m in cfg["modes"] if m["id"] == req.mode)
+    refs = [_get(db, ReferenceModel, i, "参考视频") for i in rec.analysis_revision_ids]
+    same = [r.id for r in db.scalars(select(RecipeModel)) if set(r.analysis_revision_ids) & set(rec.analysis_revision_ids)]
+    context = {"brief": brief, "references": [r.video_md for r in refs], "past_results": _past_results(db, same)}
+    names = [v["name"] for v in cfg["vary"] if v["id"] in req.vary]
+    d = production.director(rec.id)
+    message = req.request or "按参考片的路子，做一个全新的原创版本"
+    prompt = d.question("adapt", context, message, quantity=str(req.quantity), vary="、".join(names) or "由你决定", how=mode["how"])
+    if req.handoff:
+        return {"prompt": prompt}
+    try:
+        if req.answer:
+            answer = d.read_answer("adapt", req.answer)
+        else:
+            cwd = settings.resolved_data_dir() / "director" / f"adapt-{uuid.uuid4().hex[:12]}"
+            cwd.mkdir(parents=True)
+            answer = d.consult("adapt", prompt, cwd)
+    except jsonschema.ValidationError as exc:
+        raise HTTPException(status_code=422, detail={"code": "bad_answer", "message": f"回答缺了东西：{exc.message}"}) from exc
+    except (DirectorError, ValueError) as exc:
+        raise HTTPException(status_code=422 if req.answer else 503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+    alternatives = [{"variant_id": f"v{i:03d}", **a} for i, a in enumerate(answer["alternatives"], 1)]
+    adapt = AdaptationModel(recipe_id=rec.id, project_id=rec.project_id, brief=brief, script={"summary": answer["summary"]}, alternatives=alternatives, qa_state="PENDING_REVIEW")
     db.add(adapt)
     db.commit()
-    return {"adaptation_id": adapt.id, "run_id": f"adp-{adapt.id[:8]}", "alternatives": adapt.alternatives, "QA_state": adapt.qa_state}
+    return {"adaptation_id": adapt.id, "summary": answer["summary"], "alternatives": alternatives, "QA_state": adapt.qa_state}
 
 
 # 76. GET /api/v3/adaptations/{adaptation_id}
@@ -584,6 +552,7 @@ def get_adaptation(adaptation_id: str, db: Session = Depends(get_db)):
         "revision": adapt.revision,
         "brief": adapt.brief,
         "script": adapt.script,
+        "alternatives": adapt.alternatives,
         "approved_revision": adapt.approved_revision,
         "status": adapt.status,
     }
@@ -593,6 +562,7 @@ def get_adaptation(adaptation_id: str, db: Session = Depends(get_db)):
 class AdaptCmdReq(BaseModel):
     expected_revision: int
     script: dict[str, Any] | None = None
+    alternatives: list[dict[str, str]] | None = None
 
 
 @router.post("/adaptations/{adaptation_id}/commands")
@@ -604,9 +574,14 @@ def adaptation_commands(adaptation_id: str, req: AdaptCmdReq, db: Session = Depe
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "改编版本冲突"})
     if req.script:
         adapt.script = req.script
+    if req.alternatives is not None:
+        if not req.alternatives or any(not a.get(k, "").strip() for a in req.alternatives for k in ("variant_id", "title", "idea")):
+            raise HTTPException(status_code=422, detail={"code": "incomplete", "message": "每个版本都要有名字和内容"})
+        adapt.alternatives = req.alternatives
     adapt.revision += 1
+    adapt.status = "draft"
     db.commit()
-    return {"adaptation_id": adapt.id, "revision": adapt.revision, "invalidated_nodes": ["production_preview", "video_gen"]}
+    return {"adaptation_id": adapt.id, "revision": adapt.revision, "alternatives": adapt.alternatives, "invalidated_nodes": ["production_preview", "video_gen"]}
 
 
 # 78. POST /api/v3/adaptations/{adaptation_id}/approve
@@ -634,33 +609,28 @@ def approve_adaptation(adaptation_id: str, req: AdaptApproveReq, db: Session = D
 # 79. POST /api/v3/production/preview
 class ProductionPreviewReq(BaseModel):
     workflow_draft_id: str
-    project_id: str = "default"
+    project_id: str = LIBRARY
     variant_factors: dict[str, list[Any]] = Field(default_factory=dict)
-    quantity: int = 2
-    budget: dict[str, Any] = Field(default_factory=lambda: {"max_generation_seconds": 600, "max_retries": 3})
+    quantity: int = Field(default=0, ge=0)
+    variant_ids: list[str] = Field(default_factory=list)
+    budget: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.post("/production/preview")
 def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db)):
-    variants = expand_svml_variants(req.workflow_draft_id, req.variant_factors, req.quantity)
+    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == req.workflow_draft_id))
+    if not adapt or adapt.status != "approved":
+        raise HTTPException(status_code=409, detail={"code": "not_approved", "message": "先确认要做哪几个版本"})
+    variants = [v for v in adapt.alternatives if not req.variant_ids or v["variant_id"] in req.variant_ids]
+    variants = variants[: req.quantity or None]
+    total = len(variants) * adapt.brief["seconds"]
     plan = ProductionPlanModel(
-        workflow_draft_id=req.workflow_draft_id,
-        project_id=req.project_id,
-        variant_factors=req.variant_factors,
-        variants=variants,
-        budget=req.budget,
-        cost_estimate={"variant_count": len(variants), "estimated_gpu_seconds": len(variants) * 55, "pool": "video (6x16GB RTX 50xx)"},
+        workflow_draft_id=req.workflow_draft_id, project_id=req.project_id, variant_factors=req.variant_factors, variants=variants, budget=req.budget,
+        cost_estimate={"variant_count": len(variants), "video_seconds": total},
     )
     db.add(plan)
     db.commit()
-    return {
-        "plan_id": plan.id,
-        "cost_estimate": plan.cost_estimate,
-        "variants": variants,
-        "reuse": {"shared_character_bible": True, "svml_engine": "vendor/hypit"},
-        "queue_forecast": "narralume-video-50xx",
-        "required_approvals": ["creator_batch_approval"],
-    }
+    return {"plan_id": plan.id, "cost_estimate": plan.cost_estimate, "variants": variants, "required_approvals": ["creator_batch_approval"]}
 
 
 # 80. POST /api/v3/production/runs
@@ -668,26 +638,51 @@ class ProductionRunReq(BaseModel):
     plan_id: str
     expected_revision: int = 1
     approval_id: str
+    settings: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.post("/production/runs")
 async def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
-    plan = db.get(ProductionPlanModel, req.plan_id)
-    if not plan:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批量生产计划不存在"})
-    job_ids = []
-    for v in plan.variants or []:
-        j = production.add_job(
-            db, plan.project_id, "video.generate", {"variant": v, "approval_id": req.approval_id}, budget=plan.budget, idempotency_key=f"prod-{plan.id}-{v['variant_id']}"
-        )
-        db.commit()
-        await production.launch_job(db, j)
-        job_ids.append(j.id)
-    run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="WAITING_DEVICE", job_ids=job_ids)
+    """每个版本开成一部真项目，各走一条自动成片流程；之后可以单独打开接着改。"""
+    plan = _get(db, ProductionPlanModel, req.plan_id, "批量计划")
+    done = db.scalar(select(ProductionRunModel).where(ProductionRunModel.plan_id == plan.id))
+    if done:
+        return {"run_id": done.id, "job_ids": done.job_ids}
+    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+    recipe = db.get(RecipeModel, adapt.recipe_id)
+    brief = adapt.brief
+    base = {"aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"], "reference_ids": recipe.analysis_revision_ids, **req.settings}
+    projects = [production.create_project(db, v["title"], v["idea"], "auto", settings={**base, "variant_id": v["variant_id"]}) for v in plan.variants]
+    run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="RUNNING", job_ids=[])
     db.add(run)
-    ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": job_ids}, project_id=plan.project_id)
     db.commit()
-    return {"run_id": run.id, "job_ids": job_ids, "event_cursor": ev.id}
+    for proj in projects:
+        flow = await production.start_run(db, proj, {"mode": "auto", "production_run_id": run.id})
+        run.job_ids = [*run.job_ids, flow.id]
+        db.commit()
+    ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": run.job_ids}, project_id=plan.project_id)
+    db.commit()
+    return {"run_id": run.id, "job_ids": run.job_ids, "event_cursor": ev.id}
+
+
+def _flows(db: Session, run: ProductionRunModel) -> list[WorkflowRunModel]:
+    return [f for f in (db.get(WorkflowRunModel, i) for i in run.job_ids or []) if f]
+
+
+def _batch(db: Session, run: ProductionRunModel) -> dict[str, Any]:
+    items = []
+    for flow in _flows(db, run):
+        proj = db.get(ProjectModel, flow.project_id)
+        step = next((s for s in flow.steps if s["state"] not in {"SUCCEEDED", "QUEUED"}), None)
+        items.append({"flow_id": flow.id, "project_id": flow.project_id, "title": proj.title if proj else "已删除", "variant_id": (proj.settings or {}).get("variant_id") if proj else None, "state": flow.state, "step": step["title"] if step else None, "done_steps": sum(s["state"] == "SUCCEEDED" for s in flow.steps), "steps": len(flow.steps), "outputs": flow.outputs or [], **activity.glance(db, flow)})
+    states = {i["state"] for i in items}
+    state = states.pop() if len(states) == 1 else "RUNNING" if states - {"SUCCEEDED", "FAILED", "CANCELED"} else "FINISHED"
+    return {"run_id": run.id, "state": state, "items": items, "feedback": run.feedback_records or [], "created_at": run.created_at.isoformat()}
+
+
+@router.get("/production/runs")
+def list_production_runs(db: Session = Depends(get_db)):
+    return {"items": [_batch(db, r) for r in db.scalars(select(ProductionRunModel).order_by(desc(ProductionRunModel.created_at)).limit(30))]}
 
 
 # 81. POST /api/v3/production/runs/{run_id}/commands
@@ -699,59 +694,47 @@ class ProdRunCmdReq(BaseModel):
 
 @router.post("/production/runs/{run_id}/commands")
 async def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depends(get_db)):
-    run = db.get(ProductionRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
+    run = _get(db, ProductionRunModel, run_id, "批次")
     if req.expected_revision is not None and req.expected_revision != run.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "批次版本冲突"})
-    jobs = [db.get(JobModel, jid) for jid in run.job_ids or []]
-    if req.command in {"pause", "resume"}:
-        await production.pause_jobs(db, jobs, req.command == "pause")
-        run.state = "PAUSED" if req.command == "pause" else "RUNNING"
-    elif req.command == "cancel":
-        for job in jobs:
-            await production.cancel_job(db, job, "批次已取消")
-        run.state = "CANCELED"
-    elif req.command == "retry":
-        for job in jobs:
-            if job.state in {"failed", "cancelled"}:
-                production.queue_job(db, job, "批次重试")
-                db.commit()
-                await production.launch_job(db, job)
-        run.state = "RUNNING"
-    elif req.command == "lock-shot" and req.shot_id:
-        run.locked_shots = sorted(set([*(run.locked_shots or []), req.shot_id]))
+    if req.command == "lock-shot":
+        shot = _get(db, ShotModel, req.shot_id or "", "镜头")
+        shot.locked = True
+        run.locked_shots = sorted({*(run.locked_shots or []), shot.id})
+    elif req.command in {"pause", "resume", "cancel", "retry"}:
+        for flow in _flows(db, run):
+            if req.command == "pause" and flow.state not in {"SUCCEEDED", "FAILED", "CANCELED", "PAUSED"}:
+                await pause_run(flow.id, IdemOnlyReq(), db)
+            elif req.command == "resume" and flow.state == "PAUSED" or req.command == "retry" and flow.state in {"FAILED", "CANCELED"}:
+                await resume_run(flow.id, RunResumeReq(), db)
+            elif req.command == "cancel":
+                await stop_run(flow.id, db)
     else:
         raise HTTPException(status_code=422, detail={"code": "invalid_command", "message": f"不支持指令: {req.command}"})
     run.revision += 1
     db.commit()
-    return {"run_id": run.id, "state": run.state, "revision": run.revision, "locked_shots": run.locked_shots}
+    return {**_batch(db, run), "revision": run.revision, "locked_shots": run.locked_shots}
 
 
 # 82. GET /api/v3/production/runs/{run_id}/artifacts
 @router.get("/production/runs/{run_id}/artifacts")
 def get_production_artifacts(run_id: str, db: Session = Depends(get_db)):
-    run = db.get(ProductionRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
-    return {"run_id": run.id, "state": run.state, "artifacts": run.artifacts, "timeline_id": f"tl-{run.project_id[:8]}"}
+    batch = _batch(db, _get(db, ProductionRunModel, run_id, "批次"))
+    return {**batch, "artifacts": [{"variant_id": i["variant_id"], "project_id": i["project_id"], "asset_id": a} for i in batch["items"] for a in i["outputs"]]}
 
 
 # 83. GET /api/v3/production/runs/{run_id}/quality
 @router.get("/production/runs/{run_id}/quality")
 def get_production_quality(run_id: str, db: Session = Depends(get_db)):
-    run = db.get(ProductionRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
-    tech = [f for f in (run.quality_findings or []) if f.get("reviewer_kind") == "technical"]
-    sem = [f for f in (run.quality_findings or []) if f.get("reviewer_kind") in {"ai_semantic", "human"}]
-    failed = [f.get("shot_id") for f in (run.quality_findings or []) if f.get("status") == "FAIL"]
+    run = _get(db, ProductionRunModel, run_id, "批次")
+    findings = run.quality_findings or []
+    outputs = [a for flow in _flows(db, run) for a in flow.outputs or []]
     return {
-        "technical_checks": tech,
-        "semantic_checks": sem,
-        "failed_shots": failed,
-        "artifacts": run.artifacts,
-        "unreadable_reason": None if run.artifacts else "尚未生成最终视频工件（等待算力机执行完成）",
+        "technical_checks": [f for f in findings if f["reviewer_kind"] == "technical"],
+        "semantic_checks": [f for f in findings if f["reviewer_kind"] != "technical"],
+        "failed_shots": [f["shot_id"] for f in findings if f["status"] == "FAIL"],
+        "artifacts": outputs,
+        "unreadable_reason": None if outputs else "成片还没有做完",
     }
 
 
@@ -781,7 +764,7 @@ class ProdFeedbackReq(BaseModel):
     artifact_id: str
     actual_metric_snapshot: dict[str, Any]
     source: str
-    variant_id: str = "v001"
+    variant_id: str
     exposure_hours: float = 24.0
     paid_promotion: bool | None = None
     data_class: str = "actual"
@@ -792,10 +775,10 @@ def post_production_feedback(run_id: str, req: ProdFeedbackReq, db: Session = De
     run = db.get(ProductionRunModel, run_id)
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
-    art_hash = hashlib.sha256(req.artifact_id.encode("utf-8")).hexdigest()
+    artifact = _get(db, AssetModel, req.artifact_id, "成片")
     record = {
         "publication_id": req.publication_id,
-        "artifact_sha256": art_hash,
+        "artifact_sha256": artifact.sha256,
         "variant_id": req.variant_id,
         "source_receipt": req.source,
         "observed_at": datetime.now(timezone.utc).isoformat(),

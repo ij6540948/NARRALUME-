@@ -3,7 +3,7 @@
   <name>叙光 任务调度</name>
   <description>Temporal 官方服务端：排队、暂停、继续、重试和断电续跑</description>
   <executable>%BASE%\..\temporal\temporal-server.exe</executable>
-  <arguments>--config-file "%BASE%\..\config\temporal-server.yaml" --allow-no-auth start</arguments>
+  <arguments>--config-file "%BASE%\..\config\temporal-server.yaml" start --service history --service matching --service frontend --service internal-frontend --service worker</arguments>
   <env name="TEMPORAL_SQLITE_FILE" value="%ProgramData%\Narralume\temporal\temporal.db"/>
   <logpath>%ProgramData%\Narralume\logs</logpath>
   <log mode="roll-by-size"><sizeThreshold>5120</sizeThreshold><keepFiles>4</keepFiles></log>

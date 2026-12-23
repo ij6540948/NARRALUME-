@@ -1,44 +1,49 @@
 {
-  "hypit": {
-    "checkout": "vendor/hypit",
-    "url": "https://github.com/hypit-ai/hypit.git",
-    "commit": "11ddf34c5a5f20cc17e82e9277fc879d2c371fd3"
-  },
-  "openreel-video": {
-    "checkout": "vendor/openreel-video",
-    "url": "https://github.com/Augani/openreel-video.git",
-    "commit": "a245e661f4a674e490667861df5f06419abb5d37"
-  },
-  "rea-video": {
-    "checkout": "vendor/rea-video",
-    "url": "https://github.com/JuneYaooo/rea-video.git",
-    "commit": "80deb2b46c09242aa3bf20fcd2ba65beb84c0345"
-  },
-  "screenwriting-skills": {
-    "checkout": "vendor/screenwriting-skills",
-    "url": "https://github.com/jtydhr88/screenwriting-skills.git",
-    "commit": "81110874ee98d4415f86efb8310e06b0e778e2d9"
-  },
-  "openmontage": {
-    "url": "https://github.com/OpenMontageInc/OpenMontage.git",
-    "commit": "4daa0566053be270ee6109dee0b0c940bcce7301",
-    "checkout": "vendor/openmontage"
-  },
-  "shuohao-skills": {
-    "url": "https://github.com/eternityspring/shuohao-skills.git",
-    "commit": "6b00bd69f472bc6b89863d390274e2d90424cba0",
-    "checkout": "vendor/shuohao-skills"
-  },
-  "drama-skills": {
-    "url": "https://github.com/zenstory-ai/drama-skills.git",
-    "commit": "76fc60bb0d5ec99464afea746955993dde8f8843",
-    "checkout": "vendor/drama-skills"
-  },
-  "adcraft": {
-    "url": "https://github.com/GML-MMGroup/AdCraft.git",
-    "commit": "03964b870ef70f5447437d1aa7174ee11d193aa0",
-    "paths": [
-      "apps/api/agent/video-skills"
-    ]
-  }
+ "hypit": {
+  "checkout": "vendor/hypit",
+  "url": "https://github.com/hypit-ai/hypit.git",
+  "commit": "11ddf34c5a5f20cc17e82e9277fc879d2c371fd3"
+ },
+ "openreel-video": {
+  "checkout": "vendor/openreel-video",
+  "url": "https://github.com/Augani/openreel-video.git",
+  "commit": "a245e661f4a674e490667861df5f06419abb5d37"
+ },
+ "rea-video": {
+  "checkout": "vendor/rea-video",
+  "url": "https://github.com/JuneYaooo/rea-video.git",
+  "commit": "80deb2b46c09242aa3bf20fcd2ba65beb84c0345"
+ },
+ "screenwriting-skills": {
+  "checkout": "vendor/screenwriting-skills",
+  "url": "https://github.com/jtydhr88/screenwriting-skills.git",
+  "commit": "81110874ee98d4415f86efb8310e06b0e778e2d9"
+ },
+ "openmontage": {
+  "url": "https://github.com/OpenMontageInc/OpenMontage.git",
+  "commit": "4daa0566053be270ee6109dee0b0c940bcce7301",
+  "checkout": "vendor/openmontage"
+ },
+ "shuohao-skills": {
+  "url": "https://github.com/eternityspring/shuohao-skills.git",
+  "commit": "6b00bd69f472bc6b89863d390274e2d90424cba0",
+  "checkout": "vendor/shuohao-skills"
+ },
+ "drama-skills": {
+  "url": "https://github.com/zenstory-ai/drama-skills.git",
+  "commit": "76fc60bb0d5ec99464afea746955993dde8f8843",
+  "checkout": "vendor/drama-skills"
+ },
+ "adcraft": {
+  "url": "https://github.com/GML-MMGroup/AdCraft.git",
+  "commit": "03964b870ef70f5447437d1aa7174ee11d193aa0",
+  "paths": [
+   "apps/api/agent/video-skills"
+  ]
+ },
+ "toonflow": {
+  "url": "https://github.com/HBAI-Ltd/Toonflow-app.git",
+  "commit": "51faf98863adbcdfce8058bd8cf01cc772f4f53f",
+  "checkout": "vendor/toonflow"
+ }
 }

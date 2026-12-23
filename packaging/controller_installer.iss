@@ -24,6 +24,7 @@ Name: "chs"; MessagesFile: "compiler:Default.isl"
 
 [Dirs]
 Name: "{commonappdata}\Narralume\data"; Permissions: users-modify
+Name: "{commonappdata}\Narralume\data\canvas"; Permissions: users-modify
 Name: "{commonappdata}\Narralume\temporal"
 Name: "{commonappdata}\Narralume\logs"; Permissions: users-modify
 
@@ -35,6 +36,10 @@ Source: "..\runtime\temporal\temporal-server.exe"; DestDir: "{app}\temporal"; Fl
 Source: "..\config\temporal-server.yaml"; DestDir: "{app}\config"; Flags: ignoreversion
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-temporal.exe"; Flags: ignoreversion
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-worker.exe"; Flags: ignoreversion
+Source: "..\vendor\toonflow\build\*"; DestDir: "{app}\canvas\build"; Excludes: "multiTenant,multiTenantDev"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\bun\bun-windows-x64\bun.exe"; DestDir: "{app}\canvas"; Flags: ignoreversion
+Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-canvas.exe"; Flags: ignoreversion
+Source: "services\narralume-canvas.xml"; DestDir: "{app}\services"; Flags: ignoreversion
 Source: "services\narralume-temporal.xml"; DestDir: "{app}\services"; Flags: ignoreversion
 Source: "services\narralume-worker.xml"; DestDir: "{app}\services"; Flags: ignoreversion
 
@@ -51,16 +56,20 @@ Name: "{autostartup}\叙光 NARRALUME"; Filename: "{app}\NarralumeController.exe
 [Run]
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "install"; Flags: runhidden
 Filename: "{app}\services\narralume-worker.exe"; Parameters: "install"; Flags: runhidden
+Filename: "{app}\services\narralume-canvas.exe"; Parameters: "install"; Flags: runhidden
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动任务调度…"
 Filename: "{app}\services\narralume-worker.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动本机执行…"
+Filename: "{app}\services\narralume-canvas.exe"; Parameters: "start"; Flags: runhidden; StatusMsg: "正在启动画布…"
 Filename: "{app}\NarralumeController.exe"; Parameters: "--no-browser"; Flags: nowait runasoriginaluser; StatusMsg: "正在启动叙光…"
 Filename: "http://127.0.0.1:8000"; Description: "打开叙光"; Flags: shellexec postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im NarralumeController.exe"; Flags: runhidden; RunOnceId: "StopController"
 Filename: "{app}\services\narralume-worker.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopWorker"
+Filename: "{app}\services\narralume-canvas.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopCanvas"
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopTemporal"
 Filename: "{app}\services\narralume-worker.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveWorker"
+Filename: "{app}\services\narralume-canvas.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveCanvas"
 Filename: "{app}\services\narralume-temporal.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveTemporal"
 
 [UninstallDelete]
@@ -72,6 +81,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
+  Exec(ExpandConstant('{app}\services\narralume-canvas.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{app}\services\narralume-worker.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im NarralumeController.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{app}\services\narralume-temporal.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);

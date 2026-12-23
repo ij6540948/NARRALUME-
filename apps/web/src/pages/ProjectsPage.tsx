@@ -3,75 +3,53 @@ import { useNavigate } from 'react-router-dom';
 import { BookOpen, Film, Plus, Users } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { Frame } from '@/components/Frame';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { projects, createProjectFromPrompt, selectProject, backendOnline, setToast } = useStudioStore();
-  const [seriesList, setSeriesList] = useState<Array<Record<string, unknown>>>([
-    { id: 'ser-coast', title: '海岸灯塔 · 迷你短剧季', logline: '共 6 集 · 系列级主角服装、海岸外景与音色全剧锁定继承', genre: '悬疑情感短剧' },
-  ]);
-  const [characters, setCharacters] = useState<Array<Record<string, unknown>>>([
-    { id: 'ch-1', name: '林汐', role: '主角', appearance: '黑长微卷发、清冷眼神、24岁', costume: '深锈棕色连帽毛呢大衣、深灰围巾、旧帆布斜挎包' },
-  ]);
+  const { projects, selectProject, backendOnline, setToast } = useStudioStore();
+  const [seriesList, setSeriesList] = useState<Array<Record<string, unknown>>>([]);
+  const [characters, setCharacters] = useState<Array<Record<string, unknown>>>([]);
   const [newSeriesTitle, setNewSeriesTitle] = useState('');
   const [newCharName, setNewCharName] = useState('');
   const [newCharCostume, setNewCharCostume] = useState('');
 
   useEffect(() => {
     if (!backendOnline) return;
-    narralumeApi.listSeries().then((r) => {
-      if (r.items?.length) setSeriesList(r.items);
-    }).catch(() => {});
-    narralumeApi.listCharacters().then((r) => {
-      if (r.items?.length) setCharacters(r.items);
-    }).catch(() => {});
-  }, [backendOnline]);
+    Promise.all([narralumeApi.listSeries(), narralumeApi.listCharacters()]).then(
+      ([series, chars]) => {
+        setSeriesList(series.items);
+        setCharacters(chars.items);
+      },
+      (err) => setToast(`没有读到系列和角色：${err.message}`),
+    );
+  }, [backendOnline, setToast]);
 
   const handleAddSeries = async () => {
-    if (!newSeriesTitle.trim()) return;
-    const item = { title: newSeriesTitle.trim(), logline: '多集短剧系列（共享角色圣经与跨集伏笔）', genre: 'short_drama' };
-    if (backendOnline) {
-      try {
-        const res = await narralumeApi.createSeries(item);
-        setSeriesList((prev) => [res, ...prev]);
-        setNewSeriesTitle('');
-        setToast(`已创建短剧系列《${item.title}》`);
-        return;
-      } catch {
-        // fallback
-      }
+    const title = newSeriesTitle.trim();
+    if (!title) return;
+    try {
+      const created = await narralumeApi.createSeries({ title, logline: '' });
+      setSeriesList((prev) => [created, ...prev]);
+      setNewSeriesTitle('');
+    } catch (err) {
+      setToast(`系列没有建成：${(err as Error).message}`);
     }
-    setSeriesList((prev) => [{ id: `ser-${Date.now()}`, ...item }, ...prev]);
-    setNewSeriesTitle('');
-    setToast(`已创建短剧系列《${item.title}》`);
   };
 
   const handleAddChar = async () => {
-    if (!newCharName.trim()) return;
-    const item = {
-      project_id: projects[0]?.id,
-      name: newCharName.trim(),
-      role: '主要角色',
-      appearance: '电影级自然人像质感',
-      costume: newCharCostume.trim() || '系列锁定主服装',
-    };
-    if (backendOnline) {
-      try {
-        const res = await narralumeApi.createCharacter(item);
-        setCharacters((prev) => [res, ...prev]);
-        setNewCharName('');
-        setNewCharCostume('');
-        setToast(`已登记角色圣经：${item.name}`);
-        return;
-      } catch {
-        // fallback
-      }
+    const name = newCharName.trim();
+    if (!name) return;
+    try {
+      const created = await narralumeApi.createCharacter({ name, role: '', appearance: newCharCostume.trim(), costume: '' });
+      setCharacters((prev) => [created, ...prev]);
+      setNewCharName('');
+      setNewCharCostume('');
+    } catch (err) {
+      setToast(`角色没有保存：${(err as Error).message}`);
     }
-    setCharacters((prev) => [{ id: `ch-${Date.now()}`, ...item }, ...prev]);
-    setNewCharName('');
-    setNewCharCostume('');
   };
 
   return (
@@ -79,21 +57,18 @@ export const ProjectsPage: React.FC = () => {
       <div className="mx-auto max-w-[1320px] space-y-8 px-8 py-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-[24px] font-semibold text-[var(--text)]">项目与多集短剧管理</h1>
+            <h1 className="text-[24px] font-semibold text-[var(--text)]">项目</h1>
             <p className="mt-1 text-[13px] text-[var(--muted)]">
-              原生支持「系列 → 分集 → 场次 → 镜头 → 版本」统一工程结构，全剧继承角色与视觉圣经。
+              多集作品放进同一个系列，角色和形象各集共用。
             </p>
           </div>
           <button
             type="button"
-            onClick={async () => {
-              const p = await createProjectFromPrompt('新分集创作项目', 'guided');
-              navigate(`/projects/${p.id}/guided`);
-            }}
+            onClick={() => navigate('/')}
             className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
           >
             <Plus className="h-4 w-4" />
-            <span>新建分集项目</span>
+            <span>新建项目</span>
           </button>
         </div>
 
@@ -102,14 +77,14 @@ export const ProjectsPage: React.FC = () => {
           <section className="surface-card space-y-4 p-5">
             <div className="flex items-center gap-2 text-[16px] font-semibold">
               <BookOpen className="h-4 w-4 text-[var(--accent)]" />
-              <span>短剧系列（Series）</span>
+              <span>系列</span>
             </div>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={newSeriesTitle}
                 onChange={(e) => setNewSeriesTitle(e.target.value)}
-                placeholder="输入新短剧系列名称..."
+                placeholder="系列名称"
                 className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[13px]"
               />
               <button type="button" onClick={handleAddSeries} className="btn-iris rounded-xl px-4 py-2 text-[13px]">
@@ -129,7 +104,7 @@ export const ProjectsPage: React.FC = () => {
           <section className="surface-card space-y-4 p-5">
             <div className="flex items-center gap-2 text-[16px] font-semibold">
               <Users className="h-4 w-4 text-[var(--accent)]" />
-              <span>角色与服装圣经（跨集一致性锁定）</span>
+              <span>角色</span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
               <input
@@ -143,11 +118,11 @@ export const ProjectsPage: React.FC = () => {
                 type="text"
                 value={newCharCostume}
                 onChange={(e) => setNewCharCostume(e.target.value)}
-                placeholder="锁定服装与外观特征"
+                placeholder="长相、服装、气质"
                 className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px]"
               />
               <button type="button" onClick={handleAddChar} className="btn-iris rounded-xl px-4 py-2 text-[13px]">
-                登记
+                添加
               </button>
             </div>
             <div className="space-y-2.5">
@@ -155,12 +130,12 @@ export const ProjectsPage: React.FC = () => {
                 <div key={String(c.id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-medium text-[var(--text)]">{String(c.name)}</span>
-                    <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] text-[var(--accent)]">
-                      {String(c.role || '主角')}
-                    </span>
+                    {Boolean(c.role) && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] text-[var(--accent)]">{String(c.role)}</span>
+                    )}
                   </div>
                   <div className="mt-1 text-[12px] text-[var(--muted)]">
-                    服装锁定：{String(c.costume || '')}
+                    {[c.appearance, c.costume].filter(Boolean).join('；')}
                   </div>
                 </div>
               ))}
@@ -172,12 +147,12 @@ export const ProjectsPage: React.FC = () => {
         <section className="space-y-3">
           <div className="flex items-center gap-2 text-[16px] font-semibold">
             <Film className="h-4 w-4 text-[var(--accent)]" />
-            <span>全部工程（{projects.length}）</span>
+            <span>全部项目（{projects.length}）</span>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {projects.map((p) => (
               <div key={p.id} className="surface-card overflow-hidden">
-                <img src={p.cover_url || '/media/coast-closeup.jpg'} alt={p.title} className="aspect-[16/9] w-full object-cover" />
+                <Frame src={p.cover_url} alt={p.title} className="aspect-[16/9] w-full object-cover" />
                 <div className="space-y-3 p-4">
                   <div>
                     <div className="font-semibold text-[var(--text)]">{p.title}</div>

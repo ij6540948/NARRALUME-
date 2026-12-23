@@ -11,23 +11,27 @@ from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 from adapters.ai_director import Director
 from adapters.mlt_project import MltProject, TimelineNotReady
 from adapters.orchestrator_bridge import POOL_QUEUES, Orchestrator, OrchestratorUnavailable
+from adapters.temporal_tokens import TemporalTokens
 from adapters.route_admission import allowed_pools_for_task
 
 from . import db as dbm
+from . import live
 from .config import settings
-from .helpers import canonical_sha256, default_timeline, emit_event, load_config, project_fps, record_revision
-from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
+from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
 from .paths import find_resource
 
-orchestrator = Orchestrator(settings.temporal_address, settings.temporal_namespace)
+orchestrator = Orchestrator(settings.temporal_address, settings.temporal_namespace, TemporalTokens(settings.resolved_data_dir() / "temporal-signing-key.pem"))
 ACTIVE_JOB_STATES = {"queued", "WAITING_DEVICE", "leased", "running", "retry_wait", "paused"}
+RUN_ENDED = {"SUCCEEDED", "FAILED", "CANCELED"}
 OFFLINE_AFTER = timedelta(seconds=45)
 
 
@@ -90,29 +94,41 @@ def queue_job(db: Session, job: JobModel, detail: str) -> None:
     _event(job, "WAITING_DEVICE" if waiting else "queued", job.wait_reason or detail)
 
 
-def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: str | None = None) -> JobModel:
+def project_setting(db: Session, project_id: str, key: str) -> Any:
+    return {**load_config("platform.json")["project_defaults"], **(db.get(ProjectModel, project_id).settings or {})}[key]
+
+
+def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: str | None = None, aspect: str | None = None, loudness: str | None = None) -> JobModel:
     project = db.get(ProjectModel, project_id)
     config = load_config("render.json")
     if preset not in config["presets"]:
         raise HTTPException(status_code=422, detail={"code": "unknown_preset", "message": f"没有这种成片规格：{preset}"})
     known = {a.id: a.mime for a in db.scalars(select(AssetModel))}
+    aspects = load_config("platform.json")["aspects"]
+    aspect = aspect or project.settings["aspect"]
+    if aspect not in aspects:
+        raise HTTPException(status_code=422, detail={"code": "unknown_aspect", "message": f"不支持的画幅：{aspect}"})
+    config["subtitle"].update((project.settings or {}).get("subtitle") or {})
+    if loudness:
+        config["loudness"]["target_loudness"] = loudness
     try:
-        width, height = load_config("platform.json")["aspects"][project.settings["aspect"]]
+        scale = config["presets"][preset]["scale"]
+        width, height = (n * scale for n in aspects[aspect])
         config["presets"][preset] = {"width": width, "height": height, **config["presets"][preset]}
         plan = MltProject(project.timeline_data or {"tracks": []}, config, preset, known).build()
     except TimelineNotReady as exc:
         raise HTTPException(status_code=409, detail={"code": "timeline_not_ready", "message": str(exc)}) from exc
-    return add_job(db, project_id, "render.final", {"preset": preset, "plan": plan}, asset_ids=plan["asset_ids"], idempotency_key=idempotency_key)
+    return add_job(db, project_id, "render.final", {"preset": preset, "aspect": aspect, "plan": plan}, asset_ids=plan["asset_ids"], idempotency_key=idempotency_key)
+
+
+def own_queue(worker_id: str) -> str:
+    return f"narralume-{worker_id}"
 
 
 def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
-    pools = allowed_pools_for_task(job.kind)
-    online = online_workers(db, pools)
-    pool = online[0].pool if online else pools[0]
     budget = job.budget or {}
     return {
         "job_id": job.id,
-        "task_queue": POOL_QUEUES[pool],
         "timeout_seconds": int(budget.get("gpu_seconds") or settings.job_timeout_seconds),
         "max_attempts": int(budget.get("retries") or 3),
         "priority_key": max(1, min(5, 3 - (job.priority or 0))),
@@ -166,6 +182,60 @@ async def pause_jobs(db: Session, jobs: list[JobModel], paused: bool) -> None:
                 queue_job(db, job, "已继续")
 
 
+def current_job(db: Session, run: WorkflowRunModel, key: str) -> JobModel | None:
+    return db.scalar(select(JobModel).where(JobModel.idempotency_key == f"{run.id}:{key}"))
+
+
+async def settle(db: Session, project_id: str, key: str) -> None:
+    """用户自己处理了某个镜头或设定图（换素材、选旧版本、删掉）。流程里还在做的那一份让位，流程接着往下走。"""
+    run = db.scalar(select(WorkflowRunModel).where(WorkflowRunModel.project_id == project_id).order_by(WorkflowRunModel.created_at.desc()).limit(1))
+    job = current_job(db, run, key) if run and run.state not in RUN_ENDED else None
+    if job is None or job.state == "succeeded":
+        return
+    await cancel_job(db, job, "你已经自己处理了这一个")
+    db.commit()
+    await redo_job(db, job)
+
+
+async def redo_job(db: Session, job: JobModel) -> None:
+    """重新做一个。属于正在跑的流程就交回流程，不然单独开始。"""
+    run = db.get(WorkflowRunModel, (job.idempotency_key or "").split(":")[0])
+    if run is None or run.state in RUN_ENDED or job.state == "succeeded":
+        queue_job(db, job, "重新做")
+        db.commit()
+        await launch_job(db, job)
+        return
+    try:
+        await orchestrator.signal(run.id, "settle", job.id)
+    except (OrchestratorUnavailable, RPCError) as exc:
+        raise unavailable(exc) from exc
+
+
+@activity.defn(name="reopen_job")
+def reopen_job(job_id: str) -> dict[str, Any] | None:
+    """用户处理完之后看还要不要做：已经换成别的或删掉了就不做，不然按最新的提示词和参考图重新做。"""
+    with dbm.SessionLocal() as db:
+        job = db.get(JobModel, job_id)
+        run_id, key = job.idempotency_key.split(":", 1)
+        run = db.get(WorkflowRunModel, run_id)
+        project = db.get(ProjectModel, run.project_id)
+        if key.startswith("sheet:"):
+            sheet = (project.script_data or {}).get("sheets", {}).get(job.params["sheet"])
+            if sheet is None or sheet.get("asset_id"):
+                return None
+            job.params = {**job.params, "prompt": sheet["prompt"]}
+        else:
+            shot = db.get(ShotModel, key)
+            if shot is None or shot.locked or shot.selected_take_id:
+                return None
+            spec = shot_job(project, shot)
+            job.params = {**job.params, **spec["params"], **(run.inputs or {}).get("video", {})}
+            job.input_assets, job.model_ids = spec["asset_ids"], spec["model_ids"]
+        queue_job(db, job, "重新做")
+        db.commit()
+        return {**job_spec(db, job), "wait_for_user": True}
+
+
 def set_step(run: WorkflowRunModel, step_id: str, state: str, detail: str = "") -> None:
     run.steps = [{**s, "state": state} if s["step_id"] == step_id else s for s in run.steps or []]
     if state == "SUCCEEDED" and all(s["state"] == "SUCCEEDED" for s in run.steps):
@@ -173,79 +243,141 @@ def set_step(run: WorkflowRunModel, step_id: str, state: str, detail: str = "") 
     elif state != "SUCCEEDED":
         run.state = state
     title = next((s.get("title") for s in run.steps if s["step_id"] == step_id), step_id)
-    run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "error" if state == "FAILED" else "info", "message": f"{title}：{state} {detail}".strip()}]
+    run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "error" if state == "FAILED" else "info", "step_id": step_id, "state": state, "message": f"{title}：{state} {detail}".strip()}]
 
 
-def director() -> Director:
+def create_project(db: Session, title: str, prompt: str = "", active_mode: str = "auto", series_id: str | None = None, episode_number: int = 1, settings: dict[str, Any] | None = None) -> ProjectModel:
+    platform = load_config("platform.json")
+    chosen = {**platform["project_defaults"], **(settings or {})}
+    if chosen["aspect"] not in platform["aspects"]:
+        raise HTTPException(status_code=422, detail={"code": "unknown_aspect", "message": f"不支持的画幅：{chosen['aspect']}"})
+    width, height = platform["aspects"][chosen["aspect"]]
+    chosen = {"width": width, "height": height, **chosen}
+    proj = ProjectModel(
+        title=title.strip() or "未命名作品",
+        prompt=prompt,
+        active_mode=active_mode,
+        series_id=series_id,
+        episode_number=episode_number,
+        current_revision="",
+        settings=chosen,
+        script_data={
+            "logline": prompt or title,
+            "outline": [],
+        },
+    )
+    db.add(proj)
+    db.flush()
+    proj.timeline_data = default_timeline(proj, [])
+
+    record_revision(db, proj, "project.create", {"title": proj.title, "prompt": proj.prompt})
+    emit_event(db, "project.created", {"project_id": proj.id, "title": proj.title}, project_id=proj.id)
+    return proj
+
+
+async def launch_run(db: Session, run: WorkflowRunModel) -> None:
+    try:
+        await orchestrator.start_production(run.id, run.steps)
+    except (OrchestratorUnavailable, RPCError) as exc:
+        run.state = "FAILED"
+        db.commit()
+        raise unavailable(exc) from exc
+
+
+async def start_run(db: Session, proj: ProjectModel, inputs: dict[str, Any], *, workflow_id: str = "auto-produce", version: str = "1.0.0", budget: dict[str, Any] | None = None) -> WorkflowRunModel:
+    has_shots = db.scalar(select(ShotModel.id).where(ShotModel.project_id == proj.id).limit(1)) is not None
+    cfg = load_config("director.json")
+    mode = inputs.get("mode", "auto")
+    if mode not in cfg["approvals"]:
+        raise HTTPException(status_code=422, detail={"code": "unknown_mode", "message": f"没有这种做法：{mode}"})
+    approvals = cfg["approvals"][mode] if mode != "auto" or proj.settings.get("confirm_storyboard_before_generate", True) else []
+    keep = has_shots and not inputs.get("rewrite")
+    # 已经有分镜（自己排的或导入的）就从出图开始；用户明确要重写时才重写，锁定的镜头也保留
+    steps = [
+        {**s, "state": "SUCCEEDED" if keep and s.get("ai") else "QUEUED", "needs_approval": s["step_id"] in approvals and s["step_id"] not in inputs.get("confirmed", [])}
+        for s in cfg["steps"]
+    ]
+    run = WorkflowRunModel(
+        workflow_id=workflow_id, project_id=proj.id, version=version, state="QUEUED", inputs=inputs, budget=budget or {}, steps=steps, logs=[], orchestrator_meta={"engine": "temporal"}
+    )
+    db.add(run)
+    emit_event(db, "workflow.run.started", {"workflow_id": workflow_id}, project_id=proj.id)
+    db.commit()
+    await launch_run(db, run)
+    return run
+
+
+def director(writing: str = "") -> Director:
+    """writing：正在写的内容挂在哪个项目名下给界面看。"""
     config = load_config("director.json")
-    return Director(config, find_resource("vendor", "shuohao-skills", "skills"), find_resource("vendor", "adcraft", *config["styles"]["path"].split("/")))
+    return Director(
+        config,
+        find_resource("vendor", "shuohao-skills", "skills"),
+        find_resource("vendor", "adcraft", *config["styles"]["path"].split("/")),
+        find_resource("vendor", "openmontage"),
+        live.watcher(writing),
+    )
 
 
-def director_dir(project_id: str) -> Path:
-    path = settings.resolved_data_dir() / "director" / project_id
-    (path / "images").mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def write_brief(project: ProjectModel) -> Path:
-    cwd, s = director_dir(project.id), {**load_config("platform.json")["project_defaults"], **(project.settings or {})}
-    brief = {
+def director_dir(project: ProjectModel) -> Path:
+    """导演成果的存放处。按需求内容分开存，改了创意就重写，不会误用旧成果；只改标题不算。"""
+    s = {**load_config("platform.json")["project_defaults"], **(project.settings or {})}
+    request = {
         "idea": project.prompt or project.title,
-        "title": project.title,
         "type": s["production_type"],
         "style": s.get("style", ""),
+        "style_skill": s.get("style_skill", ""),
         "aspect_ratio": s["aspect"],
         "episodes": s["episodes"],
         "episode_seconds": s["duration_seconds"],
         "language": s["locale"],
     }
-    (cwd / "brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=1), encoding="utf-8")
-    if s.get("style_skill"):  # 用户自己选了风格，就不再让 AI 挑
-        (cwd / "style.json").write_text(json.dumps({"skill_id": s["style_skill"]}), encoding="utf-8")
+    references = [r for r in (object_session(project).get(ReferenceModel, i) for i in s.get("reference_ids", [])) if r and r.video_md]
+    if references:
+        request["references"] = [r.id for r in references]
+    cwd = settings.resolved_data_dir() / "director" / project.id / canonical_sha256(request)[:12]
+    (cwd / "images").mkdir(parents=True, exist_ok=True)
+    (cwd / "request.json").write_text(json.dumps({"title": project.title, **request}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if references:
+        (cwd / "reference.md").write_text("\n\n".join(r.video_md for r in references), encoding="utf-8")
+    # 用户自己选定的，就不再让 AI 挑
+    for name, chosen in (("production", request["type"]), ("style", request["style_skill"])):
+        if chosen and chosen != "auto":
+            (cwd / f"{name}.json").write_text(json.dumps({"id": chosen}), encoding="utf-8")
     return cwd
-
-
-def _drop_shot(db: Session, shot: ShotModel) -> None:
-    for take in db.scalars(select(TakeModel).where(TakeModel.shot_id == shot.id)).all():
-        db.delete(take)
-    db.flush()
-    db.delete(shot)
 
 
 def apply_storyboard(db: Session, project: ProjectModel) -> list[ShotModel]:
     """把验收过的导演成果写进项目：角色、设定图、镜头、字幕和时间线。锁定的镜头保留。"""
-    d, cwd = director(), director_dir(project.id)
-    cast, outline = (json.loads((cwd / f).read_text(encoding="utf-8")) for f in ("cast.json", "outline.json"))
+    result = director().result(director_dir(project))
     old_sheets = (project.script_data or {}).get("sheets", {})
-    sheets = {name: {**s, "asset_id": old_sheets.get(name, {}).get("asset_id")} for name, s in d.sheets(cwd).items()}
+    # 描述没变的设定图接着用，变了的重画
+    sheets = {name: {**s, "asset_id": old_sheets[name].get("asset_id") if old_sheets.get(name, {}).get("prompt") == s["prompt"] else None} for name, s in result["sheets"].items()}
     known = {c.name for c in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id))}
-    for c in cast["characters"]:
+    for c in result["characters"]:
         if c["name"] not in known:
-            db.add(CharacterBibleModel(project_id=project.id, series_id=project.series_id, name=c["name"], role=c["importance"], appearance=c["persona"]["appearance"], voice_profile=c["voice"]))
+            db.add(CharacterBibleModel(project_id=project.id, series_id=project.series_id, **c))
     kept = {}
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id)).all():
         if shot.locked:
             kept[shot.title] = shot
         else:
-            _drop_shot(db, shot)
+            drop_shot(db, shot)
     shots = []
-    for i, spec in enumerate(d.shots(cwd), 1):
+    for i, spec in enumerate(result["shots"], 1):
         shot = kept.get(spec["id"])
         if shot is None:
-            camera = {k: spec[k] for k in ("summary", "cuts", "references", "aspect_ratio")}
+            camera = {k: spec.get(k) for k in ("summary", "cuts", "references", "aspect_ratio", "source")}
             shot = ShotModel(
                 project_id=project.id, scene_id=spec["scene"], title=spec["id"], duration_frames=round(spec["seconds"] * project_fps(project)),
-                prompt=spec["prompt"], camera=camera, sound_cues=spec["lines"], status="storyboard_ready",
+                prompt=spec["prompt"], camera=camera, sound_cues=spec["lines"],
+                status={"own": "needs_media", "design": "needs_design"}.get(spec["source"], "storyboard_ready"),
             )
             db.add(shot)
         shot.order_index = i
         shots.append(shot)
     db.flush()
-    project.script_data = {
-        "logline": outline.get("adaptation", {}).get("core") or project.prompt,
-        "outline": [{"scene_id": f"E{e['ep']:02d}", "title": e.get("hook", ""), "summary": e["synopsis"]} for e in outline["episodes"]],
-        "sheets": sheets,
-    }
+    project.script_data = {"logline": result["logline"] or project.prompt, "outline": result["outline"], "sheets": sheets}
     project.timeline_data = default_timeline(project, shots)
     record_revision(db, project, "director.storyboard", {"shots": len(shots)})
     return shots
@@ -270,19 +402,44 @@ def show_on_shot(db: Session, shot: ShotModel, asset_id: str) -> None:
     timeline = json.loads(json.dumps(project.timeline_data or {}))
     for track in timeline.get("tracks", []):
         for clip in track["clips"]:
-            if clip.get("shot_id") == shot.id:
+            if track["kind"] == "video" and clip.get("shot_id") == shot.id:
                 clip.update(asset_id=asset_id, preview_url=shot.preview_url)
     timeline["render_hash"] = canonical_sha256(timeline)
     project.timeline_data = timeline
     project.cover_url = project.cover_url or shot.preview_url
 
 
+def shot_models(project: ProjectModel, shot: ShotModel) -> str:
+    """这个镜头默认用哪个模型：项目里选过的优先，没选过按有没有参考图。"""
+    models = load_config("platform.json")["video_models"]
+    return project.settings.get("video_model") or models["with_references" if shot.camera.get("references") or shot.ref_asset_ids else "plain"]
+
+
+def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
+    """一个镜头出片要用的提示词、时长、画幅、参考图和模型。整片出片和单镜重拍都用这一份。"""
+    sheets = (project.script_data or {}).get("sheets", {})
+    missing = [n for n in shot.camera.get("references", []) if not sheets.get(n, {}).get("asset_id")]
+    if missing:
+        raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
+    refs = [sheets[n]["asset_id"] for n in shot.camera.get("references", [])] or shot.ref_asset_ids
+    params = {"shot_id": shot.id, "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), "aspect_ratio": shot.camera.get("aspect_ratio") or project.settings["aspect"]}
+    return {"params": params, "asset_ids": refs, "model_ids": [shot_models(project, shot)]}
+
+
+@activity.defn(name="next_ai_stage")
+def next_ai_stage(run_id: str, step_id: str, done: list[str]) -> str:
+    with dbm.SessionLocal() as db:
+        cwd = director_dir(db.get(ProjectModel, db.get(WorkflowRunModel, run_id).project_id))
+    return next((n for n, s in director().stages(cwd).items() if s["step"] == step_id and n not in done), "")
+
+
 @activity.defn(name="run_ai_stage")
 async def run_ai_stage(run_id: str, stage: str) -> None:
     with dbm.SessionLocal() as db:
-        cwd = write_brief(db.get(ProjectModel, db.get(WorkflowRunModel, run_id).project_id))
-    d = director()
-    output = cwd / d.cfg["stages"][stage]["output"]
+        project_id = db.get(WorkflowRunModel, run_id).project_id
+        cwd = director_dir(db.get(ProjectModel, project_id))
+    d = director(project_id)
+    output = cwd / d.stages(cwd)[stage]["output"]
     if output.is_file() and not await asyncio.to_thread(d.problems, stage, cwd):
         return  # 已有且通过检查的成果不重写
     stop = threading.Event()
@@ -297,6 +454,47 @@ async def run_ai_stage(run_id: str, stage: str) -> None:
         raise
 
 
+def new_shot_frames(project: ProjectModel) -> int:
+    return round(load_config("platform.json")["new_shot_seconds"] * project_fps(project))
+
+
+def director_context(db: Session, project: ProjectModel) -> dict[str, Any]:
+    """给导演看的项目现状。"""
+    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id)).all()
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)).all()
+    return {
+        "title": project.title,
+        "idea": project.prompt,
+        "characters": [{"name": c.name, "appearance": c.appearance} for c in chars],
+        "sheets": {n: x["kind"] for n, x in (project.script_data or {}).get("sheets", {}).items()},
+        "shots": [{"number": i, "title": s.title, "content": s.camera.get("summary") or s.prompt, "prompt": s.prompt, "references": s.camera.get("references", []), "seconds": float(s.duration_frames / project_fps(project))} for i, s in enumerate(shots, 1)],
+    }
+
+
+def redo_media(db: Session, run: WorkflowRunModel, step_id: str) -> None:
+    """用户要求从某一步重做。文字步骤重新写；出图出片时旧任务让位，没锁定、也不是用户自己素材的重新生成，旧版本留着可以换回。"""
+    project = db.get(ProjectModel, run.project_id)
+    order = [s["step_id"] for s in run.steps]
+    if next(s for s in run.steps if s["step_id"] == step_id).get("ai"):
+        cwd = director_dir(project)
+        for stage in director().stages(cwd).values():
+            if order.index(stage["step"]) >= order.index(step_id):
+                (cwd / stage["output"]).unlink(missing_ok=True)
+        return
+    if step_id not in ("references", "video_gen"):
+        return
+    for job in run_jobs(db, run.id):
+        if job.kind != "render.final":
+            job.idempotency_key = f"{run.id}:replaced:{job.id}"
+    if step_id == "references" and (project.script_data or {}).get("sheets"):
+        sheets = {n: {**s, "asset_id": None} for n, s in project.script_data["sheets"].items()}
+        project.script_data = {**project.script_data, "sheets": sheets}
+    for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id, ShotModel.locked.is_(False))):
+        take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
+        if take and (take.params or {}).get("source") != "own_media":
+            shot.selected_take_id = None
+
+
 def _step_job(db: Session, run: WorkflowRunModel, existing: dict[str, JobModel], key: str, capability: str, params: dict[str, Any], **extra: Any) -> JobModel | None:
     """同一步重跑时沿用原任务：做完的不重做，没做完的重新排队。"""
     job = existing.get(f"{run.id}:{key}")
@@ -306,6 +504,20 @@ def _step_job(db: Session, run: WorkflowRunModel, existing: dict[str, JobModel],
         return None
     queue_job(db, job, "重新执行")
     return job
+
+
+@activity.defn(name="find_machine")
+def find_machine(job_id: str) -> str:
+    """挑一台登记过能做这件事、现在在线的电脑，返回它的队列。没有就报错，由调度程序按间隔再问。"""
+    with dbm.SessionLocal() as db:
+        job = db.get(JobModel, job_id)
+        able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == job.kind, QualificationModel.model_lock == (job.model_ids or ["default"])[0], QualificationModel.enabled.is_(True))
+        machines = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(allowed_pools_for_task(job.kind)), WorkerModel.gpu_uuid.in_(able))).all()
+        only = job.params.get("worker_id")
+        ready = [w for w in machines if is_online(w) and only in {None, w.id}]
+        if not ready:
+            raise ApplicationError("还没有能做这项任务的电脑在线")
+        return own_queue(only) if only else POOL_QUEUES[ready[0].pool]
 
 
 @activity.defn(name="record_job_end")
@@ -341,7 +553,7 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
             if old is not None:
                 db.delete(old)
                 db.flush()
-            job = add_render_job(db, run.project_id, (run.inputs or {}).get("render_preset") or load_config("platform.json")["project_defaults"]["render_preset"], key)
+            job = add_render_job(db, run.project_id, (run.inputs or {}).get("render_preset") or project_setting(db, run.project_id, "render_preset"), key)
             db.commit()
             return [job_spec(db, job)]
         project = db.get(ProjectModel, run.project_id)
@@ -358,19 +570,17 @@ def prepare_step(run_id: str, step_id: str) -> list[dict[str, Any]]:
                     jobs.append(_step_job(db, run, existing, f"sheet:{name}", "image.generate", params))
         elif step_id == "video_gen":
             for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
-                if shot.locked or shot.selected_take_id:
+                if shot.locked or shot.selected_take_id or shot.status in ("needs_media", "needs_design"):
                     continue
-                names = shot.camera.get("references", [])
-                refs = [sheets[n]["asset_id"] for n in names] or shot.ref_asset_ids
-                params = {"shot_id": shot.id, "prompt": shot.prompt, "duration_s": float(shot.duration_frames / project_fps(project)), "aspect_ratio": shot.camera.get("aspect_ratio") or project.settings["aspect"], **(run.inputs or {}).get("video", {})}
-                model = project.settings.get("video_model") or platform["video_models"]["with_references" if refs else "plain"]
-                job = _step_job(db, run, existing, shot.id, "video.generate", params, asset_ids=refs, model_ids=[model])
+                spec = shot_job(project, shot)
+                spec["params"].update((run.inputs or {}).get("video", {}))
+                job = _step_job(db, run, existing, shot.id, "video.generate", spec["params"], asset_ids=spec["asset_ids"], model_ids=spec["model_ids"])
                 if job is not None and job.idempotency_key not in existing:
-                    db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params=params, model_lock_ids=job.model_ids))
+                    db.add(TakeModel(shot_id=shot.id, job_id=job.id, input_digest=job.input_digest, params=job.params, model_lock_ids=job.model_ids))
                 jobs.append(job)
-        specs = [job_spec(db, j) for j in jobs if j is not None]
+        specs = [{**job_spec(db, j), "wait_for_user": True} for j in jobs if j is not None]
         db.commit()
         return specs
 
 
-ACTIVITIES = [record_job_end, record_step, prepare_step, run_ai_stage]
+ACTIVITIES = [find_machine, reopen_job, record_job_end, record_step, prepare_step, next_ai_stage, run_ai_stage]

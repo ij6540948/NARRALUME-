@@ -74,10 +74,26 @@ def missing_models(url: str, template: Path) -> list[dict[str, Any]]:
     return [m for m in data["models"] if m["status"] != "present"]
 
 
-def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str, list[Path]]) -> dict[str, Any]:
+def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[float | None, str], None], stop: threading.Event) -> None:
+    """用官方命令行把缺的模型下到这台 ComfyUI 会扫描的文件夹；断线重试、去重、清理半截文件都由它负责。"""
+    for i, f in enumerate(files):
+        number = call("model", "download", "--url", f["url"], "--type", f["folder"], "--filename", f["filename"], "--background", *_server_args(url))["download_id"]
+        while True:
+            row = call("model", "download-status", number)
+            on_event((i + (row["percent"] or 0) / 100) / len(files), f"{f['filename']}（{i + 1}/{len(files)}）")
+            if row["status"] == "completed":
+                break
+            if row["status"] in {"failed", "cancelled"}:
+                raise ComfyCliError(f"{f['filename']} 没有下完：{row['error']}")
+            if stop.wait(3):
+                call("model", "download-cancel", number)
+                return
+
+
+def choose(catalog: dict[str, Any], capability: str, model: str, media: dict[str, list[Path]], ready: set[str] | None = None) -> dict[str, Any]:
     for entry in catalog["capabilities"].get(capability, []):
         fits = all(media.get(kind) for kind in entry["inputs"])
-        if fits and model in {"default", entry["model"]}:
+        if fits and (ready is None or entry["template"] in ready) and model in {"default", entry["model"]}:
             return entry
     raise ComfyCliError(f"没有适用于 {capability}（模型 {model}）的官方模板，或缺少所需素材")
 

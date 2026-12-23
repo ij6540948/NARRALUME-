@@ -1,951 +1,371 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import * as Dialog from '@radix-ui/react-dialog';
-import {
-  ArrowRight,
-  BookOpen,
-  Camera,
-  Check,
-  GitCompareArrows,
-  History,
-  Lock,
-  Maximize2,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  RotateCcw,
-  SkipBack,
-  SkipForward,
-  SlidersHorizontal,
-  Sparkles,
-  Undo2,
-  Unlock,
-  User,
-  Volume2,
-  X,
-  XCircle,
-} from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, BookOpen, Check, History, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, Sparkles, Unlock, User } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { FlowingNMark } from '@/components/BrandLogo';
-import { StudioSelect } from '@/components/StudioControls';
+import { NeedsYou, ShotLive } from '@/components/LiveStage';
+import { Frame } from '@/components/Frame';
+import { useProject } from '@/components/ProjectRoute';
+import { RevisionList } from '@/components/RevisionList';
+import { ShotPlayer } from '@/components/ShotPlayer';
 import { narralumeApi } from '@/lib/api';
-import { formatShortDuration } from '@/lib/nleCore';
-import { useStudioStore } from '@/store/useStudioStore';
+import { formatShortDuration, fpsOf } from '@/lib/time';
+import { useActivity } from '@/lib/useActivity';
+import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
+import type { DirectorProposal, DirectorTip, LiveWriting, ProjectRecord, ShotItem } from '@/lib/types';
 
-interface TakeCandidate {
-  id: string;
-  label: string;
-  note: string;
-  preview_url: string;
-}
+const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
+const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40';
+const Spin = () => <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />;
 
-interface CharacterBibleItem {
-  id: string;
-  name: string;
-  role: string;
-  appearance: string;
-  costume: string;
-  voice: string;
-}
+/** 用一句话改这个镜头：导演给出改好的样子，用户点了才换。 */
+const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () => void }> = ({ project, shot, onClose }) => {
+  const { updateShot, submitShotGenerate, setToast } = useStudioStore();
+  const [request, setRequest] = useState('');
+  const [prompt, setPrompt] = useState(shot.prompt);
+  const [tip, setTip] = useState<DirectorTip | null>(null);
+  const [asking, setAsking] = useState(false);
+  const ask = async () => {
+    setAsking(true);
+    try {
+      const res = await narralumeApi.directorTip(project.id, shot.id, request);
+      setTip(res);
+      setPrompt(res.change.prompt ?? shot.prompt);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : '导演没有回应');
+    } finally {
+      setAsking(false);
+    }
+  };
+  const save = async (again: boolean) => {
+    await updateShot(project.id, shot.id, { ...tip?.change, prompt });
+    if (again) await submitShotGenerate(project.id, shot.id);
+    onClose();
+  };
+  return (
+    <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3.5">
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask();
+        }}
+      >
+        <input value={request} onChange={(e) => setRequest(e.target.value)} aria-label="想怎么改" placeholder="想怎么改？比如：换成深蓝雨衣，镜头再近一点" className={FIELD} />
+        <button type="submit" disabled={asking || !request.trim()} className={`${PILL} shrink-0`}>
+          {asking ? <Spin /> : <Sparkles className="h-3.5 w-3.5" />}
+          <span>{asking ? '导演在改' : '让导演改'}</span>
+        </button>
+      </form>
+      {tip && <p className="text-[12.5px] leading-relaxed text-[var(--text)]">{tip.advice}</p>}
+      <textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} aria-label="画面描述" className={FIELD} />
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => void save(false)} className={PILL}>
+          只保存
+        </button>
+        <button type="button" onClick={() => void save(true)} className="btn-iris rounded-full px-4 py-1.5 text-[12.5px] font-medium">
+          保存并重拍
+        </button>
+      </div>
+    </div>
+  );
+};
 
-const DEFAULT_CHARACTERS: CharacterBibleItem[] = [
-  {
-    id: 'char-linxi',
-    name: '林汐',
-    role: '主角',
-    appearance: '黑长直微湿发丝、冷峻神态',
-    costume: '深锈棕色连帽大衣、帆布斜挎包',
-    voice: '清冷女声 · 克制叙事音色',
-  },
-  {
-    id: 'char-keeper',
-    name: '守塔人',
-    role: '配角',
-    appearance: '银灰短发、饱经海风皱纹',
-    costume: '深蓝防风海员夹克',
-    voice: '低沉男声 · 温和沧桑音色',
-  },
-];
+/** 这个镜头出过的每一版，并排看，点一下就换。 */
+const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ project, shot }) => {
+  const { jobs, selectTake } = useStudioStore();
+  const states = (jobs[project.id] ?? []).filter((j) => j.params.shot_id === shot.id).map((j) => j.state);
+  const { data } = useQuery({ queryKey: ['takes', shot.id, shot.selected_take_id, ...states], queryFn: () => narralumeApi.listTakes(project.id, shot.id) });
+  const ready = data?.items.filter((t) => t.preview_url) ?? [];
+  return (
+    <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3.5">
+      {ready.length === 0 && <p className="text-[12.5px] text-[var(--muted)]">这个镜头还没有出过画面。</p>}
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
+        {ready.map((t, i) => (
+          <button key={t.id} type="button" disabled={shot.locked} aria-pressed={t.selected} onClick={() => void selectTake(project.id, shot.id, t.id)} className={`overflow-hidden rounded-xl border text-left ${t.selected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
+            <Frame src={t.preview_url} alt={`第 ${ready.length - i} 版`} className="aspect-video w-full object-cover" />
+            <span className="flex items-center justify-between px-2.5 py-1.5 text-[12px] text-[var(--text)]">
+              {t.own_media ? '我的素材' : `第 ${ready.length - i} 版`}
+              {t.selected && <Check className="h-3.5 w-3.5 text-[var(--accent)]" />}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const Proposal: React.FC<{ project: ProjectRecord; planId: string; proposal: DirectorProposal; index: number; fps: number; active: boolean; onPick: () => void }> = ({ project, planId, proposal, index, fps, active, onPick }) => {
+  const { jobs, sketchProposal } = useStudioStore();
+  const key = `${planId}:${proposal.option_id}`;
+  const job = jobs[project.id]?.find((j) => j.params.proposal === key);
+  const drawing = Boolean(job && !JOB_ENDED.includes(job.state));
+  const sketch = job?.outputs?.[0];
+  return (
+    <div className={`rounded-xl border p-2.5 ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/50'}`}>
+      <button type="button" aria-pressed={active} onClick={onPick} className="flex w-full items-start gap-3 text-left">
+        <Frame src={sketch ? `/api/v1/assets/${sketch}/content` : null} alt={proposal.title} empty={drawing ? (job?.state === 'WAITING_DEVICE' ? '等显卡机' : '正在画') : '没画草图'} className="aspect-video w-28 shrink-0 rounded-lg object-cover" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="text-[13.5px] font-semibold text-[var(--text)]">
+              方案{'一二三四五'[index]}&ensp;{proposal.title}
+            </span>
+            <span className="timecode shrink-0 text-[11.5px] text-[var(--muted)]">{formatShortDuration(proposal.duration_frames, fps)}</span>
+          </span>
+          <span className="mt-1 block text-[12px] leading-relaxed text-[var(--muted)]">{proposal.description}</span>
+        </span>
+      </button>
+      {active && !sketch && !drawing && (
+        <button type="button" onClick={() => void sketchProposal(project.id, key, proposal.description)} className="mt-2 text-[12px] text-[var(--accent)] underline underline-offset-2">
+          先画张草图看看
+        </button>
+      )}
+    </div>
+  );
+};
+
+const Director: React.FC<{ project: ProjectRecord; shot?: ShotItem; fps: number; writing: LiveWriting | null }> = ({ project, shot, fps, writing }) => {
+  const { directorMessages, directorBusy, loadDirector, sendDirectorPrompt, applyDirectorProposal } = useStudioStore();
+  const [text, setText] = useState('');
+  const [picked, setPicked] = useState('');
+  const endRef = useRef<HTMLDivElement>(null);
+  const messages = directorMessages[project.id] ?? [];
+  const busy = Boolean(directorBusy[project.id]);
+  const latest = [...messages].reverse().find((m) => m.proposals?.length);
+  const lastAsk = [...messages].reverse().find((m) => m.role === 'user')?.text;
+  const choice = latest?.proposals?.find((p) => p.option_id === picked) ?? latest?.proposals?.[0];
+
+  useEffect(() => void loadDirector(project.id), [project.id, loadDirector]);
+  useEffect(() => void endRef.current?.scrollIntoView({ block: 'nearest' }), [messages.length, busy, writing?.count]);
+
+  const send = (message: string) => {
+    setText('');
+    void sendDirectorPrompt(project.id, message, shot?.id);
+  };
+  return (
+    <>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+        {messages.length === 0 && !busy && <p className="py-6 text-center text-[13px] leading-relaxed text-[var(--muted)]">告诉导演接下来想拍什么，它会按前后镜头给你两个方案。</p>}
+        {messages.map((m, i) => (
+          <div key={i} className="space-y-2.5">
+            <div className={`flex items-start gap-2.5 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]">{m.role === 'user' ? <User className="h-3.5 w-3.5" /> : <FlowingNMark size={15} />}</span>
+              <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-[13px] leading-relaxed text-[var(--text)] ${m.role === 'user' ? 'bg-[var(--accent-soft)]' : 'bg-[var(--surface-raised)]'}`}>{m.text}</p>
+            </div>
+            {m === latest &&
+              m.proposals?.map((p, n) => <Proposal key={p.option_id} project={project} planId={m.plan_id ?? ''} proposal={p} index={n} fps={fps} active={p === choice} onPick={() => setPicked(p.option_id)} />)}
+          </div>
+        ))}
+        {busy && (
+          <div role="status" className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]">
+              <FlowingNMark size={15} />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1.5 rounded-xl bg-[var(--surface-raised)] px-3 py-2 text-[13px] leading-relaxed text-[var(--text)]">
+              {writing?.lines.map((line, i) => <p key={i}>{line}</p>)}
+              <p className="flex items-center gap-2 text-[var(--muted)]">
+                <Spin /> {writing?.count ? '还在往下写' : '导演正在看你的片子'}
+              </p>
+            </div>
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+      {latest && choice && (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" data-testid="ai-apply-proposal-btn" disabled={busy} onClick={() => void applyDirectorProposal(project.id, latest.plan_id, choice.option_id)} className="btn-iris rounded-full py-2 text-[13px] font-medium disabled:opacity-50">
+            采用方案
+          </button>
+          <button type="button" disabled={busy || !lastAsk} onClick={() => send(`这两个都不合适，换两个不一样的。${lastAsk}`)} className={`${PILL} justify-center py-2`}>
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>再试一次</span>
+          </button>
+        </div>
+      )}
+      <form
+        className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) send(text);
+        }}
+      >
+        <input data-testid="ai-chat-input" value={text} onChange={(e) => setText(e.target.value)} aria-label="告诉导演" placeholder="告诉我你想怎样修改…" className="min-w-0 flex-1 bg-transparent text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
+        <button type="submit" disabled={busy || !text.trim()} aria-label="发送" className="btn-iris flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-50">
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </form>
+    </>
+  );
+};
+
+const Characters: React.FC<{ project: ProjectRecord }> = ({ project }) => {
+  const setToast = useStudioStore((s) => s.setToast);
+  const cache = useQueryClient();
+  const queryKey = ['characters', project.id, project.current_revision];
+  const { data } = useQuery({ queryKey, queryFn: () => narralumeApi.listCharacters(project.id) });
+  const save = async (e: React.FormEvent<HTMLFormElement>, id?: string) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const body = { name: String(f.get('name')).trim(), appearance: String(f.get('appearance')), costume: String(f.get('costume')) };
+    if (!body.name) return;
+    try {
+      await (id ? narralumeApi.updateCharacter(id, body) : narralumeApi.createCharacter({ ...body, project_id: project.id, role: '' }));
+      if (!id) form.reset();
+      await cache.invalidateQueries({ queryKey });
+      setToast('角色已保存');
+    } catch (err) {
+      setToast(`角色没有保存：${(err as Error).message}`);
+    }
+  };
+  const rows = [...(data?.items ?? []), null];
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+      <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">导演写镜头时会照着这里的人物来，前后保持一个样子。</p>
+      {rows.map((c) => (
+        <form key={c ? String(c.id) : 'new'} onSubmit={(e) => void save(e, c ? String(c.id) : undefined)} className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+          <div className="flex gap-2">
+            <input name="name" defaultValue={String(c?.name ?? '')} aria-label="名字" placeholder="新角色的名字" className={FIELD} />
+            <button type="submit" className={`${PILL} shrink-0`}>
+              {c ? '保存' : '添加'}
+            </button>
+          </div>
+          <textarea name="appearance" rows={c ? 3 : 1} defaultValue={String(c?.appearance ?? '')} aria-label="长相" placeholder="长相、年龄、气质" className={FIELD} />
+          <input name="costume" defaultValue={String(c?.costume ?? '')} aria-label="服装" placeholder="服装" className={FIELD} />
+        </form>
+      ))}
+    </div>
+  );
+};
+
+const TABS = [
+  { id: 'chat', label: 'AI 导演', icon: Sparkles },
+  { id: 'people', label: '角色', icon: BookOpen },
+  { id: 'history', label: '版本', icon: History },
+] as const;
 
 export const AssistedPage: React.FC = () => {
-  const navigate = useNavigate();
-  const { projectId } = useParams<{ projectId?: string }>();
-  const {
-    projects,
-    activeProjectId,
-    selectProject,
-    backendOnline,
-    directorMessages,
-    projectHistoryStack,
-    sendDirectorPrompt,
-    applyDirectorProposal,
-    rejectDirectorProposal,
-    rollbackProjectRevision,
-    updateShot,
-    addShot,
-    submitShotGenerate,
-    setToast,
-  } = useStudioStore();
-
-  const pid = projectId || activeProjectId || projects[0]?.id || 'coast-light';
-  const project = projects.find((p) => p.id === pid) || projects[0];
-  const [selectedShotIdx, setSelectedShotIdx] = useState(1);
-  const [selectedOption, setSelectedOption] = useState('opt-a');
-  const [rightTab, setRightTab] = useState<'chat' | 'bible' | 'history'>('chat');
-  const [chatInput, setChatInput] = useState('');
-  const [playing, setPlaying] = useState(false);
-  const [playheadFrame, setPlayheadFrame] = useState(144);
-  const [diffOpen, setDiffOpen] = useState(false);
-  const [serverPreviewInfo, setServerPreviewInfo] = useState<string | null>(null);
-  const [quickEditOpen, setQuickEditOpen] = useState(false);
-  const [takesOpen, setTakesOpen] = useState(false);
-  const [wardrobePreset, setWardrobePreset] = useState('深锈棕色连帽大衣');
-  const [selectedTakesByShot, setSelectedTakesByShot] = useState<Record<string, string>>({});
-  const [continuityLocks, setContinuityLocks] = useState<string[]>(['主角 · 锈棕连帽大衣', '冷调海岸暮色']);
-  const [characters, setCharacters] = useState<CharacterBibleItem[]>(DEFAULT_CHARACTERS);
-  const [newCharName, setNewCharName] = useState('');
-  const [newCharCostume, setNewCharCostume] = useState('');
-  const [serverRevisions, setServerRevisions] = useState<Array<{ id: string; command: string; created_at: string }>>([]);
-
-  useEffect(() => {
-    if (projectId) selectProject(projectId);
-  }, [projectId, selectProject]);
-
-  useEffect(() => {
-    if (!backendOnline || !project?.id) return;
-    if (rightTab === 'history') {
-      narralumeApi
-        .listRevisions(project.id)
-        .then((res) => setServerRevisions(res.items ?? []))
-        .catch(() => {});
-    }
-    if (rightTab === 'bible') {
-      narralumeApi
-        .listCharacters(project.id)
-        .then((res) => {
-          if (res.items && res.items.length > 0) {
-            setCharacters(
-              res.items.map((c) => ({
-                id: String(c.id),
-                name: String(c.name),
-                role: String(c.role || '主角'),
-                appearance: String(c.appearance || '保持人物特征一致'),
-                costume: String(c.costume || '保持服装一致'),
-                voice: '锁定音色模板',
-              })),
-            );
-          }
-        })
-        .catch(() => {});
-    }
-  }, [backendOnline, project?.id, rightTab]);
-
-  const shots = project?.shots ?? [];
-  const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
-
-  // Real interactive 24fps playback advancing playheadFrame & syncing active shot
-  useEffect(() => {
-    if (!playing) return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      if (now - last >= 1000 / 24) {
-        last = now;
-        setPlayheadFrame((prev) => (prev + 1 >= totalFrames ? 0 : prev + 1));
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, totalFrames]);
-
-  // Sync selectedShotIdx whenever playheadFrame moves across shot boundaries
-  useEffect(() => {
-    if (shots.length === 0) return;
-    let cursor = 0;
-    for (let i = 0; i < shots.length; i++) {
-      const dur = shots[i].duration_frames || 144;
-      if (playheadFrame >= cursor && playheadFrame < cursor + dur) {
-        setSelectedShotIdx(i);
-        break;
-      }
-      cursor += dur;
-    }
-  }, [playheadFrame, shots]);
-
-  if (!project) return null;
-
-  const safeIdx = Math.min(selectedShotIdx, Math.max(0, shots.length - 1));
-  const activeShot = shots[safeIdx] || shots[0];
-  const messages = directorMessages[project.id] || directorMessages['coast-light'] || [];
-  const latestDirectorMsg = [...messages].reverse().find((m) => m.role === 'director' && m.proposals?.length);
-  const chosenProposal =
-    latestDirectorMsg?.proposals?.find((p) => p.option_id === selectedOption) || latestDirectorMsg?.proposals?.[0];
-  const historyItems = projectHistoryStack[project.id] ?? [];
-  const canRollback = historyItems.length > 0 || serverRevisions.length > 0;
-
-  const shotTakes: TakeCandidate[] = activeShot
-    ? [
-        {
-          id: `${activeShot.id}-take-1`,
-          label: 'Take 1 · 基线景别',
-          note: '忠实原分镜构图与冷调海风氛围',
-          preview_url: activeShot.preview_url || '/media/coast-closeup.jpg',
-        },
-        {
-          id: `${activeShot.id}-take-2`,
-          label: 'Take 2 · 慢推情绪',
-          note: '镜头略微前推，强化人物神情与灯塔纵深',
-          preview_url: safeIdx % 2 === 0 ? '/media/coast-walking.jpg' : '/media/coast-lighthouse.jpg',
-        },
-      ]
-    : [];
-  const activeTakeId = activeShot ? selectedTakesByShot[activeShot.id] || shotTakes[0]?.id : '';
-  const activeTake = shotTakes.find((t) => t.id === activeTakeId) || shotTakes[0];
-
-  const jumpToShot = (idx: number) => {
-    setSelectedShotIdx(idx);
-    let start = 0;
-    for (let i = 0; i < idx; i++) start += shots[i]?.duration_frames || 144;
-    setPlayheadFrame(start);
+  const project = useProject();
+  const { addShot, updateShot, submitShotGenerate, jobs } = useStudioStore();
+  const [shotId, setShotId] = useState('');
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('chat');
+  const [drawer, setDrawer] = useState<'edit' | 'takes' | null>(null);
+  const [rolling, setRolling] = useState(false);
+  const activity = useActivity(project.id);
+  const shots = project.shots ?? [];
+  const fps = fpsOf(project);
+  const at = Math.max(0, shots.findIndex((s) => s.id === shotId));
+  const shot = shots[at];
+  const job = jobs[project.id]?.find((j) => j.params.shot_id === shot?.id && !JOB_ENDED.includes(j.state));
+  const total = shots.reduce((n, s) => n + s.duration_frames, 0);
+  const go = (i: number) => {
+    const next = shots[Math.min(shots.length - 1, Math.max(0, i))];
+    if (next) setShotId(next.id);
   };
-
-  const handleOpenDiffPreview = async () => {
-    setDiffOpen(true);
-    setServerPreviewInfo(null);
-    if (backendOnline && latestDirectorMsg?.plan_id) {
-      try {
-        const res = await narralumeApi.previewAgentPlan(
-          latestDirectorMsg.plan_id,
-          selectedOption,
-          project.current_revision,
-        );
-        const diffAction = String((res.diff as Record<string, unknown> | undefined)?.action || 'append_shot');
-        setServerPreviewInfo(`主控端已生成结构化差异预演（操作：${diffAction}，需创作者人工审批生效）`);
-      } catch {
-        setServerPreviewInfo('当前展示本地即时差异预演，确认后写入新版本并保留回滚检查点。');
-      }
-    }
-  };
-
-  const handleSend = async () => {
-    if (!chatInput.trim()) return;
-    const text = chatInput;
-    setChatInput('');
-    const lockPrefix = continuityLocks.length ? `[锁定：${continuityLocks.join('、')}] ` : '';
-    await sendDirectorPrompt(project.id, `${lockPrefix}${text}`);
-  };
-
-  const handleConfirmApply = async () => {
-    setDiffOpen(false);
-    await applyDirectorProposal(project.id, latestDirectorMsg?.plan_id, selectedOption);
-    jumpToShot(shots.length);
-  };
-
-  const handleSelectTake = async (take: TakeCandidate) => {
-    if (!activeShot) return;
-    setSelectedTakesByShot((prev) => ({ ...prev, [activeShot.id]: take.id }));
-    await updateShot(project.id, activeShot.id, { selected_take_id: take.id, preview_url: take.preview_url });
-    if (backendOnline) {
-      narralumeApi.selectShotTake(project.id, activeShot.id, take.id, project.current_revision).catch(() => {});
-    }
-    setToast(`已切换镜头 ${safeIdx + 1} 为 ${take.label}`);
-  };
-
-  const handleWardrobeRetake = async () => {
-    if (!activeShot) return;
-    const updatedPrompt = `${activeShot.prompt.replace(/\[服装：[^\]]+\]\s*/g, '')} [服装：${wardrobePreset}]`;
-    await updateShot(project.id, activeShot.id, { prompt: updatedPrompt });
-    await submitShotGenerate(project.id, activeShot.id);
-    setQuickEditOpen(false);
-    setToast(`已提交单镜局部换装重拍（${wardrobePreset}），其余已锁定镜头不受影响`);
-  };
-
-  const handleAddCharacterLock = async () => {
-    if (!newCharName.trim()) return;
-    const item: CharacterBibleItem = {
-      id: `char-${Date.now().toString(36)}`,
-      name: newCharName.trim(),
-      role: '跨集角色',
-      appearance: '跨集面部与发色保持一致',
-      costume: newCharCostume.trim() || '自定义标志服装',
-      voice: '专属固定音色',
-    };
-    setCharacters((prev) => [...prev, item]);
-    setContinuityLocks((prev) => [...prev, `${item.name} · ${item.costume}`]);
-    if (backendOnline) {
-      narralumeApi
-        .createCharacter({
-          project_id: project.id,
-          name: item.name,
-          role: item.role,
-          appearance: item.appearance,
-          costume: item.costume,
-        })
-        .catch(() => {});
-    }
-    setNewCharName('');
-    setNewCharCostume('');
-    setToast(`已将「${item.name}」写入故事圣经并锁定跨集一致性`);
-  };
-
-  const toggleLockTag = (tag: string) => {
-    setContinuityLocks((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
-  };
+  const strip = (s: ShotItem, i: number, className: string, time: boolean) => (
+    <button key={s.id} type="button" aria-label={`第 ${i + 1} 个镜头，${s.title}`} aria-current={i === at} onClick={() => setShotId(s.id)} className={`relative shrink-0 overflow-hidden rounded-lg border ${className} ${i === at ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}>
+      <Frame src={s.preview_url} alt={s.title} empty="" className="h-full w-full object-cover" />
+      <span className="timecode absolute bottom-1 left-1.5 rounded bg-black/55 px-1.5 text-[11px] text-white">
+        {String(i + 1).padStart(2, '0')}
+        {time && <span className="ml-2">{formatShortDuration(s.duration_frames, fps)}</span>}
+      </span>
+    </button>
+  );
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex h-full max-w-[1440px] flex-col gap-3.5 px-6 py-4">
-        {/* Header Bar with Continuity Locks + One-Click Rollback + Manual Handoff */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-[22px] font-semibold text-[var(--text)]">AI 导演 · 对话式创作</h1>
-            <p className="mt-0.5 text-[13px] text-[var(--muted)]">
-              基于项目《{project.title}》，可视化对比导演提案、预览改前改后差异、多版本挑选与随时人工微调回滚。
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {['主角 · 锈棕连帽大衣', '冷调海岸暮色'].map((tag) => {
-              const on = continuityLocks.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleLockTag(tag)}
-                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                    on
-                      ? 'border-[var(--accent)]/60 bg-[var(--accent-soft)] text-[var(--text)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)]'
-                  }`}
-                >
-                  {on ? <Lock className="h-3 w-3 text-[var(--accent)]" /> : <Unlock className="h-3 w-3" />}
-                  <span>{tag}</span>
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              data-testid="ai-rollback-btn"
-              disabled={!canRollback}
-              onClick={() => rollbackProjectRevision(project.id)}
-              title="撤销上一次 AI 方案采纳，恢复改前镜头序列"
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              <span>撤销回滚</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate(`/projects/${project.id}/manual`)}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>切入手动微调</span>
-            </button>
-          </div>
+      <div className="mx-auto flex h-full min-h-[620px] max-w-[1440px] flex-col gap-3.5 px-6 py-4">
+        <div>
+          <h1 className="text-[22px] font-semibold text-[var(--text)]">AI 导演，对话式创作</h1>
+          <p className="mt-0.5 text-[13px] text-[var(--muted)]">基于项目《{project.title}》，与 AI 导演协作，延续故事并生成下一镜头。</p>
         </div>
 
-        {/* 3-Column Studio Workspace matching 03_AI辅助.png */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[136px_1fr_386px]">
-          {/* Left Shot List with Per-Shot Lock */}
-          <aside className="surface-card flex flex-col gap-2.5 overflow-y-auto p-3">
-            <div className="flex items-center justify-between text-[12.5px] font-medium text-[var(--muted)]">
-              <span>镜头列表</span>
-              <span className="timecode text-[11px]">{shots.length}</span>
-            </div>
-            {shots.map((shot, idx) => {
-              const active = idx === safeIdx;
-              return (
-                <div
-                  key={shot.id}
-                  className={`relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-xl border bg-[#151515] transition-all ${
-                    active ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)] opacity-85 hover:opacity-100'
-                  }`}
-                >
-                  <button type="button" onClick={() => jumpToShot(idx)} className="h-full w-full">
-                    <img
-                      src={shot.preview_url || '/media/coast-closeup.jpg'}
-                      alt={shot.title}
-                      className="h-full w-full object-cover"
-                    />
-                  </button>
-                  <span className="timecode pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                    {String(idx + 1).padStart(2, '0')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateShot(project.id, shot.id, { locked: !shot.locked });
-                      setToast(shot.locked ? `已解锁镜头 ${idx + 1}` : `已锁定镜头 ${idx + 1}，防止误改`);
-                    }}
-                    title={shot.locked ? '点击解锁' : '点击锁定防误改'}
-                    className={`absolute right-1.5 top-1.5 rounded-full p-1 backdrop-blur-sm ${
-                      shot.locked ? 'bg-[var(--accent)] text-white' : 'bg-black/60 text-white/75 hover:bg-black/80'
-                    }`}
-                  >
-                    {shot.locked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
-                  </button>
-                </div>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => addShot(project.id)}
-              className="mt-auto flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2 text-[12px] text-[var(--text)] hover:border-[var(--accent)]"
-            >
+        <NeedsYou project={project} items={activity?.attention ?? []} />
+
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[136px_minmax(0,1fr)_386px]">
+          <aside className="surface-card flex min-h-0 flex-col gap-2.5 overflow-y-auto p-3">
+            <h2 className="text-[13px] font-medium text-[var(--text)]">镜头列表</h2>
+            {shots.map((s, i) => strip(s, i, 'aspect-video w-full', false))}
+            <button type="button" onClick={() => void addShot(project.id)} className={`${PILL} justify-center`}>
               <Plus className="h-3.5 w-3.5" />
               <span>新增镜头</span>
             </button>
           </aside>
 
-          {/* Center Neutral Preview Player + Inline Quick-Edit + Multi-Take Comparison */}
-          <section className="surface-card flex flex-col overflow-hidden p-3">
-            <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
-              {activeShot && (
-                <img
-                  src={activeTake?.preview_url || activeShot.preview_url || '/media/coast-closeup.jpg'}
-                  alt={activeShot.title}
-                  className="h-full w-full object-cover"
-                />
-              )}
-
-              {/* Top-left shot overlay actions: Quick Edit + Multi-Take Compare + Lock */}
-              {activeShot && (
-                <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="ai-quick-edit-btn"
-                    onClick={() => {
-                      setQuickEditOpen(!quickEditOpen);
-                      setTakesOpen(false);
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
-                  >
-                    <Pencil className="h-3 w-3" />
-                    <span>改词/换装重拍</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ai-takes-compare-btn"
-                    onClick={() => {
-                      setTakesOpen(!takesOpen);
-                      setQuickEditOpen(false);
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
-                  >
-                    <Camera className="h-3 w-3" />
-                    <span>多 Take 对比 ({shotTakes.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateShot(project.id, activeShot.id, { locked: !activeShot.locked });
-                      setToast(activeShot.locked ? '已解除该镜头锁定' : '已锁定该满意镜头，后续改动不会覆盖');
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
-                  >
-                    {activeShot.locked ? <Lock className="h-3 w-3 text-[#A7B8F8]" /> : <Unlock className="h-3 w-3" />}
-                    <span>{activeShot.locked ? '已锁定' : '锁定满意镜'}</span>
-                  </button>
-                </div>
-              )}
-
-              {activeShot?.status === 'waiting_device' && (
-                <div className="absolute right-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11px] text-[#C5D0FF] backdrop-blur-sm">
-                  已入队 · 等待算力机上线
-                </div>
-              )}
+          <section className="surface-card flex min-h-0 flex-col overflow-y-auto p-3">
+            <div className="relative flex min-h-0 flex-1">
+            <ShotPlayer
+              shot={shot}
+              autoPlay={rolling}
+              onEnded={() => (rolling && at < shots.length - 1 ? go(at + 1) : setRolling(false))}
+              empty={shot ? (job ? (job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线' : '正在出片') : '这个镜头还没有画面') : '还没有镜头，跟导演说说想拍什么'}
+              className="min-h-[260px] w-full flex-1 rounded-xl"
+            />
+            <ShotLive item={activity?.items.find((i) => i.shot_id === shot?.id)} />
             </div>
-
-            {/* Inline Quick-Edit & Wardrobe Swap Retake Drawer */}
-            {quickEditOpen && activeShot && (
-              <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-[12px]">
-                <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_165px]">
-                  <input
-                    type="text"
-                    value={activeShot.prompt}
-                    onChange={(e) => updateShot(project.id, activeShot.id, { prompt: e.target.value })}
-                    aria-label="镜头画面描述"
-                    className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-                  />
-                  <StudioSelect
-                    value={wardrobePreset}
-                    onValueChange={setWardrobePreset}
-                    ariaLabel="服装换装预设"
-                    className="w-full"
-                    options={[
-                      { value: '深锈棕色连帽大衣', label: '换装：锈棕连帽大衣' },
-                      { value: '藏青防风海岸雨衣', label: '换装：藏青海岸雨衣' },
-                      { value: '浅灰粗针织毛衣', label: '换装：浅灰针织毛衣' },
-                    ]}
-                  />
+            {shot && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-[14px] font-semibold text-[var(--text)]">{shot.title}</div>
+                  <p className="line-clamp-1 max-w-[520px] text-[12px] text-[var(--muted)]">{String(shot.camera.summary ?? shot.prompt)}</p>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-[var(--muted)]">仅作用于当前镜头，其余已锁定镜头保持原样</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickEditOpen(false);
-                        setToast('已保存当前镜头局部改词');
-                      }}
-                      className="rounded-lg border border-[var(--border)] px-3 py-1 text-[12px] hover:border-[var(--accent)]"
-                    >
-                      仅保存改词
-                    </button>
-                    <button
-                      type="button"
-                      disabled={activeShot.locked}
-                      onClick={handleWardrobeRetake}
-                      className="btn-iris rounded-lg px-3.5 py-1 font-medium disabled:opacity-40"
-                    >
-                      局部换装重拍
-                    </button>
-                  </div>
+                <div className="flex gap-2">
+                  <button type="button" data-testid="ai-quick-edit-btn" aria-expanded={drawer === 'edit'} disabled={shot.locked} onClick={() => setDrawer(drawer === 'edit' ? null : 'edit')} className={PILL}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>改这个镜头</span>
+                  </button>
+                  <button type="button" data-testid="ai-takes-compare-btn" aria-expanded={drawer === 'takes'} onClick={() => setDrawer(drawer === 'takes' ? null : 'takes')} className={PILL}>
+                    <Layers2 className="h-3.5 w-3.5" />
+                    <span>对比各版</span>
+                  </button>
+                  <button type="button" aria-pressed={shot.locked} onClick={() => void updateShot(project.id, shot.id, { locked: !shot.locked })} className={PILL}>
+                    {shot.locked ? <Lock className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Unlock className="h-3.5 w-3.5" />}
+                    <span>{shot.locked ? '已锁定' : '锁定'}</span>
+                  </button>
                 </div>
               </div>
             )}
-
-            {/* Multi-Take Candidate Comparison Drawer */}
-            {takesOpen && activeShot && (
-              <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-[var(--text)]">镜头 {safeIdx + 1} · 多 Take 候选对比挑选</span>
-                  <button
-                    type="button"
-                    disabled={activeShot.locked}
-                    onClick={() => submitShotGenerate(project.id, activeShot.id)}
-                    className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-0.5 text-[11px] text-[var(--accent)] disabled:opacity-40"
-                  >
-                    + 拍新候选 Take
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {shotTakes.map((tk) => {
-                    const picked = tk.id === activeTakeId;
-                    return (
-                      <button
-                        key={tk.id}
-                        type="button"
-                        onClick={() => handleSelectTake(tk)}
-                        className={`flex items-center gap-2.5 rounded-xl border p-2 text-left ${
-                          picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
-                        }`}
-                      >
-                        <img src={tk.preview_url} alt={tk.label} className="h-12 w-20 shrink-0 rounded-lg object-cover" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1 font-medium text-[var(--text)]">
-                            <span className="truncate">{tk.label}</span>
-                            {picked && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />}
-                          </div>
-                          <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{tk.note}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Real Interactive Playhead & Scrub Transport Controls */}
-            <div className="mt-3 flex items-center gap-3 px-1 text-[12px] text-[var(--muted)]">
-              <button
-                type="button"
-                data-testid="ai-play-btn"
-                onClick={() => setPlaying(!playing)}
-                aria-label="播放预览"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
-              >
-                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              </button>
-              <span data-testid="ai-playhead-tc" className="timecode min-w-[92px]">
-                {formatShortDuration(playheadFrame)} / {formatShortDuration(totalFrames)}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={totalFrames}
-                value={playheadFrame}
-                onChange={(e) => setPlayheadFrame(Number(e.target.value))}
-                aria-label="AI 辅助序列播放进度条"
-                className="mx-1 h-1.5 flex-1 cursor-pointer accent-[var(--accent)]"
-              />
-              <Volume2 className="h-4 w-4" />
-              <Maximize2 className="h-4 w-4" />
-            </div>
+            {shot && drawer === 'edit' && <EditShot key={shot.id} project={project} shot={shot} onClose={() => setDrawer(null)} />}
+            {shot && drawer === 'takes' && <CompareTakes project={project} shot={shot} />}
           </section>
 
-          {/* Right 3-Tab Panel: AI 导演对话 | 故事圣经与角色锁 | 版本历史 */}
-          <aside className="surface-card flex flex-col overflow-hidden p-4">
-            <div className="mb-3 flex items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
-              {[
-                { id: 'chat', label: 'AI 导演', icon: Sparkles },
-                { id: 'bible', label: '故事圣经', icon: BookOpen },
-                { id: 'history', label: '版本历史', icon: History },
-              ].map((t) => {
-                const Icon = t.icon;
-                const active = rightTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    data-testid={`ai-right-tab-${t.id}`}
-                    onClick={() => setRightTab(t.id as 'chat' | 'bible' | 'history')}
-                    className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 font-medium transition-colors ${
-                      active ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
+          <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-4">
+            <div role="tablist" className="mb-3 flex gap-1 rounded-xl bg-[var(--bg)] p-1 text-[13px]">
+              {TABS.map(({ id, label, icon: Icon }) => (
+                <button key={id} type="button" role="tab" data-testid={`ai-right-tab-${id}`} aria-selected={tab === id} onClick={() => setTab(id)} className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium ${tab === id ? 'bg-[var(--accent-soft)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
-
-            {rightTab === 'chat' && (
-              <>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[12px] text-[var(--muted)]">选中下方方案可对比改前/改后差异</span>
-                  <button
-                    type="button"
-                    data-testid="ai-diff-preview-btn"
-                    onClick={handleOpenDiffPreview}
-                    className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                  >
-                    <GitCompareArrows className="h-3 w-3" />
-                    <span>改前改后对比</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-1 flex-col gap-3 overflow-y-auto pr-1">
-                  {messages.map((m, idx) => (
-                    <div key={idx} className="space-y-2.5">
-                      <div className="flex items-start gap-2.5">
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]">
-                          {m.role === 'user' ? <User className="h-3.5 w-3.5" /> : <FlowingNMark size={14} />}
-                        </span>
-                        <div className="flex-1 rounded-xl bg-[var(--surface-raised)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--text)]">
-                          {m.text}
-                        </div>
-                      </div>
-
-                      {m.proposals && m.proposals.length > 0 && (
-                        <div className="space-y-2">
-                          {m.proposals.map((opt) => {
-                            const chosen = selectedOption === opt.option_id;
-                            return (
-                              <button
-                                key={opt.option_id}
-                                type="button"
-                                onClick={() => setSelectedOption(opt.option_id)}
-                                className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition-all ${
-                                  chosen
-                                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                                    : 'border-[var(--border-subtle)] bg-[var(--bg)]/50 hover:border-[var(--border)]'
-                                }`}
-                              >
-                                <img
-                                  src={opt.preview_url || '/media/coast-walking.jpg'}
-                                  alt={opt.title}
-                                  className="h-14 w-22 shrink-0 rounded-lg object-cover"
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center justify-between gap-1">
-                                    <span className="truncate text-[13px] font-semibold text-[var(--text)]">
-                                      {opt.title}
-                                    </span>
-                                    <span className="timecode shrink-0 text-[10.5px] text-[var(--accent)]">
-                                      {formatShortDuration(opt.duration_frames)}
-                                    </span>
-                                  </div>
-                                  <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--muted)]">
-                                    {opt.description}
-                                  </p>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Approve / Reject / Regenerate Actions */}
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    data-testid="ai-apply-proposal-btn"
-                    onClick={handleConfirmApply}
-                    className="btn-iris rounded-full py-2 text-[12.5px] font-medium"
-                  >
-                    采纳方案
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ai-reject-proposal-btn"
-                    onClick={() => rejectDirectorProposal(project.id)}
-                    className="flex items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-2 text-[12.5px] text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
-                  >
-                    <XCircle className="h-3.5 w-3.5" />
-                    <span>拒绝</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => sendDirectorPrompt(project.id, '请提供另一组不同景别与节奏的备选方案')}
-                    className="flex items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-2 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>换一组</span>
-                  </button>
-                </div>
-
-                {/* Chat Input */}
-                <div className="mt-2.5 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5">
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSend();
-                    }}
-                    placeholder="告诉你想怎样修改…"
-                    className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSend}
-                    aria-label="发送导演指令"
-                    className="btn-iris flex h-7 w-7 items-center justify-center rounded-full"
-                  >
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </>
-            )}
-
-            {rightTab === 'bible' && (
-              <div className="flex flex-1 flex-col gap-3 overflow-y-auto text-[12.5px]">
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
-                  <div className="font-semibold text-[var(--text)]">跨集角色、服装与音色锁</div>
-                  <p className="mt-1 text-[11.5px] text-[var(--muted)]">
-                    无需跳页即可核对并锁定全系列人物外形、服装与声线，AI 导演提案与单镜重拍将自动遵循。
-                  </p>
-                </div>
-                {characters.map((ch) => (
-                  <div key={ch.id} className="space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[var(--text)]">
-                        {ch.name} <span className="text-[11px] font-normal text-[var(--muted)]">· {ch.role}</span>
-                      </span>
-                      <span className="flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] text-[var(--accent)]">
-                        <Lock className="h-2.5 w-2.5" />
-                        已锁
-                      </span>
-                    </div>
-                    <div className="text-[11.5px] text-[var(--muted)]">形象：{ch.appearance}</div>
-                    <div className="text-[11.5px] text-[var(--muted)]">服装：{ch.costume}</div>
-                    <div className="text-[11.5px] text-[var(--muted)]">音色：{ch.voice}</div>
-                  </div>
-                ))}
-                <div className="mt-auto space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
-                  <div className="text-[12px] font-medium text-[var(--text)]">新增跨集角色锁</div>
-                  <input
-                    type="text"
-                    value={newCharName}
-                    onChange={(e) => setNewCharName(e.target.value)}
-                    placeholder="角色姓名（如：记者顾川）"
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px]"
-                  />
-                  <input
-                    type="text"
-                    value={newCharCostume}
-                    onChange={(e) => setNewCharCostume(e.target.value)}
-                    placeholder="标志服装（如：灰蓝风衣 + 复古胶片机）"
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px]"
-                  />
-                  <button type="button" onClick={handleAddCharacterLock} className="btn-iris w-full rounded-lg py-1.5 text-[12px] font-medium">
-                    写入故事圣经并锁定
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {rightTab === 'history' && (
-              <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto text-[12.5px]">
-                <div className="rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] p-3">
-                  <div className="font-semibold text-[var(--text)]">当前工作版本</div>
-                  <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">
-                    共 {shots.length} 个镜头 · 已锁定 {shots.filter((s) => s.locked).length} 镜
-                  </div>
-                </div>
-                {historyItems.map((h, i) => (
-                  <div key={`${h.revision}-${i}`} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[var(--text)]">{h.label}</div>
-                      <div className="timecode text-[11px] text-[var(--muted-dim)]">{h.ts}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => rollbackProjectRevision(project.id, h.revision)}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11.5px] text-[var(--accent)] hover:border-[var(--accent)]"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>回滚</span>
-                    </button>
-                  </div>
-                ))}
-                {serverRevisions.slice(0, 8).map((rev) => (
-                  <div key={rev.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-2.5">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[var(--text)]">{rev.command}</div>
-                      <div className="timecode text-[10.5px] text-[var(--muted-dim)]">{rev.created_at.slice(11, 19)}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => rollbackProjectRevision(project.id, rev.id)}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>恢复</span>
-                    </button>
-                  </div>
-                ))}
-                {historyItems.length === 0 && serverRevisions.length === 0 && (
-                  <p className="py-6 text-center text-[12px] text-[var(--muted)]">
-                    采纳方案后，改前快照将自动出现在这里，随时一键无损回滚。
-                  </p>
-                )}
+            {tab === 'chat' && <Director project={project} shot={shot} fps={fps} writing={activity?.writing ?? null} />}
+            {tab === 'people' && <Characters project={project} />}
+            {tab === 'history' && (
+              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                <RevisionList project={project} />
               </div>
             )}
           </aside>
         </div>
 
-        {/* Before / After Diff Preview Modal wired to /agent/plans/{id}/preview */}
-        <Dialog.Root open={diffOpen} onOpenChange={setDiffOpen}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
-            <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-[680px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--text)] shadow-2xl">
-              <div className="flex items-center justify-between">
-                <Dialog.Title className="flex items-center gap-2 text-[17px] font-semibold">
-                  <GitCompareArrows className="h-4 w-4 text-[var(--accent)]" />
-                  <span>改前 / 改后可视化差异预览</span>
-                </Dialog.Title>
-                <Dialog.Close className="text-[var(--muted)] hover:text-[var(--text)]">
-                  <X className="h-4 w-4" />
-                </Dialog.Close>
-              </div>
-              <Dialog.Description className="mt-1 text-[12.5px] text-[var(--muted)]">
-                确认差异后再正式写入工程，已锁定镜头与历史版本均受保护，采纳后随时可一键撤销回滚。
-              </Dialog.Description>
-              {serverPreviewInfo && (
-                <div className="mt-2.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-1.5 text-[11.5px] text-[var(--text)]">
-                  {serverPreviewInfo}
-                </div>
-              )}
-
-              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
-                  <div className="mb-2 text-[12px] font-medium text-[var(--muted)]">修改前（当前序列 · {shots.length} 镜）</div>
-                  <img src={activeShot?.preview_url || '/media/coast-closeup.jpg'} alt="修改前" className="aspect-[16/9] w-full rounded-lg object-cover" />
-                  <div className="mt-2 text-[13px] font-medium">{activeShot?.title}</div>
-                  <div className="timecode mt-1 text-[11.5px] text-[var(--muted)]">
-                    当前总时长：{formatShortDuration(totalFrames)}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] p-3.5">
-                  <div className="mb-2 text-[12px] font-medium text-[var(--accent)]">
-                    修改后（拟新增镜头 · {shots.length + 1} 镜）
-                  </div>
-                  <img
-                    src={chosenProposal?.preview_url || '/media/coast-walking.jpg'}
-                    alt="修改后"
-                    className="aspect-[16/9] w-full rounded-lg object-cover"
-                  />
-                  <div className="mt-2 text-[13px] font-semibold">{chosenProposal?.title || '方案一 · 中景跟随'}</div>
-                  <p className="mt-1 text-[11.5px] text-[var(--muted)]">{chosenProposal?.description}</p>
-                  <div className="timecode mt-1 text-[11.5px] text-[var(--text)]">
-                    变更后总时长：{formatShortDuration(totalFrames + (chosenProposal?.duration_frames || 144))}（+{formatShortDuration(chosenProposal?.duration_frames || 144)}）
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-5 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDiffOpen(false);
-                    rejectDirectorProposal(project.id);
-                  }}
-                  className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[13px] text-[var(--muted)] hover:text-[var(--error)]"
-                >
-                  拒绝此方案
-                </button>
-                <button
-                  type="button"
-                  data-testid="ai-diff-confirm-apply"
-                  onClick={handleConfirmApply}
-                  className="btn-iris rounded-full px-5 py-1.5 text-[13px] font-medium"
-                >
-                  确认差异并采纳
-                </button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
-
-        {/* Bottom Filmstrip Bar matching 03_AI辅助.png */}
-        <div className="surface-card flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+        <div className="surface-card flex flex-wrap items-center gap-4 px-5 py-3">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setPlaying(!playing)}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)]"
-            >
-              {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            <button type="button" data-testid="ai-play-btn" aria-label="从这里连着看" disabled={!shot} onClick={() => setRolling(!rolling)} className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40">
+              <Play className={`h-4 w-4 ${rolling ? 'text-[var(--accent)]' : ''}`} />
             </button>
-            <button type="button" onClick={() => jumpToShot(Math.max(0, safeIdx - 1))} className="text-[var(--muted)] hover:text-[var(--text)]">
+            <button type="button" aria-label="上一个镜头" onClick={() => go(at - 1)} className="text-[var(--muted)] hover:text-[var(--text)]">
               <SkipBack className="h-4 w-4" />
             </button>
-            <button type="button" onClick={() => jumpToShot(Math.min(shots.length - 1, safeIdx + 1))} className="text-[var(--muted)] hover:text-[var(--text)]">
+            <button type="button" aria-label="下一个镜头" onClick={() => go(at + 1)} className="text-[var(--muted)] hover:text-[var(--text)]">
               <SkipForward className="h-4 w-4" />
             </button>
-            <span className="timecode text-[12.5px] text-[var(--muted)]">
-              {formatShortDuration(playheadFrame)} / {formatShortDuration(totalFrames)}
-            </span>
+            <span data-testid="ai-total" className="timecode text-[12.5px] text-[var(--muted)]">共 {formatShortDuration(total, fps)}</span>
           </div>
-
-          <div className="flex flex-1 items-center gap-2.5 overflow-x-auto">
-            {shots.map((shot, idx) => (
-              <button
-                key={shot.id}
-                type="button"
-                onClick={() => jumpToShot(idx)}
-                className={`relative h-[54px] w-[108px] shrink-0 overflow-hidden rounded-lg border bg-[#151515] ${
-                  idx === safeIdx ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)]'
-                }`}
-              >
-                <img src={shot.preview_url || '/media/coast-closeup.jpg'} alt={shot.title} className="h-full w-full object-cover" />
-                <span className="timecode absolute bottom-1 left-1.5 text-[10px] text-white drop-shadow">
-                  {String(idx + 1).padStart(2, '0')} · {formatShortDuration(shot.duration_frames)}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => activeShot && submitShotGenerate(project.id, activeShot.id)}
-            className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2.5 text-[13.5px] font-medium"
-          >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto p-1">{shots.map((s, i) => strip(s, i, 'h-[60px] w-[112px]', true))}</div>
+          <button type="button" data-testid="ai-generate" disabled={!shot || shot.locked || Boolean(job)} onClick={() => shot && void submitShotGenerate(project.id, shot.id)} className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2.5 text-[13.5px] font-medium disabled:opacity-50">
             <Sparkles className="h-4 w-4" />
-            <span>生成当前镜头</span>
+            <span>{job ? '正在出片' : '生成当前镜头'}</span>
           </button>
         </div>
       </div>

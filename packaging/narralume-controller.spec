@@ -14,7 +14,7 @@ ALEMBIC_DIR = ROOT / "services" / "controller" / "alembic"
 ALEMBIC_INI = ROOT / "services" / "controller" / "alembic.ini"
 SCRIPTS_DIR = ROOT / "scripts"
 
-datas = [(str(ROOT / "config" / n), "config") for n in ("render.json", "director.json", "platform.json", "models.json")]
+datas = [(str(ROOT / "config" / n), "config") for n in sorted(p.name for p in (ROOT / "config").glob("*.json"))]
 binaries = []
 hiddenimports = [
     "uvicorn.logging",
@@ -27,12 +27,17 @@ hiddenimports = [
     "sqlalchemy.dialects.postgresql",
     "temporalio",
     "opentimelineio",
+    "markitdown",
+    "magika",
+    "pdfminer",
     "narralume_controller.main",
     "narralume_controller.paths",
+    "narralume_controller.routers.canvas",
     "narralume_controller.routers.core_v1",
     "narralume_controller.routers.v3_cluster_cognition",
     "narralume_controller.routers.v3_viral_factory",
     "adapters.asset_vault",
+    "adapters.ai_client",
     "adapters.ai_director",
     "adapters.media_engine",
     "adapters.mlt_project",
@@ -41,7 +46,6 @@ hiddenimports = [
     "narralume_controller.production",
     "adapters.route_admission",
     "adapters.timeline_exchange",
-    "adapters.trend_collector",
     "adapters.viral_breakdown",
 ]
 
@@ -66,9 +70,11 @@ for vname in ("shuohao-skills", "adcraft", "drama-skills", "screenwriting-skills
     vp = VENDOR_DIR / vname
     if vp.is_dir():
         datas.append((str(vp), f"vendor/{vname}"))
-openreel_core = VENDOR_DIR / "openreel-video" / "packages" / "core" / "src"
-if openreel_core.is_dir():
-    datas.append((str(openreel_core), "vendor/openreel-video/packages/core/src"))
+for sub in ("pipeline_defs", "skills", "schemas", "lib"):  # OpenMontage 只带流程、方法、格式和它自己的读取工具
+    vp = VENDOR_DIR / "openmontage" / sub
+    if vp.is_dir():
+        datas.append((str(vp), f"vendor/openmontage/{sub}"))
+datas.append((str(ROOT / "apps" / "canvas" / "provider.ts"), "apps/canvas"))
 
 # 5. Alembic DB migrations & engine bootstrap scripts
 if ALEMBIC_DIR.is_dir():
@@ -89,7 +95,7 @@ for pkg in (
     "jsonschema",
     "jsonschema_specifications",
     "referencing",
-    "scenedetect",
+    "pysubs2",
     "librosa",
     "sklearn",
 ):

@@ -19,11 +19,19 @@ class JobWorkflow:
     @workflow.run
     async def run(self, job: dict[str, Any]) -> dict[str, Any]:
         try:
+            # 等到有能做这件事的电脑在线再派：没有就由调度程序隔一会儿再问，同样可以暂停和取消
+            queue = await workflow.execute_activity(
+                "find_machine",
+                job["job_id"],
+                activity_id=JOB_ACTIVITY_ID,
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=1.5, maximum_interval=timedelta(seconds=15)),
+            )
             return await workflow.execute_activity(
                 "execute_job",
                 job["job_id"],
                 activity_id=JOB_ACTIVITY_ID,
-                task_queue=job["task_queue"],
+                task_queue=queue,
                 start_to_close_timeout=timedelta(seconds=job["timeout_seconds"]),
                 heartbeat_timeout=timedelta(seconds=60),
                 retry_policy=RetryPolicy(initial_interval=timedelta(seconds=5), maximum_attempts=job["max_attempts"]),
@@ -42,6 +50,8 @@ class ProductionWorkflow:
     def __init__(self) -> None:
         self.paused = False
         self.decisions: dict[str, str] = {}
+        self.checkpoints: dict[str, bool] = {}
+        self.settled: set[str] = set()
 
     @workflow.signal
     def pause(self) -> None:
@@ -55,6 +65,30 @@ class ProductionWorkflow:
     def approve(self, step_id: str, decision: str) -> None:
         self.decisions[step_id] = decision
 
+    @workflow.signal
+    def checkpoint(self, step_id: str, on: bool) -> None:
+        """这一步开始前要不要先停下来给用户看。"""
+        self.checkpoints[step_id] = on
+
+    @workflow.signal
+    def settle(self, job_id: str) -> None:
+        """用户处理完了没做成的那一个，可以接着做。"""
+        self.settled.add(job_id)
+
+    async def _until_done(self, job: dict[str, Any] | None) -> None:
+        """没做成或被用户停下的，只有它自己停在原地等用户处理，别的照跑。"""
+        while job:
+            try:
+                await workflow.execute_child_workflow(JobWorkflow.run, job, id=job["job_id"])
+                return
+            except ChildWorkflowError:
+                if workflow.cancellation_reason() is not None or not job.get("wait_for_user"):
+                    raise
+            job_id = job["job_id"]
+            await workflow.wait_condition(lambda: job_id in self.settled)
+            self.settled.discard(job_id)
+            job = await workflow.execute_activity("reopen_job", job_id, **_DB_CALL)
+
     @workflow.run
     async def run(self, run_id: str, steps: list[dict[str, Any]]) -> str:
         for step in steps:
@@ -63,15 +97,19 @@ class ProductionWorkflow:
             step_id = step["step_id"]
             try:
                 await workflow.wait_condition(lambda: not self.paused)
-                if step.get("needs_approval"):
+                if self.checkpoints.get(step_id, step.get("needs_approval")):
                     await self._mark(run_id, step_id, "WAITING_APPROVAL")
-                    await workflow.wait_condition(lambda: step_id in self.decisions)
-                    if self.decisions[step_id] != "approve":
+                    await workflow.wait_condition(lambda: step_id in self.decisions or not self.checkpoints.get(step_id, True))
+                    if self.decisions.get(step_id, "approve") != "approve":
                         await self._mark(run_id, step_id, "CANCELED")
                         return "CANCELED"
                     await workflow.wait_condition(lambda: not self.paused)
                 await self._mark(run_id, step_id, "RUNNING")
-                for stage in step.get("stages", []):
+                done: list[str] = []
+                while step.get("ai"):  # 要写哪几步由影片类型决定，类型可能是这一步里才定下来的
+                    stage = await workflow.execute_activity("next_ai_stage", args=[run_id, step_id, done], **_DB_CALL)
+                    if not stage:
+                        break
                     await workflow.execute_activity(
                         "run_ai_stage",
                         args=[run_id, stage],
@@ -80,11 +118,12 @@ class ProductionWorkflow:
                         retry_policy=RetryPolicy(maximum_attempts=1),
                         cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
                     )
+                    done.append(stage)
                     await workflow.wait_condition(lambda: not self.paused)
                 jobs = await workflow.execute_activity(
                     "prepare_step", args=[run_id, step_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2)
                 )
-                await asyncio.gather(*[workflow.execute_child_workflow(JobWorkflow.run, j, id=j["job_id"]) for j in jobs])
+                await asyncio.gather(*[self._until_done(j) for j in jobs])
                 await self._mark(run_id, step_id, "SUCCEEDED")
             except (ActivityError, ChildWorkflowError, asyncio.CancelledError) as exc:
                 await self._mark(run_id, step_id, "CANCELED" if is_cancelled_exception(exc) else "FAILED", str(exc.__cause__ or exc))

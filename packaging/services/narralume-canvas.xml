@@ -1,0 +1,14 @@
+<service>
+  <id>NarralumeCanvas</id>
+  <name>叙光 画布和三维预演</name>
+  <description>Toonflow：无限画布、三维预演台和对话导演，只在本机开放</description>
+  <executable>%BASE%\..\canvas\bun.exe</executable>
+  <arguments>"%BASE%\..\canvas\build\server\index.js"</arguments>
+  <env name="NODE_ENV" value="production"/>
+  <env name="TOONFLOW_SERVER_PORT" value="8010"/>
+  <env name="TOONFLOW_SERVER_LOOPBACK" value="1"/>
+  <env name="TOONFLOW_DATA_DIR" value="%ProgramData%\Narralume\data\canvas"/>
+  <logpath>%ProgramData%\Narralume\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>5120</sizeThreshold><keepFiles>4</keepFiles></log>
+  <onfailure action="restart" delay="5 sec"/>
+</service>

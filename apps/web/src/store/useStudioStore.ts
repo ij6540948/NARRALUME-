@@ -1,26 +1,25 @@
 import { create } from 'zustand';
-import { narralumeApi } from '@/lib/api';
-import {
-  deleteTrackClipWithOpenReel,
-  splitTrackClipWithOpenReel,
-} from '@/lib/nleCore';
+import { ApiError, narralumeApi } from '@/lib/api';
 import type {
   ColorConfig,
   CreationMode,
   DirectorMessage,
+  JobRecord,
   ProjectRecord,
   ShotItem,
   ThemeMode,
   TimelineState,
+  TimelineTrack,
   WorkflowRunState,
 } from '@/lib/types';
 
 const THEME_KEY = 'narralume-theme';
+export const RUN_ENDED = ['SUCCEEDED', 'FAILED', 'CANCELED'];
+export const JOB_ENDED = ['succeeded', 'failed', 'cancelled'];
 
 function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
-  const saved = window.localStorage.getItem(THEME_KEY);
-  return saved === 'light' ? 'light' : 'dark';
+  return window.localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
 }
 
 export function applyThemeToDom(theme: ThemeMode): void {
@@ -29,335 +28,19 @@ export function applyThemeToDom(theme: ThemeMode): void {
   document.body.style.backgroundColor = theme === 'light' ? '#F2F4F8' : '#17181B';
 }
 
-const DEFAULT_SHOT_MEDIA = [
-  '/media/coast-lighthouse.jpg',
-  '/media/coast-walking.jpg',
-  '/media/coast-closeup.jpg',
-  '/media/coast-waves.jpg',
-];
-
-function buildLocalStarterProjects(): ProjectRecord[] {
-  const makeShots = (projectId: string): ShotItem[] => [
-    {
-      id: `${projectId}-shot-1`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 1,
-      title: '开场 · 海岸远景',
-      duration_frames: 144,
-      prompt: '海岸峭壁与薄雾中的灯塔远景，冷调海浪拍打礁石，建立孤独与守望的电影基调。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'wide', movement: 'slow_pan' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-lighthouse.jpg',
-      status: 'storyboard_ready',
-    },
-    {
-      id: `${projectId}-shot-2`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 2,
-      title: '行走 · 沿岸前行',
-      duration_frames: 192,
-      prompt: '中景背后跟随女孩身穿深锈棕色连帽大衣沿海岸礁石小径走向灯塔，突出旅程感。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'medium', movement: 'tracking' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-walking.jpg',
-      status: 'storyboard_ready',
-    },
-    {
-      id: `${projectId}-shot-3`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 3,
-      title: '特写 · 仰望海天',
-      duration_frames: 120,
-      prompt: '人物特写，海风吹起发丝，她抬头凝望暮色云层，突出人物内心期待与克制情绪。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'closeup', movement: 'push_in' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-closeup.jpg',
-      status: 'storyboard_ready',
-    },
-    {
-      id: `${projectId}-shot-4`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: 4,
-      title: '远景 · 灯塔与霞光',
-      duration_frames: 168,
-      prompt: '远景海浪翻涌与灯塔光束在暮色云层下缓缓亮起，呼应全片主题。',
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'wide', movement: 'static' },
-      locked: false,
-      sound_cues: [],
-      preview_url: '/media/coast-waves.jpg',
-      status: 'storyboard_ready',
-    },
-  ];
-
-  const makeTimeline = (projectId: string, revId: string, shots: ShotItem[]): TimelineState => {
-    let cursor = 0;
-    const v1Clips = shots.map((s, idx) => {
-      const c = {
-        id: `clip-v1-${idx + 1}`,
-        shot_id: s.id,
-        asset_id: `A001_C00${idx + 1}.mov`,
-        label: s.title,
-        timeline_start_frame: cursor,
-        timeline_duration_frames: s.duration_frames,
-        source_pts: 0,
-        source_time_base: { num: 1, den: 24 },
-        speed: { num: 1, den: 1, reverse: false },
-        effects: [],
-        transitions: [],
-        keyframes: [],
-        preview_url: s.preview_url,
-      };
-      cursor += s.duration_frames;
-      return c;
-    });
-    return {
-      id: `tl-${projectId}`,
-      revision_id: revId,
-      fps: { num: 24, den: 1 },
-      audio_sample_rate: 48000,
-      color_config: {
-        ocio_profile: 'ACEScg-Rec709',
-        exposure: 0,
-        contrast: 0.1,
-        highlights: -0.2,
-        shadows: 0.15,
-        saturation: 0.05,
-      },
-      markers: [],
-      tracks: [
-        {
-          id: 'V2',
-          name: '叠加轨',
-          kind: 'graphic',
-          order: 0,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-v2-1',
-              asset_id: 'fx-mist',
-              label: '海雾层.mp4',
-              timeline_start_frame: 72,
-              timeline_duration_frames: 192,
-              source_pts: 0,
-              effects: ['screen_blend'],
-              transitions: [],
-              keyframes: [],
-            },
-            {
-              id: 'clip-v2-2',
-              asset_id: 'fx-glow',
-              label: '光晕.mov',
-              timeline_start_frame: 420,
-              timeline_duration_frames: 168,
-              source_pts: 0,
-              effects: ['optical_flare'],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
-        { id: 'V1', name: '视频轨', kind: 'video', order: 1, locked: false, muted: false, clips: v1Clips },
-        {
-          id: 'T1',
-          name: '字幕轨',
-          kind: 'subtitle',
-          order: 2,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-t1-1',
-              asset_id: 'sub-1',
-              label: '一位女孩在海岸寻找失落的灯塔……',
-              text: '一位女孩在海岸寻找失落的灯塔……',
-              timeline_start_frame: 24,
-              timeline_duration_frames: 216,
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-            {
-              id: 'clip-t1-2',
-              asset_id: 'sub-2',
-              label: '直到海岸的尽头，光再次亮起。',
-              text: '直到海岸的尽头，光再次亮起。',
-              timeline_start_frame: 360,
-              timeline_duration_frames: 216,
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
-        {
-          id: 'A1',
-          name: '对话轨',
-          kind: 'audio',
-          order: 3,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-a1-1',
-              asset_id: 'audio-dialogue',
-              label: '旁白与角色对白',
-              timeline_start_frame: 0,
-              timeline_duration_frames: Math.max(cursor, 624),
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
-        {
-          id: 'A2',
-          name: '音乐轨',
-          kind: 'audio',
-          order: 4,
-          locked: false,
-          muted: false,
-          clips: [
-            {
-              id: 'clip-a2-1',
-              asset_id: 'audio-score',
-              label: '海岸弦乐配乐',
-              timeline_start_frame: 0,
-              timeline_duration_frames: Math.max(cursor, 624),
-              source_pts: 0,
-              effects: [],
-              transitions: [],
-              keyframes: [],
-            },
-          ],
-        },
-      ],
-    };
-  };
-
-  const p1Shots = makeShots('coast-light');
-  return [
-    {
-      id: 'coast-light',
-      episode_number: 1,
-      title: '海岸尽头的光',
-      prompt: '一位女孩在海岸寻找失落的灯塔，在冷调海风与暮色云层之间重拾记忆的光束。',
-      status: 'in_progress',
-      active_mode: 'guided',
-      guided_step: 3,
-      current_revision: 'rev-coast-1',
-      settings: {
-        aspect: '16:9',
-        width: 1920,
-        height: 1080,
-        duration_seconds: 60,
-        confirm_storyboard_before_generate: true,
-      },
-      cover_url: '/media/coast-closeup.jpg',
-      shots: p1Shots,
-      timeline_data: makeTimeline('coast-light', 'rev-coast-1', p1Shots),
-      updated_at: '12 分钟前',
-    },
-    {
-      id: 'valley-echo',
-      episode_number: 1,
-      title: '山谷的回声',
-      prompt: '清晨薄雾笼罩群山，记录一场跨越季节的自然纪实短片。',
-      status: 'completed',
-      active_mode: 'assisted',
-      guided_step: 5,
-      current_revision: 'rev-valley-1',
-      settings: { aspect: '16:9', width: 1920, height: 1080, duration_seconds: 480 },
-      cover_url: '/media/valley-echo.jpg',
-      shots: makeShots('valley-echo'),
-      timeline_data: makeTimeline('valley-echo', 'rev-valley-1', makeShots('valley-echo')),
-      updated_at: '成片 8 分钟',
-    },
-    {
-      id: 'between-cities',
-      episode_number: 1,
-      title: '城市之间',
-      prompt: '黄昏的跨江天际线与穿梭人群，呈现现代都市的细腻切片。',
-      status: 'in_progress',
-      active_mode: 'manual',
-      guided_step: 4,
-      current_revision: 'rev-city-1',
-      settings: { aspect: '16:9', width: 1920, height: 1080, duration_seconds: 90 },
-      cover_url: '/media/city-dusk.jpg',
-      shots: makeShots('between-cities'),
-      timeline_data: makeTimeline('between-cities', 'rev-city-1', makeShots('between-cities')),
-      updated_at: '3 小时前',
-    },
-  ];
-}
-
-function formatRelativeZh(iso?: string): string {
-  if (!iso) return '刚刚编辑';
-  if (!iso.includes('T')) return iso;
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return '刚刚编辑';
-  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
-  if (diffMin < 1) return '刚刚编辑';
-  if (diffMin < 60) return `已编辑 ${diffMin} 分钟前`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `已编辑 ${diffHr} 小时前`;
-  return `已编辑 ${Math.floor(diffHr / 24)} 天前`;
-}
-
-function pickSemanticCover(title: string, idx: number): string {
-  if (title.includes('山谷') || title.includes('森')) return '/media/valley-echo.jpg';
-  if (title.includes('城市') || title.includes('都市')) return '/media/city-dusk.jpg';
-  if (title.includes('海岸') || title.includes('灯塔')) return '/media/coast-closeup.jpg';
-  const covers = ['/media/coast-closeup.jpg', '/media/valley-echo.jpg', '/media/city-dusk.jpg'];
-  return covers[idx % covers.length];
-}
-
-function hydrateProjectMedia(p: ProjectRecord, idx = 0): ProjectRecord {
-  const shots = (p.shots ?? []).map((s, si) => ({
-    ...s,
-    preview_url: s.preview_url || DEFAULT_SHOT_MEDIA[si % DEFAULT_SHOT_MEDIA.length],
-  }));
-  const timeline = p.timeline_data
-    ? {
-        ...p.timeline_data,
-        tracks: p.timeline_data.tracks.map((trk) => ({
-          ...trk,
-          clips: trk.clips.map((c, ci) => ({
-            ...c,
-            preview_url: c.preview_url || (trk.kind === 'video' ? DEFAULT_SHOT_MEDIA[ci % DEFAULT_SHOT_MEDIA.length] : undefined),
-          })),
-        })),
-      }
-    : undefined;
-  return {
-    ...p,
-    cover_url: p.cover_url || pickSemanticCover(p.title || '', idx),
-    updated_at: formatRelativeZh(p.updated_at),
-    shots,
-    timeline_data: timeline,
-  };
+export function editedAgo(iso?: string): string {
+  const ts = Date.parse(iso ?? '');
+  if (Number.isNaN(ts)) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (minutes < 1) return '刚刚编辑';
+  if (minutes < 60) return `已编辑 ${minutes} 分钟前`;
+  if (minutes < 1440) return `已编辑 ${Math.floor(minutes / 60)} 小时前`;
+  return `已编辑 ${Math.floor(minutes / 1440)} 天前`;
 }
 
 interface StudioState {
   theme: ThemeMode;
+  ready: boolean;
   backendOnline: boolean;
   hardwareNotice: string;
   videoWorkersOnline: number;
@@ -365,10 +48,9 @@ interface StudioState {
   activeProjectId: string;
   activeMode: CreationMode;
   directorMessages: Record<string, DirectorMessage[]>;
+  directorBusy: Record<string, boolean>;
   workflowRuns: Record<string, WorkflowRunState>;
-  timelineUndoStack: TimelineState[];
-  timelineRedoStack: TimelineState[];
-  projectHistoryStack: Record<string, Array<{ revision: string; label: string; shots: ShotItem[]; ts: string }>>;
+  jobs: Record<string, JobRecord[]>;
   toastMessage: string | null;
 
   toggleTheme: () => void;
@@ -377,754 +59,299 @@ interface StudioState {
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
   setActiveMode: (mode: CreationMode) => void;
-  createProjectFromPrompt: (prompt: string, mode: CreationMode) => Promise<ProjectRecord>;
+  createProjectFromPrompt: (prompt: string, mode: CreationMode, settings?: Record<string, unknown>) => Promise<ProjectRecord | undefined>;
   updateGuidedStep: (projectId: string, step: number) => Promise<void>;
   addShot: (projectId: string, title?: string, prompt?: string) => Promise<void>;
   updateShot: (projectId: string, shotId: string, patch: Partial<ShotItem>) => Promise<void>;
+  deleteShot: (projectId: string, shotId: string) => Promise<void>;
   reorderShots: (projectId: string, orderedIds: string[]) => Promise<void>;
-  sendDirectorPrompt: (projectId: string, text: string) => Promise<void>;
+  loadDirector: (projectId: string) => Promise<void>;
+  sendDirectorPrompt: (projectId: string, text: string, afterShotId?: string) => Promise<void>;
   applyDirectorProposal: (projectId: string, planId: string | undefined, optionId: string) => Promise<void>;
-  rejectDirectorProposal: (projectId: string, reason?: string) => void;
-  rollbackProjectRevision: (projectId: string, targetRevision?: string) => Promise<void>;
-  invalidateAutoRunForShot: (projectId: string, shotId: string) => Promise<void>;
+  sketchProposal: (projectId: string, key: string, prompt: string) => Promise<void>;
+  selectTake: (projectId: string, shotId: string, takeId: string) => Promise<void>;
+  rollbackProjectRevision: (projectId: string, targetRevision: string) => Promise<void>;
   submitShotGenerate: (projectId: string, shotId: string) => Promise<void>;
-  splitClip: (projectId: string, clipId: string, playheadFrame: number) => void;
-  deleteClip: (projectId: string, clipId: string, ripple: boolean) => void;
-  updateColorConfig: (projectId: string, patch: Partial<ColorConfig>) => void;
-  toggleTrackFlag: (projectId: string, trackId: string, flag: 'muted' | 'locked') => void;
-  appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; label: string; duration_frames: number; preview_url?: string }) => void;
-  updateSubtitleClip: (projectId: string, clipId: string, text: string) => void;
+  useOwnMedia: (projectId: string, shotId: string, file: File) => Promise<void>;
+  runAudioJob: (projectId: string, kind: string, params: Record<string, unknown>, assetIds?: string[]) => Promise<void>;
   updateScriptOutline: (projectId: string, logline: string, outline: Array<{ scene_id: string; title: string; summary: string }>) => Promise<void>;
-  undoTimeline: (projectId: string) => void;
-  redoTimeline: (projectId: string) => void;
-  startAutoRun: (projectId: string) => Promise<void>;
-  togglePauseAutoRun: (projectId: string) => Promise<void>;
-  approveAutoRunStoryboard: (projectId: string) => Promise<void>;
+  startRun: (projectId: string, inputs: Record<string, unknown>) => Promise<boolean>;
+  watchRun: (projectId: string) => Promise<void>;
+  pauseRun: (projectId: string) => Promise<void>;
+  resumeRun: (projectId: string) => Promise<void>;
+  stopRun: (projectId: string) => Promise<void>;
+  approveRunStep: (projectId: string) => Promise<void>;
+  setCheckpoint: (projectId: string, stepId: string, on: boolean) => Promise<void>;
+  restartFromStep: (projectId: string, stepId: string) => Promise<void>;
+  useOwnSheet: (projectId: string, name: string, file: File) => Promise<void>;
+  updateIdea: (projectId: string, prompt: string, settings: Record<string, unknown>) => Promise<boolean>;
   updateProjectSettings: (projectId: string, patch: Record<string, unknown>) => Promise<void>;
-  exportTimelineOtio: (projectId: string) => Promise<string>;
 }
 
-const initialProjects = buildLocalStarterProjects();
+export const useStudioStore = create<StudioState>((set, get) => {
+  const find = (id: string) => get().projects.find((p) => p.id === id);
+  const put = (project: ProjectRecord) =>
+    set((s) => ({
+      projects: s.projects.some((p) => p.id === project.id) ? s.projects.map((p) => (p.id === project.id ? project : p)) : [project, ...s.projects],
+    }));
+  const patch = (id: string, change: Partial<ProjectRecord>) =>
+    set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...change } : p)) }));
 
-export const useStudioStore = create<StudioState>((set, get) => ({
-  theme: loadInitialTheme(),
-  backendOnline: false,
-  hardwareNotice: '等待算力机上线（尚未连入 6×16GB RTX 50 系显卡节点）',
-  videoWorkersOnline: 0,
-  projects: initialProjects,
-  activeProjectId: initialProjects[0].id,
-  activeMode: 'guided',
-  directorMessages: {
-    'coast-light': [
-      { role: 'user', text: '下一镜头让她走向灯塔，保持人物和服装一致。' },
-      {
-        role: 'director',
-        text: '可以的。我为你提供两个可选的镜头方案，都保持人物、服装与本片风格一致：',
-        proposals: [
-          {
-            option_id: 'opt-a',
-            title: '方案一 · 中景跟随',
-            camera_plan: '中景背后跟随',
-            description: '从后方跟随她沿海岸小径走向灯塔，突出旅程感。',
-            duration_frames: 144,
-            continuity_locks: ['主角 · 锈棕连帽大衣'],
-            source: 'director',
-            preview_url: '/media/coast-walking.jpg',
-          },
-          {
-            option_id: 'opt-b',
-            title: '方案二 · 侧面推进',
-            camera_plan: '侧面平滑推进',
-            description: '侧向跟随她向灯塔行进，同时保留海岸与灯塔环境。',
-            duration_frames: 120,
-            continuity_locks: ['主角 · 锈棕连帽大衣'],
-            source: 'director',
-            preview_url: '/media/coast-closeup.jpg',
-          },
-        ],
-      },
-    ],
-  },
-  workflowRuns: {},
-  timelineUndoStack: [],
-  timelineRedoStack: [],
-  projectHistoryStack: {},
-  toastMessage: null,
-
-  setToast: (msg) => set({ toastMessage: msg }),
-
-  setTheme: (theme) => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(THEME_KEY, theme);
-    }
-    applyThemeToDom(theme);
-    set({ theme });
-  },
-
-  toggleTheme: () => {
-    const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
-    get().setTheme(next);
-  },
-
-  bootstrap: async () => {
-    applyThemeToDom(get().theme);
+  /** 失败就把主控给的原因告诉用户，再取回主控上的真实状态。 */
+  async function attempt<T>(what: string, action: () => Promise<T>, projectId?: string): Promise<T | undefined> {
     try {
-      const [health, projPage] = await Promise.all([
-        narralumeApi.getHealth(),
-        narralumeApi.listProjects(),
-      ]);
-      const hw = (health.hardware_honesty ?? {}) as Record<string, unknown>;
-      const items = (projPage.items ?? []).map((p, i) => hydrateProjectMedia(p, i));
-      if (items.length > 0) {
-        // Hydrate full first project with shots
-        const full = hydrateProjectMedia(await narralumeApi.getProject(items[0].id), 0);
-        items[0] = full;
-      }
-      set({
-        backendOnline: true,
-        videoWorkersOnline: Number(hw.video_50xx_online ?? 0),
-        hardwareNotice: String(hw.notice ?? '等待算力机上线'),
-        projects: items.length > 0 ? items : get().projects,
-        activeProjectId: items.length > 0 ? items[0].id : get().activeProjectId,
-      });
-    } catch {
-      // Static preview mode (e.g., vite preview in CI without Python backend)
-      set({
-        backendOnline: false,
-        hardwareNotice: '等待算力机上线（主控服务未连接或无显卡节点在线）',
-      });
+      return await action();
+    } catch (err) {
+      const offline = !(err instanceof ApiError);
+      set({ toastMessage: `${what}没有成功：${offline ? '主控没有连接' : (err as ApiError).message}`, ...(offline ? { backendOnline: false } : {}) });
+      if (projectId && !offline) await refresh(projectId);
+      return undefined;
     }
-  },
+  }
 
-  selectProject: async (projectId) => {
-    set({ activeProjectId: projectId });
-    const local = get().projects.find((p) => p.id === projectId);
-    if (get().backendOnline) {
-      try {
-        const full = hydrateProjectMedia(await narralumeApi.getProject(projectId));
-        set((s) => ({
-          projects: s.projects.some((p) => p.id === full.id)
-            ? s.projects.map((p) => (p.id === full.id ? full : p))
-            : [full, ...s.projects],
-        }));
-        return full;
-      } catch {
-        return local;
-      }
-    }
-    return local;
-  },
+  async function refresh(projectId: string): Promise<ProjectRecord | undefined> {
+    const project = await narralumeApi.getProject(projectId).catch(() => undefined);
+    if (project) put(project);
+    return project;
+  }
 
-  setActiveMode: (mode) => set({ activeMode: mode }),
+  /** 同一项目的修改排队提交，每次都带上最新版本号。 */
+  const queues = new Map<string, Promise<unknown>>();
+  function enqueue<T>(projectId: string, action: () => Promise<T>): Promise<T> {
+    const next = (queues.get(projectId) ?? Promise.resolve()).catch(() => undefined).then(action);
+    queues.set(projectId, next);
+    return next;
+  }
 
-  createProjectFromPrompt: async (prompt, mode) => {
-    const cleanPrompt = prompt.trim() || '一位女孩在海岸寻找失落的灯塔';
-    const title = cleanPrompt.length > 14 ? `${cleanPrompt.slice(0, 12)}…` : cleanPrompt;
-    try {
-      const created = hydrateProjectMedia(
-        await narralumeApi.createProject({
-          title,
-          prompt: cleanPrompt,
-          active_mode: mode,
-          idempotency_key: `ui-create-${Date.now()}`,
+  const command = (projectId: string, what: string, name: string, payload: Record<string, unknown>) =>
+    attempt(
+      what,
+      () =>
+        enqueue(projectId, async () => {
+          const res = await narralumeApi.projectCommand(projectId, { expected_revision: find(projectId)?.current_revision, command: name, payload });
+          put(res.project);
+          return res.project;
         }),
-      );
-      set((s) => ({
-        backendOnline: true,
-        projects: [created, ...s.projects],
-        activeProjectId: created.id,
-        activeMode: mode,
-      }));
-      return created;
-    } catch {
-      const id = `proj-${Date.now().toString(36)}`;
-      const template = buildLocalStarterProjects()[0];
-      const localProj: ProjectRecord = {
-        ...template,
-        id,
-        title,
-        prompt: cleanPrompt,
-        active_mode: mode,
-        current_revision: `rev-${Date.now().toString(36)}`,
-        shots: (template.shots ?? []).map((s, idx) => ({ ...s, id: `${id}-shot-${idx + 1}`, project_id: id })),
-        updated_at: '刚刚',
-      };
-      set((s) => ({
-        projects: [localProj, ...s.projects],
-        activeProjectId: localProj.id,
-        activeMode: mode,
-      }));
-      return localProj;
-    }
-  },
+      projectId,
+    );
 
-  updateGuidedStep: async (projectId, step) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    set((s) => ({
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, guided_step: step } : p)),
-    }));
-    if (get().backendOnline && proj) {
-      try {
-        const res = await narralumeApi.projectCommand(projectId, {
-          expected_revision: proj.current_revision,
-          command: 'update_meta',
-          payload: { guided_step: step },
-        });
-        set((s) => ({
-          projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
-        }));
-      } catch {
-        // keep optimistic local state
-      }
-    }
-  },
-
-  addShot: async (projectId, title, prompt) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj) return;
-    const nextOrder = (proj.shots?.length ?? 0) + 1;
-    const newTitle = title || `新镜头 · 叙事延续 ${nextOrder}`;
-    const newPrompt = prompt || '承接上一镜头光影与人物服装，缓慢推进镜头揭示关键细节。';
-    if (get().backendOnline) {
-      try {
-        const res = await narralumeApi.projectCommand(projectId, {
-          expected_revision: proj.current_revision,
-          command: 'add_shot',
-          payload: { title: newTitle, prompt: newPrompt, duration_frames: 144 },
-        });
-        set((s) => ({
-          projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
-          toastMessage: `已添加镜头：${newTitle}`,
-        }));
-        return;
-      } catch {
-        // fallback local update
-      }
-    }
-    const newShot: ShotItem = {
-      id: `${projectId}-shot-${Date.now()}`,
-      project_id: projectId,
-      scene_id: 'scene-01',
-      order: nextOrder,
-      title: newTitle,
-      duration_frames: 144,
-      prompt: newPrompt,
-      ref_asset_ids: [],
-      character_states: [],
-      camera: { shot_size: 'medium', movement: 'tracking' },
-      locked: false,
-      sound_cues: [],
-      preview_url: DEFAULT_SHOT_MEDIA[(nextOrder - 1) % DEFAULT_SHOT_MEDIA.length],
-      status: 'storyboard_ready',
-    };
-    set((s) => ({
-      projects: s.projects.map((p) =>
-        p.id === projectId ? { ...p, shots: [...(p.shots ?? []), newShot] } : p,
-      ),
-      toastMessage: `已添加镜头：${newTitle}`,
-    }));
-  },
-
-  updateShot: async (projectId, shotId, patch) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    set((s) => ({
-      projects: s.projects.map((p) =>
-        p.id === projectId
-          ? { ...p, shots: (p.shots ?? []).map((sh) => (sh.id === shotId ? { ...sh, ...patch } : sh)) }
-          : p,
-      ),
-    }));
-    if (get().backendOnline && proj) {
-      try {
-        const res = await narralumeApi.projectCommand(projectId, {
-          expected_revision: proj.current_revision,
-          command: 'update_shot',
-          payload: { shot_id: shotId, ...patch },
-        });
-        set((s) => ({
-          projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
-        }));
-      } catch {
-        // keep optimistic local state
-      }
-    }
-  },
-
-  reorderShots: async (projectId, orderedIds) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj) return;
-    const map = new Map((proj.shots ?? []).map((s) => [s.id, s]));
-    const reordered = orderedIds
-      .map((id, idx) => {
-        const s = map.get(id);
-        return s ? { ...s, order: idx + 1 } : null;
-      })
-      .filter((x): x is ShotItem => Boolean(x));
-    set((s) => ({
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, shots: reordered } : p)),
-    }));
-    if (get().backendOnline) {
-      try {
-        await narralumeApi.projectCommand(projectId, {
-          expected_revision: proj.current_revision,
-          command: 'reorder_shots',
-          payload: { shot_ids: orderedIds },
-        });
-      } catch {
-        // local already updated
-      }
-    }
-  },
-
-  sendDirectorPrompt: async (projectId, text) => {
-    const clean = text.trim();
-    if (!clean) return;
-    const prev = get().directorMessages[projectId] ?? [];
-    set((s) => ({
-      directorMessages: { ...s.directorMessages, [projectId]: [...prev, { role: 'user', text: clean }] },
-    }));
-    if (get().backendOnline) {
-      try {
-        const sess = await narralumeApi.createAgentSession(projectId, 'assisted');
-        const res = await narralumeApi.sendAgentMessage(sess.id, clean);
-        const msg = res.message as unknown as DirectorMessage;
-        const proposals = (msg.proposals ?? []).map((pr, idx) => ({
-          ...pr,
-          preview_url: idx === 0 ? '/media/coast-walking.jpg' : '/media/coast-closeup.jpg',
-        }));
-        set((s) => ({
-          directorMessages: {
-            ...s.directorMessages,
-            [projectId]: [...(s.directorMessages[projectId] ?? []), { ...msg, plan_id: res.plan_id, proposals }],
-          },
-        }));
-        return;
-      } catch {
-        // fallback below
-      }
-    }
-    const localReply: DirectorMessage = {
-      role: 'director',
-      text: '已结合当前故事圣经与人物设定，为你生成两个可选镜头方案，均保持人物、服装与全片冷调胶片风格一致：',
-      proposals: [
-        {
-          option_id: 'opt-a',
-          title: '方案一 · 中景跟随',
-          camera_plan: '中景背后跟随',
-          description: `从后方跟随人物沿主场景前行，回应「${clean.slice(0, 24)}」，强化空间纵深感。`,
-          duration_frames: 144,
-          continuity_locks: ['人物服装一致'],
-          source: 'director',
-          preview_url: '/media/coast-walking.jpg',
-        },
-        {
-          option_id: 'opt-b',
-          title: '方案二 · 侧面推进',
-          camera_plan: '侧面平滑跟焦',
-          description: `侧向推进捕捉神态与环境光影，回应「${clean.slice(0, 24)}」，保留地标呼应。`,
-          duration_frames: 120,
-          continuity_locks: ['人物服装一致'],
-          source: 'director',
-          preview_url: '/media/coast-closeup.jpg',
-        },
-      ],
-    };
-    set((s) => ({
-      directorMessages: {
-        ...s.directorMessages,
-        [projectId]: [...(s.directorMessages[projectId] ?? []), localReply],
-      },
-    }));
-  },
-
-  applyDirectorProposal: async (projectId, planId, optionId) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (proj) {
-      const snap = {
-        revision: proj.current_revision,
-        label: `采纳 AI 导演方案前（${(proj.shots ?? []).length} 镜）`,
-        shots: (proj.shots ?? []).map((s) => ({ ...s })),
-        ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
-      };
-      set((s) => ({
-        projectHistoryStack: {
-          ...s.projectHistoryStack,
-          [projectId]: [snap, ...(s.projectHistoryStack[projectId] ?? [])].slice(0, 20),
-        },
-      }));
-    }
-    if (get().backendOnline && planId && proj) {
-      try {
-        await narralumeApi.applyAgentPlan(planId, optionId, proj.current_revision);
-        await get().selectProject(projectId);
-        set({ toastMessage: '已采纳导演方案并写入新版本（随时可一键撤销回滚）' });
-        return;
-      } catch {
-        // fallback local
-      }
-    }
-    await get().addShot(projectId, optionId === 'opt-a' ? '方案一 · 中景跟随' : '方案二 · 侧面推进');
-    set({ toastMessage: '已采纳导演方案并加入镜头序列（随时可一键撤销回滚）' });
-  },
-
-  rejectDirectorProposal: (projectId, reason) => {
-    const note = reason?.trim() ? `已拒绝该组方案（理由：${reason.trim()}），原工程与镜头保持不变。` : '已拒绝该组方案，原工程与镜头保持不变。你可以输入新想法重新生成。';
-    set((s) => ({
-      directorMessages: {
-        ...s.directorMessages,
-        [projectId]: [...(s.directorMessages[projectId] ?? []), { role: 'director', text: note }],
-      },
-      toastMessage: '已拒绝方案，未修改当前工程',
-    }));
-  },
-
-  rollbackProjectRevision: async (projectId, targetRevision) => {
-    const history = get().projectHistoryStack[projectId] ?? [];
-    const proj = get().projects.find((p) => p.id === projectId);
-    const snap = targetRevision ? history.find((h) => h.revision === targetRevision) : history[0];
-    if (get().backendOnline && proj && (targetRevision || snap?.revision)) {
-      try {
-        await narralumeApi.restoreProject(projectId, targetRevision || snap!.revision, proj.current_revision);
-      } catch {
-        // continue local restore
-      }
-    }
-    if (snap) {
-      set((s) => ({
-        projects: s.projects.map((p) =>
-          p.id === projectId ? { ...p, shots: snap.shots, current_revision: snap.revision } : p,
-        ),
-        projectHistoryStack: {
-          ...s.projectHistoryStack,
-          [projectId]: (s.projectHistoryStack[projectId] ?? []).filter((h) => h !== snap),
-        },
-        toastMessage: `已撤销回滚至：${snap.label}`,
-      }));
-      return;
-    }
-    set({ toastMessage: '当前已是初始版本，无更早记录可撤销' });
-  },
-
-  invalidateAutoRunForShot: async (projectId, shotId) => {
+  const putRun = (projectId: string, run: WorkflowRunState) => set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: run } }));
+  const watching = new Set<string>();
+  async function controlRun(projectId: string, what: string, action: (runId: string) => Promise<WorkflowRunState>): Promise<void> {
     const run = get().workflowRuns[projectId];
-    if (run && get().backendOnline) {
-      narralumeApi.invalidateRun(run.id, [`shot:${shotId}`]).catch(() => {});
-    }
-    if (run) {
-      set((s) => ({
-        workflowRuns: {
-          ...s.workflowRuns,
-          [projectId]: {
-            ...run,
-            logs: [
-              ...(run.logs ?? []),
-              { message: `局部修改镜头 ${shotId}：已仅失效该镜与下游合成节点，其他已锁定镜头保持不变` },
-            ],
-          },
-        },
-      }));
-    }
-    set({ toastMessage: '已保存单镜局部修改，仅更新受影响节点，已锁定镜头不受影响' });
-  },
+    if (!run) return;
+    const updated = await attempt(what, () => action(run.id));
+    if (updated) putRun(projectId, updated);
+    void get().watchRun(projectId);
+  }
 
-  submitShotGenerate: async (projectId, shotId) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (get().backendOnline && proj) {
+  return {
+    theme: loadInitialTheme(),
+    ready: false,
+    backendOnline: false,
+    hardwareNotice: '',
+    videoWorkersOnline: 0,
+    projects: [],
+    activeProjectId: '',
+    activeMode: 'guided',
+    directorMessages: {},
+    directorBusy: {},
+    workflowRuns: {},
+    jobs: {},
+    toastMessage: null,
+
+    setToast: (msg) => set({ toastMessage: msg }),
+    setTheme: (theme) => {
+      window.localStorage.setItem(THEME_KEY, theme);
+      applyThemeToDom(theme);
+      set({ theme });
+    },
+    toggleTheme: () => get().setTheme(get().theme === 'dark' ? 'light' : 'dark'),
+    setActiveMode: (mode) => set({ activeMode: mode }),
+
+    bootstrap: async () => {
+      applyThemeToDom(get().theme);
       try {
-        const res = await narralumeApi.createShotTake(projectId, shotId, proj.current_revision);
-        const st = String(res.job.state ?? 'WAITING_DEVICE');
+        const [health, page] = await Promise.all([narralumeApi.getHealth(), narralumeApi.listProjects()]);
+        const hw = (health.hardware_honesty ?? {}) as Record<string, unknown>;
         set((s) => ({
-          projects: s.projects.map((p) =>
-            p.id === projectId
-              ? { ...p, shots: (p.shots ?? []).map((sh) => (sh.id === shotId ? { ...sh, status: st.toLowerCase() } : sh)) }
-              : p,
-          ),
-          toastMessage: st === 'WAITING_DEVICE' ? '任务已入队：等待算力机上线执行本地渲染' : '已提交至本地算力队列',
+          backendOnline: true,
+          videoWorkersOnline: Number(hw.video_50xx_online ?? 0),
+          hardwareNotice: String(hw.notice ?? ''),
+          projects: page.items.map((p) => ({ ...p, shots: s.projects.find((x) => x.id === p.id)?.shots })),
+          activeProjectId: s.activeProjectId || page.items[0]?.id || '',
         }));
-        return;
       } catch {
-        // fallback
+        set({ backendOnline: false, hardwareNotice: '主控没有连接' });
       }
-    }
-    set((s) => ({
-      projects: s.projects.map((p) =>
-        p.id === projectId
-          ? { ...p, shots: (p.shots ?? []).map((sh) => (sh.id === shotId ? { ...sh, status: 'waiting_device' } : sh)) }
-          : p,
-      ),
-      toastMessage: '等待算力机上线（未接入显卡节点时不伪造生成进度）',
-    }));
-  },
+      set({ ready: true });
+    },
 
-  splitClip: (projectId, clipId, playheadFrame) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj?.timeline_data) return;
-    const prevTl = proj.timeline_data;
-    const nextTracks = splitTrackClipWithOpenReel(prevTl.tracks, clipId, playheadFrame);
-    const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
-    set((s) => ({
-      timelineUndoStack: [...s.timelineUndoStack.slice(-24), prevTl],
-      timelineRedoStack: [],
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
-      toastMessage: '已按播放头位置分割片段',
-    }));
-    if (get().backendOnline) {
-      narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } })
-        .catch(() => {});
-    }
-  },
+    selectProject: async (projectId) => {
+      if (get().activeProjectId !== projectId) set({ activeProjectId: projectId });
+      const project = await attempt('打开项目', () => narralumeApi.getProject(projectId));
+      if (project) {
+        put(project);
+        void get().watchRun(projectId);
+      }
+      return project;
+    },
 
-  deleteClip: (projectId, clipId, ripple) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj?.timeline_data) return;
-    const prevTl = proj.timeline_data;
-    const nextTracks = deleteTrackClipWithOpenReel(prevTl.tracks, clipId, ripple);
-    const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
-    set((s) => ({
-      timelineUndoStack: [...s.timelineUndoStack.slice(-24), prevTl],
-      timelineRedoStack: [],
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
-      toastMessage: ripple ? '已执行波纹删除并自动收拢间隙' : '已删除选中片段',
-    }));
-    if (get().backendOnline) {
-      narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } })
-        .catch(() => {});
-    }
-  },
+    createProjectFromPrompt: async (prompt, mode, settings) => {
+      const idea = prompt.trim();
+      const firstLine = idea.split('\n')[0];
+      const title = firstLine.length > 14 ? `${firstLine.slice(0, 12)}…` : firstLine || '未命名作品';
+      const project = await attempt('新建项目', () => narralumeApi.createProject({ title, prompt: idea, active_mode: mode, settings, idempotency_key: crypto.randomUUID() }));
+      if (project) {
+        put(project);
+        set({ backendOnline: true, activeProjectId: project.id, activeMode: mode });
+      }
+      return project;
+    },
 
-  updateColorConfig: (projectId, patch) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj?.timeline_data) return;
-    const nextColor = { ...proj.timeline_data.color_config, ...patch };
-    const nextTl: TimelineState = { ...proj.timeline_data, color_config: nextColor };
-    set((s) => ({
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
-    }));
-    if (get().backendOnline) {
-      narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'update_color', payload: { color_config: patch } })
-        .catch(() => {});
-    }
-  },
+    updateGuidedStep: async (projectId, step) => void (await command(projectId, '切换步骤', 'update_meta', { guided_step: step })),
+    updateProjectSettings: async (projectId, change) => void (await command(projectId, '保存设置', 'update_meta', { settings: change })),
+    updateScriptOutline: async (projectId, logline, outline) => {
+      if (await command(projectId, '保存剧本', 'update_script', { logline, outline })) set({ toastMessage: '剧本已保存' });
+    },
+    addShot: async (projectId, title, prompt) => {
+      const n = (find(projectId)?.shots?.length ?? 0) + 1;
+      if (await command(projectId, '添加镜头', 'add_shot', { title: title || `镜头 ${n}`, prompt: prompt ?? '' })) set({ toastMessage: '已添加镜头' });
+    },
+    updateShot: async (projectId, shotId, change) => {
+      patch(projectId, { shots: find(projectId)?.shots?.map((s) => (s.id === shotId ? { ...s, ...change } : s)) });
+      await command(projectId, '修改镜头', 'update_shot', { shot_id: shotId, ...change });
+    },
+    deleteShot: async (projectId, shotId) => {
+      if (await command(projectId, '删除镜头', 'delete_shot', { shot_id: shotId })) set({ toastMessage: '镜头已删除，可在版本历史里恢复' });
+    },
+    reorderShots: async (projectId, orderedIds) => {
+      const byId = new Map(find(projectId)?.shots?.map((s) => [s.id, s]));
+      patch(projectId, { shots: orderedIds.flatMap((id, i) => (byId.has(id) ? [{ ...byId.get(id)!, order: i + 1 }] : [])) });
+      await command(projectId, '调整顺序', 'reorder_shots', { shot_ids: orderedIds });
+    },
 
-  toggleTrackFlag: (projectId, trackId, flag) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj?.timeline_data) return;
-    const nextTracks = proj.timeline_data.tracks.map((t) =>
-      t.id === trackId ? { ...t, [flag]: !t[flag] } : t,
-    );
-    set((s) => ({
-      projects: s.projects.map((p) =>
-        p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
-      ),
-    }));
-  },
-
-  appendClipToTrack: (projectId, trackId, clipMeta) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj?.timeline_data) return;
-    const prevTl = proj.timeline_data;
-    const nextTracks = prevTl.tracks.map((t) => {
-      if (t.id !== trackId || t.locked) return t;
-      const tail = t.clips.reduce((mx, c) => Math.max(mx, c.timeline_start_frame + c.timeline_duration_frames), 0);
-      return {
-        ...t,
-        clips: [
-          ...t.clips,
-          {
-            id: `clip-${trackId}-${Date.now().toString(36)}`,
-            asset_id: clipMeta.asset_id,
-            label: clipMeta.label,
-            timeline_start_frame: tail,
-            timeline_duration_frames: clipMeta.duration_frames,
-            source_pts: 0,
-            effects: [],
-            transitions: [],
-            keyframes: [],
-            preview_url: clipMeta.preview_url,
-          },
-        ],
-      };
-    });
-    const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
-    set((s) => ({
-      timelineUndoStack: [...s.timelineUndoStack.slice(-24), prevTl],
-      timelineRedoStack: [],
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
-      toastMessage: `已拖入素材「${clipMeta.label}」至 ${trackId} 轨道`,
-    }));
-    if (get().backendOnline) {
-      narralumeApi
-        .timelineCommand(projectId, { expected_revision: proj.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } })
-        .catch(() => {});
-    }
-  },
-
-  updateSubtitleClip: (projectId, clipId, text) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (!proj?.timeline_data) return;
-    const nextTracks = proj.timeline_data.tracks.map((t) =>
-      t.kind !== 'subtitle'
-        ? t
-        : { ...t, clips: t.clips.map((c) => (c.id === clipId ? { ...c, label: text, text } : c)) },
-    );
-    set((s) => ({
-      projects: s.projects.map((p) =>
-        p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
-      ),
-    }));
-  },
-
-  updateScriptOutline: async (projectId, logline, outline) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    set((s) => ({
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, script_data: { logline, outline } } : p)),
-      toastMessage: '已保存多场次剧本大纲',
-    }));
-    if (get().backendOnline && proj) {
-      narralumeApi
-        .projectCommand(projectId, { expected_revision: proj.current_revision, command: 'update_script', payload: { logline, outline } })
-        .catch(() => {});
-    }
-  },
-
-  undoTimeline: (projectId) => {
-    const stack = get().timelineUndoStack;
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (stack.length === 0 || !proj?.timeline_data) return;
-    const prev = stack[stack.length - 1];
-    set((s) => ({
-      timelineUndoStack: s.timelineUndoStack.slice(0, -1),
-      timelineRedoStack: [...s.timelineRedoStack, proj.timeline_data!],
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: prev } : p)),
-      toastMessage: '已撤销上一步时间线操作',
-    }));
-  },
-
-  redoTimeline: (projectId) => {
-    const stack = get().timelineRedoStack;
-    const proj = get().projects.find((p) => p.id === projectId);
-    if (stack.length === 0 || !proj?.timeline_data) return;
-    const next = stack[stack.length - 1];
-    set((s) => ({
-      timelineRedoStack: s.timelineRedoStack.slice(0, -1),
-      timelineUndoStack: [...s.timelineUndoStack, proj.timeline_data!],
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: next } : p)),
-      toastMessage: '已重做时间线操作',
-    }));
-  },
-
-  startAutoRun: async (projectId) => {
-    if (get().backendOnline) {
+    loadDirector: async (projectId) => {
+      const session = await attempt('读取导演对话', () => narralumeApi.createAgentSession(projectId, 'assisted'));
+      if (session) set((s) => ({ directorMessages: { ...s.directorMessages, [projectId]: session.messages } }));
+    },
+    sendDirectorPrompt: async (projectId, text, afterShotId) => {
+      const clean = text.trim();
+      if (!clean || get().directorBusy[projectId]) return;
+      const say = (msg: DirectorMessage) => set((s) => ({ directorMessages: { ...s.directorMessages, [projectId]: [...(s.directorMessages[projectId] ?? []), msg] } }));
+      say({ role: 'user', text: clean });
+      set((s) => ({ directorBusy: { ...s.directorBusy, [projectId]: true } }));
       try {
-        const run = await narralumeApi.startWorkflowRun(projectId);
-        set((s) => ({
-          workflowRuns: { ...s.workflowRuns, [projectId]: run },
-          toastMessage: run.state === 'WAITING_DEVICE' ? '自动成片已持久化排队：等待算力机上线' : '自动成片流水线已启动',
-        }));
-        return;
-      } catch {
-        // fallback below
+        const session = await narralumeApi.createAgentSession(projectId, 'assisted');
+        const res = await narralumeApi.sendAgentMessage(session.id, clean, afterShotId);
+        say({ ...(res.message as unknown as DirectorMessage), plan_id: res.plan_id });
+      } catch (err) {
+        say({ role: 'director', text: err instanceof ApiError ? err.message : '主控没有连接，导演暂时无法回复。' });
       }
-    }
-    const localRun: WorkflowRunState = {
-      id: `run-${Date.now().toString(36)}`,
-      workflow_id: 'auto-film-v1',
-      project_id: projectId,
-      state: 'WAITING_DEVICE',
-      steps: [
-        { step_id: 'idea', title: '创意解析', subtitle: '创意提要', state: 'SUCCEEDED' },
-        { step_id: 'script', title: '剧本生成', subtitle: '剧本大纲', state: 'SUCCEEDED' },
-        { step_id: 'storyboard', title: '分镜设计', subtitle: '分镜方案', state: 'SUCCEEDED' },
-        { step_id: 'video_gen', title: '视频生成', subtitle: '等待算力机', state: 'WAITING_DEVICE' },
-        { step_id: 'export', title: '合成导出', subtitle: '合成设置', state: 'QUEUED' },
-      ],
-      logs: [{ message: '等待本地显卡算力节点上线（绝不伪造生成百分比）' }],
-    };
-    set((s) => ({
-      workflowRuns: { ...s.workflowRuns, [projectId]: localRun },
-      toastMessage: '自动成片任务已创建，当前等待算力机上线',
-    }));
-  },
+      set((s) => ({ directorBusy: { ...s.directorBusy, [projectId]: false } }));
+    },
+    applyDirectorProposal: async (projectId, planId, optionId) => {
+      if (!planId) return;
+      const done = await attempt('采用方案', () => enqueue(projectId, () => narralumeApi.applyAgentPlan(planId, optionId, find(projectId)?.current_revision)), projectId);
+      if (done) {
+        await refresh(projectId);
+        set({ toastMessage: '已采用这个方案，可在版本历史里撤回' });
+      }
+    },
+    /** 给方案先画一张草图，看过再决定。 */
+    sketchProposal: async (projectId, key, prompt) => {
+      const aspect = find(projectId)?.settings.aspect;
+      if (await attempt('画草图', () => narralumeApi.createJob(projectId, 'image.generate', { prompt, aspect_ratio: aspect, proposal: key }))) void get().watchRun(projectId);
+    },
+    selectTake: async (projectId, shotId, takeId) => {
+      const done = await attempt('换版本', () => enqueue(projectId, () => narralumeApi.selectShotTake(projectId, shotId, takeId, find(projectId)?.current_revision)), projectId);
+      if (done) await refresh(projectId);
+    },
+    rollbackProjectRevision: async (projectId, targetRevision) => {
+      const done = await attempt('恢复版本', () => enqueue(projectId, () => narralumeApi.restoreProject(projectId, targetRevision, find(projectId)?.current_revision)), projectId);
+      if (done) {
+        await refresh(projectId);
+        set({ toastMessage: '已恢复到所选版本' });
+      }
+    },
 
-  togglePauseAutoRun: async (projectId) => {
-    const cur = get().workflowRuns[projectId];
-    if (!cur) {
-      await get().startAutoRun(projectId);
-      return;
-    }
-    const paused = cur.state === 'WAITING_MANUAL';
-    if (get().backendOnline) {
+    submitShotGenerate: async (projectId, shotId) => {
+      const res = await attempt('提交出片', () => enqueue(projectId, () => narralumeApi.createShotTake(projectId, shotId, find(projectId)?.current_revision)), projectId);
+      if (!res) return;
+      await refresh(projectId);
+      void get().watchRun(projectId);
+      set({ toastMessage: res.job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线后自动开始' : '已开始出片' });
+    },
+    useOwnMedia: async (projectId, shotId, file) => {
+      const done = await attempt('使用自己的素材', async () => {
+        const asset = await narralumeApi.uploadAssetFile(file, projectId);
+        return narralumeApi.useOwnMedia(projectId, shotId, String(asset.id));
+      }, projectId);
+      if (done) {
+        await refresh(projectId);
+        set({ toastMessage: '这个镜头已换成你的素材' });
+      }
+    },
+
+    runAudioJob: async (projectId, kind, params, assetIds) => {
+      const job = await attempt('提交声音任务', () => narralumeApi.createJob(projectId, kind, params, assetIds));
+      if (!job) return;
+      set({ toastMessage: job.state === 'WAITING_DEVICE' ? '已排队，等能做声音的电脑上线后自动开始' : '已开始，做好后会出现在剪辑页的素材里' });
+      void get().watchRun(projectId);
+    },
+
+    /** 开一条流程。正在跑的先停下，做完的内容都留着。 */
+    startRun: async (projectId, inputs) => {
+      const run = await attempt('启动制作', async () => {
+        const now = get().workflowRuns[projectId];
+        if (now && !RUN_ENDED.includes(now.state)) await narralumeApi.stopRun(now.id);
+        return narralumeApi.startWorkflowRun(projectId, inputs);
+      });
+      if (!run) return false;
+      putRun(projectId, run);
+      void get().watchRun(projectId);
+      return true;
+    },
+    /** 盯着流程和任务直到都结束，界面上的进度全部来自主控。 */
+    watchRun: async (projectId) => {
+      if (watching.has(projectId)) return;
+      watching.add(projectId);
       try {
-        const updated = paused ? await narralumeApi.resumeRun(cur.id) : await narralumeApi.pauseRun(cur.id);
-        set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: { ...cur, ...updated } } }));
-        return;
+        for (;;) {
+          const seen = JSON.stringify([get().workflowRuns[projectId]?.steps, get().jobs[projectId]?.map((j) => j.state)]);
+          const [run, page] = await Promise.all([narralumeApi.latestRun(projectId), narralumeApi.listJobs(projectId)]);
+          if (run) putRun(projectId, run);
+          set((s) => ({ jobs: { ...s.jobs, [projectId]: page.items } }));
+          if (seen !== JSON.stringify([run?.steps, page.items.map((j) => j.state)])) await refresh(projectId);
+          if ((!run || RUN_ENDED.includes(run.state)) && page.items.every((j) => JOB_ENDED.includes(j.state))) return;
+          await new Promise((done) => window.setTimeout(done, 2500));
+        }
       } catch {
-        // fallback
+        set({ backendOnline: false });
+      } finally {
+        watching.delete(projectId);
       }
-    }
-    set((s) => ({
-      workflowRuns: {
-        ...s.workflowRuns,
-        [projectId]: { ...cur, state: paused ? 'WAITING_DEVICE' : 'WAITING_MANUAL' },
-      },
-    }));
-  },
-
-  approveAutoRunStoryboard: async (projectId) => {
-    const cur = get().workflowRuns[projectId];
-    if (!cur) return;
-    if (get().backendOnline) {
-      try {
-        const updated = await narralumeApi.approveRun(cur.id, 'video_gen', 'approve');
-        set((s) => ({
-          workflowRuns: { ...s.workflowRuns, [projectId]: { ...cur, ...updated } },
-          toastMessage: '已批准分镜方案，等待算力机执行视频渲染',
-        }));
-        return;
-      } catch {
-        // fallback
-      }
-    }
-    set((s) => ({
-      workflowRuns: {
-        ...s.workflowRuns,
-        [projectId]: {
-          ...cur,
-          state: 'WAITING_DEVICE',
-          steps: cur.steps.map((st) => (st.step_id === 'video_gen' ? { ...st, state: 'WAITING_DEVICE' } : st)),
-        },
-      },
-    }));
-  },
-
-  updateProjectSettings: async (projectId, patch) => {
-    const proj = get().projects.find((p) => p.id === projectId);
-    set((s) => ({
-      projects: s.projects.map((p) =>
-        p.id === projectId ? { ...p, settings: { ...p.settings, ...patch } } : p,
-      ),
-    }));
-    if (get().backendOnline && proj) {
-      narralumeApi
-        .projectCommand(projectId, { expected_revision: proj.current_revision, command: 'update_meta', payload: { settings: patch } })
-        .catch(() => {});
-    }
-  },
-
-  exportTimelineOtio: async (projectId) => {
-    if (get().backendOnline) {
-      try {
-        await narralumeApi.exportProject(projectId, 'otio', '1080p_rec709');
-        set({ toastMessage: '已导出标准专业时间线工程文件（可导入剪辑软件继续精剪）' });
-        return 'otio_exported';
-      } catch {
-        // fallback
-      }
-    }
-    set({ toastMessage: '已生成标准时间线导出计划（连接主控端后落盘工程文件）' });
-    return 'local_plan';
-  },
-}));
+    },
+    pauseRun: (projectId) => controlRun(projectId, '暂停', (id) => narralumeApi.pauseRun(id)),
+    resumeRun: (projectId) => controlRun(projectId, '继续', (id) => narralumeApi.resumeRun(id)),
+    stopRun: (projectId) => controlRun(projectId, '停止', (id) => narralumeApi.stopRun(id)),
+    approveRunStep: (projectId) => {
+      const step = get().workflowRuns[projectId]?.steps.find((s) => s.state === 'WAITING_APPROVAL');
+      return step ? controlRun(projectId, '确认', (id) => narralumeApi.approveRun(id, step.step_id, 'approve')) : Promise.resolve();
+    },
+    setCheckpoint: (projectId, stepId, on) => controlRun(projectId, '改确认点', (id) => narralumeApi.setCheckpoint(id, stepId, on)),
+    restartFromStep: (projectId, stepId) =>
+      controlRun(projectId, '重做这一步', async (id) => {
+        await narralumeApi.invalidateRun(id, [stepId]);
+        return narralumeApi.resumeRun(id);
+      }),
+    useOwnSheet: async (projectId, name, file) => {
+      const done = await attempt('换设定图', async () => {
+        const asset = await narralumeApi.uploadAssetFile(file, projectId);
+        return narralumeApi.useOwnSheet(projectId, name, String(asset.id));
+      });
+      if (done) await refresh(projectId);
+    },
+    updateIdea: async (projectId, prompt, settings) => Boolean(await command(projectId, '保存创意', 'update_meta', { prompt, settings })),
+  };
+});

@@ -6,17 +6,7 @@ import path from 'node:path';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: [
-      { find: '@', replacement: path.resolve(__dirname, 'src') },
-      {
-        find: /^@openreel\/core\/(.+)$/,
-        replacement: path.resolve(__dirname, '../../vendor/openreel-video/packages/core/src/$1'),
-      },
-      {
-        find: /^@openreel\/core$/,
-        replacement: path.resolve(__dirname, '../../vendor/openreel-video/packages/core/src/index.ts'),
-      },
-    ],
+    alias: { '@': path.resolve(__dirname, 'src') },
   },
   server: {
     host: '127.0.0.1',

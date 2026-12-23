@@ -1,0 +1,148 @@
+{
+ "schema": "rea_video.breakdown.v1",
+ "tool": {
+  "name": "rea-video",
+  "version": "0.1.0"
+ },
+ "source": {
+  "path": "dual_role.mp4",
+  "filename": "dual_role.mp4",
+  "sha256_head": "4ca7b6cf2eca6c240a85a3404e958d4410d0e183cde233dcbe8b768bb25d688a",
+  "width": 480,
+  "height": 854,
+  "fps": 24.0,
+  "duration": 19.042,
+  "vcodec": "h264",
+  "aspect_ratio": "9:16",
+  "has_audio": true,
+  "rotation": 0
+ },
+ "speech": {
+  "ok": false,
+  "reason": "not_installed"
+ },
+ "stems": {
+  "ok": true,
+  "model": "UVR-MDX-NET-Inst_HQ_3.onnx",
+  "original": "original.wav",
+  "vocals": "vocals.wav",
+  "music": "music.wav",
+  "level_db": {
+   "mix": -16.8,
+   "vocals": -16.8,
+   "music": -60.7,
+   "effects": -102.7
+  },
+  "effects": "effects.wav",
+  "effects_model": "bandit-v2-multi.onnx"
+ },
+ "whole_video_vlm": null,
+ "packaging": {
+  "subtitles": 1
+ },
+ "summary": {
+  "verdict": "混合制作：代码/模板渲染 59% + AI 生成视频 41%（其中 41% 时长实拍还是 AI 证据不足，待确认）；叠加层：文字标注、静态贴纸、字幕、标题（代码/剪辑软件合成）；用到真实素材：录屏素材（8.2s）、界面截图（2.9s）；声音：人声；剪辑包装：字幕 14 句、贴纸/动图 1 处"
+ },
+ "shots": [
+  {
+   "id": "shot_001",
+   "start_frame": 0,
+   "end_frame": 33,
+   "verdict": "代码/模板渲染 + 代码/剪辑叠加（静态贴纸）；引入真实素材（录屏素材）",
+   "base": {
+    "confidence": 0.533,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_002",
+   "start_frame": 33,
+   "end_frame": 68,
+   "verdict": "AI 生成视频 + 代码/剪辑叠加（文字标注、标题、静态贴纸）",
+   "base": {
+    "confidence": 0.574,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_003",
+   "start_frame": 68,
+   "end_frame": 93,
+   "verdict": "AI 生成视频 + 代码/剪辑叠加（文字标注、标题）",
+   "base": {
+    "confidence": 0.567,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_004",
+   "start_frame": 93,
+   "end_frame": 140,
+   "verdict": "代码/模板渲染；引入真实素材（录屏素材）",
+   "base": {
+    "confidence": 0.395,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_005",
+   "start_frame": 140,
+   "end_frame": 181,
+   "verdict": "AI 生成视频 + 代码/剪辑叠加（文字标注、标题）",
+   "base": {
+    "confidence": 0.618,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_006",
+   "start_frame": 181,
+   "end_frame": 253,
+   "verdict": "代码/模板渲染；引入真实素材（录屏素材）",
+   "base": {
+    "confidence": 0.57,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_007",
+   "start_frame": 253,
+   "end_frame": 277,
+   "verdict": "AI 生成视频 + 代码/剪辑叠加（文字标注、标题）",
+   "base": {
+    "confidence": 0.55,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_008",
+   "start_frame": 277,
+   "end_frame": 323,
+   "verdict": "代码/模板渲染；引入真实素材（录屏素材）",
+   "base": {
+    "confidence": 0.526,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_009",
+   "start_frame": 323,
+   "end_frame": 387,
+   "verdict": "AI 生成视频 + 代码/剪辑叠加（字幕、标题）",
+   "base": {
+    "confidence": 0.7,
+    "decided_by": "deterministic"
+   }
+  },
+  {
+   "id": "shot_010",
+   "start_frame": 387,
+   "end_frame": 457,
+   "verdict": "代码/模板渲染；引入真实素材（界面截图）",
+   "base": {
+    "confidence": 0.473,
+    "decided_by": "deterministic"
+   }
+  }
+ ]
+}

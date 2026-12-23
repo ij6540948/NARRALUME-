@@ -1,160 +1,86 @@
-"""Viral creative factory adapter: REA-Video (VIDEO.md), Hypit (SVML), and scikit-learn cohorts.
-
-Enforces honest data provenance, explicit sample denominators, missingness tracking,
-and originality boundaries (abstract structure transfer only, never raw asset copying).
-"""
+"""把 yt-dlp、TrendRadar、rea-video 的原生结果读成平台数据，同类对比用 scikit-learn。这里不产生任何内容。"""
 from __future__ import annotations
 
-import itertools
+import json
+import sqlite3
+from contextlib import closing
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from sklearn.preprocessing import MinMaxScaler
+from sklearn.preprocessing import QuantileTransformer
+
+ENGINE = "rea-video"
 
 
-def _repo_root() -> Path:
-    import os
-    import sys
-
-    candidates: list[Path] = []
-    env_root = os.getenv("NARRALUME_APP_ROOT")
-    if env_root:
-        candidates.append(Path(env_root))
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:
-        candidates.extend([Path(meipass), Path(meipass).parent])
-    if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        candidates.extend([exe_dir, exe_dir / "_internal"])
-    here = Path(__file__).resolve()
-    candidates.extend([here, *here.parents, Path.cwd()])
-    for p in candidates:
-        if (p / "vendor").is_dir():
-            return p
-    return candidates[0] if candidates else Path.cwd()
+def read_videos(path: Path) -> list[dict[str, Any]]:
+    """yt-dlp 的搜索结果；没给的数字保持为空。"""
+    rows = []
+    for e in json.loads(path.read_text(encoding="utf-8")).get("entries") or []:
+        if e and e.get("title"):
+            thumbs = e.get("thumbnails") or []
+            rows.append({"source_id": e["id"], "title": e["title"], "url": e["url"], "metrics": {"views": e.get("view_count")}, "extra": {"author": e.get("channel") or e.get("uploader"), "seconds": e.get("duration"), "thumbnail": thumbs[-1]["url"] if thumbs else None}})
+    return rows
 
 
-def vendor_engine_status() -> dict[str, Any]:
-    """Report actual presence of locked upstream REA-Video and Hypit repositories."""
-    root = _repo_root() / "vendor"
-    return {
-        "rea_video_present": (root / "rea-video").is_dir(),
-        "hypit_present": (root / "hypit").is_dir(),
-        "screenwriting_skills_present": (root / "screenwriting-skills").is_dir(),
-        "openreel_core_present": (root / "openreel-video" / "packages" / "core" / "src" / "index.ts").is_file(),
-    }
+def read_topics(path: Path) -> list[dict[str, Any]]:
+    """TrendRadar 落库的热榜和订阅。"""
+    with closing(sqlite3.connect(path)) as db:
+        hot = db.execute("select 1 from sqlite_master where name='news_items'").fetchone()
+        rows = db.execute(
+            "select p.name, n.title, n.url, n.rank from news_items n join platforms p on p.id = n.platform_id order by n.rank"
+            if hot
+            else "select f.name, i.title, i.url, null from rss_items i join rss_feeds f on f.id = i.feed_id order by i.published_at desc"
+        ).fetchall()
+    return [{"platform": name, "source_id": url, "title": title, "url": url, "metrics": {"rank": rank}, "extra": {}} for name, title, url, rank in rows]
 
 
 def compute_cohort_ranking(candidates: list[dict[str, Any]], metric: str = "views") -> dict[str, Any]:
-    """Rank trend candidates deterministically by age-normalized cohort using scikit-learn."""
-    if not candidates:
-        return {
-            "ranked_groups": [],
-            "denominator": 0,
-            "confidence": "insufficient_sample",
-            "engine": "scikit-learn",
-        }
-
-    values: list[float] = []
-    valid_items: list[dict[str, Any]] = []
-    missing_count = 0
+    """只在同一平台、同一市场、同一题材里比，给出所处分位。"""
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for c in candidates:
-        m = (c.get("metrics") or {}).get(metric)
-        if isinstance(m, (int, float)) and m >= 0:
-            values.append(float(m))
-            valid_items.append(c)
-        else:
-            missing_count += 1
+        if (c.get("metrics") or {}).get(metric) is not None:
+            groups.setdefault((c["platform"], c["market"], c["category"]), []).append(c)
+    ranked = []
+    for (platform, market, category), members in groups.items():
+        values = np.array([[float(m["metrics"][metric])] for m in members])
+        scores = QuantileTransformer(n_quantiles=len(members)).fit_transform(values).ravel() if len(members) > 1 else [None]
+        items = [{"candidate_id": m["id"], "title": m["title"], "metric_value": m["metrics"][metric], "percentile": None if s is None else round(float(s), 4), "source_receipt": m["source_receipt"]} for m, s in zip(members, scores)]
+        ranked.append({"platform": platform, "market": market, "category": category, "sample_count": len(members), "top_items": sorted(items, key=lambda x: x["metric_value"], reverse=True)[:10]})
+    known = sum(g["sample_count"] for g in ranked)
+    return {"ranked_groups": sorted(ranked, key=lambda g: g["sample_count"], reverse=True), "denominator": len(candidates), "valid_sample_count": known, "missing_metric_count": len(candidates) - known, "engine": "scikit-learn"}
 
-    if not valid_items:
-        return {
-            "ranked_groups": [],
-            "denominator": len(candidates),
-            "missing_metric_count": missing_count,
-            "confidence": "no_valid_metric",
-            "engine": "scikit-learn",
+
+def read_breakdown(reference_id: str, revision: int, source_sha256: str, doc: dict[str, Any], frames: dict[str, str]) -> dict[str, Any]:
+    """rea-video 的拆解映射成平台的 Analysis；判断和把握程度都用它自己的。"""
+    fps = Fraction(doc["source"]["fps"]).limit_denominator(1001)
+    shots = [{"shot_id": s["id"], "start_tick": s["start_frame"], "end_tick": s["end_frame"], "keyframe_asset_ids": [frames[s["id"]]] if s["id"] in frames else []} for s in doc["shots"]]
+    evidence = [
+        {
+            "field": "shot",
+            "source_sha256": source_sha256,
+            "start_tick": s["start_frame"],
+            "end_tick": s["end_frame"],
+            "kind": "inferred",
+            "text": s["verdict"],
+            "confidence": s["base"]["confidence"],
+            "method": s["base"]["decided_by"],
+            "engine_lock": ENGINE,
+            "asset_ids": [frames[s["id"]]] if s["id"] in frames else [],
+            "documented_source": "VIDEO.md",
         }
-
-    arr = np.array(values, dtype=float).reshape(-1, 1)
-    scaled = MinMaxScaler().fit_transform(arr).ravel() if len(values) > 1 and np.ptp(arr) > 0 else np.ones(len(values))
-
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for item, raw_val, norm_score in zip(valid_items, values, scaled):
-        key = f"{item.get('platform', 'unknown')}|{item.get('market', 'global')}|{item.get('category', 'general')}"
-        grouped.setdefault(key, []).append(
-            {
-                "candidate_id": item.get("id"),
-                "title": item.get("title"),
-                "metric_value": raw_val,
-                "cohort_score": round(float(norm_score), 4),
-                "source_receipt": item.get("source_receipt"),
-            }
-        )
-
-    ranked_groups = []
-    for key, members in grouped.items():
-        members.sort(key=lambda x: x["cohort_score"], reverse=True)
-        platform, market, category = key.split("|", 2)
-        ranked_groups.append(
-            {
-                "platform": platform,
-                "market": market,
-                "category": category,
-                "sample_count": len(members),
-                "mean_score": round(float(np.mean([m["cohort_score"] for m in members])), 4),
-                "top_items": members[:10],
-            }
-        )
-    ranked_groups.sort(key=lambda g: g["mean_score"], reverse=True)
-    return {
-        "ranked_groups": ranked_groups,
-        "denominator": len(candidates),
-        "valid_sample_count": len(valid_items),
-        "missing_metric_count": missing_count,
-        "confidence": "observed_cohort" if len(valid_items) >= 3 else "small_sample",
-        "engine": "scikit-learn",
-    }
-
-
-def render_video_md_blueprint(reference_id: str, analysis: dict[str, Any]) -> str:
-    """Format a reference analysis into REA-Video compatible `VIDEO.md` blueprint text."""
-    lines = [
-        f"# VIDEO.md — Reference Blueprint ({reference_id})",
-        f"- Source SHA-256: `{analysis.get('source_sha256', '')}`",
-        f"- Timebase: `{analysis.get('timebase', '24/1')}`",
-        f"- Shots detected: {len(analysis.get('shots', []))}",
-        "",
-        "## Shot Timeline (Abstract Structure Only)",
+        for s in doc["shots"]
     ]
-    for shot in analysis.get("shots", []):
-        lines.append(f"- `{shot['shot_id']}`: ticks `{shot['start_tick']}..{shot['end_tick']}`")
-    lines.append("")
-    lines.append("## Evidence Ranges")
-    for ev in analysis.get("evidence", []):
-        lines.append(f"- [{ev.get('kind')}] `{ev.get('field')}` ({ev.get('start_tick')}..{ev.get('end_tick')}): {ev.get('text')}")
-    return "\n".join(lines) + "\n"
-
-
-def expand_svml_variants(
-    recipe_id: str,
-    factors: dict[str, list[Any]],
-    max_variants: int,
-) -> list[dict[str, Any]]:
-    """Expand Hypit SVML-compatible variant matrix respecting max_variants budget."""
-    if not factors:
-        return [{"variant_id": f"{recipe_id}_v001", "assignments": {}, "svml_template": f"<svml recipe='{recipe_id}' />"}]
-    keys = sorted(factors.keys())
-    combos = list(itertools.islice(itertools.product(*(factors[k] for k in keys)), max(1, min(max_variants, 100))))
-    variants: list[dict[str, Any]] = []
-    for idx, values in enumerate(combos, start=1):
-        assign = dict(zip(keys, values))
-        attrs = " ".join(f"{k}='{v}'" for k, v in assign.items())
-        variants.append(
-            {
-                "variant_id": f"{recipe_id}_v{idx:03d}",
-                "assignments": assign,
-                "svml_template": f"<svml recipe='{recipe_id}' {attrs} />",
-            }
-        )
-    return variants
+    done = lambda ok: "COMPLETE" if ok else "NOT_RUN"  # noqa: E731
+    return {
+        "reference_id": reference_id,
+        "revision": revision,
+        "source_sha256": source_sha256,
+        "timebase": f"{fps.numerator}/{fps.denominator}",
+        "origin_tick": 0,
+        "end_tick": shots[-1]["end_tick"],
+        "shots": shots,
+        "evidence": evidence,
+        "track_status": {"shots": "COMPLETE", "asr": done(doc["speech"]["ok"]), "ocr": done(doc["packaging"]), "stems": done(doc["stems"]["ok"]), "vision": done(doc["whole_video_vlm"])},
+    }

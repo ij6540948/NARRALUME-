@@ -57,12 +57,30 @@ class MltProject:
             _props(node, {"mlt_service": "timewarp", "resource": f"{float(signed)}:{path}", "warp_speed": float(signed), "warp_resource": path, "warp_pitch": 1})
         else:
             _props(node, {"mlt_service": "avformat", "resource": path})
-        for effect in clip.get("effects") or []:
-            _filter(node, self.cfg["effects"][effect])
-        if clip.get("volume_db") is not None:
-            _filter(node, {"mlt_service": "volume", "level": clip["volume_db"]})
         start = 0 if still else round(int(clip.get("source_pts") or 0) * _ratio(clip.get("source_time_base"), 1 / self.fps) * self.fps / speed)
         begin, length = int(clip["timeline_start_frame"]), int(clip["timeline_duration_frames"])
+        first, last = start, start + length - 1
+        for effect in clip.get("effects") or []:
+            spec = {k: str(v).replace("{first}", str(first)).replace("{last}", str(last)) for k, v in self.cfg["effects"][effect].items()}
+            if "frames" in spec:  # 渐变从片段真正用到的第一帧、最后一帧算起
+                n = int(spec.pop("frames"))
+                spec["level"] = f"{first}=0;{first + n}=1" if effect == "fade_in" else f"{last - n}=1;{last}=0"
+            _filter(node, spec)
+        move = clip.get("transform")
+        if move:
+            w, h = self.preset["width"], self.preset["height"]
+            crop = move.get("crop") or {}
+            if crop or move.get("fill"):
+                edges = {side: round(crop.get(side, 0) * (w if side in {"left", "right"} else h)) for side in ("left", "right", "top", "bottom")}
+                _filter(node, {"mlt_service": "crop", "use_profile": 1, "center": int(bool(move.get("fill"))), **edges})
+            scale = move.get("scale", 1)
+            rect = [w * ((1 - scale) / 2 + move.get("x", 0)), h * ((1 - scale) / 2 + move.get("y", 0)), w * scale, h * scale]
+            _filter(node, {"mlt_service": "qtblend", "rect": " ".join(f"{v:.2f}" for v in rect) + " 1", "rotation": move.get("rotation", 0), "rotate_center": 1, "compositing": 0})
+        gain, fade_in, fade_out = float(clip.get("volume_db") or 0), int(clip.get("fade_in") or 0), int(clip.get("fade_out") or 0)
+        if gain or fade_in or fade_out:
+            keys = [(first, -70), (first + fade_in, gain)] if fade_in else [(first, gain)]
+            keys += [(last - fade_out, gain), (last, -70)] if fade_out else []
+            _filter(node, {"mlt_service": "volume", "level": ";".join(f"{f}={db}" for f, db in keys)})
         return {"producer": pid, "in": start, "begin": begin, "end": begin + length}
 
     def _playlist(self, track: dict[str, Any], number: int) -> str:

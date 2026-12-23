@@ -7,14 +7,15 @@
       "profile": {
         "pool": "video",
         "role": "出片显卡（50 系，16GB 起）",
-        "task_queue": "narralume-video-50xx",
+        "task_queue": "narralume-video",
         "allow_tasks": [
           "video.generate",
           "video.extend",
           "video.retake",
           "image.generate",
           "image.keyframe",
-          "enhance.video"
+          "enhance.video",
+          "model.download"
         ],
         "deny_tasks": [
           "asr.*",
@@ -38,7 +39,8 @@
           ],
           "sage_attention_mode": "kjnodes_patch_sageattn_qk_int8_pv_fp16_cuda",
           "forbid_global_cli_flag": "--use-sage-attention",
-          "forbid_bare_pip_install": "sageattention"
+          "forbid_bare_pip_install": "sageattention",
+          "torch_backend": "auto"
         },
         "engines": [
           "comfyui",
@@ -53,14 +55,15 @@
       "profile": {
         "pool": "video",
         "role": "出片显卡（其他 16GB 起的 N 卡）",
-        "task_queue": "narralume-video-50xx",
+        "task_queue": "narralume-video",
         "allow_tasks": [
           "video.generate",
           "video.extend",
           "video.retake",
           "image.generate",
           "image.keyframe",
-          "enhance.video"
+          "enhance.video",
+          "model.download"
         ],
         "deny_tasks": [
           "asr.*",
@@ -82,7 +85,8 @@
           ],
           "sage_attention_mode": "kjnodes_patch_sageattn_qk_int8_pv_fp16_cuda",
           "forbid_global_cli_flag": "--use-sage-attention",
-          "forbid_bare_pip_install": "sageattention"
+          "forbid_bare_pip_install": "sageattention",
+          "torch_backend": "auto"
         },
         "engines": [
           "comfyui",
@@ -93,11 +97,11 @@
     },
     {
       "name_pattern": "nvidia",
-      "min_vram_gb": 0,
+      "min_vram_gb": 5,
       "profile": {
         "pool": "aux_cuda",
-        "role": "杂活显卡（配音、识别、音乐，不出片）",
-        "task_queue": "narralume-aux-3050",
+        "role": "杂活显卡（设定图、配音、识别、音乐，不出片）",
+        "task_queue": "narralume-aux",
         "allow_tasks": [
           "asr.transcribe",
           "asr.diarize",
@@ -111,7 +115,13 @@
           "media.proxy",
           "render.final",
           "embedding.light",
-          "quality.technical"
+          "quality.technical",
+          "image.generate",
+          "image.keyframe",
+          "image.edit",
+          "enhance.video",
+          "media.ingest",
+          "model.download"
         ],
         "deny_tasks": [
           "video.generate",
@@ -119,23 +129,13 @@
           "video.retake"
         ],
         "acceleration": {
-          "arch": "cuda_aux_8gb",
-          "engines": [
-            "qwen3-tts",
-            "moss-tts",
-            "ace-step-1.5",
-            "faster-whisper",
-            "paddleocr",
-            "pyscenedetect",
-            "adefossez-demucs",
-            "python-audio-separator",
-            "deepfilternet"
-          ]
+          "arch": "cuda_aux",
+          "torch_backend": "auto"
         },
         "engines": [
-          "aux_audio",
-          "aux_asr_ocr",
-          "ffmpeg"
+          "comfyui",
+          "tools",
+          "mlt"
         ]
       }
     },
@@ -144,15 +144,17 @@
       "min_vram_gb": 0,
       "profile": {
         "pool": "cpu",
-        "role": "无独立显卡，做采集、转码和检查",
-        "task_queue": "narralume-cpu-control",
+        "role": "没有合用的显卡，做采集、拉片、转码、合成和检查",
+        "task_queue": "narralume-cpu",
         "allow_tasks": [
           "trend.collect",
-          "trend.normalize",
-          "trend.rank",
           "media.ingest",
+          "media.breakdown",
           "media.proxy",
           "scene.detect",
+          "asr.transcribe",
+          "ocr.extract",
+          "audio.mix",
           "render.final",
           "quality.technical"
         ],
@@ -162,13 +164,25 @@
           "video.retake"
         ],
         "acceleration": {
-          "arch": "cpu_only"
+          "arch": "cpu_only",
+          "torch_backend": "cpu"
         },
         "engines": [
-          "ffmpeg",
-          "pyscenedetect"
-        ]
+          "tools",
+          "mlt"
+        ],
+        "together": 3
       }
     }
-  ]
+  ],
+  "extra_routes": {
+    "说明": "原派活规则里没有的任务种类，在这里补去处",
+    "media.breakdown": [
+      "cpu"
+    ],
+    "model.download": [
+      "video",
+      "aux_cuda"
+    ]
+  }
 }

@@ -1,11 +1,14 @@
 """Unit tests for NARRALUME Worker hardware auto-detection & RTX 50xx vs RTX 3050 isolation."""
 from __future__ import annotations
 
+import os
+import threading
 from pathlib import Path
 
 import pytest
 
-from adapters.gpu_discovery import classify_gpu_pool, probe_local_hardware
+from adapters import tool_runner
+from adapters.gpu_discovery import classify_gpu_pool, config_path, probe_local_hardware
 from narralume_worker.worker_entry import is_task_permitted_on_hardware
 
 
@@ -13,7 +16,7 @@ def test_rtx_5080_5070ti_5060ti_classified_as_video_pool_only():
     for name in ["NVIDIA GeForce RTX 5080", "NVIDIA GeForce RTX 5070 Ti", "NVIDIA GeForce RTX 5060 Ti"]:
         prof = classify_gpu_pool(name, 16 * 1024**3)
         assert prof["pool"] == "video"
-        assert prof["task_queue"] == "narralume-video-50xx"
+        assert prof["task_queue"] == "narralume-video"
         assert prof["acceleration"]["sage_attention_mode"] == "kjnodes_patch_sageattn_qk_int8_pv_fp16_cuda"
         assert is_task_permitted_on_hardware(prof, "video.generate") is True
         assert is_task_permitted_on_hardware(prof, "image.keyframe") is True
@@ -33,7 +36,7 @@ def test_any_large_nvidia_card_can_make_video():
 def test_rtx_3050_8gb_classified_as_aux_and_refuses_all_video_gen():
     prof = classify_gpu_pool("NVIDIA GeForce RTX 3050", 8 * 1024**3)
     assert prof["pool"] == "aux_cuda"
-    assert prof["task_queue"] == "narralume-aux-3050"
+    assert prof["task_queue"] == "narralume-aux"
     assert is_task_permitted_on_hardware(prof, "asr.transcribe") is True
     assert is_task_permitted_on_hardware(prof, "audio.tts") is True
     assert is_task_permitted_on_hardware(prof, "audio.music") is True
@@ -50,19 +53,37 @@ def test_probe_local_hardware_returns_valid_profile():
     assert hw["ram_bytes"] > 0
 
 
-def test_aux_engines_strictly_refuses_video_generation(tmp_path):
-    from adapters.aux_engines import execute_aux_task
+def _run_tool(task, params, tmp_path, inputs=(), stop=None):
+    events = []
+    catalog = tool_runner.load(config_path("tools.json"))
+    name, files = tool_runner.run(catalog, config_path("tools.json").parent, task, params, list(inputs), tmp_path, os.environ["PATH"], lambda p, line: events.append(line), stop or threading.Event())
+    return name, files, events
 
-    with pytest.raises(PermissionError):
-        execute_aux_task("video.generate", {}, [], tmp_path)
 
+def test_tool_command_only_passes_given_params(tmp_path):
+    tool = {"command": ["voxcpm", "--text", "{text}", ["--control", "{control}"]]}
+    assert tool_runner._command(tool, {"text": "你好"}) == ["voxcpm", "--text", "你好"]
+    assert tool_runner._command(tool, {"text": "你好", "control": "温柔"})[-1] == "温柔"
+    with pytest.raises(tool_runner.ToolError):
+        tool_runner._command(tool, {})
+
+
+def test_no_tool_can_take_over_video_generation(tmp_path):
+    with pytest.raises(tool_runner.ToolError):
+        _run_tool("video.generate", {}, tmp_path)
+
+
+def test_upstream_failure_is_reported_not_replaced(tmp_path):
+    bad = tmp_path / "bad.wav"
+    bad.write_bytes(b"not audio")
+    with pytest.raises(tool_runner.ToolError, match="ffmpeg-normalize"):
+        _run_tool("audio.mix", {"mode": "loudnorm", "lufs": -14}, tmp_path, [bad])
 
 
 def test_catalog_picks_official_template_by_media_and_model():
     from adapters import comfy_cli_bridge as comfy
-    from narralume_worker.worker_entry import _catalog_path
 
-    catalog = comfy.load_catalog(_catalog_path())
+    catalog = comfy.load_catalog(config_path("generation_workflows.json"))
     image = {"image": [Path("a.png")]}
     assert comfy.choose(catalog, "video.generate", "default", image)["template"] == "video_minimax_h3_i2v"
     assert comfy.choose(catalog, "video.generate", "default", {})["template"] == "video_minimax_h3_t2v"

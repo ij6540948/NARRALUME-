@@ -8,34 +8,45 @@
         "claude",
         "-p",
         "--output-format",
-        "json",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
         "--tools",
         ""
       ],
-      "result_field": "result",
-      "login_help": "在主控电脑打开命令窗口运行 claude，按提示登录你自己的订阅账号"
+      "login_help": "在主控电脑打开命令窗口运行 claude，按提示登录你自己的订阅账号",
+      "model": "",
+      "model_flag": "--model",
+      "delta": "event.delta.text",
+      "final": "result"
     },
     "gemini": {
       "name": "Gemini",
       "command": [
         "gemini",
         "--output-format",
-        "json"
+        "stream-json"
       ],
-      "result_field": "response",
-      "login_help": "在主控电脑打开命令窗口运行 gemini，按提示登录你自己的订阅账号"
+      "login_help": "在主控电脑打开命令窗口运行 gemini，按提示登录你自己的订阅账号",
+      "model": "",
+      "model_flag": "--model",
+      "delta": "role=='assistant' && content"
     },
     "codex": {
       "name": "Codex",
       "command": [
         "codex",
         "exec",
+        "--json",
         "--sandbox",
         "read-only",
         "--skip-git-repo-check",
         "-"
       ],
-      "login_help": "在主控电脑打开命令窗口运行 codex login"
+      "login_help": "在主控电脑打开命令窗口运行 codex login",
+      "model": "",
+      "model_flag": "--model",
+      "final": "item.type=='agent_message' && item.text"
     }
   },
   "call_timeout_seconds": 1800,
@@ -44,35 +55,26 @@
   "json_rule": "只输出一个完整的 JSON 对象，不要任何解释，不要代码围栏。",
   "repair": "你上一版的内容如下，检查脚本没有通过。逐条改好后重新输出完整内容。\n\n检查结果：\n{problems}\n\n上一版：\n{previous}",
   "stages": {
-    "style": {
-      "title": "成片风格",
-      "output": "style.json",
-      "inputs": [
-        "brief.json"
-      ],
-      "methods": [],
-      "choices": true,
-      "prompt": "从【可选风格】里挑一个最适合 brief.json 的，输出 {\"skill_id\": \"…\", \"reason\": \"一句话说明为什么适合\"}。"
-    },
     "story": {
       "title": "完整故事",
       "output": "story.txt",
       "format": "text",
       "inputs": [
-        "brief.json"
+        "request.json"
       ],
       "methods": [],
-      "prompt": "用户的创意在 brief.json 的 idea，可能只有一句话，也可能是一整段素材。把它写成一篇完整的短故事：有起因、冲突、反转和结局，人物少而鲜明，场景集中，体量配得上总时长。只输出故事正文。",
+      "prompt": "用户的创意在 request.json 的 idea，可能只有一句话，也可能是一整段素材。把它写成一篇完整的短故事：有起因、冲突、反转和结局，人物少而鲜明，场景集中，体量配得上总时长。只输出故事正文。",
       "style_roles": [
         "script"
-      ]
+      ],
+      "step": "idea"
     },
     "outline": {
       "title": "故事大纲",
       "skill": "novel-outline",
       "output": "outline.json",
       "inputs": [
-        "brief.json",
+        "request.json",
         "story.txt"
       ],
       "methods": [
@@ -81,21 +83,22 @@
         "references/outline-pass.md",
         "references/episode-pass.md"
       ],
-      "prompt": "按方法把 story.txt 做成 outline.json。集数和单集时长严格按 brief.json。",
+      "prompt": "按方法把 story.txt 做成 outline.json。集数和单集时长严格按 request.json。",
       "validate": [
         "validate",
         "outline.json"
       ],
       "style_roles": [
         "script"
-      ]
+      ],
+      "step": "idea"
     },
     "characters": {
       "title": "角色设定",
       "skill": "novel-characters",
       "output": "cast.json",
       "inputs": [
-        "brief.json",
+        "request.json",
         "story.txt",
         "outline.json"
       ],
@@ -110,14 +113,15 @@
         "validate",
         "cast.json",
         "story.txt"
-      ]
+      ],
+      "step": "script"
     },
     "art": {
       "title": "场景与道具",
       "skill": "novel-art",
       "output": "art.json",
       "inputs": [
-        "brief.json",
+        "request.json",
         "story.txt",
         "outline.json",
         "cast.json"
@@ -142,14 +146,15 @@
       ],
       "style_roles": [
         "product"
-      ]
+      ],
+      "step": "script"
     },
     "script": {
       "title": "剧本",
       "skill": "novel-script",
       "output": "script.json",
       "inputs": [
-        "brief.json",
+        "request.json",
         "story.txt",
         "outline.json",
         "cast.json",
@@ -175,14 +180,15 @@
       ],
       "style_roles": [
         "script"
-      ]
+      ],
+      "step": "script"
     },
     "storyboard": {
       "title": "分镜",
       "skill": "novel-storyboard",
       "output": "storyboard.json",
       "inputs": [
-        "brief.json",
+        "request.json",
         "outline.json",
         "cast.json",
         "art.json",
@@ -199,7 +205,7 @@
         "references/shot-writing.md",
         "references/h3-ref2va-prompt.md"
       ],
-      "prompt": "按方法把底稿切成 storyboard.json，画幅用 brief.json 的 aspect_ratio，每段写 H3 全能参考格式的 h3Prompt，写完删掉 seedScenes。",
+      "prompt": "按方法把底稿切成 storyboard.json，画幅用 request.json 的 aspect_ratio，每段写 H3 全能参考格式的 h3Prompt，写完删掉 seedScenes。",
       "validate": [
         "validate",
         "storyboard.json",
@@ -215,7 +221,8 @@
       "style_roles": [
         "storyboard",
         "video"
-      ]
+      ],
+      "step": "storyboard"
     }
   },
   "export": [
@@ -237,29 +244,19 @@
       "step_id": "idea",
       "title": "创意解析",
       "subtitle": "故事大纲",
-      "stages": [
-        "style",
-        "story",
-        "outline"
-      ]
+      "ai": true
     },
     {
       "step_id": "script",
       "title": "剧本生成",
       "subtitle": "角色、场景、剧本",
-      "stages": [
-        "characters",
-        "art",
-        "script"
-      ]
+      "ai": true
     },
     {
       "step_id": "storyboard",
       "title": "分镜设计",
       "subtitle": "镜头方案",
-      "stages": [
-        "storyboard"
-      ]
+      "ai": true
     },
     {
       "step_id": "references",
@@ -277,14 +274,69 @@
       "subtitle": "成片"
     }
   ],
-  "approval_before": "references",
-  "assist": {
+  "approvals": {
+    "说明": "每种做法在哪几步之前停下来等用户确认。引导制作每一步都给用户看过再往下走。",
+    "guided": [
+      "storyboard",
+      "references",
+      "export"
+    ],
+    "auto": [
+      "references"
+    ]
+  },
+  "tip": {
+    "title": "修改建议",
     "skill": "novel-storyboard",
     "methods": [
       "references/shot-writing.md",
-      "references/storyboard-pass.md"
+      "references/storyboard-pass.md",
+      "references/h3-ref2va-prompt.md"
     ],
-    "prompt": "用户正在和你一起做片子。给出两个真正不同、都能接上前后镜头的镜头方案，并用一两句话说明各自的好处。画面描述写给视频模型看，不写技术参数。\n\n项目、角色和已有镜头：\n{context}\n\n用户说：{message}",
+    "prompt": "{message}用一两句平常话告诉用户改哪里、为什么，再给出这个镜头改好后的样子。summary 是给用户看的画面描述。prompt 按方法里的参考图写法写成可以直接出片的完整提示词；references 从 sheets 里挑这个镜头用到的名字，顺序和提示词里 Picture 1、Picture 2 一致，没有设定图就留空并只用文字描述。shot 填镜头编号。\n\n项目、角色和已有镜头：\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "shot",
+        "advice",
+        "summary",
+        "prompt",
+        "references"
+      ],
+      "properties": {
+        "shot": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "advice": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "pick": "通看下面的分镜，只挑最值得改的一个镜头。",
+    "request": "用户要改第 {number} 个镜头，要求是：{request}。只改这个镜头，没提到的都保持原样。"
+  },
+  "assist": {
+    "title": "你的要求",
+    "skill": "novel-storyboard",
+    "methods": [
+      "references/shot-writing.md",
+      "references/storyboard-pass.md",
+      "references/h3-ref2va-prompt.md"
+    ],
+    "prompt": "用户正在和你一起做片子。给出两个真正不同、都能接在 after_shot 那个镜头后面的镜头方案，并用一两句话说明各自的好处。title、camera_plan、description 是给用户看的平常话。prompt 按方法里的参考图写法写成可以直接出片的完整提示词；references 从 sheets 里挑这个镜头用到的名字，顺序和提示词里 Picture 1、Picture 2 一致，没有设定图就留空并只用文字描述。\n\n项目、角色和已有镜头：\n{context}\n\n用户说：{message}",
     "schema": {
       "type": "object",
       "required": [
@@ -305,8 +357,9 @@
               "title",
               "camera_plan",
               "description",
-              "seconds",
-              "characters"
+              "prompt",
+              "references",
+              "seconds"
             ],
             "properties": {
               "title": {
@@ -323,7 +376,10 @@
                 "minimum": 2,
                 "maximum": 15
               },
-              "characters": {
+              "prompt": {
+                "type": "string"
+              },
+              "references": {
                 "type": "array",
                 "items": {
                   "type": "string"
@@ -338,5 +394,683 @@
   "styles": {
     "path": "apps/api/agent/video-skills",
     "guide": "以下是选定成片风格的创作方法，只决定创作取向；文件格式、字段和镜头写法以【方法】为准，用户要求优先。"
-  }
+  },
+  "common_stages": {
+    "production": {
+      "title": "影片类型",
+      "step": "idea",
+      "output": "production.json",
+      "inputs": [
+        "request.json"
+      ],
+      "methods": [],
+      "choices": "production_types",
+      "prompt": "从【可选项】里挑一个最适合 request.json 的影片类型，输出 {\"id\": \"…\", \"reason\": \"一句话说明为什么适合\"}。"
+    },
+    "style": {
+      "title": "成片风格",
+      "output": "style.json",
+      "inputs": [
+        "request.json"
+      ],
+      "methods": [],
+      "choices": "styles",
+      "prompt": "从【可选项】里挑一个最适合 request.json 的成片风格，输出 {\"id\": \"…\", \"reason\": \"一句话说明为什么适合\"}。",
+      "step": "idea"
+    }
+  },
+  "production_types": [
+    {
+      "id": "drama",
+      "name": "剧情与短剧",
+      "description": "有人物、有对白、有冲突的故事，真人或动画画风都可以",
+      "pipeline": "shuohao"
+    },
+    {
+      "id": "cinematic",
+      "name": "广告与品牌片",
+      "description": "预告、品牌大片、氛围短片、音乐短片、城市和产品形象片",
+      "pipeline": "cinematic"
+    },
+    {
+      "id": "documentary",
+      "name": "纪录与纪实",
+      "description": "以真实素材剪辑为主的主题影片",
+      "pipeline": "documentary-montage"
+    },
+    {
+      "id": "explainer",
+      "name": "知识解说",
+      "description": "讲清一个道理、一件事或一组数据，旁白带画面",
+      "pipeline": "animated-explainer"
+    },
+    {
+      "id": "motion",
+      "name": "动态图形动画",
+      "description": "图表、文字动效、数学演示、风格化插画动画",
+      "pipeline": "animation"
+    },
+    {
+      "id": "character_animation",
+      "name": "卡通角色动画",
+      "description": "可重复使用的卡通角色，按动作和表情表演",
+      "pipeline": "character-animation"
+    },
+    {
+      "id": "talking_head",
+      "name": "真人口播",
+      "description": "用自己录好的讲话素材剪成片",
+      "pipeline": "talking-head"
+    },
+    {
+      "id": "avatar",
+      "name": "数字人口播",
+      "description": "由数字人讲解的介绍、培训、销售视频",
+      "pipeline": "avatar-spokesperson"
+    },
+    {
+      "id": "hybrid",
+      "name": "混合制作",
+      "description": "自己拍的素材加上生成的画面和图示",
+      "pipeline": "hybrid"
+    },
+    {
+      "id": "screen_demo",
+      "name": "操作演示",
+      "description": "软件演示、教程录屏",
+      "pipeline": "screen-demo"
+    },
+    {
+      "id": "podcast",
+      "name": "播客转视频",
+      "description": "把音频节目做成有画面的短片",
+      "pipeline": "podcast-repurpose"
+    },
+    {
+      "id": "clips",
+      "name": "长视频切片",
+      "description": "从直播、访谈、长视频里切出多条短片",
+      "pipeline": "clip-factory"
+    },
+    {
+      "id": "dub",
+      "name": "译制配音",
+      "description": "把已有视频翻译、配音成其他语言",
+      "pipeline": "localization-dub"
+    }
+  ],
+  "montage": {
+    "说明": "除剧情以外的类型走 OpenMontage 原版流程；规划阶段到 scene_plan 为止，之后由平台自己的出片、合成接手。",
+    "last_stage": "scene_plan",
+    "skip_artifacts": [
+      "decision_log"
+    ],
+    "steps": {
+      "research": "idea",
+      "idea": "idea",
+      "proposal": "idea",
+      "script": "script",
+      "character_design": "script",
+      "rig_plan": "script",
+      "scene_plan": "storyboard"
+    },
+    "titles": {
+      "research_brief": "资料研究",
+      "brief": "创意简报",
+      "proposal_packet": "方案",
+      "script": "脚本",
+      "character_design": "角色设计",
+      "rig_plan": "骨架方案",
+      "pose_library": "姿势库",
+      "scene_plan": "镜头方案"
+    },
+    "style_roles": {
+      "script": [
+        "script"
+      ],
+      "scene_plan": [
+        "storyboard",
+        "video"
+      ]
+    },
+    "prompt": "按方法完成这一步，产出 {artifact}，字段严格按【格式】。方法里需要人确认的地方由你按专业判断选定，写明已由导演组代为选定。没有资料来源的事实不要编造数字和出处。总时长按 request.json。",
+    "scene_prompt": "每个镜头不超过 {max_seconds} 秒，description 写清主体、动作、环境，让视频模型看了就能拍；镜头首尾相接，合计等于总时长。",
+    "max_shot_seconds": 15,
+    "scene_sources": {
+      "generated": "generate",
+      "broll": "generate",
+      "character_scene": "generate",
+      "transition": "generate",
+      "talking_head": "own",
+      "screen_recording": "own",
+      "animation": "design",
+      "diagram": "design",
+      "text_card": "design"
+    }
+  },
+  "reference_guide": "下面是参考片的逐镜拆解，由拉片工具测得。学它的结构、钩子位置、镜头节奏、字幕包装和声音安排；人物、台词、画面、音乐都要是新的，不照抄。",
+  "adapt": {
+    "title": "几个版本的方案",
+    "methods": [],
+    "prompt": "用户想照着参考片做自己的片子。先吃透拆解里的结构和节奏，再结合目标市场的语言、文化和观众习惯，写出 {quantity} 个互相真正不同、都能直接交给编剧开写的版本。改编方式：{how}用户指定要变的地方是：{vary}；没指定的保持一致。每个版本的 idea 用中文写清楚：讲什么故事或卖什么、人物、开头几秒发生什么、每一段对应参考片哪一段的作用、转折、结尾、片中语言和本地化要点。change 用一句平常话说这个版本变了什么。past_results 是以前版本发布后的真实数据，有就参考，没有就不提。\n\n参考片拆解和项目情况：\n{context}\n\n用户说：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "summary",
+        "alternatives"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "alternatives": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "change",
+              "idea"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "change": {
+                "type": "string"
+              },
+              "idea": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "cast_character": {
+    "title": "设计角色",
+    "skill": "character-refs",
+    "methods": [
+      "references/intake.md"
+    ],
+    "prompt": "用户想做一个角色。按方法把描述拆成下面格式的 intake：lang 固定 zh，en 一律英文，text 一律中文；没说的按人物身份合理补齐，年龄、性别、年代也由你判断并标 inferred。细节挑两到四处最能认出这个人的。voice 用一句中文写清这个人说话的声音：性别、年龄感、音色、语速和语气，用来合成配音。\n\n画面和已有资料：\n{context}\n\n用户说：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "name",
+        "lang",
+        "identity",
+        "face",
+        "hair",
+        "outfit",
+        "voice"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "lang": {
+          "const": "zh"
+        },
+        "voice": {
+          "type": "string"
+        },
+        "identity": {
+          "type": "object",
+          "required": [
+            "en",
+            "text",
+            "age",
+            "gender"
+          ],
+          "properties": {
+            "en": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "stated",
+                "inferred",
+                "default"
+              ]
+            },
+            "age": {
+              "type": "integer"
+            },
+            "gender": {
+              "enum": [
+                "female",
+                "male"
+              ]
+            }
+          }
+        },
+        "face": {
+          "type": "object",
+          "required": [
+            "en",
+            "text"
+          ],
+          "properties": {
+            "en": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "stated",
+                "inferred",
+                "default"
+              ]
+            }
+          }
+        },
+        "hair": {
+          "type": "object",
+          "required": [
+            "en",
+            "text"
+          ],
+          "properties": {
+            "en": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "stated",
+                "inferred",
+                "default"
+              ]
+            }
+          }
+        },
+        "build": {
+          "type": "object",
+          "required": [
+            "en",
+            "text"
+          ],
+          "properties": {
+            "en": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "stated",
+                "inferred",
+                "default"
+              ]
+            }
+          }
+        },
+        "skin": {
+          "type": "object",
+          "required": [
+            "en",
+            "text"
+          ],
+          "properties": {
+            "en": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "stated",
+                "inferred",
+                "default"
+              ]
+            }
+          }
+        },
+        "backCue": {
+          "type": "object",
+          "required": [
+            "en",
+            "text"
+          ],
+          "properties": {
+            "en": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "stated",
+                "inferred",
+                "default"
+              ]
+            }
+          }
+        },
+        "outfit": {
+          "type": "object",
+          "required": [
+            "label",
+            "top",
+            "bottom",
+            "details"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "top": {
+              "type": "object",
+              "required": [
+                "en",
+                "text"
+              ],
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "source": {
+                  "enum": [
+                    "stated",
+                    "inferred",
+                    "default"
+                  ]
+                }
+              }
+            },
+            "bottom": {
+              "type": "object",
+              "required": [
+                "en",
+                "text"
+              ],
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "source": {
+                  "enum": [
+                    "stated",
+                    "inferred",
+                    "default"
+                  ]
+                }
+              }
+            },
+            "details": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": [
+                  "en",
+                  "text",
+                  "slot"
+                ],
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "stated",
+                      "inferred",
+                      "default"
+                    ]
+                  },
+                  "slot": {
+                    "enum": [
+                      "hair",
+                      "neck",
+                      "sleeve",
+                      "feet",
+                      "custom"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "part": {
+                    "enum": [
+                      "hair",
+                      "neck",
+                      "hands",
+                      "waist",
+                      "body",
+                      "feet"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "cast_scene": {
+    "title": "设计场景",
+    "skill": "novel-art",
+    "methods": [
+      "references/schema.md",
+      "references/scene-pass.md",
+      "references/sheet.md"
+    ],
+    "prompt": "用户想做一个可以反复使用的场景。按方法只设计这一个场景，输出下面格式的内容。年代由描述判断：现代就写现代的具体年代，古装就写具体朝代。lighting 写这个地方最常用的两到四种时段或天气，第一种是标准样子。\n\n已有资料：\n{context}\n\n用户说：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "name",
+        "dynasty",
+        "summary",
+        "anchors",
+        "lighting",
+        "image"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "dynasty": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "anchors": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "desc"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "desc": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "lighting": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "state",
+              "prompt"
+            ],
+            "properties": {
+              "state": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "required": [
+            "prompt",
+            "negativePrompt",
+            "sheet",
+            "tags"
+          ],
+          "properties": {
+            "prompt": {
+              "type": "string"
+            },
+            "negativePrompt": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "cast_prop": {
+    "title": "设计道具",
+    "skill": "novel-art",
+    "methods": [
+      "references/schema.md",
+      "references/prop-pass.md",
+      "references/sheet.md"
+    ],
+    "prompt": "用户想做一件可以反复使用的道具或商品。按方法只设计这一件，输出下面格式的内容。商品要保留用户说的品牌标识和外形。states 写它会出现的样子，第一种是标准样子。\n\n已有资料：\n{context}\n\n用户说：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "name",
+        "dynasty",
+        "scale",
+        "summary",
+        "anchors",
+        "states",
+        "image"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "dynasty": {
+          "type": "string"
+        },
+        "scale": {
+          "enum": [
+            "手持级",
+            "桌面级",
+            "家具级"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "anchors": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "desc"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "desc": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "states": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "state",
+              "prompt"
+            ],
+            "properties": {
+              "state": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "required": [
+            "prompt",
+            "negativePrompt",
+            "sheet",
+            "tags"
+          ],
+          "properties": {
+            "prompt": {
+              "type": "string"
+            },
+            "negativePrompt": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "check": "只回复两个字：正常"
 }

@@ -1,0 +1,55 @@
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+
+import { AppShell } from '@/components/AppShell';
+import { narralumeApi } from '@/lib/api';
+import { useStudioStore } from '@/store/useStudioStore';
+import { Library } from './media/Library';
+import { MakeStudio } from './media/MakeStudio';
+import { Production } from './media/Production';
+import { Radar, type StudioSeed } from './media/Radar';
+
+const PLACES = [
+  ['radar', '灵感雷达'],
+  ['library', '我的素材'],
+  ['production', '生产'],
+] as const;
+
+/** 素材区：找灵感、管素材、看生产。点开任何一条参考片都进同款工作室。 */
+export const MediaPage: React.FC = () => {
+  const [params, setParams] = useSearchParams();
+  const from = useStudioStore((s) => s.projects.find((p) => p.id === params.get('from')));
+  const { data: options, error } = useQuery({ queryKey: ['viral-options'], queryFn: narralumeApi.viralOptions, staleTime: Infinity });
+  const [seed, setSeed] = useState<StudioSeed | null>(from ? { references: [], idea: from.prompt } : params.get('topic') ? { references: [], idea: params.get('topic')! } : null);
+  const place = PLACES.some(([id]) => id === params.get('at')) ? params.get('at') : 'radar';
+  const go = (at: string) => setParams({ at });
+  return (
+    <AppShell>
+      <div className="mx-auto max-w-[1680px] space-y-8 px-8 py-7">
+        <div role="tablist" aria-label="素材区" className="flex gap-8 border-b border-[var(--border-subtle)]">
+          {PLACES.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={place === id} data-testid={`media-${id}`} onClick={() => go(id)} className={`-mb-px border-b-2 pb-3 text-[16px] ${place === id ? 'border-[var(--accent)] font-medium text-[var(--text)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {error && <p role="alert">{(error as Error).message}</p>}
+        {place === 'radar' && options && <Radar options={options} onOpen={setSeed} />}
+        {place === 'library' && <Library onStudy={(id) => setSeed({ references: [id] })} />}
+        {place === 'production' && <Production onStart={() => go('radar')} />}
+      </div>
+      {seed && options && (
+        <MakeStudio
+          seed={seed}
+          options={options}
+          onClose={() => setSeed(null)}
+          onStarted={() => {
+            setSeed(null);
+            go('production');
+          }}
+        />
+      )}
+    </AppShell>
+  );
+};

@@ -1,1222 +1,356 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import {
-  BarChart3,
-  CheckCircle2,
-  ChevronRight,
-  Clock,
-  Download,
-  Film,
-  FlaskConical,
-  Hand,
-  Layers,
-  ListChecks,
-  Lock,
-  Maximize2,
-  Monitor,
-  Pause,
-  Pencil,
-  Play,
-  RotateCcw,
-  ShieldCheck,
-  SlidersHorizontal,
-  Unlock,
-  Volume2,
-  XCircle,
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import * as Dialog from '@radix-ui/react-dialog';
+import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Film, ListTodo, Loader2, Maximize, MonitorCheck, Pencil, Play, Proportions, RotateCcw, Square, Timer, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
-import { ExportModal } from '@/components/ExportModal';
+import { Frame } from '@/components/Frame';
+import { useProject } from '@/components/ProjectRoute';
+import { LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
+import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
+import { ShotPlayer } from '@/components/ShotPlayer';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
-import { formatShortDuration } from '@/lib/nleCore';
-import { useStudioStore } from '@/store/useStudioStore';
-import type { ShotItem } from '@/lib/types';
+import { formatShortDuration, fpsOf } from '@/lib/time';
+import { useActivity } from '@/lib/useActivity';
+import { usePlatformOptions } from '@/lib/usePlatformOptions';
+import { JOB_ENDED, RUN_ENDED, useStudioStore } from '@/store/useStudioStore';
+import type { JobRecord, ProjectRecord, WorkflowStep } from '@/lib/types';
 
-const STAGE_THUMBS = [
-  '/media/coast-lighthouse.jpg',
-  '/media/coast-walking.jpg',
-  '/media/coast-waves.jpg',
-  '/media/coast-closeup.jpg',
-  '/media/city-dusk.jpg',
+/** 没开始之前也把整条流程摆出来，让人知道会经过哪几步。 */
+const EMPTY_STEPS: Array<Pick<WorkflowStep, 'step_id' | 'title'>> = [
+  { step_id: 'idea', title: '创意解析' },
+  { step_id: 'script', title: '剧本生成' },
+  { step_id: 'storyboard', title: '分镜设计' },
+  { step_id: 'references', title: '角色与场景图' },
+  { step_id: 'video_gen', title: '视频生成' },
+  { step_id: 'export', title: '合成导出' },
 ];
+/** 每一步点“看内容”去引导制作的哪一页。 */
+const STEP_PAGE: Record<string, { page: number; label: string }> = {
+  idea: { page: 1, label: '创意' },
+  script: { page: 2, label: '剧本' },
+  storyboard: { page: 3, label: '分镜' },
+  references: { page: 4, label: '角色与场景' },
+  video_gen: { page: 4, label: '镜头' },
+  export: { page: 5, label: '成片' },
+};
+const KIND_NAMES: Record<string, string> = { 'video.generate': '出镜头', 'image.generate': '画图', 'render.final': '合成影片', 'audio.tts': '配音', 'audio.music': '配乐', 'audio.mix': '处理声音' };
+const Spin: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => <Loader2 className={`animate-spin text-[var(--accent)] motion-reduce:animate-none ${className}`} />;
+
+const StepMark: React.FC<{ state: string }> = ({ state }) => {
+  if (state === 'SUCCEEDED')
+    return (
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+        <Check className="h-3 w-3" />
+      </span>
+    );
+  if (state === 'RUNNING') return <Spin />;
+  if (state === 'FAILED') return <CircleAlert className="h-5 w-5 text-[var(--warning)]" />;
+  return <Clock className="h-5 w-5 text-[var(--muted-dim)]" />;
+};
+
+const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: (open: boolean) => void }> = ({ project, open, onOpenChange }) => {
+  const { jobs, workflowRuns, watchRun, setToast } = useStudioStore();
+  const act = async (job: JobRecord, cancel: boolean) => {
+    try {
+      await (cancel ? narralumeApi.cancelJob(job.id) : narralumeApi.retryJob(job.id));
+      void watchRun(project.id);
+    } catch (err) {
+      setToast((err as Error).message);
+    }
+  };
+  const nameOf = (job: JobRecord) => job.params.sheet ?? project.shots?.find((s) => s.id === job.params.shot_id)?.title ?? '';
+  const rows = jobs[project.id] ?? [];
+  const logs = [...(workflowRuns[project.id]?.logs ?? [])].reverse();
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65" />
+        <Dialog.Content data-testid="task-drawer" className="fixed bottom-4 right-4 top-4 z-50 flex w-[calc(100%-32px)] max-w-[460px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-2xl">
+          <div className="mb-3 flex items-center justify-between">
+            <Dialog.Title className="text-[16px] font-semibold">任务</Dialog.Title>
+            <Dialog.Close aria-label="关闭" className="text-[var(--muted)] hover:text-[var(--text)]">
+              <X className="h-4 w-4" />
+            </Dialog.Close>
+          </div>
+          <Dialog.Description className="sr-only">这个项目的全部任务和过程记录</Dialog.Description>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+            <ul className="space-y-2">
+              {rows.length === 0 && <li className="text-[13px] text-[var(--muted)]">还没有任务。</li>}
+              {rows.map((j) => (
+                <li key={j.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3.5 py-2.5 text-[13px]">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="truncate">
+                      {KIND_NAMES[j.kind] ?? j.kind} {nameOf(j)}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2 text-[12px] text-[var(--muted)]">
+                      {j.state === 'succeeded' ? '已完成' : jobText(j)}
+                      {!JOB_ENDED.includes(j.state) && (
+                        <button type="button" aria-label="取消这个任务" onClick={() => void act(j, true)} className="hover:text-[var(--text)]">
+                          <Square className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {(j.state === 'failed' || j.state === 'cancelled') && (
+                        <button type="button" aria-label="重试这个任务" onClick={() => void act(j, false)} className="hover:text-[var(--text)]">
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {j.wait_reason && j.state !== 'succeeded' && <p className="mt-1 break-words text-[12px] text-[var(--muted)]">{j.wait_reason}</p>}
+                </li>
+              ))}
+            </ul>
+            {logs.length > 0 && (
+              <section>
+                <h3 className="mb-2 text-[13px] font-medium text-[var(--muted)]">过程记录</h3>
+                <ol className="space-y-1.5 text-[12px] text-[var(--muted)]">
+                  {logs.map((l, i) => (
+                    <li key={i} className="flex gap-3">
+                      <time className="timecode shrink-0">{l.ts ? new Date(l.ts).toLocaleTimeString('zh-CN', { hour12: false }) : ''}</time>
+                      <span className="min-w-0 break-words">{l.message.replace(/[A-Z_]{4,}/, (s) => STATE_NAMES[s] ?? s)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+};
+
+const Setting: React.FC<{ icon: React.ElementType; label: string; children: React.ReactNode }> = ({ icon: Icon, label, children }) => (
+  <div className="flex items-center justify-between gap-3">
+    <span className="flex items-center gap-2.5 text-[13.5px] text-[var(--text)]">
+      <Icon className="h-4 w-4 text-[var(--muted)]" />
+      {label}
+    </span>
+    {children}
+  </div>
+);
+
+const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ project, locked }) => {
+  const { updateProjectSettings, videoWorkersOnline } = useStudioStore();
+  const options = usePlatformOptions().data;
+  const set = (patch: Record<string, unknown>) => void updateProjectSettings(project.id, patch);
+  const s = project.settings;
+  return (
+    <aside className="surface-card space-y-4 p-5">
+      <h2 className="text-[16px] font-semibold text-[var(--text)]">制作设置</h2>
+      <fieldset disabled={locked} className="space-y-3 disabled:opacity-60">
+        <Setting icon={Proportions} label="输出画幅">
+          <StudioSelect ariaLabel="输出画幅" value={String(s.aspect)} onValueChange={(aspect) => set({ aspect })} options={(options?.aspects ?? []).map((a) => ({ value: a.id, label: a.id }))} />
+        </Setting>
+        <Setting icon={Maximize} label="分辨率">
+          <StudioSelect ariaLabel="分辨率" value={String(s.render_preset)} onValueChange={(render_preset) => set({ render_preset })} options={(options?.render_presets ?? []).map((p) => ({ value: p.id, label: p.name }))} />
+        </Setting>
+        <Setting icon={Timer} label="成片时长">
+          <span className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]">
+            <input
+              key={String(s.duration_seconds)}
+              type="number"
+              min={5}
+              aria-label="成片时长"
+              defaultValue={Number(s.duration_seconds)}
+              onBlur={(e) => Number(e.target.value) > 0 && Number(e.target.value) !== s.duration_seconds && set({ duration_seconds: Number(e.target.value) })}
+              className="w-[84px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-right text-[13px] text-[var(--text)]"
+            />
+            秒
+          </span>
+        </Setting>
+      </fieldset>
+      <div className="border-t border-[var(--border-subtle)] pt-4">
+        <Setting icon={Clapperboard} label="生成前确认分镜">
+          <StudioSwitch ariaLabel="生成前确认分镜" checked={s.confirm_storyboard_before_generate !== false} onCheckedChange={(v) => set({ confirm_storyboard_before_generate: v })} />
+        </Setting>
+      </div>
+      <div className="border-t border-[var(--border-subtle)] pt-4">
+        <Setting icon={MonitorCheck} label="自动分配显卡">
+          <span className="text-[12.5px] text-[var(--muted)]">{videoWorkersOnline > 0 ? `${videoWorkersOnline} 台在线` : '没有在线的'}</span>
+        </Setting>
+      </div>
+    </aside>
+  );
+};
 
 export const AutoProducePage: React.FC = () => {
   const navigate = useNavigate();
-  const { projectId } = useParams<{ projectId?: string }>();
-  const {
-    projects,
-    activeProjectId,
-    selectProject,
-    workflowRuns,
-    videoWorkersOnline,
-    backendOnline,
-    startAutoRun,
-    togglePauseAutoRun,
-    approveAutoRunStoryboard,
-    updateProjectSettings,
-    updateScriptOutline,
-    updateShot,
-    invalidateAutoRunForShot,
-    submitShotGenerate,
-    setToast,
-  } = useStudioStore();
-
-  const pid = projectId || activeProjectId || projects[0]?.id || 'coast-light';
-  const project = projects.find((p) => p.id === pid) || projects[0];
-
-  // Clean in-page sub-tabs: Pipeline Panorama | Batch Variants (SVML) | Quality & Feedback
-  const [subTab, setSubTab] = useState<'pipeline' | 'variants' | 'quality'>('pipeline');
-  const [showLogDrawer, setShowLogDrawer] = useState(false);
-  const [inspectedStageId, setInspectedStageId] = useState<string | null>(null);
-  const [editingShot, setEditingShot] = useState<ShotItem | null>(null);
-  const [editPrompt, setEditPrompt] = useState('');
-  const [editFrames, setEditFrames] = useState(144);
-  const [projectJobs, setProjectJobs] = useState<Array<Record<string, unknown>>>([]);
-  const [exportOpen, setExportOpen] = useState(false);
-
-  // Real interactive shot-by-shot preview player (replaces static w-1/4 bar)
-  const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [previewFrame, setPreviewFrame] = useState(0);
-
-  // Inline stage editors (no page jump required!)
-  const [inlineBrief, setInlineBrief] = useState(project?.prompt || '');
-  const [inlineLogline, setInlineLogline] = useState(project?.script_data?.logline || project?.prompt || '');
-
-  // Batch Variants (Hypit SVML + Budget Cap + Reuse Rate)
-  const [variantCount, setVariantCount] = useState('4');
-  const [gpuBudgetMin, setGpuBudgetMin] = useState(45);
-  const [hookDimension, setHookDimension] = useState('悬念开场 vs 情绪直击');
-  const [batchPlan, setBatchPlan] = useState<{
-    plan_id: string;
-    reuse_ratio: number;
-    variants: Array<{ variant_id: string; hook: string; rhythm: string; cta: string; reuse_pct: number }>;
-    est_gpu_minutes: number;
-  } | null>(null);
-  const [activeProdRunId, setActiveProdRunId] = useState<string | null>(null);
-
-  // Quality Review & Post-Publish Feedback (/quality + /review + /feedback)
-  const [qualityChecks, setQualityChecks] = useState<Array<{ check: string; status: string; detail: string; reviewer: string }>>([
-    { check: '音画同步与 48kHz 采样率检查', status: 'PASS', detail: '全部轨道严格对齐 24fps 帧边界，响度符合 -14 LUFS 规范', reviewer: 'technical' },
-    { check: '跨镜角色服装一致性核验', status: 'PASS', detail: '主角深锈棕色连帽大衣在 4 个分镜中语义一致', reviewer: 'ai_semantic' },
-    { check: '主力显卡最终成片渲染校验', status: 'BLOCKED', detail: '等待 6×16GB 主力算力机上线执行后自动补全实测', reviewer: 'technical' },
-  ]);
-  const [reviewStatus, setReviewStatus] = useState<'PASS' | 'FAIL'>('PASS');
-  const [reviewNote, setReviewNote] = useState('前 3 秒钩子画面张力到位，人物服装连贯，批准进入发布池。');
-  const [feedbackList, setFeedbackList] = useState<Array<{ pubId: string; variant: string; views: number; completion: number; paid: boolean; ts: string }>>([]);
-  const [fbPubId, setFbPubId] = useState('pub-coast-ep01');
-  const [fbViews, setFbViews] = useState(12800);
-  const [fbCompletion, setFbCompletion] = useState(46);
-  const [fbPaidPromo, setFbPaidPromo] = useState(false);
-
-  useEffect(() => {
-    if (projectId) selectProject(projectId);
-  }, [projectId, selectProject]);
-
-  useEffect(() => {
-    if (project) {
-      setInlineBrief(project.prompt || '');
-      setInlineLogline(project.script_data?.logline || project.prompt || '');
-    }
-  }, [project?.id]);
-
-  useEffect(() => {
-    if (!backendOnline || !project?.id) return;
-    narralumeApi
-      .listJobs(project.id)
-      .then((res) => setProjectJobs(res.items || []))
-      .catch(() => {});
-  }, [backendOnline, project?.id, showLogDrawer, inspectedStageId]);
-
-  const shots = project?.shots ?? [];
-  const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
-
-  useEffect(() => {
-    if (!previewPlaying) return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      if (now - last >= 1000 / 24) {
-        last = now;
-        setPreviewFrame((f) => (f + 1 >= totalFrames ? 0 : f + 1));
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [previewPlaying, totalFrames]);
-
-  if (!project) return null;
-
-  const lockedCount = shots.filter((s) => s.locked).length;
+  const project = useProject();
+  const { workflowRuns, jobs, startRun, updateGuidedStep } = useStudioStore();
+  const activity = useActivity(project.id);
+  const [tasks, setTasks] = useState(false);
+  const [picked, setPicked] = useState('');
+  const [starting, setStarting] = useState(false);
+  const shots = project.shots ?? [];
   const run = workflowRuns[project.id];
-  const steps = run?.steps ?? [
-    { step_id: 'idea', title: '创意解析', subtitle: '创意提要', state: 'SUCCEEDED' },
-    { step_id: 'script', title: '剧本生成', subtitle: '剧本大纲', state: 'SUCCEEDED' },
-    { step_id: 'storyboard', title: '分镜设计', subtitle: '分镜方案', state: 'SUCCEEDED' },
-    {
-      step_id: 'video_gen',
-      title: '视频生成',
-      subtitle: videoWorkersOnline > 0 ? '生成镜头' : '等待算力机',
-      state: videoWorkersOnline > 0 ? 'RUNNING' : 'WAITING_DEVICE',
-    },
-    { step_id: 'export', title: '合成导出', subtitle: '合成设置', state: 'QUEUED' },
-  ];
+  const active = Boolean(run && !RUN_ENDED.includes(run.state));
+  const steps = run?.steps ?? EMPTY_STEPS.map((s) => ({ ...s, state: 'QUEUED' }));
+  const rows = jobs[project.id] ?? [];
+  const now = steps.find((s) => s.state !== 'SUCCEEDED');
+  const ready = shots.filter((s) => s.preview_url).length;
+  const sheets = Object.entries(project.script_data?.sheets ?? {});
+  const film = run?.outputs?.[0];
+  const items = activity?.items ?? [];
+  const working = items.find((i) => i.state === 'running');
+  const writing = activity?.writing;
+  const shot = shots.find((s) => s.id === picked) ?? shots.find((s) => s.id === working?.shot_id) ?? shots.find((s) => s.preview_url) ?? shots[0];
 
-  // Resolve current preview shot from previewFrame
-  let accF = 0;
-  let activePreviewShot = shots[0];
-  let activePreviewIdx = 0;
-  for (let i = 0; i < shots.length; i++) {
-    const dur = shots[i].duration_frames || 144;
-    if (previewFrame >= accF && previewFrame < accF + dur) {
-      activePreviewShot = shots[i];
-      activePreviewIdx = i;
-      break;
-    }
-    accF += dur;
-  }
-
-  // Honest progress derived strictly from completed pipeline steps (never fabricated by timers)
-  const completedSteps = steps.filter((s) => s.state === 'SUCCEEDED').length;
-  const realProgressPct = Math.round((completedSteps / Math.max(1, steps.length)) * 100);
-  const isPaused = run?.state === 'WAITING_MANUAL';
-  const isWaitingApproval = run?.state === 'WAITING_APPROVAL';
-
-  const aspect = String(project.settings.aspect || '16:9');
-  const resolution = project.settings.height === 2160 ? '4K' : project.settings.height === 720 ? '720p' : '1080p';
-  const durationSec = String(project.settings.duration_seconds || 60);
-  const confirmBefore = Boolean(project.settings.confirm_storyboard_before_generate ?? true);
-
-  const openShotEditor = (shot: ShotItem) => {
-    setEditingShot(shot);
-    setEditPrompt(shot.prompt);
-    setEditFrames(shot.duration_frames);
+  // 进度只按真正做的算：每一步占一份，出图、出片和合成按每一件实际做到的百分比折算
+  const doing = (kind: string) => items.filter((i) => i.job_kind.startsWith(kind) && i.state === 'running').reduce((n, i) => n + (i.progress ?? 0), 0);
+  const part = (s: { step_id: string; state: string }) => {
+    if (s.state === 'SUCCEEDED') return 1;
+    if (s.step_id === 'video_gen' && shots.length) return Math.min(1, (ready + doing('video.')) / shots.length);
+    if (s.step_id === 'references' && sheets.length) return (sheets.filter(([, x]) => x.asset_id).length + doing('image.')) / sheets.length;
+    if (s.step_id === 'export') return doing('render.');
+    return 0;
   };
+  const percent = run ? Math.round((steps.reduce((n, s) => n + part(s), 0) / steps.length) * 100) : 0;
+  const waiting = run?.state === 'WAITING_APPROVAL';
+  const heading = !run
+    ? project.prompt
+      ? '可以开始了'
+      : '写好想法就能开始'
+    : run.state === 'SUCCEEDED'
+      ? '成片做好了'
+      : waiting
+        ? `先看一眼，再开始“${now?.title}”`
+        : now?.step_id === 'video_gen' && active
+          ? `正在生成镜头 ${Math.min(ready + 1, shots.length)} / ${shots.length}`
+          : `${now?.title ?? ''}${STATE_NAMES[run.state] ?? ''}`;
+  const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，左边能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : '在左边看成片，想改哪一步都可以点下面的卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
 
-  const handleSaveShotLocalEdit = async () => {
-    if (!editingShot) return;
-    await updateShot(project.id, editingShot.id, { prompt: editPrompt, duration_frames: editFrames });
-    await invalidateAutoRunForShot(project.id, editingShot.id);
-    setEditingShot(null);
+  const open = async (stepId: string) => {
+    await updateGuidedStep(project.id, STEP_PAGE[stepId].page);
+    navigate(`/projects/${project.id}/guided`);
   };
-
-  const handleManualTakeover = async () => {
-    if (!run) {
-      await startAutoRun(project.id);
-    }
-    if (!isPaused) {
-      await togglePauseAutoRun(project.id);
-    }
-    setToast('已暂停自动化流水线并转入人工接管，已满意镜头受保护，调整后可随时继续');
+  const start = async () => {
+    setStarting(true);
+    await startRun(project.id, { mode: 'auto' });
+    setStarting(false);
   };
-
-  const handlePreviewBatchVariants = async () => {
-    const count = Number(variantCount);
-    const localVariants = Array.from({ length: count }).map((_, idx) => ({
-      variant_id: `V0${idx + 1}`,
-      hook: idx % 2 === 0 ? '3 秒悬念海浪开场' : '主角特写独白直击',
-      rhythm: idx < 2 ? '快切短剧节奏 (1.8s/镜)' : '电影舒缓推进 (3.2s/镜)',
-      cta: idx % 2 === 0 ? '留白悬念下集预告' : '情感金句收束',
-      reuse_pct: 72 + (idx % 3) * 4,
-    }));
-
-    if (backendOnline) {
-      try {
-        const res = await narralumeApi.previewProduction({
-          project_id: project.id,
-          adaptation_id: `adapt-${project.id}`,
-          variant_matrix: { hooks: ['悬念开场', '情绪直击'], rhythms: ['快切', '抒情'], max_variants: count },
-          budget_cap: { max_gpu_minutes: gpuBudgetMin },
-        });
-        const est = res.cost_estimate || {};
-        setBatchPlan({
-          plan_id: res.plan_id,
-          reuse_ratio: Math.round(Number(est.reuse_ratio ?? 0.74) * 100),
-          variants: localVariants,
-          est_gpu_minutes: Math.min(gpuBudgetMin, count * 6),
-        });
-        setToast(`已通过 SVML 生成 ${count} 组批量变体预演（镜头复用率 ${Math.round(Number(est.reuse_ratio ?? 0.74) * 100)}%）`);
-        return;
-      } catch {
-        // fallback below
-      }
-    }
-    setBatchPlan({
-      plan_id: `plan-${Date.now().toString(36)}`,
-      reuse_ratio: 75,
-      variants: localVariants,
-      est_gpu_minutes: Math.min(gpuBudgetMin, count * 6),
-    });
-    setToast(`已生成 ${count} 组 SVML 批量变体实验矩阵（预估镜头复用率 75%）`);
-  };
-
-  const handleLaunchBatchRun = async () => {
-    if (!batchPlan) await handlePreviewBatchVariants();
-    if (backendOnline && batchPlan) {
-      try {
-        const res = await narralumeApi.startProductionRun(batchPlan.plan_id);
-        setActiveProdRunId(res.run_id);
-        const q = await narralumeApi.getProductionQuality(res.run_id).catch(() => null);
-        if (q?.unreadable_reason) {
-          setQualityChecks((prev) => [
-            { check: '生产批次工件完整性', status: 'BLOCKED', detail: q.unreadable_reason || '等待算力机执行完成', reviewer: 'technical' },
-            ...prev.slice(0, 2),
-          ]);
-        }
-        setToast(`已创建批量变体生产批次 ${res.run_id.slice(0, 8)}（共 ${res.job_ids.length} 个队列任务）`);
-        return;
-      } catch {
-        // fallback
-      }
-    }
-    setActiveProdRunId(`prod-${Date.now().toString(36)}`);
-    setToast('已登记批量变体生产计划（待本地算力机上线按预算上限执行）');
-  };
-
-  const handleSubmitHumanReview = async () => {
-    const newItem = { check: '创作者人工抽检签核', status: reviewStatus, detail: reviewNote, reviewer: 'human' };
-    setQualityChecks((prev) => [newItem, ...prev]);
-    if (backendOnline && activeProdRunId) {
-      try {
-        await narralumeApi.postProductionReview(activeProdRunId, {
-          finding: {
-            finding_id: `find-${Date.now().toString(36)}`,
-            revision_id: project.current_revision || 'rev-1',
-            artifact_sha256: '0'.repeat(64),
-            shot_id: shots[0]?.id || null,
-            check: 'human_review',
-            status: reviewStatus,
-            detail: reviewNote,
-            evidence_ids: [project.id],
-            reviewer_kind: 'human',
-            engine_lock: null,
-          },
-          approval_scope: 'artifact',
-          reviewer: 'creator',
-        });
-      } catch {
-        // already recorded locally
-      }
-    }
-    setToast(`已记录人工质检结论：${reviewStatus === 'PASS' ? '通过放行' : '标记需重做'}`);
-  };
-
-  const handleSubmitFeedback = async () => {
-    const entry = {
-      pubId: fbPubId.trim() || 'pub-01',
-      variant: 'V01',
-      views: fbViews,
-      completion: fbCompletion,
-      paid: fbPaidPromo,
-      ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
-    };
-    setFeedbackList((prev) => [entry, ...prev]);
-    if (backendOnline && activeProdRunId) {
-      try {
-        await narralumeApi.postFeedback(activeProdRunId, {
-          publication_id: entry.pubId,
-          artifact_id: `${project.id}-v01`,
-          actual_metric_snapshot: { plays: fbViews, completion_pct: fbCompletion },
-          source: 'creator_console_import',
-          variant_id: 'v001',
-          exposure_hours: 24,
-          paid_promotion: fbPaidPromo,
-          data_class: 'actual',
-        });
-      } catch {
-        // fallback local
-      }
-    }
-    setToast(`已回流发布表现数据（播放 ${fbViews} · 完播 ${fbCompletion}%）`);
+  const cover = (id: string): { image?: string | null; text?: string } => {
+    if (id === 'idea') return { text: project.script_data?.logline || project.prompt };
+    if (id === 'script') return { text: project.script_data?.outline?.map((o) => o.summary).join(' ') };
+    if (id === 'storyboard') return { text: shots.length ? `${shots.length} 个镜头：${shots.map((s) => s.title).join('，')}` : '' };
+    if (id === 'references') return { image: sheets.map(([, x]) => x.asset_id).filter(Boolean).map((a) => `/api/v1/assets/${a}/content`)[0] };
+    if (id === 'video_gen') return { image: [...shots].reverse().find((s) => s.preview_url)?.preview_url };
+    return { image: film ? `/api/v1/assets/${film}/content` : null };
   };
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-6 py-4">
-        {/* Clean Sub-Tab Bar: 流水线全景 | 批量变体实验 | 质检与数据回流 */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
-            {[
-              { id: 'pipeline', label: '流水线全景', icon: Layers },
-              { id: 'variants', label: '批量变体实验', icon: FlaskConical },
-              { id: 'quality', label: '质检与数据回流', icon: BarChart3 },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = subTab === t.id;
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-6 py-5">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <section className="surface-card grid grid-cols-1 items-center gap-7 p-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+            {writing ? (
+              <NowWriting writing={writing} className="aspect-video w-full" />
+            ) : film && !picked ? (
+              <video data-testid="film" controls src={`/api/v1/assets/${film}/content`} className="aspect-video w-full rounded-xl bg-black" />
+            ) : (
+              <div className="relative">
+                <ShotPlayer shot={shot} className="aspect-video w-full rounded-xl" empty={shots.length ? '出片后在这里看画面' : '开始后，画面会出现在这里'} />
+                <ShotLive item={items.find((i) => i.shot_id === shot?.id) ?? working} />
+              </div>
+            )}
+            <div className="min-w-0 space-y-4 pr-3">
+              <h1 data-testid="auto-heading" className="text-[24px] font-semibold text-[var(--text)]">
+                {heading}
+              </h1>
+              <div className="flex items-center gap-3">
+                <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="整体进度" className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
+                  <div className="h-full w-full origin-left rounded-full bg-[var(--accent)]" style={{ transform: `scaleX(${percent / 100})` }} />
+                </div>
+                <span className="timecode text-[14px] text-[var(--text)]">{percent}%</span>
+              </div>
+              <p className="line-clamp-4 text-[13.5px] leading-relaxed text-[var(--muted)]">{detail}</p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {(!run || run.state === 'SUCCEEDED') && (
+                  <button type="button" data-testid="auto-start" disabled={starting || !(project.prompt || shots.length)} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium disabled:opacity-50">
+                    {starting ? <Spin className="h-4 w-4 text-white" /> : <Play className="h-4 w-4" />}
+                    <span>{run ? '再做一遍' : '开始自动成片'}</span>
+                  </button>
+                )}
+                {run?.state !== 'FAILED' && <RunControls projectId={project.id} />}
+                <button type="button" data-testid="auto-variants" onClick={() => navigate(`/media?from=${project.id}`)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>做多个版本</span>
+                </button>
+                <button type="button" data-testid="auto-tasks" onClick={() => setTasks(true)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
+                  <ListTodo className="h-3.5 w-3.5" />
+                  <span>查看任务</span>
+                </button>
+              </div>
+            </div>
+          </section>
+          <Settings project={project} locked={active} />
+        </div>
+
+        <NeedsYou project={project} items={activity?.attention ?? []} />
+
+        <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          {steps.map((s) => {
+            const current = s === now && Boolean(run);
+            const base = cover(s.step_id);
+            const image = base.image;
+            const text = current && writing ? (writing.lines.at(-1) ?? `正在写${writing.title}`) : base.text;
+            return (
+              <li key={s.step_id} className={`surface-card flex flex-col gap-2.5 p-3.5 ${current ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : ''}`}>
+                <div className="flex items-center gap-2.5 text-[15px] font-semibold text-[var(--text)]">
+                  <StepMark state={s.state} />
+                  <span className="truncate">{s.title}</span>
+                </div>
+                {text ? <p className="line-clamp-4 aspect-video overflow-hidden rounded-lg bg-[var(--bg)] p-2.5 text-[12px] leading-relaxed text-[var(--muted)]">{text}</p> : <Frame src={image} alt={s.title} empty="" className="aspect-video w-full rounded-lg object-cover" />}
+                <span className="text-[12.5px] text-[var(--muted)]">{run ? (STATE_NAMES[s.state] ?? s.state) : text || image ? '已经有了' : '还没开始'}</span>
+                <Checkpoint projectId={project.id} stepId={s.step_id} />
+                <button type="button" onClick={() => void open(s.step_id)} className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[13px] text-[var(--text)] hover:text-[var(--accent)]">
+                  <span className="flex items-center gap-2">
+                    <Pencil className="h-3.5 w-3.5" />
+                    {STEP_PAGE[s.step_id].label}
+                  </span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+
+        <section className="border-t border-[var(--border-subtle)] pt-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-baseline gap-5">
+              <h2 className="text-[19px] font-semibold text-[var(--text)]">阶段成果</h2>
+              <span className="text-[13px] text-[var(--muted)]">
+                已有 {ready} 个镜头，共 {shots.length} 个
+              </span>
+            </div>
+            <button type="button" data-testid="auto-review" disabled={shots.length === 0} onClick={() => void open('storyboard')} className="flex items-center gap-2 rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-[13px] text-[var(--text)] disabled:opacity-50">
+              <Film className="h-4 w-4" />
+              <span>审阅分镜</span>
+            </button>
+          </div>
+          {items.length > 0 && <LiveBoard project={project} items={items} picked={shot?.id} onPick={setPicked} />}
+          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+            {shots.filter((s) => !items.some((i) => i.shot_id === s.id)).map((s) => {
+              const i = shots.indexOf(s);
+              const job = rows.find((j) => j.params.shot_id === s.id && !JOB_ENDED.includes(j.state));
               return (
-                <button
-                  key={t.id}
-                  type="button"
-                  data-testid={`auto-subtab-${t.id}`}
-                  onClick={() => setSubTab(t.id as 'pipeline' | 'variants' | 'quality')}
-                  className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition-all ${
-                    active ? 'btn-iris text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{t.label}</span>
+                <button key={s.id} type="button" aria-label={`看镜头 ${i + 1}`} onClick={() => setPicked(s.id)} className={`relative overflow-hidden rounded-xl border text-left ${shot?.id === s.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
+                  <Frame src={s.preview_url} alt={s.title} empty={jobText(job) || '等待生成'} className="aspect-video w-full object-cover" />
+                  <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/55 px-3 py-1.5 text-[12.5px] text-white">
+                    <span className="flex items-center gap-1.5">
+                      {job?.state === 'running' ? <Spin className="h-3.5 w-3.5" /> : <Play className="h-3 w-3" />}
+                      镜头 {i + 1}
+                    </span>
+                    <span className="timecode">{formatShortDuration(s.duration_frames, fpsOf(project))}</span>
+                  </span>
                 </button>
               );
             })}
           </div>
-          <span className="text-[12px] text-[var(--muted)]">
-            每一步产物与审批点全可视化 · 随时可暂停接管、锁定满意镜或单镜局部重拍
-          </span>
-        </div>
-
-        {/* SUB-TAB 1: PIPELINE PANORAMA */}
-        {subTab === 'pipeline' && (
-          <>
-            {/* Top Row: Hero Pipeline Status + Production Settings matching 05_自动成片.png */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_312px]">
-              <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.15fr_1fr]">
-                {/* Interactive Shot-by-Shot Preview Player (Replaces static w-1/4 bar) */}
-                <div className="relative overflow-hidden rounded-xl bg-[#151515]">
-                  <img
-                    src={activePreviewShot?.preview_url || '/media/coast-closeup.jpg'}
-                    alt={activePreviewShot?.title || '成片预览'}
-                    className="aspect-[16/9] h-full w-full object-cover"
-                  />
-                  <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-white backdrop-blur-sm">
-                      镜头 {activePreviewIdx + 1}/{shots.length} · {activePreviewShot?.title}
-                    </span>
-                    {lockedCount > 0 && (
-                      <span className="flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#A7B8F8] backdrop-blur-sm">
-                        <Lock className="h-3 w-3" />
-                        <span>已锁定 {lockedCount} 镜</span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="absolute inset-x-0 bottom-0 flex items-center gap-2.5 bg-gradient-to-t from-black/85 to-transparent px-3.5 py-2.5 text-[11.5px] text-white">
-                    <button
-                      type="button"
-                      data-testid="auto-preview-play-btn"
-                      onClick={() => setPreviewPlaying((p) => !p)}
-                      aria-label="播放逐镜预览"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 hover:bg-[var(--accent)]"
-                    >
-                      {previewPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                    </button>
-                    <span className="timecode shrink-0">
-                      {formatShortDuration(previewFrame)} / {formatShortDuration(totalFrames)}
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={totalFrames}
-                      value={previewFrame}
-                      onChange={(e) => setPreviewFrame(Number(e.target.value))}
-                      aria-label="自动成片逐镜预览进度"
-                      className="h-1 flex-1 cursor-pointer accent-[var(--accent)]"
-                    />
-                    <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                    <Maximize2 className="h-3.5 w-3.5 shrink-0" />
-                  </div>
-                </div>
-
-                {/* Honest Run Status & Instant Human Intervention Controls */}
-                <div className="flex flex-col justify-center gap-4 px-2 py-2">
-                  <div>
-                    <h1 className="text-[24px] font-semibold text-[var(--text)]">
-                      {isPaused
-                        ? '已暂停 · 人工接管中'
-                        : isWaitingApproval
-                          ? '待人工审批分镜'
-                          : videoWorkersOnline > 0
-                            ? `正在调度镜头 · 共 ${shots.length} 镜`
-                            : '等待算力机上线'}
-                    </h1>
-
-                    <div className="mt-3 flex items-center gap-3">
-                      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
-                        <div
-                          style={{ width: `${realProgressPct}%` }}
-                          className="h-full rounded-full bg-gradient-to-r from-[#6D82E0] to-[#9AAAF6] transition-all"
-                        />
-                      </div>
-                      <span className="timecode text-[15px] font-semibold text-[var(--text)]">
-                        {realProgressPct}%
-                      </span>
-                    </div>
-
-                    <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
-                      {isPaused
-                        ? '流水线已安全暂停在当前检查点，可锁定满意镜头、在当前页直接修改任意阶段或单镜后继续。'
-                        : videoWorkersOnline > 0
-                          ? `当前阶段：视频生成 · 已连接 ${videoWorkersOnline} 台本地主力算力节点`
-                          : '当前阶段：创意、剧本与分镜已就绪；视频渲染需本地主力算力机上线后真实执行（绝不伪造进度）'}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {isWaitingApproval ? (
-                      <button
-                        type="button"
-                        data-testid="auto-approve-btn"
-                        onClick={() => approveAutoRunStoryboard(project.id)}
-                        className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        <span>批准分镜并继续</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid="auto-start-pause-btn"
-                        onClick={() => (run ? togglePauseAutoRun(project.id) : startAutoRun(project.id))}
-                        className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
-                      >
-                        {run && !isPaused ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                        <span>{!run ? '启动自动成片' : isPaused ? '继续执行' : '暂停'}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      data-testid="auto-takeover-btn"
-                      onClick={handleManualTakeover}
-                      className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-                    >
-                      <Hand className="h-3.5 w-3.5" />
-                      <span>人工接管</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowLogDrawer(!showLogDrawer)}
-                      className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                    >
-                      <ListChecks className="h-4 w-4" />
-                      <span>查看任务</span>
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              {/* Right Production Settings Card — 100% Commercial Radix Select & Switch */}
-              <aside className="surface-card flex flex-col justify-between gap-4 p-5">
-                <div className="space-y-3.5">
-                  <h2 className="text-[16px] font-semibold text-[var(--text)]">制作设置</h2>
-
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <SlidersHorizontal className="h-4 w-4" />
-                      <span>输出画幅</span>
-                    </span>
-                    <StudioSelect
-                      testId="auto-aspect-select"
-                      ariaLabel="输出画幅"
-                      value={aspect}
-                      onValueChange={(val) => updateProjectSettings(project.id, { aspect: val })}
-                      options={[
-                        { value: '16:9', label: '16:9 横屏' },
-                        { value: '9:16', label: '9:16 竖屏短剧' },
-                        { value: '1:1', label: '1:1 方屏' },
-                      ]}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <Monitor className="h-4 w-4" />
-                      <span>分辨率</span>
-                    </span>
-                    <StudioSelect
-                      testId="auto-resolution-select"
-                      ariaLabel="分辨率"
-                      value={resolution}
-                      onValueChange={(val) =>
-                        updateProjectSettings(project.id, {
-                          width: val === '4K' ? 3840 : val === '720p' ? 1280 : 1920,
-                          height: val === '4K' ? 2160 : val === '720p' ? 720 : 1080,
-                        })
-                      }
-                      options={[
-                        { value: '1080p', label: '1080p 标准' },
-                        { value: '720p', label: '720p 预览' },
-                        { value: '4K', label: '4K 超清母版' },
-                      ]}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <Clock className="h-4 w-4" />
-                      <span>成片时长</span>
-                    </span>
-                    <StudioSelect
-                      testId="auto-duration-select"
-                      ariaLabel="成片时长"
-                      value={durationSec}
-                      onValueChange={(val) => updateProjectSettings(project.id, { duration_seconds: Number(val) })}
-                      options={[
-                        { value: '30', label: '30 秒' },
-                        { value: '60', label: '60 秒' },
-                        { value: '90', label: '90 秒' },
-                        { value: '180', label: '3 分钟' },
-                      ]}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1 text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <Film className="h-4 w-4" />
-                      <span>生成前确认分镜</span>
-                    </span>
-                    <StudioSwitch
-                      testId="auto-confirm-switch"
-                      ariaLabel="生成前确认分镜"
-                      checked={confirmBefore}
-                      onCheckedChange={(checked) =>
-                        updateProjectSettings(project.id, { confirm_storyboard_before_generate: checked })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => navigate('/settings')}
-                  className="flex items-center gap-2 border-t border-[var(--border-subtle)] pt-3 text-left text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]"
-                >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      videoWorkersOnline > 0 ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
-                    }`}
-                  />
-                  <span>
-                    {videoWorkersOnline > 0
-                      ? `自动调度 · 本地算力（${videoWorkersOnline} 节点在线）`
-                      : '自动调度 · 本地算力（等待算力机上线）'}
-                  </span>
-                </button>
-              </aside>
-            </div>
-
-            {/* Middle 5-Stage Pipeline Cards (Click ANY stage to expand inline workspace without leaving page) */}
-            <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-5">
-              {steps.map((st, idx) => {
-                const done = st.state === 'SUCCEEDED';
-                const active = ['RUNNING', 'WAITING_DEVICE', 'WAITING_APPROVAL', 'WAITING_MANUAL'].includes(st.state);
-                const selected = inspectedStageId === st.step_id;
-                const statusText = done
-                  ? '已完成'
-                  : st.state === 'WAITING_DEVICE'
-                    ? '等待算力机上线'
-                    : st.state === 'WAITING_APPROVAL'
-                      ? '待人工确认'
-                      : st.state === 'WAITING_MANUAL'
-                        ? '已暂停'
-                        : st.state === 'RUNNING'
-                          ? '进行中'
-                          : '等待中';
-
-                return (
-                  <div
-                    key={st.step_id}
-                    className={`surface-card flex flex-col overflow-hidden p-3.5 transition-all ${
-                      selected || active ? 'mode-card-active bg-[var(--surface-raised)]' : ''
-                    }`}
-                  >
-                    <div className="mb-2.5 flex items-center gap-2 text-[14.5px] font-semibold text-[var(--text)]">
-                      <span
-                        className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${
-                          done
-                            ? 'bg-[var(--accent)] text-white'
-                            : active
-                              ? 'border-2 border-[var(--accent)] text-[var(--accent)]'
-                              : 'border border-[var(--border)] text-[var(--muted-dim)]'
-                        }`}
-                      >
-                        {done ? '✓' : idx + 1}
-                      </span>
-                      <span>{st.title}</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setInspectedStageId(selected ? null : st.step_id)}
-                      className="mb-3 aspect-[16/9.5] overflow-hidden rounded-lg bg-[#151515]"
-                    >
-                      <img
-                        src={STAGE_THUMBS[idx % STAGE_THUMBS.length]}
-                        alt={st.title}
-                        className={`h-full w-full object-cover ${done || active ? 'opacity-95' : 'opacity-55'}`}
-                      />
-                    </button>
-
-                    <div className="mb-2 flex items-center gap-1.5 text-[12px]">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          done ? 'bg-[var(--success)]' : active ? 'bg-[var(--accent)]' : 'bg-[var(--muted-dim)]'
-                        }`}
-                      />
-                      <span className={done ? 'text-[var(--success)]' : active ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}>
-                        {statusText}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      data-testid={`auto-stage-${st.step_id}`}
-                      onClick={() => setInspectedStageId(selected ? null : st.step_id)}
-                      className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Pencil className="h-3 w-3" />
-                        <span>{st.subtitle}</span>
-                      </span>
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Inline Stage Workspace & Human Intervention Panel (Edit/Approve/Retry right inside AutoProducePage!) */}
-            {inspectedStageId && (
-              <div data-testid="auto-inline-stage-panel" className="surface-card space-y-3 border-[var(--accent)]/60 p-4 text-[13px]">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-                  <div className="font-semibold text-[var(--text)]">
-                    阶段检视与人工介入 · {steps.find((s) => s.step_id === inspectedStageId)?.title}
-                  </div>
-                  <button type="button" onClick={() => setInspectedStageId(null)} className="text-[12px] text-[var(--muted)] hover:text-[var(--text)]">
-                    收起
-                  </button>
-                </div>
-
-                {inspectedStageId === 'idea' && (
-                  <div className="space-y-2.5">
-                    <textarea
-                      rows={2}
-                      value={inlineBrief}
-                      onChange={(e) => setInlineBrief(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[13px] text-[var(--text)]"
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          updateProjectSettings(project.id, { brief_override: inlineBrief });
-                          setToast('已原地保存创意提要修改，下游受影响节点将按需更新');
-                        }}
-                        className="btn-iris rounded-full px-4 py-1.5 text-[12px]"
-                      >
-                        保存创意修改
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {inspectedStageId === 'script' && (
-                  <div className="space-y-2.5">
-                    <textarea
-                      rows={2}
-                      value={inlineLogline}
-                      onChange={(e) => setInlineLogline(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[13px] text-[var(--text)]"
-                    />
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[12px] text-[var(--muted)]">修改大纲后自动同步工程版本，已锁定镜头受保护</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateScriptOutline(project.id, inlineLogline, project.script_data?.outline || [])
-                        }
-                        className="btn-iris rounded-full px-4 py-1.5 text-[12px]"
-                      >
-                        原地保存剧本大纲
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {inspectedStageId === 'storyboard' && (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[var(--muted)]">共 {shots.length} 个分镜 · 已锁定 {lockedCount} 镜（可原地编辑或直接放行）</span>
-                      <button
-                        type="button"
-                        onClick={() => approveAutoRunStoryboard(project.id)}
-                        className="btn-iris rounded-full px-4 py-1.5 text-[12px]"
-                      >
-                        批准分镜放行
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                      {shots.map((sh, i) => (
-                        <div key={sh.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-2">
-                          <span className="truncate text-[12.5px]">
-                            {i + 1}. {sh.title}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1.5 text-[11.5px]">
-                            <button type="button" onClick={() => updateShot(project.id, sh.id, { locked: !sh.locked })} className="text-[var(--accent)]">
-                              {sh.locked ? '已锁' : '锁定'}
-                            </button>
-                            <button type="button" onClick={() => openShotEditor(sh)} className="text-[var(--muted)] hover:text-[var(--text)]">
-                              修改
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {inspectedStageId === 'video_gen' && (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[var(--muted)]">
-                      {videoWorkersOnline > 0
-                        ? `本地 ${videoWorkersOnline} 台主力显卡节点在线，支持逐镜暂停、恢复、取消或单镜重拍。`
-                        : '等待 6×16GB 主力算力机上线；可先暂停接管、锁定满意镜或调整单镜。'}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => togglePauseAutoRun(project.id)} className="rounded-full border border-[var(--border)] px-3.5 py-1 text-[12px]">
-                        {isPaused ? '恢复执行' : '暂停本阶段'}
-                      </button>
-                      <button type="button" onClick={() => setShowLogDrawer(true)} className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-1 text-[12px] text-[var(--accent)]">
-                        打开任务队列（取消/重试）
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {inspectedStageId === 'export' && (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[var(--muted)]">输出画幅 {aspect} · {resolution} · -14 LUFS 音频标准母版。</span>
-                    <button
-                      type="button"
-                      onClick={() => setExportOpen(true)}
-                      className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px]"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>打开商业级导出面板</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Local Single-Shot Partial Edit Drawer (Preserves Locked Shots) */}
-            {editingShot && (
-              <div className="surface-card space-y-3 border-[var(--accent)] p-4 text-[13px]">
-                <div className="flex items-center justify-between">
-                  <div className="font-semibold text-[var(--text)]">单镜局部修改 · {editingShot.title}（仅重做本镜，不覆盖已锁定镜头）</div>
-                  <button type="button" onClick={() => setEditingShot(null)} className="text-[12px] text-[var(--muted)]">
-                    取消
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_140px_auto]">
-                  <input
-                    type="text"
-                    data-testid="auto-shot-edit-input"
-                    value={editPrompt}
-                    onChange={(e) => setEditPrompt(e.target.value)}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]"
-                  />
-                  <input
-                    type="number"
-                    min={24}
-                    max={480}
-                    step={24}
-                    value={editFrames}
-                    onChange={(e) => setEditFrames(Number(e.target.value))}
-                    className="timecode rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]"
-                  />
-                  <button
-                    type="button"
-                    data-testid="auto-shot-edit-save"
-                    onClick={handleSaveShotLocalEdit}
-                    className="btn-iris rounded-xl px-4 py-2 font-medium"
-                  >
-                    保存并局部更新
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Real Job Queue & Execution Log Drawer */}
-            {showLogDrawer && (
-              <div className="surface-card space-y-3 p-4 text-[12.5px]">
-                <div className="font-semibold text-[var(--text)]">持久化运行日志与真实任务队列</div>
-                <ul className="space-y-1.5 text-[var(--muted)]">
-                  {(run?.logs ?? [{ message: '尚未启动自动成片批次，点击「启动自动成片」创建持久化流水线。' }]).map(
-                    (lg, i) => (
-                      <li key={i} className="flex items-center gap-2">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-                        <span>{lg.message}</span>
-                      </li>
-                    ),
-                  )}
-                </ul>
-                {projectJobs.length > 0 && (
-                  <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
-                    {projectJobs.slice(0, 6).map((j) => (
-                      <div key={String(j.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/60 px-3 py-2">
-                        <span className="text-[var(--text)]">
-                          {String(j.kind)} · 状态：{String(j.state)}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => narralumeApi.retryJob(String(j.id)).then(() => setToast('已提交重试'))}
-                            className="flex items-center gap-1 text-[11.5px] text-[var(--accent)]"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            <span>重试</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => narralumeApi.cancelJob(String(j.id)).then(() => setToast('已取消任务'))}
-                            className="flex items-center gap-1 text-[11.5px] text-[var(--error)]"
-                          >
-                            <XCircle className="h-3 w-3" />
-                            <span>取消</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Bottom Stage Deliverables Strip with Per-Shot Lock, Local Edit & Single-Shot Retry */}
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-baseline gap-3">
-                  <h2 className="text-[17px] font-semibold text-[var(--text)]">阶段成果</h2>
-                  <span className="text-[12.5px] text-[var(--muted)]">
-                    共 {shots.length} 个分镜 · 已锁定 {lockedCount} 镜 · 支持单镜锁定、局部修改与独立重试
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setInspectedStageId('storyboard')}
-                  className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
-                >
-                  审阅分镜
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3.5 md:grid-cols-5">
-                {shots.slice(0, 4).map((shot, idx) => (
-                  <div
-                    key={shot.id}
-                    className={`group overflow-hidden rounded-xl border bg-[var(--surface)] transition-all ${
-                      shot.locked ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/50' : 'border-[var(--border-subtle)] hover:border-[var(--accent)]'
-                    }`}
-                  >
-                    <div className="relative aspect-[16/9.5] overflow-hidden bg-[#151515]">
-                      <img
-                        src={shot.preview_url || STAGE_THUMBS[idx % STAGE_THUMBS.length]}
-                        alt={shot.title}
-                        className="h-full w-full object-cover"
-                      />
-                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 to-transparent px-2.5 py-1.5 text-[11px] text-white">
-                        <span>▸ 镜头 {idx + 1}</span>
-                        <span className="timecode">{formatShortDuration(shot.duration_frames)}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-1 px-2.5 py-2 text-[11px] text-[var(--muted)]">
-                      <button
-                        type="button"
-                        data-testid={`auto-lock-shot-${idx}`}
-                        onClick={() => {
-                          updateShot(project.id, shot.id, { locked: !shot.locked });
-                          setToast(shot.locked ? `已解锁镜头 ${idx + 1}` : `已锁定镜头 ${idx + 1}（后续重跑受保护）`);
-                        }}
-                        className={`flex items-center gap-1 rounded px-1.5 py-0.5 ${
-                          shot.locked ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'hover:text-[var(--text)]'
-                        }`}
-                      >
-                        {shot.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
-                        <span>{shot.locked ? '已锁' : '锁定'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`auto-edit-shot-${idx}`}
-                        onClick={() => openShotEditor(shot)}
-                        className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:text-[var(--text)]"
-                      >
-                        <Pencil className="h-3 w-3" />
-                        <span>局部改</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={shot.locked}
-                        onClick={() => submitShotGenerate(project.id, shot.id)}
-                        className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:text-[var(--text)] disabled:opacity-40"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>重试</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-
-                <div className="flex h-full min-h-[140px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-3 text-center text-[12px] text-[var(--muted)]">
-                  <Clock className="mb-1.5 h-5 w-5 text-[var(--accent)]" />
-                  <span>镜头 {shots.length + 1} · 等待算力机</span>
-                </div>
-              </div>
-            </section>
-          </>
-        )}
-
-        {/* SUB-TAB 2: BATCH VARIANTS EXPERIMENT (Hypit SVML + Budget Cap + Reuse Rate) */}
-        {subTab === 'variants' && (
-          <div className="space-y-5">
-            <section className="surface-card grid grid-cols-1 gap-5 p-5 lg:grid-cols-[1.2fr_1fr]">
-              <div className="space-y-4">
-                <div>
-                  <h2 className="text-[18px] font-semibold text-[var(--text)]">批量变体实验（结构化变量复用）</h2>
-                  <p className="mt-1 text-[13px] text-[var(--muted)]">
-                    复用已锁定中段镜头，仅替换开场钩子、剪辑节奏或结尾号召，在设定算力预算内快速生成多组 A/B 测试版。
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5 text-[12.5px]">
-                    <span className="text-[var(--muted)]">实验变体数量</span>
-                    <StudioSelect
-                      value={variantCount}
-                      onValueChange={setVariantCount}
-                      className="w-full"
-                      options={[
-                        { value: '2', label: '2 组 A/B 对照' },
-                        { value: '4', label: '4 组多维测试' },
-                        { value: '6', label: '6 组全量投放测试' },
-                      ]}
-                    />
-                  </div>
-                  <div className="space-y-1.5 text-[12.5px]">
-                    <span className="text-[var(--muted)]">核心对比维度</span>
-                    <StudioSelect
-                      value={hookDimension}
-                      onValueChange={setHookDimension}
-                      className="w-full"
-                      options={[
-                        { value: '悬念开场 vs 情绪直击', label: '开场钩子：悬念 vs 情绪' },
-                        { value: '快切短剧 vs 电影慢推', label: '剪辑节奏：快切 vs 慢推' },
-                        { value: '下集悬念 vs 情感金句', label: '结尾号召：预告 vs 金句' },
-                      ]}
-                    />
-                  </div>
-                </div>
-
-                <label className="flex items-center justify-between gap-3 text-[13px]">
-                  <span className="text-[var(--muted)]">单批算力预算封顶</span>
-                  <input
-                    type="range"
-                    min={15}
-                    max={120}
-                    step={5}
-                    value={gpuBudgetMin}
-                    onChange={(e) => setGpuBudgetMin(Number(e.target.value))}
-                    className="flex-1 accent-[var(--accent)]"
-                  />
-                  <span className="timecode font-semibold text-[var(--text)]">{gpuBudgetMin} 分钟</span>
-                </label>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    data-testid="auto-variant-preview-btn"
-                    onClick={handlePreviewBatchVariants}
-                    className="btn-iris rounded-full px-5 py-2 text-[13px] font-medium"
-                  >
-                    预演变体与复用率
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLaunchBatchRun}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-5 py-2 text-[13px] font-medium hover:border-[var(--accent)]"
-                  >
-                    批准并提交批量生产
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4">
-                <div className="rounded-xl bg-[var(--surface)] p-3.5">
-                  <div className="text-[12px] text-[var(--muted)]">预估镜头复用率</div>
-                  <div className="timecode mt-1 text-[26px] font-semibold text-[var(--accent)]">
-                    {batchPlan ? `${batchPlan.reuse_ratio}%` : '75%'}
-                  </div>
-                  <div className="mt-1 text-[11px] text-[var(--muted-dim)]">大幅节省算力与等待时间</div>
-                </div>
-                <div className="rounded-xl bg-[var(--surface)] p-3.5">
-                  <div className="text-[12px] text-[var(--muted)]">预计消耗算力</div>
-                  <div className="timecode mt-1 text-[26px] font-semibold text-[var(--text)]">
-                    {batchPlan ? `${batchPlan.est_gpu_minutes}m` : `${Number(variantCount) * 6}m`}
-                  </div>
-                  <div className="mt-1 text-[11px] text-[var(--muted-dim)]">预算上限 {gpuBudgetMin}m 内</div>
-                </div>
-                <div className="col-span-2 rounded-xl bg-[var(--surface)] p-3.5 text-[12px] text-[var(--muted)]">
-                  {activeProdRunId
-                    ? `当前生产批次：${activeProdRunId} · 已纳入持久化队列，可切至「质检与数据回流」跟踪审核与表现。`
-                    : '点击「预演变体与复用率」后即可查看每组变体的钩子、节奏与复用明细。'}
-                </div>
-              </div>
-            </section>
-
-            {batchPlan && (
-              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4">
-                {batchPlan.variants.map((v) => (
-                  <div key={v.variant_id} className="surface-card space-y-2 p-4 text-[12.5px]">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[var(--text)]">变体 {v.variant_id}</span>
-                      <span className="timecode rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] text-[var(--accent)]">
-                        复用 {v.reuse_pct}%
-                      </span>
-                    </div>
-                    <div className="text-[var(--muted)]">钩子：{v.hook}</div>
-                    <div className="text-[var(--muted)]">节奏：{v.rhythm}</div>
-                    <div className="text-[var(--muted)]">收尾：{v.cta}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* SUB-TAB 3: QUALITY CHECKS & POST-PUBLISH FEEDBACK LOOP */}
-        {subTab === 'quality' && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Quality Audit + Human Review */}
-            <section className="surface-card space-y-4 p-5">
-              <div className="flex items-center gap-2 text-[17px] font-semibold">
-                <ShieldCheck className="h-4.5 w-4.5 text-[var(--accent)]" />
-                <span>技术与语义质检 + 人工签核</span>
-              </div>
-
-              <div className="space-y-2.5">
-                {qualityChecks.map((q, idx) => (
-                  <div key={idx} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12.5px]">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-[var(--text)]">{q.check}</span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                          q.status === 'PASS'
-                            ? 'bg-[var(--success)]/20 text-[var(--success)]'
-                            : q.status === 'FAIL'
-                              ? 'bg-[var(--error)]/20 text-[var(--error)]'
-                              : 'bg-[var(--warning)]/20 text-[var(--warning)]'
-                        }`}
-                      >
-                        {q.status === 'PASS' ? '通过' : q.status === 'FAIL' ? '需重做' : '待实机完成'}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[12px] text-[var(--muted)]">{q.detail}</p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="font-medium text-[var(--text)]">提交人工复核意见</span>
-                  <StudioSelect
-                    value={reviewStatus}
-                    onValueChange={(v) => setReviewStatus(v as 'PASS' | 'FAIL')}
-                    options={[
-                      { value: 'PASS', label: '通过并放行' },
-                      { value: 'FAIL', label: '打回局部重拍' },
-                    ]}
-                  />
-                </div>
-                <textarea
-                  rows={2}
-                  value={reviewNote}
-                  onChange={(e) => setReviewNote(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12.5px] text-[var(--text)]"
-                />
-                <button
-                  type="button"
-                  data-testid="auto-review-submit-btn"
-                  onClick={handleSubmitHumanReview}
-                  className="btn-iris rounded-full px-5 py-1.5 text-[12.5px] font-medium"
-                >
-                  提交质检签核
-                </button>
-              </div>
-            </section>
-
-            {/* Post-Publish Feedback Loop */}
-            <section className="surface-card space-y-4 p-5">
-              <div className="flex items-center gap-2 text-[17px] font-semibold">
-                <BarChart3 className="h-4.5 w-4.5 text-[var(--accent)]" />
-                <span>发布后表现数据回流（诚实记录，未观测字段不补零）</span>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-[12.5px]">
-                <label className="space-y-1">
-                  <span className="text-[var(--muted)]">发布记录编号</span>
-                  <input
-                    type="text"
-                    value={fbPubId}
-                    onChange={(e) => setFbPubId(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[var(--text)]"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[var(--muted)]">24h 真实播放量</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={fbViews}
-                    onChange={(e) => setFbViews(Number(e.target.value))}
-                    className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[var(--text)]"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[var(--muted)]">完播率 (%)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={fbCompletion}
-                    onChange={(e) => setFbCompletion(Number(e.target.value))}
-                    className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[var(--text)]"
-                  />
-                </label>
-                <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-1.5">
-                  <span className="text-[var(--muted)]">含付费投流</span>
-                  <StudioSwitch checked={fbPaidPromo} onCheckedChange={setFbPaidPromo} ariaLabel="含付费投流" />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                data-testid="auto-feedback-submit-btn"
-                onClick={handleSubmitFeedback}
-                className="btn-iris rounded-full px-5 py-1.5 text-[12.5px] font-medium"
-              >
-                录入并关联变体表现
-              </button>
-
-              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3 text-[12px]">
-                {feedbackList.length === 0 ? (
-                  <p className="text-[var(--muted)]">暂无回流记录，录入实际发布数据后将自动绑定对应变体并优化后续开场配方。</p>
-                ) : (
-                  feedbackList.map((f, i) => (
-                    <div key={i} className="flex items-center justify-between rounded-xl bg-[var(--bg)]/60 px-3 py-2">
-                      <span>
-                        {f.pubId} ({f.variant}) · 播放 {f.views.toLocaleString()} · 完播 {f.completion}%
-                      </span>
-                      <span className="timecode text-[var(--muted-dim)]">{f.ts}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
-        )}
-
-        <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />
+        </section>
+        <TaskList project={project} open={tasks} onOpenChange={setTasks} />
       </div>
     </AppShell>
   );

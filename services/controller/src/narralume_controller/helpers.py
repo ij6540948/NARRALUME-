@@ -6,13 +6,16 @@ import json
 import uuid
 from datetime import datetime, timezone
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
 
 import jsonschema
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import EventLogModel, IdempotencyModel, ProjectModel, RevisionModel, ShotModel
+from .config import settings
+from .models import EventLogModel, IdempotencyModel, ProjectModel, RevisionModel, ShotModel, TakeModel
 from .paths import find_resource
 
 
@@ -58,8 +61,24 @@ def emit_event(db: Session, event_type: str, payload: dict[str, Any], project_id
     return ev
 
 
+def _preference_file(name: str) -> Path:
+    return settings.resolved_data_dir() / "preferences" / name
+
+
+def _merge(base: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
+    return {**base, **{k: _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v for k, v in change.items()}}
+
+
 def load_config(name: str) -> dict[str, Any]:
-    return json.loads(find_resource("config", name).read_text(encoding="utf-8"))
+    """随软件带的配置，加上用户在设置里改过的；升级软件不会冲掉用户的选择。"""
+    base, mine = json.loads(find_resource("config", name).read_text(encoding="utf-8")), _preference_file(name)
+    return _merge(base, json.loads(mine.read_text(encoding="utf-8"))) if mine.is_file() else base
+
+
+def save_preference(name: str, change: dict[str, Any]) -> None:
+    file = _preference_file(name)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(_merge(json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}, change), ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def project_fps(project: ProjectModel) -> Fraction:
@@ -98,6 +117,7 @@ def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None
             t1_clips.append(
                 {
                     "id": f"clip-t1-{idx}-{n}",
+                    "shot_id": s.id,
                     "asset_id": None,
                     "label": line["text"][:28],
                     "text": line["text"],
@@ -131,16 +151,63 @@ def default_timeline(project: ProjectModel, shots: list[ShotModel] | None = None
             {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": []},
             {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "locked": False, "muted": False, "clips": v1_clips},
             {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "locked": False, "muted": False, "clips": t1_clips},
-            {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "locked": False, "muted": False, "clips": []},
-            {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "locked": False, "muted": False, "clips": []},
+            {"id": "A1", "name": "对话轨", "kind": "audio", "role": "dialogue", "order": 3, "locked": False, "muted": False, "clips": []},
+            {"id": "A2", "name": "音乐轨", "kind": "audio", "role": "music", "order": 4, "locked": False, "muted": False, "clips": []},
         ],
     }
     data["render_hash"] = canonical_sha256(data)
     return data
 
 
+def sync_timeline(project: ProjectModel, shots: list[ShotModel]) -> None:
+    """镜头增删、排序、改时长后，时间线跟着变。用户亲手剪过的就保留剪法，只去掉删了的、补上新加的。"""
+    old = project.timeline_data or {}
+    fresh = default_timeline(project, shots)
+    media = {c["shot_id"]: c for t in old.get("tracks", []) if t["kind"] == "video" for c in t["clips"] if c.get("shot_id")}
+    ids = {s.id for s in shots}
+    for track in fresh["tracks"]:
+        if track["kind"] == "video":
+            for clip in track["clips"]:
+                if clip["shot_id"] in media:
+                    clip.update({k: media[clip["shot_id"]].get(k) for k in ("asset_id", "preview_url")})
+    if old.get("edited"):
+        added = {t["id"]: [c for c in t["clips"] if c.get("shot_id") not in media] for t in fresh["tracks"]}
+        tracks = [{**t, "clips": [c for c in t["clips"] if not c.get("shot_id") or c["shot_id"] in ids]} for t in old["tracks"]]
+        first = min((c["timeline_start_frame"] for c in added.get("V1", [])), default=0)
+        end = max((c["timeline_start_frame"] + c["timeline_duration_frames"] for t in tracks if t["kind"] == "video" for c in t["clips"]), default=0)
+        for track in tracks:
+            for clip in added.get(track["id"], []):
+                track["clips"].append({**clip, "id": str(uuid.uuid4()), "timeline_start_frame": clip["timeline_start_frame"] - first + end})
+        fresh = {**old, "tracks": tracks}
+    fresh["render_hash"] = canonical_sha256(fresh)
+    project.timeline_data = fresh
+
+
+def _rows(db: Session, stmt: Any) -> list[dict[str, Any]]:
+    return [{c.key: getattr(row, c.key) for c in row.__table__.columns if c.key != "created_at"} for row in db.scalars(stmt)]
+
+
+def restore_shots(db: Session, project: ProjectModel, snapshot: dict[str, Any]) -> None:
+    """镜头和它的各个版本一起回到快照时的样子。"""
+    keep = {s["id"] for s in snapshot["shots"]}
+    for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id, ShotModel.id.not_in(keep))).all():
+        drop_shot(db, shot)
+    for model, rows in ((ShotModel, snapshot["shots"]), (TakeModel, snapshot["takes"])):
+        for row in rows:
+            db.merge(model(**row))
+        db.flush()
+
+
+def drop_shot(db: Session, shot: ShotModel) -> None:
+    for take in db.scalars(select(TakeModel).where(TakeModel.shot_id == shot.id)).all():
+        db.delete(take)
+    db.flush()
+    db.delete(shot)
+
+
 def record_revision(db: Session, project: ProjectModel, command: str, delta: dict[str, Any], author_id: str = "creator") -> RevisionModel:
-    parent = project.current_revision
+    db.flush()
+    parent = project.current_revision or None
     new_rev_id = str(uuid.uuid4())
     project.current_revision = new_rev_id
     project.updated_at = datetime.now(timezone.utc)
@@ -152,6 +219,8 @@ def record_revision(db: Session, project: ProjectModel, command: str, delta: dic
         "settings": project.settings,
         "script_data": project.script_data,
         "timeline_data": project.timeline_data,
+        "shots": _rows(db, select(ShotModel).where(ShotModel.project_id == project.id)),
+        "takes": _rows(db, select(TakeModel).join(ShotModel).where(ShotModel.project_id == project.id)),
     }
     rev = RevisionModel(
         id=new_rev_id,

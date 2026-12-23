@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>叙光画布</title>
+    <style>
+      html, body, iframe { width: 100%; height: 100%; margin: 0; border: 0; display: block; background: #17181b; }
+    </style>
+  </head>
+  <body>
+    <iframe id="board" title="画布" allow="fullscreen; clipboard-read; clipboard-write; microphone"></iframe>
+    <script type="module">
+      // 和 Toonflow 同一个地址：告诉它打开哪个项目、进画布还是预演台，再换上叙光的配色。它自己的文件一个不动。
+      const ask = new URLSearchParams(location.search);
+      const project = { directory: ask.get('directory'), name: ask.get('name'), lastOpenedAt: Date.now() };
+      const board = document.getElementById('board');
+      const until = async (find) => {
+        for (;;) {
+          const found = find();
+          if (found) return found;
+          await new Promise((next) => setTimeout(next, 100));
+        }
+      };
+      if (project.directory) sessionStorage.setItem('toonflow.windowProject', JSON.stringify({ project }));
+      board.addEventListener('load', async () => {
+        const page = board.contentDocument;
+        const look = page.createElement('link');
+        look.rel = 'stylesheet';
+        look.href = '/narralume/theme.css';
+        page.head.append(look);
+        page.documentElement.dataset.view = ask.get('view') ?? 'canvas';
+        if (ask.get('view') !== 'stage') return;
+        (await until(() => page.querySelector('.sidebarItem[aria-label*="TrumanMap"]'))).click();
+        if (project.directory) (await until(() => page.querySelector('.trumanMap .projectEntry'))).click();
+      });
+      board.src = ask.get('view') === 'stage' ? '/#/home' : '/#/workspace';
+      // 平台换了明暗，画布按它自己的同步办法重读设置；设置和按键说明由平台顶栏打开。
+      const press = { settings: 'header.titleBar [aria-label^="设置"]', keys: 'header.titleBar [aria-label="按键指南"]' };
+      window.addEventListener('message', async (e) => {
+        if (e.data?.type === 'look') new BroadcastChannel('toonflow.collabName').postMessage('settings');
+        if (press[e.data?.type]) board.contentDocument.querySelector(press[e.data.type])?.click();
+        if (e.data?.type === 'settings') (await until(() => board.contentDocument.querySelector('.settingsItem[title="文本模型"]'))).click();
+      });
+    </script>
+  </body>
+</html>

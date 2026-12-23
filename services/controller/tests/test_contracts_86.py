@@ -5,7 +5,10 @@ import hashlib
 import json
 import os
 import subprocess
+import threading
 import time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -27,9 +30,15 @@ def client(tmp_path_factory):
     db.SessionLocal.configure(bind=db.engine)
     db.init_db(db.engine)
     app = main.create_app()
+    # 测试里主控不占真端口，单独把它的公钥放到一个地址上，供调度服务核对令牌
+    keys = data_dir / "keys/api/v1/auth/jwks.json"
+    keys.parent.mkdir(parents=True)
+    keys.write_text(json.dumps(main.production.orchestrator.tokens.jwks()), encoding="utf-8")
+    site = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(data_dir / "keys")))
+    threading.Thread(target=site.serve_forever, daemon=True).start()
     temporal = subprocess.Popen(
-        [os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(REPO_ROOT / "config/temporal-server.yaml"), "--allow-no-auth", "start"],
-        env={**os.environ, "TEMPORAL_SQLITE_FILE": (data_dir / "temporal.db").as_posix()},
+        [os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(REPO_ROOT / "config/temporal-server.yaml"), "start", "--service", "history", "--service", "matching", "--service", "frontend", "--service", "internal-frontend", "--service", "worker"],
+        env={**os.environ, "TEMPORAL_SQLITE_FILE": (data_dir / "temporal.db").as_posix(), "NARRALUME_PORT": str(site.server_port)},
         stdout=subprocess.DEVNULL,
     )
     try:
@@ -41,6 +50,19 @@ def client(tmp_path_factory):
             yield c
     finally:
         temporal.kill()
+
+
+def test_other_computers_need_pairing(client: TestClient):
+    """局域网里没配对的电脑用不了接口；配对后才行。"""
+    from fastapi.testclient import TestClient as Remote
+
+    far = Remote(client.app, client=("192.168.1.77", 50000))
+    assert far.get("/api/v1/projects").status_code == 401
+    assert far.get("/api/v1/health").status_code == 200
+    assert far.get("/api/v1/pairing/code").status_code in {401, 403}
+    code = client.get("/api/v1/pairing/code").json()["pairing_code"]
+    paired = far.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": "far", "nonce": "1"}).json()
+    assert far.get("/api/v1/projects", headers={"Authorization": f"Bearer {paired['worker_token']}"}).status_code == 200
 
 
 def test_all_86_contracts_registered_in_openapi(client: TestClient):
@@ -81,8 +103,7 @@ def test_health_and_honest_waiting_device(client: TestClient):
     body = r.json()
     assert body["brand"] == "NARRALUME · 叙光"
     assert body["hardware_honesty"]["gpu_generation_ready"] is False
-    assert "WAITING_DEVICE" in body["hardware_honesty"]["notice"]
-    assert body["vendor_engines"]["openreel_core_present"] is True
+    assert body["hardware_honesty"]["video_50xx_online"] == 0
 
 
 def test_project_lifecycle_idempotency_revision_and_otio(client: TestClient, tmp_path: Path):
@@ -115,11 +136,15 @@ def test_project_lifecycle_idempotency_revision_and_otio(client: TestClient, tmp
     assert [s["title"] for s in r_ok.json()["project"]["shots"]] == ["新增镜5"]
 
     # Real OpenTimelineIO export
-    r_exp = client.post(f"/api/v1/projects/{p1['id']}/exports", json={"format": "otio", "preset": "1080p_rec709"})
+    r_exp = client.post(f"/api/v1/projects/{p1['id']}/exports", json={"format": "otio"})
     assert r_exp.status_code == 200
     assert r_exp.json()["state"] == "succeeded"
-    otio_path = Path(r_exp.json()["params"]["otio"]["path"])
-    assert otio_path.is_file() and otio_path.stat().st_size > 100
+    import opentimelineio as otio
+
+    tl = otio.adapters.read_from_string(client.get(r_exp.json()["download_url"]).text, "otio_json")
+    assert [c.name for track in tl.tracks for c in track] == ["新增镜5"]
+    # 没有字幕就明说，不拿别的内容凑
+    assert client.post(f"/api/v1/projects/{p1['id']}/exports", json={"format": "srt"}).status_code == 409
 
     # Restore to initial revision
     r_rest = client.post(
@@ -155,26 +180,51 @@ def test_real_chunked_upload_pyav_probe_and_range_stream(client: TestClient, tmp
     assert len(rng.content) == 128
 
 
+def _pair(client: TestClient, worker_id: str) -> dict[str, str]:
+    code = client.get("/api/v1/pairing/code").json()["pairing_code"]
+    r = client.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": worker_id, "nonce": "1"})
+    return {"Authorization": f"Bearer {r.json()['worker_token']}"}
+
+
+def test_only_paired_machines_can_work(client: TestClient):
+    redeem = {"worker_public_id": "w-x", "nonce": "1"}
+    for wrong in ("NARRALUME-LOCAL-PAIR", "NARRALUME-ANYTHING", ""):
+        assert client.post("/api/v1/pairing/redeem", json={"pairing_code": wrong, **redeem}).status_code == 401
+    body = {"worker_id": "w-x", "hardware": {"pool": "cpu", "gpu_uuid": "CPU-X", "gpu_name": "cpu", "vram_bytes": 0}}
+    assert client.post("/api/v1/workers/register", json=body).status_code == 401
+    old = _pair(client, "w-x")
+    assert client.post("/api/v1/workers/register", json=body, headers=_pair(client, "w-y")).status_code == 403
+    assert client.post("/api/v1/workers/w-y/heartbeat", json={"version": "1"}, headers=old).status_code == 403
+    new = _pair(client, "w-x")  # 重新配对后旧令牌作废
+    assert client.post("/api/v1/workers/register", json=body, headers=old).status_code == 401
+    assert client.post("/api/v1/workers/register", json=body, headers=new).status_code == 200
+
+
 def test_gpu_isolation_and_route_guard(client: TestClient):
+    h3050, h5080 = _pair(client, "w-3050"), _pair(client, "w-5080")
     # Register 3050 aux worker & 5080 video worker
     client.post(
         "/api/v1/workers/register",
         json={"worker_id": "w-3050", "hardware": {"pool": "aux_cuda", "gpu_uuid": "GPU-3050-TEST", "gpu_name": "RTX 3050 8GB", "vram_bytes": 8 * 1024**3}},
+        headers=h3050,
     )
     client.post(
         "/api/v1/workers/register",
         json={"worker_id": "w-5080", "hardware": {"pool": "video", "gpu_uuid": "GPU-5080-TEST", "gpu_name": "RTX 5080 16GB", "vram_bytes": 16 * 1024**3}},
+        headers=h5080,
     )
     # Trying to qualify 3050 for video.generate MUST be blocked (422)
     bad_q = client.post(
         "/api/v3/cluster/qualifications",
         json={"device_uuid": "GPU-3050-TEST", "pool": "aux_cuda", "task_type": "video.generate", "model_lock": "wan-2.2-14b-nvfp4-lightx2v", "evidence_hash": "a" * 64},
+        headers=h3050,
     )
     assert bad_q.status_code == 422
     # Trying to qualify 5080 for asr.transcribe MUST be blocked (422)
     bad_q2 = client.post(
         "/api/v3/cluster/qualifications",
         json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "asr.transcribe", "model_lock": "faster-whisper", "evidence_hash": "b" * 64},
+        headers=h5080,
     )
     assert bad_q2.status_code == 422
 
@@ -182,14 +232,15 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
     ok_q = client.post(
         "/api/v3/cluster/qualifications",
         json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "c" * 64},
+        headers=h5080,
     )
     assert ok_q.status_code == 200
 
     job = client.post("/api/v1/jobs", json={"project_id": "p-gpu", "capability": "video.generate"}).json()
     # 3050 CANNOT lease video.generate
-    assert client.post("/api/v1/workers/w-3050/lease", json={"job_id": job["id"]}).status_code == 403
+    assert client.post("/api/v1/workers/w-3050/lease", json={"job_id": job["id"]}, headers=h3050).status_code == 403
     # 5080 CAN lease video.generate
-    lease = client.post("/api/v1/workers/w-5080/lease", json={"job_id": job["id"]}).json()
+    lease = client.post("/api/v1/workers/w-5080/lease", json={"job_id": job["id"]}, headers=h5080).json()
     assert lease is not None and lease["job_id"] == job["id"]
 
 
@@ -208,29 +259,124 @@ def test_director_cognition_and_viral_factory_e2e(client: TestClient):
     bad_h = client.post(f"/api/v3/cognition/tasks/{task['task_id']}/handoff", json={"action": "import", "payload": {"invalid": True}})
     assert bad_h.status_code == 422
 
-    # Viral trend import -> commit -> scikit-learn cohort -> reference -> recipe -> adapt -> approve -> production -> feedback
-    imp = client.post(
-        "/api/v3/trends/imports",
-        json={"source_id": "yt_authorized_csv", "market": "US", "rows": [{"platform": "YouTube/Shorts", "source_receipt": "rcpt-1", "title": "Mystery Hook", "metrics": {"views": 120000}}]},
-    ).json()
-    assert imp["counts"]["accepted"] == 1
-    client.post(f"/api/v3/trends/imports/{imp['import_id']}/commit", json={"expected_revision": 1})
-    cohorts = client.get("/api/v3/trends/cohorts?metric=views").json()
-    assert cohorts["engine"] == "scikit-learn" and cohorts["denominator"] >= 1
 
-    ref = client.post("/api/v3/references", json={"project_id": proj["id"], "permission": "public_reference_abstract_only", "source_asset_id_or_metadata": {"url": "https://example.com/v1"}}).json()
-    anl = client.post(f"/api/v3/references/{ref['reference_id']}/analyze", json={}).json()
-    assert "VIDEO.md" in anl["video_md"]
-    rec = client.post("/api/v3/recipes", json={"project_id": proj["id"], "reference_analysis_ids": [ref["reference_id"]]}).json()
-    adp = client.post(f"/api/v3/recipes/{rec['recipe_id']}/adapt", json={"target_market": "US", "language": "en-US"}).json()
-    appv = client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/approve", json={"revision": 1}).json()
-    prev = client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"], "project_id": proj["id"], "variant_factors": {"hook": ["A", "B"]}, "quantity": 2}).json()
-    assert len(prev["variants"]) == 2
-    prun = client.post("/api/v3/production/runs", json={"plan_id": prev["plan_id"], "approval_id": "appr-1"}).json()
-    fb = client.post(f"/api/v3/production/runs/{prun['run_id']}/feedback", json={"publication_id": "pub-1", "artifact_id": "art-1", "actual_metric_snapshot": {"views": 5400}, "source": "yt_studio_export"}).json()
-    assert "feedback_id" in fb
-    fb_get = client.get(f"/api/v3/production/runs/{prun['run_id']}/feedback").json()
-    assert len(fb_get["observations"]) == 1
+
+def _upload(client: TestClient, path: Path) -> dict:
+    data = path.read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    mime = {".json": "application/json", ".mp4": "video/mp4"}.get(path.suffix, "text/markdown")
+    base = f"/api/v1/assets/uploads/{client.post('/api/v1/assets/uploads', json={'sha256': sha, 'size': len(data), 'media_type': mime, 'filename': path.name}).json()['upload_id']}"
+    client.put(f"{base}/chunks/0", content=data, headers={"x-chunk-sha256": sha})
+    return client.post(f"{base}/commit", json={"sha256": sha}).json()
+
+
+def _do_job(client: TestClient, headers: dict, job_id: str, outputs: list[Path]) -> None:
+    """替采集机交回上游真跑出来的结果文件。"""
+    lease = client.post("/api/v1/workers/w-cpu/lease", json={"job_id": job_id}, headers=headers)
+    assert lease.status_code == 200, lease.text
+    ids = [_upload(client, p)["id"] for p in outputs]
+    r = client.post(f"/api/v1/workers/w-cpu/jobs/{job_id}/commit", json={"attempt_id": lease.json()["attempt_id"], "fence": lease.json()["fence"], "output_asset_ids": ids}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
+def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_path):
+    from adapters.ai_director import Director
+
+    headers = _pair(client, "w-cpu")
+    client.post("/api/v1/workers/register", json={"worker_id": "w-cpu", "hardware": {"pool": "cpu", "gpu_uuid": "CPU-V", "gpu_name": "cpu", "vram_bytes": 0}}, headers=headers)
+    for task in ("trend.collect", "media.ingest", "media.breakdown"):
+        q = {"device_uuid": "CPU-V", "pool": "cpu", "task_type": task, "model_lock": "default", "evidence_hash": "0" * 64}
+        assert client.post("/api/v3/cluster/qualifications", json=q, headers=headers).status_code == 200
+    files = Path(__file__).parent / "fixtures" / "rea"
+
+    # 热点：没写题材不让搜；采到的带真实播放量，再采一次就有前后对比
+    assert client.post("/api/v3/trends/collect", json={"source": "video_search"}).status_code == 422
+    for _ in range(2):
+        job = client.post("/api/v3/trends/collect", json={"source": "video_search", "keyword": "短剧"}).json()
+        _do_job(client, headers, job["job_id"], [files / "videos.json"])
+    items = client.get("/api/v3/trends/candidates?sort=views").json()["items"]
+    views = [i["metrics"]["views"] for i in items]
+    assert len(items) == 5 and views == sorted(views, reverse=True)
+    assert all(len(i["snapshots"]) == 2 for i in items)
+    cohorts = client.get("/api/v3/trends/cohorts").json()
+    assert cohorts["engine"] == "scikit-learn" and cohorts["ranked_groups"][0]["top_items"][0]["percentile"] == 1.0
+
+    # 参考片：先取片，自动接着拆
+    assert client.post("/api/v3/references", json={"permission": "public_reference_abstract_only", "source_asset_id_or_metadata": {"url": "不是链接"}}).status_code == 422
+    ref = client.post("/api/v3/references", json={"permission": "public_reference_abstract_only", "source_asset_id_or_metadata": {"url": items[0]["provenance"]["source_receipt"]}}).json()["reference_id"]
+    assert client.post("/api/v3/recipes", json={"reference_analysis_ids": [ref]}).status_code == 409
+    job = client.post(f"/api/v3/references/{ref}/analyze", json={}).json()
+    video = tmp_path / "video.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=1:s=320x180", str(video)], check=True)
+    _do_job(client, headers, job["run_id"], [video])
+    state = next(r for r in client.get("/api/v3/references").json()["items"] if r["id"] == ref)
+    assert state["job"]["kind"] == "media.breakdown" and not state["ready"]
+    _do_job(client, headers, state["job"]["id"], [files / n for n in ("breakdown.json", "VIDEO.md", "timeline.md")])
+    analysis = client.get(f"/api/v3/references/{ref}/analysis").json()
+    assert len(analysis["shots"]) == 10 and "videomd-timeline" in analysis["video_md"]
+    second = analysis["shots"][1]
+    cut = {"command": "split", "expected_revision": 1, "payload": {"shot_id": second["shot_id"], "tick": second["start_tick"] + 5}}
+    assert len(client.post(f"/api/v3/references/{ref}/analysis/commands", json=cut).json()["analysis"]["shots"]) == 11
+
+    # 改编：AI 拿到的是真拆解；版本改完确认后各开一部真项目
+    asked = []
+
+    def answer(self, prompt, cwd, stop=None, title=""):
+        asked.append(prompt)
+        return json.dumps({"summary": "学它三秒亮出冲突", "alternatives": [{"title": f"版本{n}", "change": f"换开头{n}", "idea": f"故事{n}"} for n in "甲乙"]}, ensure_ascii=False)
+
+    monkeypatch.setattr(Director, "_ask", answer)
+    rec = client.post("/api/v3/recipes", json={"reference_analysis_ids": [ref]}).json()["recipe_id"]
+    adp = client.post(f"/api/v3/recipes/{rec}/adapt", json={"target_market": "US", "language": "en-US", "mode": "localize", "vary": ["hook"], "quantity": 2, "request": "卖我的咖啡"}).json()
+    assert "videomd-timeline" in asked[0] and "卖我的咖啡" in asked[0] and "开头" in asked[0] and "不是逐字翻译" in asked[0]
+    # 没装客户端也能做：问的内容拿走，回答贴回来
+    take = client.post(f"/api/v3/recipes/{rec}/adapt", json={"request": "卖我的咖啡", "handoff": True}).json()["prompt"]
+    assert "videomd-timeline" in take and len(asked) == 1
+    assert client.post(f"/api/v3/recipes/{rec}/adapt", json={"answer": '{"summary": "少了版本"}'}).status_code == 422
+    assert client.post(f"/api/v3/recipes/{rec}/adapt", json={"answer": answer(None, "", "")}).json()["alternatives"][1]["title"] == "版本乙"
+    asked.pop()
+    client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/commands", json={"expected_revision": 1, "alternatives": [{**adp["alternatives"][0], "title": "改过的名字"}, adp["alternatives"][1]]})
+    appv = client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/approve", json={"revision": 2}).json()
+    plan = client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"]}).json()
+    monkeypatch.undo()
+    run = client.post("/api/v3/production/runs", json={"plan_id": plan["plan_id"], "approval_id": "ok"}).json()["run_id"]
+    batch = next(b for b in client.get("/api/v3/production/runs").json()["items"] if b["run_id"] == run)
+    assert [i["title"] for i in batch["items"]] == ["改过的名字", "版本乙"]
+    mine = batch["items"][0]["project_id"]
+    assert client.post(f"/api/v1/projects/{mine}/assets", json={"asset_ids": [state["asset_id"]]}).status_code == 200
+    assert state["asset_id"] in [a["id"] for a in client.get(f"/api/v1/assets?project_id={mine}").json()["items"]]
+    made = client.get(f"/api/v1/projects/{batch['items'][0]['project_id']}").json()
+    assert made["prompt"] == "故事甲" and made["settings"]["reference_ids"] == [ref] and made["settings"]["aspect"] == "9:16"
+    assert client.post(f"/api/v3/production/runs/{run}/commands", json={"command": "cancel"}).json()["state"] in {"CANCELED", "FAILED"}
+
+    # 回流：只认真成片，并带进下一次改编
+    fb = {"publication_id": "p1", "variant_id": "v001", "actual_metric_snapshot": {"views": 5400}, "source": "后台导出"}
+    assert client.post(f"/api/v3/production/runs/{run}/feedback", json={**fb, "artifact_id": "没有的成片"}).status_code == 404
+    assert client.post(f"/api/v3/production/runs/{run}/feedback", json={**fb, "artifact_id": state["asset_id"]}).status_code == 200
+    monkeypatch.setattr(Director, "_ask", answer)
+    client.post(f"/api/v3/recipes/{rec}/adapt", json={"quantity": 2})
+    assert '"views": 5400' in asked[-1]
+
+
+def test_preferences_and_handing_a_stage_to_any_ai(client: TestClient):
+    prefs = client.get("/api/v1/platform/preferences").json()
+    assert {c["id"] for c in prefs["ai"]} == {"claude", "gemini", "codex"} and len(prefs["video_models"]) >= 2
+    saved = client.put("/api/v1/platform/preferences", json={"ai": "gemini", "ai_model": "gemini-x", "defaults": {"aspect": "9:16", "video_model": "wan-2.2"}}).json()
+    assert next(c for c in saved["ai"] if c["active"])["model"] == "gemini-x"
+    assert client.put("/api/v1/platform/preferences", json={"defaults": {"乱写": 1}}).status_code == 422
+    proj = client.post("/api/v1/projects", json={"title": "转交", "prompt": "灯塔下的告别", "settings": {"production_type": "drama"}}).json()
+    assert proj["settings"]["aspect"] == "9:16" and proj["settings"]["video_model"] == "wan-2.2"
+    client.put("/api/v1/platform/preferences", json={"ai": "claude", "defaults": {"aspect": "16:9", "video_model": ""}})
+    url = f"/api/v1/projects/{proj['id']}/director/handoff"
+    step = client.get(url).json()
+    assert step["stage"] == "style" and "灯塔下的告别" in step["prompt"]
+    again = client.post(url, json={"stage": "style", "answer": '{"id": "不存在的风格"}'}).json()
+    assert again["stage"] == "style" and "没有这个选项" in again["problems"]
+    style = client.get("/api/v1/director/styles").json()["items"][0]["skill_id"]
+    story = client.post(url, json={"stage": "style", "answer": f'好的：{{"id": "{style}"}}'}).json()
+    assert story["stage"] == "story"
+    assert client.post(url, json={"stage": "story", "answer": "从前有一座灯塔。"}).json()["stage"] == "outline"
+    assert client.post(url, json={"stage": "story", "answer": "重复提交"}).status_code == 409
 
 
 def test_alembic_migration(tmp_path: Path):
@@ -257,3 +403,157 @@ def test_project_format_is_not_fixed(client):
     assert client.post("/api/v1/projects", json={"title": "x", "settings": {"aspect": "5:1"}}).status_code == 422
     styles = client.get("/api/v1/director/styles").json()["items"]
     assert len(styles) == 50 and client.get("/api/v1/director/styles/brand-manifesto-film/preview").status_code == 200
+
+
+def test_every_production_type_has_its_own_pipeline(client, tmp_path):
+    """每种影片类型都有自己的步骤，方法文件齐全，最后都能落到镜头。"""
+    from narralume_controller import production
+
+    d = production.director()
+    assert len(client.get("/api/v1/director/production-types").json()["items"]) == 13
+    for kind in d.production_types():
+        (tmp_path / "production.json").write_text(json.dumps({"id": kind["id"]}), encoding="utf-8")
+        stages = d.stages(tmp_path)
+        assert [s["step"] for s in stages.values()][-1] == "storyboard", kind["id"]
+        assert all(len(d._methods(s)) > 500 for s in stages.values() if s["methods"]), kind["id"]
+
+
+def test_documentary_import_marks_own_footage(client):
+    p = client.post("/api/v1/projects", json={"title": "老街", "prompt": "一条老街的一天"}).json()
+    brief = {"version": "1.0", "title": "老街", "hook": "天没亮，灯先亮了", "key_points": ["早市"], "tone": "平静", "style": "纪实", "target_platform": "generic", "target_duration_seconds": 12}
+    scenes = [
+        {"id": "s1", "type": "broll", "description": "清晨的老街，早点摊冒着热气", "start_seconds": 0, "end_seconds": 6, "shot_language": {"shot_size": "wide", "camera_movement": "dolly_in", "lighting_key": "blue_hour"}},
+        {"id": "s2", "type": "talking_head", "description": "摊主说起年轻时候", "start_seconds": 6, "end_seconds": 12},
+    ]
+    files = {"brief": brief, "scene_plan": {"version": "1.0", "scenes": scenes}}
+    url = f"/api/v1/projects/{p['id']}/director/import"
+    assert client.post(url, json={"files": files}).status_code == 422
+    bad = {**files, "scene_plan": {"version": "1.0", "scenes": [{**scenes[0], "type": "随便"}]}}
+    assert client.post(url, json={"production_type": "documentary", "files": bad}).status_code == 422
+    r = client.post(url, json={"production_type": "documentary", "files": files})
+    assert r.status_code == 200, r.text
+    shots = r.json()["project"]["shots"]
+    assert [s["status"] for s in shots] == ["storyboard_ready", "needs_media"]
+    assert "dolly in" in shots[0]["prompt"] and "早点摊" in shots[0]["prompt"]
+
+
+def test_shots_timeline_and_restore_stay_together(client):
+    p = client.post("/api/v1/projects", json={"title": "镜头与时间线"}).json()
+
+    def cmd(command, payload):
+        r = client.post(f"/api/v1/projects/{p['id']}/commands", json={"command": command, "payload": payload})
+        assert r.status_code == 200, r.text
+        return r.json()["project"]
+
+    def clips(project):
+        return [c for t in project["timeline_data"]["tracks"] if t["id"] == "V1" for c in t["clips"]]
+
+    one = cmd("add_shot", {"title": "一"})
+    two = cmd("add_shot", {"title": "二", "duration_frames": 48})
+    assert [c["label"] for c in clips(two)] == ["一", "二"]
+    flipped = cmd("reorder_shots", {"shot_ids": [s["id"] for s in reversed(two["shots"])]})
+    assert [c["label"] for c in clips(flipped)] == ["二", "一"]
+    # 用户亲手剪过以后，新镜头接在后面，剪法不动
+    tracks = flipped["timeline_data"]["tracks"]
+    next(t for t in tracks if t["id"] == "V1")["clips"][0]["timeline_duration_frames"] = 20
+    # 剪辑器的完整工程跟着轨道一起存，读出来一样；之后加镜头也不丢
+    doc = {"project": {"id": p["id"], "textClips": [{"id": "t"}]}, "assets": {}, "base": tracks}
+    client.post(f"/api/v1/projects/{p['id']}/timeline/commands", json={"command": "save_editor", "payload": {"tracks": tracks, "editor": doc}}).raise_for_status()
+    three = cmd("add_shot", {"title": "三"})
+    assert [(c["label"], c["timeline_duration_frames"]) for c in clips(three)][0] == ("二", 20)
+    assert client.get(f"/api/v1/projects/{p['id']}/timeline").json()["editor"] == doc
+    last = clips(three)[-1]
+    assert last["label"] == "三" and last["timeline_start_frame"] == max(c["timeline_start_frame"] + c["timeline_duration_frames"] for c in clips(three)[:-1])
+    # 恢复到只有一个镜头的版本，镜头也跟着回来
+    client.post(f"/api/v1/projects/{p['id']}/restore", json={"target_revision": one["current_revision"]}).raise_for_status()
+    back = client.get(f"/api/v1/projects/{p['id']}").json()
+    assert [s["title"] for s in back["shots"]] == ["一"] and len(clips(back)) == 1
+    assert client.post(f"/api/v1/projects/{p['id']}/commands", json={"command": "没有的操作"}).status_code == 422
+
+
+def test_script_is_readable_and_editable(client, tmp_path):
+    p = client.post("/api/v1/projects", json={"title": "解说", "prompt": "讲潮汐", "settings": {"production_type": "explainer"}}).json()
+    url = f"/api/v1/projects/{p['id']}/director/script"
+    assert client.get(url).json() == {"production": "知识解说", "scenes": []}
+    from narralume_controller import db as dbm, production
+    from narralume_controller.models import ProjectModel
+
+    with dbm.SessionLocal() as db:
+        cwd = production.director_dir(db.get(ProjectModel, p["id"]))
+    script = {"version": "1.0", "title": "潮汐", "total_duration_seconds": 5, "sections": [{"id": "s1", "text": "月亮拉着海水。", "start_seconds": 0, "end_seconds": 5}]}
+    (cwd / "script.json").write_text(json.dumps(script), encoding="utf-8")
+    (cwd / "scene_plan.json").write_text("{}", encoding="utf-8")
+    block = client.get(url).json()["scenes"][0]["blocks"][0]
+    assert block["text"] == "月亮拉着海水。"
+    assert client.put(url, json={"edits": {block["key"]: "月亮牵着海水走。"}}).json()["scenes"][0]["blocks"][0]["text"] == "月亮牵着海水走。"
+    assert not (cwd / "scene_plan.json").exists()  # 按旧剧本写的分镜作废
+    assert client.put(url, json={"edits": {"sections/9/text": "乱改"}}).status_code == 422
+
+
+def test_ai_writing_is_visible(tmp_path):
+    """AI 边写界面边看得到；用户叫停就真停下。客户端用按官方流式格式吐字的小程序代替。"""
+    import sys
+    import threading
+    import time
+
+    from adapters.ai_director import DirectorError
+    from narralume_controller import live, production
+
+    say = tmp_path / "say.py"
+    say.write_text(
+        "import json, sys, time\n"
+        "p = sys.stdin.read()\n"
+        "for s in ['{\"title\": \"雾里', '渡口\", \"id\": \"s01\", \"lines\": [\"第一', '句\"]}']:\n"
+        "    print(json.dumps({'type': 'stream_event', 'event': {'type': 'content_block_delta', 'delta': {'type': 'text_delta', 'text': s}}}), flush=True)\n"
+        "    time.sleep(60 if '叫停' in p else 0.3)\n"
+        "print(json.dumps({'type': 'result', 'result': '写完了'}), flush=True)\n",
+        encoding="utf-8",
+    )
+    d = production.director("p-live")
+    d.client = {**d.cfg["clients"]["claude"], "command": [sys.executable, "-X", "utf8", str(say)]}
+    said, stop = [], threading.Event()
+    worker = threading.Thread(target=lambda: said.append(d._ask("写", tmp_path, None, "剧本")))
+    worker.start()
+    seen = []
+    while worker.is_alive():
+        seen.append(live.writing("p-live"))
+        time.sleep(0.05)
+    assert said == ["写完了"] and live.writing("p-live") is None
+    assert any(w and w["title"] == "剧本" and w["lines"] == ["雾里渡口", "第一"] for w in seen)
+    threading.Timer(1, stop.set).start()
+    began = time.time()
+    with pytest.raises(DirectorError, match="已停止"):
+        d._ask("叫停", tmp_path, stop)
+    assert time.time() - began < 10
+
+
+def test_canvas_round_trip(client, tmp_path):
+    """项目送进画布，画布里改了提示词、做出了画面，收回来都对得上镜头；别的素材进项目。"""
+    from narralume_controller.config import settings
+
+    p = client.post("/api/v1/projects", json={"title": "画布往返"}).json()
+    shot = client.post(f"/api/v1/projects/{p['id']}/commands", json={"command": "add_shot", "payload": {"title": "开场", "prompt": "雾里的渡口"}}).json()["project"]["shots"][0]
+    # 画布服务没开时说清楚，项目内容照样已经备好
+    assert client.post(f"/api/v1/projects/{p['id']}/canvas", json={}).json()["detail"]["code"] == "canvas_offline"
+    home = settings.resolved_data_dir() / "canvas"
+    file = home / "workspaces" / p["id"] / "分镜画布.json"
+    doc = json.loads(file.read_text(encoding="utf-8"))
+    node = next(n for n in doc["nodes"] if n["id"] == f"prompt-{shot['id']}")
+    provider, model = json.loads(node["data"]["model"])
+    assert node["data"]["prompt"] == "雾里的渡口" and f'"id": "{model}"' in (home / "providers" / f"{provider}.ts").read_text(encoding="utf-8")
+
+    made = file.parent / "assets" / node["id"] / "新画面.png"
+    made.parent.mkdir(parents=True)
+    made.write_bytes(b"\x89PNG\r\n\x1a\n-canvas")
+    (file.parent / "三维预演" / "assets").mkdir()
+    (file.parent / "三维预演" / "assets" / "机位.png").write_bytes(b"\x89PNG\r\n\x1a\n-stage")
+    node["data"] |= {"prompt": "雾散了，船靠岸", "outputs": {"image": {"dataType": "IMAGE", "value": {"url": f"assets/{node['id']}/新画面.png", "mimeType": "image/png"}}}}
+    file.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    assert client.post(f"/api/v1/projects/{p['id']}/canvas/collect").json() == {"added": 2, "changed": 2}
+    after = client.get(f"/api/v1/projects/{p['id']}").json()["shots"][0]
+    names = {a["original_name"]: a["id"] for a in client.get(f"/api/v1/assets?project_id={p['id']}").json()["items"]}
+    assert after["prompt"] == "雾散了，船靠岸" and names["新画面.png"] in after["preview_url"] and "机位.png" in names
+    assert client.post(f"/api/v1/projects/{p['id']}/canvas/collect").json() == {"added": 0, "changed": 0}
+
+    job = client.post("/api/v1/canvas/jobs", json={"project_id": p["id"], "model": "image.generate/qwen-image", "prompt": "渡口", "ratio": "16:9", "size": "1K"}).json()
+    assert job["kind"] == "image.generate" and job["model_ids"] == ["qwen-image"] and (job["params"]["width"], job["params"]["height"]) == (1360, 768)

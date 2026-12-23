@@ -1,6 +1,6 @@
-"""Media probing, scene detection, audio feature extraction & headless export adapter.
+"""Media probing, audio feature extraction & headless export adapter.
 
-Strictly wraps locked high-star OSS engines: PyAV (`av`), PySceneDetect (`scenedetect`),
+Strictly wraps locked high-star OSS engines: PyAV (`av`),
 `librosa` and `ffmpeg`/`ffprobe`. Final render is MLT (see mlt_project.py).
 """
 from __future__ import annotations
@@ -8,14 +8,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import av
 import librosa
 import numpy as np
-from scenedetect import ContentDetector, detect
 
 
 def find_ffmpeg_binary(name: str = "ffmpeg") -> str | None:
@@ -25,7 +23,6 @@ def find_ffmpeg_binary(name: str = "ffmpeg") -> str | None:
     local_app = os.getenv("LOCALAPPDATA", "")
     candidates = [
         Path(local_app) / "Narralume" / "engines" / "ffmpeg" / f"{name}.exe" if local_app else None,
-        Path(r"C:\FilmForge\platform\runtime\ffmpeg") / f"{name}.exe",
         Path(r"C:\Program Files\Shotcut") / f"{name}.exe",
     ]
     for cand in candidates:
@@ -92,24 +89,6 @@ def probe_media(path: Path) -> dict[str, Any]:
     return info
 
 
-def detect_shot_boundaries(path: Path, threshold: float = 27.0) -> list[dict[str, Any]]:
-    """Run PySceneDetect ContentDetector on a real video asset."""
-    scenes = detect(str(path), ContentDetector(threshold=threshold))
-    out: list[dict[str, Any]] = []
-    for idx, (start_tc, end_tc) in enumerate(scenes, start=1):
-        out.append(
-            {
-                "shot_id": f"shot_{idx:03d}",
-                "start_tick": int(start_tc.get_frames()),
-                "end_tick": int(end_tc.get_frames()),
-                "start_s": round(start_tc.get_seconds(), 4),
-                "end_s": round(end_tc.get_seconds(), 4),
-                "keyframe_asset_ids": [],
-            }
-        )
-    return out
-
-
 def analyze_audio_features(path: Path) -> dict[str, Any]:
     """Extract tempo, RMS loudness and duration using librosa."""
     y, sr = librosa.load(str(path), sr=48000, mono=True)
@@ -126,38 +105,6 @@ def analyze_audio_features(path: Path) -> dict[str, Any]:
         "rms_level": round(rms, 6),
         "estimated_bpm": round(tempo_val, 2),
     }
-
-
-def transcode_proxy(src: Path, dst: Path, preset: str = "720p_h264") -> dict[str, Any]:
-    """Transcode a real editable proxy via FFmpeg CLI."""
-    ffmpeg = find_ffmpeg_binary("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("ffmpeg binary not installed on host")
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    scale = "scale=-2:720" if "720" in preset else "scale=-2:540"
-    cmd = [
-        ffmpeg,
-        "-y",
-        "-i",
-        str(src),
-        "-vf",
-        scale,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-c:a",
-        "aac",
-        "-ar",
-        "48000",
-        str(dst),
-    ]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if res.returncode != 0:
-        raise RuntimeError(f"ffmpeg proxy failed: {res.stderr[-400:]}")
-    return {"engine": "ffmpeg", "output": str(dst), "probe": probe_media(dst)}
 
 
 def technical_qc(path: Path) -> list[dict[str, Any]]:

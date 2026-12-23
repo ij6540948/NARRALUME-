@@ -82,7 +82,6 @@ REQUIRED_CONTROLLER_DEPS = [
     "temporalio",
     "opentimelineio",
     "av",
-    "scenedetect",
     "scikit-learn",
     "psutil",
 ]
@@ -136,12 +135,11 @@ def check_locked_dependencies(mode: str) -> None:
             fail(f"apps/web/package.json 缺少强制锁定的高星开源依赖: {missing}")
         else:
             ok(f"前端强制锁定 {len(REQUIRED_WEB_DEPS)} 项高星开源依赖全部在列")
-        # Verify @openreel/core workspace alias is configured in tsconfig
-        ts_path = ROOT / "apps/web/tsconfig.json"
-        if ts_path.is_file() and "@openreel/core" in ts_path.read_text(encoding="utf-8"):
-            ok("apps/web/tsconfig.json 已绑定 @openreel/core (Augani/openreel-video)")
+        editor = ROOT / "apps/editor/src/main.tsx"
+        if editor.is_file() and "EditorRoute" in editor.read_text(encoding="utf-8"):
+            ok("剪辑页直接使用 Augani/openreel-video 自带的完整剪辑器")
         else:
-            fail("apps/web/tsconfig.json 未绑定 @openreel/core，禁止自研多轨时间线！")
+            fail("剪辑页没有使用 openreel-video 自带的剪辑器，禁止自研多轨时间线！")
 
     if not ctrl_toml_path.is_file():
         fail("缺少 services/controller/pyproject.toml")
@@ -169,11 +167,11 @@ def check_locked_dependencies(mode: str) -> None:
                 fail(f"检测到已淘汰/归档/低星依赖 `{bad}` 出现在 {p.relative_to(ROOT).as_posix()}")
 
     if mode == "full":
-        vendor_openreel = ROOT / "vendor/openreel-video/packages/core/src/index.ts"
+        vendor_openreel = ROOT / "vendor/openreel-video/apps/web/src/App.tsx"
         if not vendor_openreel.is_file():
-            fail("生产构建模式缺少真实上游源码 vendor/openreel-video/packages/core/src/index.ts（请先运行 setup_vendor_repos）")
+            fail("生产构建模式缺少真实上游源码 vendor/openreel-video/apps/web/src/App.tsx（请先运行 setup_vendor_repos）")
         else:
-            ok("上游真实源码 vendor/openreel-video/packages/core 已就位")
+            ok("上游真实源码 vendor/openreel-video 已就位")
 
 
 def check_anti_reinvent_and_no_fakes() -> None:
@@ -230,7 +228,7 @@ def check_cloud_and_e2e_assets() -> None:
         "scripts/setup_vendor_repos.sh",
         "scripts/setup_vendor_repos.ps1",
         "scripts/install_gpu_50xx_engines.ps1",
-        "scripts/install_aux_3050_engines.ps1",
+        "config/tools.json",
         "tests/line/test_temporal_line.py",
         "config/temporal-server.yaml",
         "config/generation_workflows.json",
@@ -239,9 +237,9 @@ def check_cloud_and_e2e_assets() -> None:
         "packaging/controller_installer.iss",
         "packaging/worker_installer.iss",
         "services/controller/src/narralume_controller/paths.py",
-        "services/controller/adapters/trend_collector.py",
+        "config/viral.json",
         "services/worker/adapters/comfy_cli_bridge.py",
-        "services/worker/adapters/aux_engines.py",
+        "services/worker/adapters/tool_runner.py",
     ]
     for rel in required_files:
         p = ROOT / rel
@@ -249,6 +247,16 @@ def check_cloud_and_e2e_assets() -> None:
             fail(f"缺少必需的云端构建/执行/门禁文件: {rel}")
         else:
             ok(f"就位: {rel}")
+
+    # 执行机的上游工具必须齐全并锁死版本（切镜、识音、识字、拉片等由这里登记，不再写在 pyproject 里）
+    tools = json.dumps(json.loads((ROOT / "config/tools.json").read_text(encoding="utf-8")))
+    specs = re.findall(r'"uv": "([^"]+)"', tools)
+    for name in ("scenedetect", "whisperx", "paddleocr", "audio-separator", "ffmpeg-normalize", "voxcpm", "yt-dlp"):
+        if not any(name in s and ("==" in s or re.search(r"@[0-9a-f]{7,40}", s)) for s in specs):
+            fail(f"config/tools.json 缺少锁定版本的上游工具: {name}")
+    if loose := [s for s in specs if "==" not in s and not re.search(r"@[0-9a-f]{7,40}|/archive/[0-9a-f]{40}", s)]:
+        fail(f"config/tools.json 有没锁版本的工具: {loose}")
+    ok("执行机上游工具齐全并锁定版本")
 
     # Packaging Completeness Gate: prevent shipping .exe missing spec/, vendor/, alembic/, or OTIO/Temporal data
     ctrl_spec = (ROOT / "packaging/narralume-controller.spec").read_text(encoding="utf-8")
@@ -265,7 +273,7 @@ def check_cloud_and_e2e_assets() -> None:
         ("官方 comfy-cli 取消", comfy_src, '"jobs", "cancel"'),
         ("worker_entry chunked asset upload", worker_src, "/api/v1/assets/uploads"),
         ("worker_entry job commit", worker_src, "/commit"),
-        ("worker_entry aux engine call", worker_src, "execute_aux_task"),
+        ("worker_entry 直接运行锁定版本的上游工具", worker_src, "tool_runner.run("),
     ]:
         if needle not in hay:
             fail(f"防空壳拦截：缺少真实执行闭环 `{label}` ({needle})")

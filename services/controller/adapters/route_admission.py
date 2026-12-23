@@ -58,14 +58,19 @@ def _load_route_guard():
 _GUARD_MOD = _load_route_guard()
 
 
+def load_device_pools() -> dict[str, Any]:
+    return json.loads((REPO_ROOT / "config" / "device_pools.json").read_text(encoding="utf-8"))
+
+
+EXTRA_ROUTES = {k: v for k, v in load_device_pools()["extra_routes"].items() if isinstance(v, list)}
+if _GUARD_MOD is not None:
+    _GUARD_MOD.POLICY["concrete_task_routes"].update(EXTRA_ROUTES)
+
+
 def load_route_policy() -> dict[str, Any]:
-    if _ROUTE_POLICY_PATH.is_file():
-        return json.loads(_ROUTE_POLICY_PATH.read_text(encoding="utf-8"))
-    return {
-        "version": "3.3-locked-6x50xx-aux3050",
-        "device_pools": [],
-        "concrete_task_routes": {},
-    }
+    policy = json.loads(_ROUTE_POLICY_PATH.read_text(encoding="utf-8"))
+    policy["concrete_task_routes"].update(EXTRA_ROUTES)
+    return policy
 
 
 def load_model_matrix() -> list[dict[str, Any]]:

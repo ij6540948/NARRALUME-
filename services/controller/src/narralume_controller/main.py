@@ -6,15 +6,15 @@ import os
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import production
 from .config import settings
 from .db import init_db
-from .routers import core_v1, v3_cluster_cognition, v3_viral_factory
+from .routers import canvas, core_v1, v3_cluster_cognition, v3_viral_factory
+from .worker_auth import lan_guard
 
 
 @asynccontextmanager
@@ -33,17 +33,11 @@ def create_app() -> FastAPI:
         version="1.0.0",
         description="86 REST/SSE contracts, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
         lifespan=lifespan,
-    )
-
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        dependencies=[Depends(lan_guard)],
     )
 
     app.include_router(core_v1.router)
+    app.include_router(canvas.router)
     app.include_router(v3_cluster_cognition.router)
     app.include_router(v3_viral_factory.router)
 
@@ -58,10 +52,11 @@ def create_app() -> FastAPI:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def serve_spa(full_path: str):
-            candidate = static_path / full_path
-            if full_path and candidate.is_file():
+            candidate = (static_path / full_path).resolve()
+            if full_path and candidate.is_relative_to(static_path.resolve()) and candidate.is_file():
                 return FileResponse(candidate)
-            return FileResponse(static_path / "index.html")
+            page = "editor/index.html" if full_path.rstrip("/") == "editor" else "index.html"
+            return FileResponse(static_path / page)
 
     return app
 

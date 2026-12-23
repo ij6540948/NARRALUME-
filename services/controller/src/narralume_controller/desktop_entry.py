@@ -117,7 +117,7 @@ def run_smoke_check() -> dict[str, object]:
             failures.append("任务取消失败")
 
         otio = client.post(f"/api/v1/projects/{pid}/exports", json={"format": "otio"})
-        if otio.status_code != 200 or "OTIO_SCHEMA" not in otio.json().get("download_content", ""):
+        if otio.status_code != 200 or "OTIO_SCHEMA" not in client.get(otio.json()["download_url"]).text:
             failures.append(f"OTIO export failed in frozen bundle: {otio.status_code} {otio.text[:200]}")
 
         ref = client.post("/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"title": "smoke"}})
@@ -167,7 +167,7 @@ def main() -> None:
         from narralume_controller.main import create_app
 
         app = create_app()
-        uvicorn.run(app, host=args.host, port=args.port, log_level="info", log_config=None)
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info", log_config=None, timeout_graceful_shutdown=3)
     except Exception:
         logger.exception("NARRALUME Controller crashed on startup")
         raise

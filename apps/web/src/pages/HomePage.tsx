@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
+import { ArrowRight, FileText, MoreHorizontal, Paperclip, Plus, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { Frame } from '@/components/Frame';
 import { OpticalModeArt } from '@/components/OpticalModeIcons';
-import { useStudioStore } from '@/store/useStudioStore';
+import { narralumeApi } from '@/lib/api';
+import { editedAgo, useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
 
 const ENTRY_CARDS: Array<{ mode: CreationMode; title: string; subtitle: string }> = [
@@ -21,6 +23,10 @@ export const HomePage: React.FC = () => {
   const [selectedMode, setSelectedMode] = useState<CreationMode>('guided');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const mediaRef = useRef<HTMLInputElement>(null);
+  const docRef = useRef<HTMLInputElement>(null);
 
   const filteredProjects = projects.filter((p) => {
     if (!search.trim()) return true;
@@ -28,24 +34,36 @@ export const HomePage: React.FC = () => {
     return p.title.toLowerCase().includes(q) || (p.prompt || '').toLowerCase().includes(q);
   });
 
-  const recentShowcase = search.trim()
-    ? filteredProjects.slice(0, 3)
-    : filteredProjects.reduce<typeof filteredProjects>((acc, item) => {
-        if (acc.length < 3 && !acc.some((x) => x.title === item.title)) {
-          acc.push(item);
-        }
-        return acc;
-      }, []);
+  const recentShowcase = filteredProjects.slice(0, 3);
 
   const handleStart = async () => {
     if (busy) return;
+    if (!prompt.trim() && files.length === 0) {
+      setToast('先写一句想法，或者添加素材、文档');
+      promptRef.current?.focus();
+      return;
+    }
     setBusy(true);
     try {
-      const proj = await createProjectFromPrompt(
-        prompt || '一位女孩在海岸寻找失落的灯塔',
-        selectedMode,
-      );
+      const proj = await createProjectFromPrompt(prompt, selectedMode);
+      if (!proj) return;
+      for (const file of files) {
+        await narralumeApi.uploadAssetFile(file, proj.id).catch((err) => setToast(`${file.name} 没有传上去：${err.message}`));
+      }
       navigate(`/projects/${proj.id}/${selectedMode}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDocument = async (file?: File) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const { text } = await narralumeApi.readDocument(file);
+      setPrompt((cur) => [cur.trim(), text.trim()].filter(Boolean).join('\n\n'));
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : '文档没有读出来');
     } finally {
       setBusy(false);
     }
@@ -90,8 +108,9 @@ export const HomePage: React.FC = () => {
 
           <div className="surface-card mb-6 overflow-hidden bg-[var(--glass-bg)] p-5 shadow-[var(--shadow-card)] backdrop-blur-md">
             <textarea
+              ref={promptRef}
               data-testid="home-prompt-input"
-              rows={2}
+              rows={Math.min(8, Math.max(2, prompt.split('\n').length))}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -99,14 +118,28 @@ export const HomePage: React.FC = () => {
                   handleStart();
                 }
               }}
-              placeholder="一位女孩在海岸寻找失落的灯塔……"
+              placeholder="写下你的想法，一句话就够；剧本、资料也可以直接贴进来……"
               className="w-full resize-none bg-transparent text-[16px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
             />
+            <input ref={mediaRef} type="file" hidden multiple accept="video/*,image/*,audio/*" data-testid="home-media-input" onChange={(e) => { setFiles((cur) => [...cur, ...Array.from(e.target.files ?? [])]); e.target.value = ''; }} />
+            <input ref={docRef} type="file" hidden accept=".txt,.md,.docx,.pdf,.pptx,.html" data-testid="home-doc-input" onChange={(e) => { void handleDocument(e.target.files?.[0]); e.target.value = ''; }} />
+            {files.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-2 text-[12px]">
+                {files.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-3 pr-1.5">
+                    <span className="max-w-[220px] truncate">{f.name}</span>
+                    <button type="button" aria-label={`去掉 ${f.name}`} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))} className="rounded-full p-0.5 text-[var(--muted)] hover:text-[var(--text)]">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
               <div className="flex items-center gap-4 text-[13px] text-[var(--muted)]">
                 <button
                   type="button"
-                  onClick={() => navigate('/media')}
+                  onClick={() => mediaRef.current?.click()}
                   className="flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                 >
                   <Paperclip className="h-4 w-4" />
@@ -115,7 +148,7 @@ export const HomePage: React.FC = () => {
                 <span className="h-3.5 w-px bg-[var(--border)]" />
                 <button
                   type="button"
-                  onClick={() => setToast('已支持导入分集剧本、大纲或参考链接文档')}
+                  onClick={() => docRef.current?.click()}
                   className="flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                 >
                   <FileText className="h-4 w-4" />
@@ -147,7 +180,7 @@ export const HomePage: React.FC = () => {
                   onClick={() => setSelectedMode(card.mode)}
                   onDoubleClick={() => {
                     setSelectedMode(card.mode);
-                    navigate(`/projects/${projects[0]?.id || 'coast-light'}/${card.mode}`);
+                    navigate(`/${card.mode}`);
                   }}
                   className={`surface-card group flex flex-col items-center justify-center px-5 py-6 text-center transition-all hover:bg-[var(--surface-raised)] ${
                     active ? 'mode-card-active bg-[var(--surface-raised)]' : ''
@@ -174,7 +207,7 @@ export const HomePage: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={handleStart}
+              onClick={() => promptRef.current?.focus()}
               className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -183,6 +216,11 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {recentShowcase.length === 0 && (
+              <p className="col-span-full rounded-2xl border border-dashed border-[var(--border)] px-6 py-10 text-center text-[13.5px] text-[var(--muted)]">
+                {search.trim() ? '没有找到匹配的项目。' : '还没有项目。在上面写下想法，点“开始创作”，第一部作品就会出现在这里。'}
+              </p>
+            )}
             {recentShowcase.map((proj) => {
               const completed = proj.status === 'completed';
               return (
@@ -196,8 +234,8 @@ export const HomePage: React.FC = () => {
                   }}
                   className="group relative aspect-[16/9.4] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#151515] text-left shadow-[var(--shadow-card)] transition-transform hover:-translate-y-0.5 hover:border-[var(--accent)]"
                 >
-                  <img
-                    src={proj.cover_url || '/media/coast-closeup.jpg'}
+                  <Frame
+                    src={proj.cover_url}
                     alt={proj.title}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
@@ -216,7 +254,7 @@ export const HomePage: React.FC = () => {
                           {completed ? '已完成' : '进行中'}
                         </span>
                         <span>·</span>
-                        <span>{proj.updated_at || '刚刚编辑'}</span>
+                        <span>{editedAgo(proj.updated_at)}</span>
                       </div>
                     </div>
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/35 text-[#F2F4F8]/80">

@@ -1,0 +1,15 @@
+{
+  "说明": "无限画布和三维预演台（Toonflow）的对接。能用哪些模型取自 generation_workflows.json，这里只写各能力在画布里归哪类、给哪些档位。",
+  "document": "分镜画布.json",
+  "provider": {"id": "narralume", "label": "叙光（自己的显卡）"},
+  "capabilities": {"image.generate": "image", "image.edit": "image", "video.generate": "video", "audio.music": "audio", "audio.tts": "audio"},
+  "extra_models": [{"capability": "audio.tts", "model": "default", "label": "VoxCPM 配音"}],
+  "durations": [3, 4, 5, 6, 8, 10, 12, 15],
+  "resolutions": {"480p": 0.41, "720p": 0.92, "1080p": 2.07},
+  "image_sizes": {"1K": 1.05, "2K": 4.19},
+  "look": {
+    "dark": {"theme": "dark", "primaryColor": "#8295e8"},
+    "light": {"theme": "light", "primaryColor": "#5066c2"}
+  },
+  "layout": {"column": 330, "row": 270, "sheet_row": -330}
+}

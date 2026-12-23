@@ -20,6 +20,9 @@
   --accent-soft: rgba(130, 149, 232, 0.16);
   --on-accent: #FFFFFF;
   --preview: #151515;
+  --track-graphic: #57508A;
+  --track-subtitle: #3A4A7E;
+  --track-audio: #23483A;
   --success: #65A983;
   --warning: #D99B60;
   --error: #DE777C;
@@ -44,6 +47,9 @@
   --accent-soft: rgba(80, 102, 194, 0.12);
   --on-accent: #FFFFFF;
   --preview: #151515;
+  --track-graphic: #6E66A8;
+  --track-subtitle: #5568AE;
+  --track-audio: #3B7259;
   --success: #3E8B64;
   --warning: #C07B3B;
   --error: #C8555B;
@@ -141,4 +147,47 @@ select:focus-visible {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* 拆解报告正文 */
+.report h2,
+.report h3 {
+  margin: 1.1em 0 0.5em;
+  font-size: 15px;
+  font-weight: 600;
+}
+.report p,
+.report ul,
+.report ol {
+  margin: 0.5em 0;
+}
+.report ul {
+  list-style: disc;
+  padding-left: 1.3em;
+}
+.report ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.report table {
+  width: 100%;
+  margin: 0.7em 0;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.report th,
+.report td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+.report th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.report pre {
+  overflow-x: auto;
+  white-space: pre-wrap;
+  color: var(--muted);
 }

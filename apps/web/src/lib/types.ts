@@ -17,13 +17,14 @@ export interface ShotItem {
   locked: boolean;
   sound_cues: Array<Record<string, unknown>>;
   preview_url?: string | null;
+  preview_mime?: string | null;
   status: string;
 }
 
 export interface TimelineClip {
   id: string;
   shot_id?: string;
-  asset_id: string;
+  asset_id: string | null;
   label: string;
   text?: string;
   timeline_start_frame: number;
@@ -31,6 +32,12 @@ export interface TimelineClip {
   source_pts: number;
   source_time_base?: { num: number; den: number };
   speed?: { num: number; den: number; reverse?: boolean };
+  /** 位置按画面宽高的比例，缩放 1 为原大，旋转为度。 */
+  transform?: { x: number; y: number; scale: number; rotation: number; /** 裁满整个画面 */ fill?: boolean; /** 四边各裁掉多少（0 到 1） */ crop?: Record<'left' | 'right' | 'top' | 'bottom', number> };
+  volume_db?: number;
+  /** 声音淡入、淡出的帧数。 */
+  fade_in?: number;
+  fade_out?: number;
   effects: string[];
   transitions: string[];
   keyframes: Array<Record<string, unknown>>;
@@ -38,6 +45,7 @@ export interface TimelineClip {
 }
 
 export interface TimelineTrack {
+  role?: 'dialogue' | 'music';
   id: string;
   name: string;
   kind: 'video' | 'audio' | 'subtitle' | 'graphic';
@@ -88,6 +96,7 @@ export interface ProjectRecord {
   script_data?: {
     logline?: string;
     outline?: Array<{ scene_id: string; title: string; summary: string }>;
+    sheets?: Record<string, { kind: 'character' | 'scene' | 'prop'; prompt: string; asset_id?: string | null }>;
   };
   timeline_data?: TimelineState;
   cover_url?: string | null;
@@ -102,9 +111,9 @@ export interface DirectorProposal {
   camera_plan: string;
   description: string;
   duration_frames: number;
-  continuity_locks: string[];
+  references: string[];
+  prompt: string;
   source: string;
-  preview_url?: string;
 }
 
 export interface DirectorMessage {
@@ -121,6 +130,8 @@ export interface WorkflowStep {
   title: string;
   subtitle: string;
   state: string;
+  ai?: boolean;
+  needs_approval?: boolean;
 }
 
 export interface WorkflowRunState {
@@ -130,5 +141,217 @@ export interface WorkflowRunState {
   state: string;
   steps: WorkflowStep[];
   logs: Array<{ ts?: string; level?: string; message: string }>;
+  outputs?: string[];
+  inputs?: Record<string, unknown>;
   orchestrator?: Record<string, unknown>;
+}
+
+export interface JobRecord {
+  id: string;
+  kind: string;
+  state: string;
+  wait_reason?: string | null;
+  progress?: number | null;
+  params: { shot_id?: string; sheet?: string; [k: string]: unknown };
+  outputs?: string[] | null;
+  created_at?: string;
+}
+
+export interface ScriptScene {
+  id: string;
+  title: string;
+  blocks: Array<{ key: string; kind: 'line' | 'action'; speaker?: string; text: string }>;
+}
+
+export interface DirectorScript {
+  production?: string;
+  style?: string;
+  scenes: ScriptScene[];
+}
+
+export interface DirectorTip {
+  shot_id: string;
+  advice: string;
+  change: Partial<ShotItem>;
+}
+
+export interface ShotTake {
+  id: string;
+  job_id: string;
+  preview_url: string | null;
+  own_media: boolean;
+  selected: boolean;
+  created_at: string;
+}
+
+export interface PlatformOptions {
+  aspects: Array<{ id: string; width: number; height: number }>;
+  render_presets: Array<{ id: string; name: string; description: string }>;
+  loudness_targets: Array<{ id: string; name: string }>;
+  subtitle: SubtitleLook;
+  defaults: Record<string, unknown>;
+}
+
+export interface SubtitleLook {
+  family: string;
+  size: string;
+  fgcolour: string;
+  olcolour: string;
+  outline: string;
+  valign: string;
+}
+
+export interface AssetRecord {
+  id: string;
+  project_id?: string | null;
+  mime: string;
+  original_name: string;
+  proxy_ids?: string[];
+  size: number;
+  media_info: { duration_s?: number | null; video?: { width: number; height: number; fps: string } | null; audio?: { sample_rate: number; channels: number } | null };
+  source?: Record<string, unknown> | string | null;
+  created_at: string;
+}
+
+export interface ViralOptions {
+  sources: Array<{ id: string; name: string; hint: string; needs_keyword: boolean; windows: Array<{ id: string; name: string }>; region: string }>;
+  markets: Array<{ id: string; name: string; language: string }>;
+  modes: Array<{ id: string; name: string; hint: string; needs?: number }>;
+  vary: Array<{ id: string; name: string }>;
+  max_variants: number;
+  domestic_platforms: string[];
+  originality: string[];
+}
+
+export interface TrendCandidate {
+  id: string;
+  platform: string;
+  title: string;
+  category: string;
+  disposition: string;
+  metrics: { views?: number | null; rank?: number | null };
+  provenance: { source_receipt: string; author?: string | null; seconds?: number | null; thumbnail?: string | null };
+  snapshots: Array<{ observed_at: string; metrics: { views?: number | null; rank?: number | null } }>;
+  observed_at: string;
+}
+
+export interface ReferenceVideo {
+  id: string;
+  title: string;
+  url: string | null;
+  asset_id: string | null;
+  ready: boolean;
+  summary: string | null;
+  cover: string | null;
+  job: { id: string; kind: string; state: string; progress: number | null; detail: string | null } | null;
+  created_at: string;
+}
+
+export interface ReferenceAnalysis {
+  revision: number;
+  timebase: string;
+  shots: Array<{ shot_id: string; start_tick: number; end_tick: number; keyframe_asset_ids: string[] }>;
+  evidence: Array<{ start_tick: number; end_tick: number; text: string; confidence: number | null }>;
+  summary: string;
+  assets: Record<string, string>;
+}
+
+export interface Variant {
+  variant_id: string;
+  title: string;
+  change: string;
+  idea: string;
+}
+
+export interface Batch {
+  run_id: string;
+  state: string;
+  created_at: string;
+  items: Array<{ flow_id: string; project_id: string; title: string; variant_id: string | null; state: string; step: string | null; done_steps: number; steps: number; outputs: string[] } & RunGlance>;
+  feedback: Array<{ feedback_id: string; variant_id: string; metrics: Record<string, number | null>; exposure_hours: number }>;
+}
+
+export interface Preferences {
+  ai: Array<{ id: string; name: string; installed: boolean; login_help: string; model: string; active: boolean }>;
+  video_models: Array<{ id: string; name: string }>;
+  defaults: Record<string, unknown>;
+}
+
+export interface ClusterWorker {
+  id: string;
+  pool: string;
+  gpu_name: string;
+  vram_bytes: number;
+  health: 'online' | 'offline';
+  role: string;
+  missing_models: Array<{ template: string; files: Array<{ filename?: string; folder?: string; url?: string; error?: string }> }>;
+}
+
+export interface Handoff {
+  stage: string | null;
+  title?: string;
+  prompt?: string;
+  problems?: string;
+}
+
+/** AI 正在写的内容，边写边来。 */
+export interface LiveWriting {
+  title: string;
+  since: string;
+  count: number;
+  lines: string[];
+}
+/** 制作现场里的一件活：一个镜头、一张设定图或一次合成。 */
+export interface LiveItem {
+  job_id: string;
+  job_kind: string;
+  shot_id: string | null;
+  sheet: string | null;
+  number: number | null;
+  state: string;
+  progress: number | null;
+  doing: string;
+  machine: { id: string; name: string } | null;
+  started_at: string | null;
+  ended_at: string | null;
+  outputs: string[];
+  reason: string | null;
+}
+/** 要用户拿主意的事。 */
+export interface Attention {
+  kind: 'approve' | 'item' | 'machine' | 'stopped';
+  step_id?: string;
+  title?: string;
+  job_id?: string;
+  job_kind?: string;
+  shot_id?: string | null;
+  sheet?: string | null;
+  number?: number | null;
+  reason?: string | null;
+}
+export interface ProjectActivity {
+  writing: LiveWriting | null;
+  items: LiveItem[];
+  attention: Attention[];
+  seconds_left: number | null;
+  history: Array<{ ts: string; step_id: string | null; state: string | null }>;
+}
+/** 一眼能看懂的制作状态。 */
+export interface RunGlance {
+  cover: string | null;
+  percent: number;
+  shots_ready: number;
+  shots: number;
+  saying: string;
+  attention: Attention[];
+}
+export interface RunOverview extends RunGlance {
+  project_id: string;
+  title: string;
+  mode: string;
+  state: string;
+  step: string;
+  outputs: string[];
+  in_batch: boolean;
+  updated_at: string;
 }

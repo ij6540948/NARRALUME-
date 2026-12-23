@@ -1,31 +1,42 @@
 {
-  "temporal": {
-    "version": "1.33.0",
-    "windows": {
-      "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_windows_amd64.zip",
-      "sha256": "5eb465b263e45678e8406ea76dc67b778b575670d2d27f07695f26d098a13a14"
-    },
-    "linux": {
-      "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_linux_amd64.tar.gz",
-      "sha256": "71914205fa84166d34900eba3d7a4f0769051aef30578acfefb5e9a4676e89ff"
-    }
+ "temporal": {
+  "version": "1.33.0",
+  "windows": {
+   "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_windows_amd64.zip",
+   "sha256": "5eb465b263e45678e8406ea76dc67b778b575670d2d27f07695f26d098a13a14"
   },
-  "winsw": {
-    "version": "2.15.0",
-    "windows": {
-      "url": "https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe",
-      "sha256": "224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a"
-    }
-  },
-  "shotcut": {
-    "version": "26.11.15",
-    "windows": {
-      "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-win64-26.11.15.zip",
-      "sha256": "d704c12a8ce6d1fbe1a13155578ee5cf36b749a26503500cce38d8e68f900b0d"
-    },
-    "linux": {
-      "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-linux-x86_64-26.11.15.txz",
-      "sha256": "9b92e233b8ce672991908ccf07d0f7c69639dc4a4c1302f6097c288fa303eeb5"
-    }
+  "linux": {
+   "url": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_linux_amd64.tar.gz",
+   "sha256": "71914205fa84166d34900eba3d7a4f0769051aef30578acfefb5e9a4676e89ff"
   }
+ },
+ "winsw": {
+  "version": "2.15.0",
+  "windows": {
+   "url": "https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe",
+   "sha256": "224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a"
+  }
+ },
+ "shotcut": {
+  "version": "26.11.15",
+  "windows": {
+   "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-win64-26.11.15.zip",
+   "sha256": "d704c12a8ce6d1fbe1a13155578ee5cf36b749a26503500cce38d8e68f900b0d"
+  },
+  "linux": {
+   "url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-linux-x86_64-26.11.15.txz",
+   "sha256": "9b92e233b8ce672991908ccf07d0f7c69639dc4a4c1302f6097c288fa303eeb5"
+  }
+ },
+ "bun": {
+  "version": "1.4.5",
+  "windows": {
+   "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip",
+   "sha256": "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30"
+  },
+  "linux": {
+   "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip",
+   "sha256": "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
+  }
+ }
 }

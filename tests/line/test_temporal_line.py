@@ -35,7 +35,7 @@ def _wait(check, seconds: float, what: str):
 class Line:
     def __init__(self, tmp: Path) -> None:
         self.tmp, self.procs = tmp, {}
-        self.env = {**os.environ, "PYTHONUTF8": "1", "NARRALUME_DATA_DIR": str(tmp / "data"), "TEMPORAL_SQLITE_FILE": (tmp / "temporal.db").as_posix(), "NARRALUME_PAIRING_CODE": "NARRALUME-LOCAL-PAIR"}
+        self.env = {**os.environ, "PYTHONUTF8": "1", "NARRALUME_DATA_DIR": str(tmp / "data"), "TEMPORAL_SQLITE_FILE": (tmp / "temporal.db").as_posix(), "NARRALUME_PAIRING_CODE": "NARRALUME-LOCAL-PAIR", "NARRALUME_PORT": "18101"}
 
     def start(self, name: str, *cmd: str, cwd: Path = ROOT) -> None:
         log = (self.tmp / f"{name}.log").open("ab")
@@ -47,7 +47,7 @@ class Line:
         p.wait()
 
     def temporal(self) -> None:
-        self.start("temporal", os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(ROOT / "config/temporal-server.yaml"), "--allow-no-auth", "start")
+        self.start("temporal", os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(ROOT / "config/temporal-server.yaml"), "start", "--service", "history", "--service", "matching", "--service", "frontend", "--service", "internal-frontend", "--service", "worker")
         _wait(lambda: socket.socket().connect_ex(("127.0.0.1", 17233)) == 0, 40, "Temporal 端口")
 
     def controller(self) -> None:
@@ -152,13 +152,13 @@ def test_mlt_renders_real_multitrack(line, video):
     project = httpx.post(f"{HOST}/api/v1/projects", json={"title": "合成", "prompt": "x"}).json()
     tracks = [
         {"id": "V2", "kind": "graphic", "order": 0, "clips": [clip("角标", 0, 48, asset_id=badge)]},
-        {"id": "V1", "kind": "video", "order": 1, "clips": [clip("红", 0, 60, asset_id=red), clip("蓝", 48, 72, asset_id=blue)]},
+        {"id": "V1", "kind": "video", "order": 1, "clips": [clip("红", 0, 60, asset_id=red), clip("蓝", 48, 72, asset_id=blue, transform={"x": 0, "y": 0, "scale": 1, "rotation": 0, "crop": {"left": 0.25, "right": 0, "top": 0, "bottom": 0}})]},
         {"id": "T1", "kind": "subtitle", "order": 2, "clips": [clip("字", 72, 48, text="████████")]},
         {"id": "A2", "kind": "audio", "order": 4, "clips": [clip("乐", 0, 120, asset_id=tone)]},
     ]
     r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/timeline/commands", json={"command": "replace_tracks", "payload": {"tracks": tracks}})
     assert r.status_code == 200, r.text
-    r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/renders", json={"preset": "1080p_h264"}, timeout=30)
+    r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/renders", json={"preset": "h264_standard"}, timeout=30)
     assert r.status_code == 200, r.text
     job = _until(r.json()["id"], "succeeded", 90)
     assert job["events"][-1]["metrics"]["engine"] == "mlt"
@@ -172,6 +172,7 @@ def test_mlt_renders_real_multitrack(line, video):
     assert 40 < r2 < 215 and 40 < b2 < 215, "2.25 秒应在溶接"
     r3, _, b3 = _pixel(final, 4, 300, 300)
     assert b3 > 180 and r3 < 60, "后段应是蓝色"
+    assert _pixel(final, 4, 100, 300)[2] < 40, "裁掉四分之一后两侧应留黑边"
     assert min(_pixel(final, 4, 960, y)[0] for y in range(860, 1060, 4)) != max(_pixel(final, 4, 960, y)[0] for y in range(860, 1060, 4)), "底部应有字幕"
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(final)], capture_output=True, text=True, check=True)
     assert abs(float(probe.stdout) - 5) < 0.15
@@ -181,7 +182,7 @@ def test_mlt_renders_real_multitrack(line, video):
 
 def test_render_without_pictures_is_refused(line, video):
     project = httpx.post(f"{HOST}/api/v1/projects", json={"title": "空", "prompt": "x"}).json()
-    r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/renders", json={"preset": "1080p_h264"}, timeout=30)
+    r = httpx.post(f"{HOST}/api/v1/projects/{project['id']}/renders", json={"preset": "h264_standard"}, timeout=30)
     assert r.status_code == 409
 
 
@@ -204,15 +205,15 @@ def test_storyboard_to_film(line, video):
     }
     pid = httpx.post(f"{HOST}/api/v1/projects", json={"title": "渡口", "prompt": "雾里渡口"}).json()["id"]
     broken = {**files, "storyboard": files["storyboard"].replace("Tracking Shot", "Static Shot", 1)}
-    r = httpx.post(f"{HOST}/api/v1/projects/{pid}/director/import", json={"files": broken}, timeout=60)
+    r = httpx.post(f"{HOST}/api/v1/projects/{pid}/director/import", json={"production_type": "drama", "files": broken}, timeout=60)
     assert r.status_code == 422 and "没有通过检查" in r.text
-    r = httpx.post(f"{HOST}/api/v1/projects/{pid}/director/import", json={"files": files}, timeout=60)
+    r = httpx.post(f"{HOST}/api/v1/projects/{pid}/director/import", json={"production_type": "drama", "files": files}, timeout=60)
     assert r.status_code == 200, r.text
     shots = r.json()["project"]["shots"]
     assert len(shots) == 10
 
     wf = httpx.post(f"{HOST}/api/v1/workflows", json={"schema": {}}).json()["id"]
-    run = httpx.post(f"{HOST}/api/v1/workflows/{wf}/runs", json={"project_id": pid, "inputs": {"render_preset": "1080p_h264"}}, timeout=30).json()
+    run = httpx.post(f"{HOST}/api/v1/workflows/{wf}/runs", json={"project_id": pid, "inputs": {"render_preset": "h264_standard"}}, timeout=30).json()
     _wait(lambda: _run(run["id"])["state"] == "WAITING_APPROVAL", 30, "等用户审批")
     still = _upload(line, "sheet.png", "image/png", "-f", "lavfi", "-i", "color=orange:s=640x360", "-frames:v", "1")
     sheets = httpx.get(f"{HOST}/api/v1/projects/{pid}").json()["script_data"]["sheets"]
@@ -231,13 +232,26 @@ def test_storyboard_to_film(line, video):
 
     job = _wait(only_job, 30, "第一镜的出片任务")
     assert job["state"] == "WAITING_DEVICE" and len(job["input_assets"]) == 5 and job["params"]["duration_s"] == 15
-    _act(job["id"], "cancel")
-    _wait(lambda: _run(run["id"])["state"] in {"FAILED", "CANCELED"}, 30, "取消后流程停下")
+    scene = lambda: httpx.get(f"{HOST}/api/v1/projects/{pid}/activity").json()  # noqa: E731
+    assert [a["kind"] for a in scene()["attention"]] == ["machine"]
 
-    # 第一镜改用自己的素材，从没做完的那步接着跑到成片
+    # 停下这一个：流程不倒，只等用户处理它；顺手在合成前加一道“先给我看”
+    _act(job["id"], "cancel")
+    ask = _wait(lambda: [a for a in scene()["attention"] if a["kind"] == "item"], 30, "提醒用户处理这个镜头")
+    assert ask[0]["shot_id"] == shots[0]["id"] and _run(run["id"])["state"] == "RUNNING"
+    _act(job["id"], "retry")
+    _wait(lambda: not [a for a in scene()["attention"] if a["kind"] == "item"], 30, "重新做这一个")
+    httpx.post(f"{HOST}/api/v1/runs/{run['id']}/checkpoint", json={"step_id": "export", "on": True}).raise_for_status()
+
+    # 第一镜改用自己的素材，流程自己往下走
     httpx.post(f"{HOST}/api/v1/projects/{pid}/shots/{shots[0]['id']}/media", json={"asset_id": still}).raise_for_status()
-    r = httpx.post(f"{HOST}/api/v1/runs/{run['id']}/resume", json={}, timeout=30)
-    assert r.status_code == 200, r.text
+    _wait(lambda: _run(run["id"])["state"] == "WAITING_APPROVAL", 30, "合成前停下来给用户看")
+    mine = next(i for i in httpx.get(f"{HOST}/api/v1/runs/attention").json()["items"] if i["project_id"] == pid)
+    assert mine["attention"] == [{"kind": "approve", "step_id": "export", "title": mine["step"]}]
+    with httpx.stream("GET", f"{HOST}/api/v1/events", params={"project_id": pid}, timeout=30) as events:
+        r = httpx.post(f"{HOST}/api/v1/runs/{run['id']}/approve", json={"step_id": "export", "decision": "approve"}, timeout=30)
+        assert r.status_code == 200, r.text
+        assert any("workflow.run.step" in line for line in events.iter_lines())
     done = _wait(lambda: (x := _run(run["id"]))["state"] == "SUCCEEDED" and x, 150, f"成片，现在是 {_run(run['id'])}")
     film = line.tmp / "film.mp4"
     film.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{done['outputs'][0]}/content", timeout=60).content)
@@ -262,3 +276,23 @@ def test_no_scheduler_means_failure(line, video):
     line.stop("temporal")
     r = httpx.post(f"{HOST}/api/v1/jobs", json={"project_id": "line", "capability": "media.proxy", "asset_ids": [video]}, timeout=60)
     assert r.status_code == 503, r.text
+
+
+def test_scheduler_refuses_strangers(line):
+    """没有主控签发的令牌，连上调度服务也什么都做不了。"""
+    import asyncio
+
+    from temporalio.client import Client
+    from temporalio.service import RPCError, RPCStatusCode
+
+    line.temporal()
+    line.connected()
+
+    async def peek() -> None:
+        client = await Client.connect("127.0.0.1:17233", namespace="narralume")
+        async for _ in client.list_workflows():
+            pass
+
+    with pytest.raises(RPCError) as denied:
+        asyncio.run(peek())
+    assert denied.value.status == RPCStatusCode.PERMISSION_DENIED

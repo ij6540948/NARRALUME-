@@ -1,0 +1,94 @@
+"""爆款线的回写：采集、取片、拉片的结果进库，改编版本开成真项目。"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from adapters.asset_vault import AssetVault
+from adapters.viral_breakdown import read_breakdown, read_topics, read_videos
+
+from . import production
+from .config import settings
+from .helpers import validate_domain_def
+from .models import AssetModel, JobModel, ReferenceModel, TrendCandidateModel, TrendImportModel
+
+
+def _files(db: Session, job: JobModel) -> list[tuple[AssetModel, Path]]:
+    vault = AssetVault(settings.resolved_data_dir() / "vault")
+    assets = [db.get(AssetModel, i) for i in job.outputs or []]
+    return [(a, vault.object_path(a.sha256)) for a in assets if a]
+
+
+def save_candidates(db: Session, rows: list[dict[str, Any]], import_id: str, **common: Any) -> list[str]:
+    """同一条内容再次采到，更新数字并留下一次观测，用来看涨得快不快。"""
+    now, ids = datetime.now(timezone.utc), []
+    for row in rows:
+        platform, source_id = row.get("platform") or common["platform"], row["source_id"][:128]
+        cand = db.scalar(select(TrendCandidateModel).where(TrendCandidateModel.platform == platform, TrendCandidateModel.source_id == source_id))
+        if cand is None:
+            cand = TrendCandidateModel(platform=platform, source_id=source_id, snapshots=[], market=row.get("market") or common["market"], language=row.get("language") or common.get("language", ""), category=row.get("category") or common["category"])
+            db.add(cand)
+        cand.import_id, cand.title, cand.metrics, cand.observed_at = import_id, row["title"][:255], row["metrics"], now
+        cand.provenance = {"source_receipt": row["url"], "collection_scope": common["scope"], **row.get("extra", {})}
+        cand.snapshots = [*(cand.snapshots or []), {"observed_at": now.isoformat(), "metrics": row["metrics"], "source_receipt": row["url"]}]
+        db.flush()
+        ids.append(cand.id)
+    return ids
+
+
+def _trends(db: Session, job: JobModel) -> None:
+    p = job.params
+    source = next(s for s in production.load_config("viral.json")["sources"] if s["params"]["source"] == p["source"])
+    rows = [r for asset, path in _files(db, job) for r in (read_videos if asset.original_name.endswith(".json") else read_topics)(path)]
+    imp = TrendImportModel(source_id=source["id"], market=p.get("market", ""), time_range="live", status="committed", rows=[], rejected_rows=[], coverage={"sample_count": len(rows)}, provenance={"job_id": job.id})
+    db.add(imp)
+    db.flush()
+    save_candidates(db, rows, imp.id, platform=source["platform"], market=p.get("market", ""), category=p.get("keyword") or source["id"], scope=source["id"])
+
+
+def _source_video(db: Session, job: JobModel) -> list[JobModel]:
+    ref = db.get(ReferenceModel, job.params["reference_id"])
+    files = {Path(a.original_name).suffix: (a, path) for a, path in _files(db, job)}
+    video = files[".mp4"][0]
+    info = json.loads(files[".json"][1].read_text(encoding="utf-8")) if ".json" in files else {}
+    ref.source_asset_id, ref.immutable_source_hash = video.id, video.sha256
+    ref.analysis_data = {**ref.analysis_data, "title": info.get("title") or video.original_name}
+    return [break_down(db, ref)]
+
+
+def break_down(db: Session, ref: ReferenceModel) -> JobModel:
+    job = production.add_job(db, ref.project_id, "media.breakdown", {"reference_id": ref.id}, asset_ids=[ref.source_asset_id])
+    ref.analysis_data = {**(ref.analysis_data or {}), "job_id": job.id}
+    return job
+
+
+def _breakdown(db: Session, job: JobModel) -> None:
+    ref = db.get(ReferenceModel, job.params["reference_id"])
+    files = {a.original_name: (a, path) for a, path in _files(db, job)}
+    doc = json.loads(files["breakdown.json"][1].read_text(encoding="utf-8"))
+    frames = {Path(n).stem: a.id for n, (a, _) in files.items() if n.startswith("shot_")}
+    analysis = read_breakdown(ref.id, ref.analysis_revision, ref.immutable_source_hash, doc, frames)
+    errors = validate_domain_def("Analysis", analysis)
+    if errors:
+        raise ValueError("；".join(errors))
+    ref.analysis_data = {**ref.analysis_data, "analysis": analysis, "summary": doc["summary"]["verdict"], "assets": {n: a.id for n, (a, _) in files.items()}}
+    ref.video_md = "\n\n".join(path.read_text(encoding="utf-8") for n, (_, path) in files.items() if n.endswith(".md"))
+
+
+def _proxy(db: Session, job: JobModel) -> None:
+    asset = db.get(AssetModel, job.input_assets[0])
+    asset.proxy_ids = job.outputs
+
+
+HANDLERS = {"media.proxy": _proxy, "trend.collect": _trends, "media.ingest": _source_video, "media.breakdown": _breakdown}
+
+
+def on_job_done(db: Session, job: JobModel) -> list[JobModel]:
+    """任务做完后的入库；返回接着要做的任务。"""
+    handler = HANDLERS.get(job.kind)
+    return (handler(db, job) or []) if handler else []

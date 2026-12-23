@@ -1,266 +1,211 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { test, expect } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-const AUDIT_DIR = path.resolve(__dirname, '../../test-results/visual-audit');
+/** 对着真主控逐页操作：每一项都要有真实结果（数据变了、文件拿到了），不只看页面上有没有字。 */
+const ROOT = path.resolve(__dirname, '../..');
+const SHOTS_DIR = path.join(ROOT, 'test-results/visual-audit');
+const TECH_WORDS = [/\bCFG\b/i, /\bSampler\b/i, /\bDenoise\b/i, /LoRA/i, /ComfyUI/i, /JSON/i, /localhost/i, /sageattn/i, /NVFP4/i, /GGUF/i, /undefined|NaN|\[object/];
 
-/**
- * 叙光 NARRALUME — 商业平台体验与零技术参数红线自动化浏览器门禁
- * --------------------------------------------------------------
- * 严格按 spec/验收基线/visual/施工指令.md & 验收清单.csv (N01–N18) 与独立质检 7 项复审执行：
- * 1. 普通创作者主界面（首页 / 引导制作 / AI 辅助 / 自动成片）严禁暴露技术参数黑名单；
- * 2. 顶部仅单一品牌 Logo、首页展示 3 张不重复作品卡、导出弹窗支持 MP4/9:16/OTIO/SRT；
- * 3. 四模式切换保持同一 project_id，专业手动真实逐帧播放/3 分栏素材/字幕实时预览；
- * 4. 引导 5 步各自独立向导，AI 辅助真实进度条/多 Take/故事圣经/Diff/回滚，自动成片 3 子页签 + Radix 控件；
- * 5. 在 1366x768、1920x1080、2560x1440、3840x2160 下零横向溢出并留存 6 屏商业视觉截图。
- */
+let projectId = '';
 
-const BASE_URL = process.env.NARRALUME_WEB_URL || 'http://127.0.0.1:4173';
+async function upload(request: APIRequestContext, file: string, mime: string, project?: string): Promise<string> {
+  const raw = readFileSync(file);
+  const sha256 = createHash('sha256').update(raw).digest('hex');
+  const up = await (await request.post('/api/v1/assets/uploads', { data: { sha256, size: raw.length, media_type: mime, filename: path.basename(file) } })).json();
+  await request.put(`/api/v1/assets/uploads/${up.upload_id}/chunks/0`, { data: raw });
+  return (await (await request.post(`/api/v1/assets/uploads/${up.upload_id}/commit`, { data: { sha256, project_id: project } })).json()).id;
+}
 
-const FORBIDDEN_TECH_JARGON_ON_MAIN_CREATOR_UI = [
-  /\bCFG\b/i,
-  /\bSampler\b/i,
-  /\bDenoise\b/i,
-  /\bLoRA\s*Weight\b/i,
-  /\bComfyUI\s*Node\b/i,
-  /\bJSON\s*Schema\b/i,
-  /localhost:8188/i,
-  /\bsageattn_/i,
-  /\bNVFP4\b/i,
-  /\bGGUF\b/i,
-];
+const clip = (name: string, hue: string) => {
+  mkdirSync(SHOTS_DIR, { recursive: true });
+  const file = path.join(SHOTS_DIR, name);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=d=15:s=640x360:r=24,hue=h=${hue}`, '-f', 'lavfi', '-i', 'sine=d=15', '-pix_fmt', 'yuv420p', '-g', '12', '-shortest', file]);
+  return file;
+};
 
-const VIEWPORTS = [
-  { name: 'laptop-1366', width: 1366, height: 768 },
-  { name: 'fhd-1080p', width: 1920, height: 1080 },
-  { name: 'qhd-1440p', width: 2560, height: 1440 },
-  { name: 'uhd-4k', width: 3840, height: 2160 },
-];
-
-test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审)', () => {
-  test('N13: 6 大商业核心界面 (00..05) 1920x1080 全量截图、单 Logo 与 3 张不重复作品卡校验', async ({ page }) => {
-    await page.setViewportSize({ width: 1920, height: 1080 });
-
-    const screens = [
-      { route: '/', file: '01-home-dark.png', light: false },
-      { route: '/', file: '00-home-light.png', light: true },
-      { route: '/guided', file: '02-guided.png', light: false },
-      { route: '/assisted', file: '03-assisted.png', light: false },
-      { route: '/manual', file: '04-manual.png', light: false },
-      { route: '/auto', file: '05-auto.png', light: false },
-    ];
-
-    for (const sc of screens) {
-      await page.goto(`${BASE_URL}${sc.route}`, { waitUntil: 'networkidle' });
-      const currentTheme = await page.evaluate(() => document.documentElement.dataset.theme || 'dark');
-      const wantTheme = sc.light ? 'light' : 'dark';
-      if (currentTheme !== wantTheme) {
-        await page.getByTestId('theme-toggle').click();
-        await page.waitForTimeout(150);
-      }
-
-      // 校验单 Logo（侧栏不再重复渲染第二个 N 图标）
-      if (sc.file === '01-home-dark.png') {
-        const headerBrandCount = await page.locator('header a[href="/"] svg').count();
-        const sidebarBrandCount = await page.locator('aside a[href="/"] svg').count();
-        expect(headerBrandCount).toBe(1);
-        expect(sidebarBrandCount).toBe(1); // 仅「首页」导航图标，无重复品牌 Logo
-
-        // 校验最近项目为 3 张不同作品卡
-        const cardTitles = await page.locator('main [role="button"] .text-\\[17px\\]').allInnerTexts();
-        expect(cardTitles.length).toBe(3);
-        expect(new Set(cardTitles).size).toBe(3);
-      }
-
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
-      );
-      expect(overflow, `${sc.file} 存在横向溢出`).toBeFalsy();
-      await page.screenshot({
-        path: path.join(AUDIT_DIR, sc.file),
-        fullPage: false,
-      });
-    }
+/** 方法库自带的样例《渡口》：十个镜头，前两个配上真视频。 */
+test.beforeAll(async ({ request }) => {
+  const skills = path.join(ROOT, 'vendor/shuohao-skills/skills');
+  const up = path.join(skills, 'novel-storyboard/references/test-fixtures/upstream');
+  const read = (p: string) => readFileSync(p, 'utf-8');
+  projectId = (await (await request.post('/api/v1/projects', { data: { title: '渡口', prompt: '雾里的渡口' } })).json()).id;
+  const imported = await request.post(`/api/v1/projects/${projectId}/director/import`, {
+    data: {
+      production_type: 'drama',
+      files: {
+        story: read(path.join(skills, 'novel-characters/examples/渡口.txt')),
+        outline: read(path.join(up, '渡口-outline.json')),
+        characters: read(path.join(up, '渡口-cast.json')),
+        art: read(path.join(up, '渡口-art.json')),
+        script: read(path.join(up, '渡口-script.json')),
+        storyboard: read(path.join(skills, 'novel-storyboard/examples/渡口-storyboard.json')),
+      },
+    },
   });
-
-  test('N01/N02: 叙光品牌、矿物黑/霜瓷白双主题持久化且零装饰金色', async ({ page }) => {
-    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-    await expect(page.locator('body')).toContainText('NARRALUME');
-    await expect(page.locator('body')).toContainText('叙光');
-
-    const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(darkBg).toMatch(/rgb\(23,\s*24,\s*27\)/); // #17181B
-
-    const themeToggle = page.getByTestId('theme-toggle');
-    await expect(themeToggle).toBeVisible();
-    await themeToggle.click();
-    await page.reload({ waitUntil: 'networkidle' });
-    const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(lightBg).toMatch(/rgb\(242,\s*244,\s*248\)/); // #F2F4F8
-
-    await page.getByTestId('theme-toggle').click();
-  });
-
-  test('零技术参数红线: 首页与核心创作模式主界面严禁出现极客开发参数', async ({ page }) => {
-    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-    const routesToAudit = ['/', '/guided', '/assisted', '/auto'];
-
-    for (const route of routesToAudit) {
-      await page.goto(`${BASE_URL}${route}`, { waitUntil: 'networkidle' });
-      const visibleText = await page.evaluate(() => document.body.innerText);
-      for (const rx of FORBIDDEN_TECH_JARGON_ON_MAIN_CREATOR_UI) {
-        expect(
-          visibleText,
-          `商业体验红灯！页面 ${route} 主界面暴露了技术参数术语 ${rx}`
-        ).not.toMatch(rx);
-      }
-    }
-  });
-
-  test('N09: 四入口三模式共享同一工程真源 + 商业级导出弹窗 (MP4/9:16/OTIO/SRT)', async ({ page }) => {
-    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-    const promptInput = page.getByTestId('home-prompt-input');
-    await promptInput.fill('雨夜港口的旧书店重逢');
-    await page.getByTestId('home-start-button').click();
-
-    await page.waitForURL(/\/projects\/[^/]+/);
-    const projectIdMatch = page.url().match(/\/projects\/([^/?#]+)/);
-    expect(projectIdMatch).not.toBeNull();
-    const projectId = projectIdMatch![1];
-
-    for (const modeId of ['mode-guided', 'mode-assisted', 'mode-manual', 'mode-auto']) {
-      await page.getByTestId(modeId).click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`));
-    }
-
-    // 顶栏「导出」按钮打开商业级导出弹窗
-    await page.getByTestId('topbar-export-btn').click();
-    const modal = page.getByTestId('commercial-export-modal');
-    await expect(modal).toBeVisible();
-    await expect(modal).toContainText('MP4 1080p');
-    await expect(modal).toContainText('9:16 竖屏短剧');
-    await expect(modal).toContainText('.otio');
-    await expect(modal).toContainText('.srt');
-    await page.getByTestId('export-opt-srt').click();
-    await page.getByTestId('export-confirm-btn').click();
-    await expect(modal).toContainText('.srt');
-  });
-
-  test('引导 5 步各自独立向导 + 专业手动真逐帧播放/3 分栏素材/字幕实时预览', async ({ page }) => {
-    await page.setViewportSize({ width: 1920, height: 1080 });
-
-    // Guided 5 distinct steps
-    await page.goto(`${BASE_URL}/guided`, { waitUntil: 'networkidle' });
-    await page.getByTestId('guided-step-1').click();
-    await expect(page.locator('body')).toContainText('1. 核心创意与系列题材设定');
-    await page.getByTestId('guided-step-2').click();
-    await expect(page.locator('body')).toContainText('场次对白 / 旁白');
-    await page.getByTestId('guided-step-5').click();
-    await expect(page.locator('body')).toContainText('成片预演与多格式商业导出');
-
-    // Manual Editor real playback + 3 bin tabs + live subtitle + safe area
-    await page.goto(`${BASE_URL}/manual`, { waitUntil: 'networkidle' });
-    const tcEl = page.getByTestId('manual-playhead-tc');
-    const tcBefore = await tcEl.innerText();
-    await page.getByTestId('manual-play-btn').click();
-    await page.waitForTimeout(450);
-    await page.getByTestId('manual-play-btn').click();
-    const tcAfter = await tcEl.innerText();
-    expect(tcAfter).not.toBe(tcBefore);
-
-    await page.getByTestId('manual-bin-tab-music').click();
-    await expect(page.locator('main aside').first()).toContainText('海岸大提琴主旋律.wav');
-    await page.getByTestId('manual-bin-tab-shots').click();
-    await expect(page.locator('main aside').first()).toContainText('镜 01');
-
-    await page.getByTestId('manual-inspector-tab-subtitle').click();
-    await page.getByTestId('manual-safe-area-switch').click();
-    await expect(page.getByTestId('manual-safe-area-guide')).toBeVisible();
-  });
-
-  test('AI 辅助可视化人机协同: 同步播放条、多 Take 对比、故事圣经、差异预览与撤销回滚', async ({ page }) => {
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(`${BASE_URL}/assisted`, { waitUntil: 'networkidle' });
-
-    const shotCountBadge = page.locator('main aside').first().locator('span.timecode').first();
-    const initialCount = Number((await shotCountBadge.innerText()).trim());
-    expect(initialCount).toBeGreaterThanOrEqual(1);
-
-    // 多 Take 对比与故事圣经切换
-    await page.getByTestId('ai-takes-compare-btn').click();
-    await expect(page.locator('body')).toContainText('多 Take 候选对比挑选');
-    await page.getByTestId('ai-right-tab-bible').click();
-    await expect(page.locator('body')).toContainText('跨集角色、服装与音色锁');
-    await page.getByTestId('ai-right-tab-chat').click();
-
-    // 改前/改后差异预览 -> 采纳 -> 撤销回滚 -> 拒绝
-    await page.getByTestId('ai-diff-preview-btn').click();
-    await expect(page.locator('body')).toContainText('改前 / 改后可视化差异预览');
-    await page.getByTestId('ai-diff-confirm-apply').click();
-    await expect(shotCountBadge).toHaveText(String(initialCount + 1));
-
-    const rollbackBtn = page.getByTestId('ai-rollback-btn');
-    await expect(rollbackBtn).toBeEnabled();
-    await rollbackBtn.click();
-    await expect(shotCountBadge).toHaveText(String(initialCount));
-
-    await page.getByTestId('ai-reject-proposal-btn').click();
-    await expect(page.locator('body')).toContainText('已拒绝该组方案');
-  });
-
-  test('自动成片全程可视化、Radix 控件、3 子页签（流水线/批量变体/质检回流）与设置页配对预算', async ({ page }) => {
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(`${BASE_URL}/auto`, { waitUntil: 'networkidle' });
-
-    // Radix Switch 与内联 5 阶段介入面板
-    await expect(page.getByTestId('auto-confirm-switch')).toBeVisible();
-    await page.getByTestId('auto-takeover-btn').click();
-    await expect(page.locator('h1')).toContainText('已暂停 · 人工接管中');
-
-    await page.getByTestId('auto-lock-shot-0').click();
-    await expect(page.getByTestId('auto-lock-shot-0')).toContainText('已锁');
-
-    await page.getByTestId('auto-edit-shot-1').click();
-    const editInput = page.getByTestId('auto-shot-edit-input');
-    await editInput.fill('中景海岸慢推：女孩披着锈棕连帽大衣望向远方灯塔微光');
-    await page.getByTestId('auto-shot-edit-save').click();
-    await expect(editInput).toBeHidden();
-
-    await page.getByTestId('auto-stage-storyboard').click();
-    await expect(page.getByTestId('auto-inline-stage-panel')).toContainText('批准分镜放行');
-
-    // 切换批量变体实验与质检回流子页签
-    await page.getByTestId('auto-subtab-variants').click();
-    await page.getByTestId('auto-variant-preview-btn').click();
-    await expect(page.locator('body')).toContainText('变体 V01');
-
-    await page.getByTestId('auto-subtab-quality').click();
-    await page.getByTestId('auto-review-submit-btn').click();
-    await page.getByTestId('auto-feedback-submit-btn').click();
-    await expect(page.locator('body')).toContainText('pub-coast-ep01');
-
-    // 设置页：配对码生成 + /pairing/redeem + handoff_envelope.v1 + 市场雷达月预算开关
-    await page.goto(`${BASE_URL}/settings`, { waitUntil: 'networkidle' });
-    await page.getByTestId('settings-generate-pair-btn').click();
-    await page.getByTestId('settings-redeem-pair-btn').click();
-    await expect(page.getByTestId('settings-pairing-result')).toBeVisible();
-    await page.getByTestId('settings-export-handoff-btn').click();
-    await expect(page.locator('body')).toContainText('handoff_envelope.v1');
-    await page.getByTestId('settings-radar-budget-switch').click();
-    await expect(page.getByTestId('settings-radar-cap-value')).toContainText('$25');
-  });
-
-  for (const vp of VIEWPORTS) {
-    test(`N11/N13: ${vp.name} (${vp.width}x${vp.height}) 零横向溢出并输出视觉验收截图`, async ({ page }) => {
-      await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
-      );
-      expect(overflow, `${vp.name} 存在横向布局溢出`).toBeFalsy();
-      await page.screenshot({
-        path: path.join(AUDIT_DIR, `01-home-${vp.name}.png`),
-        fullPage: false,
-      });
-    });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { shots } = (await imported.json()).project;
+  for (const [i, hue] of ['0', '120'].entries()) {
+    const asset = await upload(request, clip(`镜头${i + 1}.mp4`, hue), 'video/mp4', projectId);
+    expect((await request.post(`/api/v1/projects/${projectId}/shots/${shots[i].id}/media`, { data: { asset_id: asset } })).ok()).toBeTruthy();
   }
 });
+
+type Track = { id: string; clips: Array<{ id: string; timeline_start_frame: number; timeline_duration_frames: number; transform?: { fill?: boolean } }> };
+const tracksOf = async (page: Page): Promise<Track[]> => (await (await page.request.get(`/api/v1/projects/${projectId}`)).json()).timeline_data.tracks;
+const videoClips = async (page: Page) => (await tracksOf(page)).find((t) => t.id === 'V1')!.clips;
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+test('每一页：只有一个品牌标志、没有技术词、不横向溢出、没有报错，并留下截图', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const pages: Array<[string, string]> = [
+    ['/', '01-首页'],
+    [`/projects/${projectId}/guided`, '02-引导制作'],
+    [`/projects/${projectId}/assisted`, '03-AI辅助'],
+    [`/projects/${projectId}/manual`, '04-专业剪辑'],
+    [`/projects/${projectId}/auto`, '05-自动成片'],
+    ['/projects', '06-项目'],
+    ['/media', '07-灵感雷达'],
+    ['/media?at=library', '08-我的素材'],
+    ['/media?at=production', '09-生产'],
+    ['/settings', '10-设置'],
+  ];
+  for (const [route, name] of pages) {
+    await page.goto(route);
+    await expect(page.locator('header').first()).toContainText('叙光');
+    await expect(page.locator('main')).not.toBeEmpty();
+    await page.waitForTimeout(1200);
+    expect(await page.locator('header a[href="/"] svg').count(), name).toBe(1);
+    const text = await page.locator('body').innerText();
+    for (const word of TECH_WORDS) expect(text, `${name} 出现了 ${word}`).not.toMatch(word);
+    expect(await fits(page), `${name} 横向溢出`).toBeTruthy();
+    await page.screenshot({ path: path.join(SHOTS_DIR, `${name}.png`) });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('深浅两套外观可切换，刷新后还在', async ({ page }) => {
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.goto('/');
+  await expect.poll(background).toBe('rgb(23, 24, 27)');
+  await page.getByTestId('theme-toggle').click();
+  await page.reload();
+  await expect.poll(background).toBe('rgb(242, 244, 248)');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '00-首页浅色.png') });
+});
+
+test('写一句话就能开项目，四种做法共用同一个项目', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('home-prompt-input').fill('雨夜港口的旧书店重逢');
+  await page.getByTestId('home-start-button').click();
+  await page.waitForURL(/\/projects\/[^/]+/);
+  const id = page.url().match(/projects\/([^/?#]+)/)![1];
+  for (const mode of ['AI 辅助', '专业手动', '自动成片', '引导制作']) {
+    await page.getByRole('tab', { name: mode, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${id}`));
+  }
+  expect((await (await page.request.get(`/api/v1/projects/${id}`)).json()).prompt).toBe('雨夜港口的旧书店重逢');
+});
+
+test('引导制作五步都能进，每一步内容不同', async ({ page }) => {
+  await page.goto(`/projects/${projectId}/guided`);
+  const seen = new Set<string>();
+  for (const n of [1, 2, 3, 4, 5]) {
+    await page.getByTestId(`guided-step-${n}`).click();
+    await expect(page.getByTestId(`guided-step-${n}`)).toHaveAttribute('aria-current', 'step');
+    seen.add(await page.locator('main').innerText());
+  }
+  expect(seen.size).toBe(5);
+});
+
+test('剪辑：完整剪辑器带着镜头和字幕打开，切一刀、撤销都存回项目', async ({ page }) => {
+  await page.goto(`/projects/${projectId}/manual`);
+  const editor = page.frameLocator('iframe');
+  const before = (await videoClips(page)).length;
+  const clips = editor.locator('[data-timeline-clip]');
+  await expect(clips.first()).toBeVisible({ timeout: 40_000 });
+  await editor.locator('[data-timeline-clip][data-clip-kind="video"]').first().click();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('s');
+  await expect.poll(async () => (await videoClips(page)).length, { timeout: 20_000 }).toBe(before + 1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await videoClips(page)).length, { timeout: 20_000 }).toBe(before);
+});
+
+test('导出：字幕和工程包真能拿到文件，缺画面时说清楚', async ({ page }) => {
+  await page.goto(`/projects/${projectId}/guided`);
+  await page.getByTestId('topbar-export-btn').click();
+  await expect(page.getByTestId('commercial-export-modal')).toBeVisible();
+  for (const id of ['srt', 'package']) {
+    await page.getByTestId(`export-opt-${id}`).click();
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-confirm-btn').click()]);
+    const content = readFileSync(await file.path());
+    if (id === 'srt') expect(content.toString('utf-8')).toContain('-->');
+    else expect(content.subarray(0, 2).toString()).toBe('PK');
+  }
+  await page.getByTestId('export-opt-h264_standard').click();
+  await page.getByTestId('export-confirm-btn').click();
+  await expect(page.locator('body')).toContainText('还没有画面');
+});
+
+test('AI 辅助：选镜头、看角色、看版本', async ({ page }) => {
+  await page.goto(`/projects/${projectId}/assisted`);
+  await expect(page.getByTestId('shot-video')).toBeVisible();
+  const seen = new Set<string>();
+  for (const tab of await page.locator('[data-testid^="ai-right-tab-"]').all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    seen.add(await page.locator('main aside').last().innerText());
+  }
+  expect(seen.size).toBe(3);
+});
+
+test('素材：上传后马上出现，能看大图、能逐镜拆解；没有电脑干活时如实说在等', async ({ page }) => {
+  await page.goto('/media?at=library');
+  await page.getByTestId('assets-upload').setInputFiles(clip('我的素材.mp4', '240'));
+  const card = page.getByRole('button', { name: '打开 我的素材.mp4' });
+  await expect(card).toBeVisible();
+  await card.click();
+  await expect(page.getByRole('button', { name: '存到电脑' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('checkbox', { name: '选中 我的素材.mp4' }).click();
+  await page.getByRole('button', { name: '逐镜拆解' }).click();
+  await expect(page.getByRole('button', { name: '回到灵感' })).toBeVisible();
+  await expect(page.locator('body')).toContainText(/等|排队/);
+});
+
+test('设置：配对码能换，新项目默认画幅会存下来', async ({ page }) => {
+  await page.goto('/settings');
+  const code = page.getByTestId('settings-pairing-code');
+  await expect(code).not.toBeEmpty();
+  const old = await code.innerText();
+  await page.getByTestId('settings-generate-pair-btn').click();
+  await expect(code).not.toHaveText(old);
+  await page.getByRole('combobox', { name: '画幅' }).click();
+  await page.getByRole('option', { name: '9:16' }).click();
+  await expect.poll(async () => (await page.request.get('/api/v1/platform/preferences')).text()).toContain('9:16');
+});
+
+for (const [width, height] of [
+  [1366, 768],
+  [1920, 1080],
+  [2560, 1440],
+  [3840, 2160],
+]) {
+  test(`${width}×${height} 首页和剪辑页不横向溢出`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    for (const [route, name] of [
+      ['/', '首页'],
+      [`/projects/${projectId}/manual`, '剪辑页'],
+    ]) {
+      await page.goto(route);
+      await expect(page.locator('main')).not.toBeEmpty();
+      await page.waitForTimeout(800);
+      expect(await fits(page), name).toBeTruthy();
+      await page.screenshot({ path: path.join(SHOTS_DIR, `${name}-${width}.png`) });
+    }
+  });
+}

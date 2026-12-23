@@ -1,0 +1,374 @@
+{
+  "说明": "非出片任务直接运行上游自己的命令，由 uv 按锁定版本隔离安装。换工具、升版本、改参数只改这里。{参数} 取自任务参数，方括号里的一组参数缺了就整组不传；when 决定同一种任务走哪个工具；outputs 是要收回的文件。",
+  "defaults": {
+    "language": null
+  },
+  "capabilities": {
+    "trend.collect": [
+      {
+        "name": "yt-dlp",
+        "when": {
+          "source": "video_search"
+        },
+        "uv": "yt-dlp==2026.12.12",
+        "python": "3.12",
+        "command": [
+          "yt-dlp",
+          "-J",
+          "--flat-playlist",
+          "--ignore-errors",
+          "--playlist-end",
+          "{limit}",
+          "--",
+          "{url}"
+        ],
+        "stdout": "videos.json",
+        "outputs": [
+          "videos.json"
+        ],
+        "progress": "whole"
+      },
+      {
+        "name": "TrendRadar",
+        "when": {
+          "source": "hot_topics"
+        },
+        "uv": "trendradar @ git+https://github.com/sansan0/TrendRadar@93c400e791d7",
+        "python": "3.12",
+        "files": {
+          "config/config.yaml": "trendradar.yaml"
+        },
+        "env": {
+          "CONFIG_PATH": "config/config.yaml",
+          "DOCKER_CONTAINER": "true"
+        },
+        "command": [
+          "trendradar"
+        ],
+        "outputs": [
+          "output/news/*.db",
+          "output/rss/*.db"
+        ]
+      }
+    ],
+    "media.ingest": [
+      {
+        "name": "yt-dlp",
+        "uv": "yt-dlp==2026.12.12",
+        "python": "3.12",
+        "command": [
+          "yt-dlp",
+          "--no-playlist",
+          "--newline",
+          "--write-info-json",
+          "--merge-output-format",
+          "mp4",
+          "-S",
+          "res:1080,ext:mp4:m4a",
+          "-o",
+          "{out}/video.%(ext)s",
+          "--",
+          "{url}"
+        ],
+        "outputs": [
+          "video.mp4",
+          "video.info.json"
+        ],
+        "progress": "whole"
+      }
+    ],
+    "media.breakdown": [
+      {
+        "name": "rea-video",
+        "uv": "rea-video[asr,ocr] @ git+https://github.com/JuneYaooo/rea-video@9512756",
+        "python": "3.12",
+        "command": [
+          "rea-video",
+          "decompose",
+          "{input}",
+          "-o",
+          "{out}",
+          "--no-vlm"
+        ],
+        "outputs": [
+          "breakdown.json",
+          "VIDEO.md",
+          "video/*.md",
+          "storyboard.jpg",
+          "shots/shot_???.jpg",
+          "packaging/subtitles.srt",
+          "stems/vocals.wav",
+          "stems/music.wav"
+        ]
+      }
+    ],
+    "media.proxy": [
+      {
+        "name": "FFmpeg",
+        "command": [
+          "ffmpeg",
+          "-y",
+          "-i",
+          "{input}",
+          "-vf",
+          "scale='if(gt(iw,ih),-2,720)':'if(gt(iw,ih),720,-2)'",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-g",
+          "1",
+          "-crf",
+          "26",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-ar",
+          "48000",
+          "-movflags",
+          "+faststart",
+          "{out}/proxy.mp4"
+        ],
+        "outputs": [
+          "proxy.mp4"
+        ]
+      }
+    ],
+    "quality.technical": [
+      {
+        "name": "ffprobe",
+        "command": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-print_format",
+          "json",
+          "-show_format",
+          "-show_streams",
+          "{input}"
+        ],
+        "stdout": "quality.json",
+        "outputs": [
+          "quality.json"
+        ]
+      }
+    ],
+    "scene.detect": [
+      {
+        "name": "PySceneDetect",
+        "uv": "scenedetect[opencv-headless]==0.7.4",
+        "python": "3.12",
+        "command": [
+          "scenedetect",
+          "-i",
+          "{input}",
+          "-o",
+          "{out}",
+          "detect-adaptive",
+          "list-scenes"
+        ],
+        "outputs": [
+          "*.csv"
+        ]
+      }
+    ],
+    "asr.transcribe": [
+      {
+        "name": "WhisperX",
+        "uv": "whisperx==3.8.6",
+        "python": "3.11",
+        "command": [
+          "whisperx",
+          "{input}",
+          "--model",
+          "large-v3-turbo",
+          "--output_format",
+          "all",
+          "--output_dir",
+          "{out}",
+          [
+            "--language",
+            "{language}"
+          ]
+        ],
+        "outputs": [
+          "*.json",
+          "*.srt"
+        ]
+      }
+    ],
+    "asr.diarize": [
+      {
+        "name": "WhisperX",
+        "uv": "whisperx==3.8.6",
+        "python": "3.11",
+        "command": [
+          "whisperx",
+          "{input}",
+          "--model",
+          "large-v3-turbo",
+          "--diarize",
+          "--output_format",
+          "all",
+          "--output_dir",
+          "{out}",
+          [
+            "--language",
+            "{language}"
+          ]
+        ],
+        "outputs": [
+          "*.json",
+          "*.srt"
+        ]
+      }
+    ],
+    "ocr.extract": [
+      {
+        "name": "PaddleOCR",
+        "uv": "paddleocr==3.8.0",
+        "with": [
+          "paddlepaddle==3.3.1"
+        ],
+        "python": "3.11",
+        "command": [
+          "paddleocr",
+          "ocr",
+          "-i",
+          "{input}",
+          "--save_path",
+          "{out}",
+          "--enable_mkldnn",
+          "False"
+        ],
+        "outputs": [
+          "*.json"
+        ]
+      }
+    ],
+    "audio.mix": [
+      {
+        "name": "audio-separator",
+        "when": {
+          "mode": "separate"
+        },
+        "uv": "audio-separator[cpu]==0.49.1",
+        "python": "3.11",
+        "command": [
+          "audio-separator",
+          "{input}",
+          "-m",
+          "UVR-MDX-NET-Inst_HQ_5.onnx",
+          "--output_dir",
+          "{out}",
+          "--output_format",
+          "WAV"
+        ],
+        "outputs": [
+          "*.wav"
+        ]
+      },
+      {
+        "name": "audio-separator",
+        "when": {
+          "mode": "denoise"
+        },
+        "uv": "audio-separator[cpu]==0.49.1",
+        "python": "3.11",
+        "command": [
+          "audio-separator",
+          "{input}",
+          "-m",
+          "UVR-DeNoise-Lite.pth",
+          "--single_stem",
+          "No Noise",
+          "--output_dir",
+          "{out}",
+          "--output_format",
+          "WAV"
+        ],
+        "outputs": [
+          "*.wav"
+        ]
+      },
+      {
+        "name": "ffmpeg-normalize",
+        "when": {
+          "mode": "loudnorm"
+        },
+        "uv": "ffmpeg-normalize==1.46.7",
+        "python": "3.12",
+        "command": [
+          "ffmpeg-normalize",
+          "{input}",
+          "-t",
+          "{lufs}",
+          "-ar",
+          "48000",
+          "-f",
+          "-o",
+          "{out}/normalized.wav"
+        ],
+        "outputs": [
+          "normalized.wav"
+        ]
+      }
+    ],
+    "audio.tts": [
+      {
+        "name": "VoxCPM",
+        "when": {
+          "input": true
+        },
+        "uv": "voxcpm==2.0.3",
+        "with": [
+          "torch==2.9.*",
+          "torchaudio==2.9.*"
+        ],
+        "python": "3.11",
+        "command": [
+          "voxcpm",
+          "clone",
+          "--text",
+          "{text}",
+          "--reference-audio",
+          "{input}",
+          [
+            "--control",
+            "{control}"
+          ],
+          "--output",
+          "{out}/speech.wav"
+        ],
+        "outputs": [
+          "speech.wav"
+        ]
+      },
+      {
+        "name": "VoxCPM",
+        "uv": "voxcpm==2.0.3",
+        "with": [
+          "torch==2.9.*",
+          "torchaudio==2.9.*"
+        ],
+        "python": "3.11",
+        "command": [
+          "voxcpm",
+          "design",
+          "--text",
+          "{text}",
+          [
+            "--control",
+            "{control}"
+          ],
+          "--output",
+          "{out}/speech.wav"
+        ],
+        "outputs": [
+          "speech.wav"
+        ]
+      }
+    ]
+  }
+}

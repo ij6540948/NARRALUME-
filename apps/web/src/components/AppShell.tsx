@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Bell,
+  Box,
   Clapperboard,
   FolderOpen,
   History,
@@ -14,21 +15,25 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
-  Undo2,
   Upload,
   User,
+  Waypoints,
   X,
 } from 'lucide-react';
 
 import { BrandLogo } from './BrandLogo';
 import { ExportModal } from './ExportModal';
-import { narralumeApi } from '@/lib/api';
+import { RevisionList } from './RevisionList';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
 
 interface AppShellProps {
   children: React.ReactNode;
   inWorkspace?: boolean;
+  /** 当前页自己的操作，放在导出旁边 */
+  actions?: React.ReactNode;
+  /** 当前页自己有导出窗口时用它的 */
+  onExport?: () => void;
   searchValue?: string;
   onSearchChange?: (v: string) => void;
 }
@@ -43,6 +48,8 @@ const MODE_TABS: Array<{ id: CreationMode; testId: string; label: string; icon: 
 export const AppShell: React.FC<AppShellProps> = ({
   children,
   inWorkspace = false,
+  actions,
+  onExport,
   searchValue = '',
   onSearchChange,
 }) => {
@@ -52,37 +59,27 @@ export const AppShell: React.FC<AppShellProps> = ({
   const {
     theme,
     toggleTheme,
+    ready,
+    bootstrap,
     backendOnline,
     projects,
     activeProjectId,
     activeMode,
     setActiveMode,
-    projectHistoryStack,
-    rollbackProjectRevision,
     toastMessage,
     setToast,
   } = useStudioStore();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [serverRevisions, setServerRevisions] = useState<Array<{ id: string; command: string; created_at: string }>>([]);
 
-  const currentProjectId = params.projectId || activeProjectId || projects[0]?.id || 'coast-light';
-  const currentProject = projects.find((p) => p.id === currentProjectId) || projects[0];
-  const historyItems = projectHistoryStack[currentProjectId] ?? [];
+  const currentProjectId = params.projectId || activeProjectId;
+  const currentProject = projects.find((p) => p.id === currentProjectId);
 
   useEffect(() => {
     if (!toastMessage) return;
     const t = window.setTimeout(() => setToast(null), 3600);
     return () => window.clearTimeout(t);
   }, [toastMessage, setToast]);
-
-  useEffect(() => {
-    if (!historyOpen || !backendOnline || !currentProjectId) return;
-    narralumeApi
-      .listRevisions(currentProjectId)
-      .then((res) => setServerRevisions(res.items ?? []))
-      .catch(() => {});
-  }, [historyOpen, backendOnline, currentProjectId]);
 
   const isStudioRoute =
     inWorkspace ||
@@ -101,7 +98,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const handleModeSwitch = (mode: CreationMode) => {
     setActiveMode(mode);
-    navigate(`/projects/${currentProjectId}/${mode}`);
+    navigate(currentProjectId ? `/projects/${currentProjectId}/${mode}` : `/${mode}`);
   };
 
   const navItems = [
@@ -109,7 +106,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { to: '/projects', label: '项目', icon: FolderOpen, active: location.pathname === '/projects' },
     { to: '/media', label: '素材', icon: Layers, active: location.pathname === '/media' },
     {
-      to: `/projects/${currentProjectId}/${currentModeFromPath}`,
+      to: currentProjectId ? `/projects/${currentProjectId}/${currentModeFromPath}` : `/${currentModeFromPath}`,
       label: '工作台',
       icon: LayoutGrid,
       active: isStudioRoute,
@@ -142,7 +139,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1"
           >
             {MODE_TABS.map((tab) => {
-              const isAct = currentModeFromPath === tab.id;
+              const isAct = currentModeFromPath === tab.id && !/\/(canvas|stage)$/.test(location.pathname);
               return (
                 <button
                   key={tab.id}
@@ -181,11 +178,23 @@ export const AppShell: React.FC<AppShellProps> = ({
         <div className="flex shrink-0 items-center gap-2.5">
           {isStudioRoute && currentProject && (
             <>
+              <nav aria-label="画布和预演" className="flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
+                {[
+                  { to: 'canvas', label: '画布', icon: Waypoints },
+                  { to: 'stage', label: '三维预演', icon: Box },
+                ].map(({ to, label, icon: Icon }) => (
+                  <NavLink key={to} title={label} aria-label={label} to={`/projects/${currentProject.id}/${to}`} className={({ isActive }) => `flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium ${isActive ? 'bg-[var(--surface-raised)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">{label}</span>
+                  </NavLink>
+                ))}
+              </nav>
+              {actions}
               <button
                 type="button"
                 data-testid="topbar-history-btn"
                 onClick={() => setHistoryOpen(!historyOpen)}
-                title="查看版本历史与一键回滚"
+                title="版本历史"
                 aria-label="版本历史"
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
               >
@@ -194,7 +203,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 data-testid="topbar-export-btn"
-                onClick={() => setExportOpen(true)}
+                onClick={() => (onExport ? onExport() : setExportOpen(true))}
                 className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
               >
                 <Upload className="h-3.5 w-3.5" />
@@ -235,6 +244,15 @@ export const AppShell: React.FC<AppShellProps> = ({
           </button>
         </div>
       </header>
+
+      {ready && !backendOnline && (
+        <div role="alert" className="flex shrink-0 items-center justify-center gap-3 border-b border-[var(--border)] bg-[var(--surface-raised)] px-5 py-2 text-[13px] text-[var(--text)]">
+          <span>主控没有连接，现在的操作不会保存。</span>
+          <button type="button" onClick={() => void bootstrap()} className="text-[var(--accent)] underline underline-offset-2">
+            重新连接
+          </button>
+        </div>
+      )}
 
       {/* Body Row: Left Fixed Navigation Rail (NO duplicate Logo) + Main Viewport */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -289,49 +307,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </button>
               </div>
               <div className="flex-1 space-y-2 overflow-y-auto text-[12.5px]">
-                <div className="rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] p-3">
-                  <div className="font-medium text-[var(--text)]">当前版本</div>
-                  <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                    {currentProject.title} · 共 {(currentProject.shots ?? []).length} 镜
-                  </div>
-                </div>
-                {historyItems.map((h, i) => (
-                  <div key={`${h.revision}-${i}`} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[var(--text)]">{h.label}</div>
-                      <div className="timecode text-[11px] text-[var(--muted-dim)]">{h.ts}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => rollbackProjectRevision(currentProject.id, h.revision)}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11.5px] text-[var(--accent)] hover:border-[var(--accent)]"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>恢复</span>
-                    </button>
-                  </div>
-                ))}
-                {serverRevisions.slice(0, 8).map((rev) => (
-                  <div key={rev.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-2.5">
-                    <div className="min-w-0">
-                      <div className="truncate text-[12px] font-medium text-[var(--text)]">{rev.command}</div>
-                      <div className="timecode text-[10.5px] text-[var(--muted-dim)]">{rev.created_at.slice(11, 19)}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => rollbackProjectRevision(currentProject.id, rev.id)}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>回滚</span>
-                    </button>
-                  </div>
-                ))}
-                {historyItems.length === 0 && serverRevisions.length === 0 && (
-                  <p className="py-4 text-center text-[12px] text-[var(--muted)]">
-                    采纳 AI 导演方案或编辑分镜后，历史检查点将自动记录在此，支持随时一键回滚。
-                  </p>
-                )}
+                <RevisionList project={currentProject} />
               </div>
             </aside>
           )}

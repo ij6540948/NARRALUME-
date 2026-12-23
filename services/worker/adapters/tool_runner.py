@@ -1,0 +1,108 @@
+"""按 config/tools.json 直接运行上游自己的命令；安装和版本隔离交给 uv。这里只传参数、报进度、收文件。"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+import psutil
+from uv import find_uv_bin
+
+
+class ToolError(RuntimeError):
+    pass
+
+
+def load(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))["capabilities"]
+
+
+def ready(catalog: dict[str, Any], path: str) -> list[str]:
+    """能跑的任务：uv 管理的随用随装，其余要求程序就在这台电脑上。"""
+    return [task for task, tools in catalog.items() if all("uv" in t or shutil.which(t["command"][0], path=path) for t in tools)]
+
+
+def _choose(catalog: dict[str, Any], task: str, facts: dict[str, Any]) -> dict[str, Any]:
+    for tool in catalog.get(task, []):
+        if all(facts.get(k) == v for k, v in tool.get("when", {}).items()):
+            return tool
+    raise ToolError(f"没有登记做这件事的工具：{task}")
+
+
+def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "") -> list[str]:
+    def fill(text: str) -> str:
+        return re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), text)
+
+    args: list[str] = []
+    for part in tool["command"]:
+        try:
+            args += [fill(p) for p in part] if isinstance(part, list) else [fill(part)]
+        except KeyError as exc:
+            if not isinstance(part, list):
+                raise ToolError(f"缺少参数 {exc.args[0]}") from exc
+    if "uv" not in tool:
+        return args
+    extra = [x for pkg in tool.get("with", []) for x in ("--with", pkg)]
+    return [shutil.which("uv", path=path) or find_uv_bin(), "tool", "run", "--python", tool["python"], "--from", tool["uv"], *extra, *args]
+
+
+def run(
+    catalog: dict[str, Any],
+    config_dir: Path,
+    task: str,
+    params: dict[str, Any],
+    inputs: list[Path],
+    work_dir: Path,
+    path: str,
+    on_event: Callable[[float | None, str], None],
+    stop: threading.Event,
+) -> tuple[str, list[Path]]:
+    tool = _choose(catalog, task, {**params, "input": bool(inputs)})
+    out = work_dir / "out"
+    for target, source in {".": None, **tool.get("files", {})}.items():
+        (out / target).parent.mkdir(parents=True, exist_ok=True)
+        if source:
+            shutil.copy(config_dir / source, out / target)
+    out.mkdir(exist_ok=True)
+    values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix()} | ({"input": inputs[0].as_posix()} if inputs else {})
+    env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **tool.get("env", {})}
+    stdout = (out / tool["stdout"]).open("wb") if "stdout" in tool else subprocess.STDOUT
+    proc = subprocess.Popen(
+        _command(tool, values, path), cwd=out, env=env, stdin=subprocess.DEVNULL,
+        stdout=stdout if "stdout" in tool else subprocess.PIPE, stderr=subprocess.PIPE if "stdout" in tool else subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace",
+    )
+
+    def watch() -> None:
+        while proc.poll() is None:
+            if stop.wait(0.5):
+                root = psutil.Process(proc.pid)
+                for child in [*root.children(recursive=True), root]:
+                    child.kill()
+                return
+
+    threading.Thread(target=watch, daemon=True).start()
+    tail: list[str] = []
+    last = ""
+    for line in (proc.stderr if "stdout" in tool else proc.stdout) or []:
+        if not (line := line.strip()):
+            continue
+        tail = [*tail[-30:], line]
+        # 分好几步的工具，每一步都从 0 走到 100，当整体进度显示会骗人；只有登记为整体进度的才取
+        percent = re.search(r"(\d{1,3})(?:\.\d+)?%", line) if tool.get("progress") == "whole" else None
+        mark = percent[1] if percent else line
+        if mark != last:
+            last = mark
+            on_event(min(100, int(percent[1])) / 100 if percent else None, line[:300])
+    code = proc.wait()
+    if "stdout" in tool:
+        stdout.close()
+    found = [p for pattern in tool["outputs"] for p in sorted(out.glob(pattern)) if p.stat().st_size]
+    if code != 0 or not found:
+        raise ToolError(f"{tool['name']} 没有完成（{code}）：" + "\n".join(tail)[-1200:])
+    return tool["name"], found

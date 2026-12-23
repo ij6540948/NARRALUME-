@@ -1,0 +1,39 @@
+"""执行机鉴权：配对后拿到令牌，之后每次领任务、交成果都要带上。"""
+from __future__ import annotations
+
+import hashlib
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .db import get_db
+from .models import PairingTokenModel
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def paired_worker(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> str:
+    digest = hashlib.sha256((cred.credentials if cred else "").encode()).hexdigest()
+    token = db.scalar(select(PairingTokenModel).where(PairingTokenModel.token_sha256 == digest, PairingTokenModel.revoked.is_(False)))
+    if token is None:
+        raise HTTPException(status_code=401, detail={"code": "worker_not_paired", "message": "这台机器还没有和主控配对"})
+    if request.path_params.get("worker_id", token.worker_public_id) != token.worker_public_id:
+        raise HTTPException(status_code=403, detail={"code": "wrong_worker", "message": "令牌不属于这台机器"})
+    return token.worker_public_id
+
+
+def _is_local(request: Request) -> bool:
+    return request.client is not None and request.client.host in ("127.0.0.1", "::1", "testclient")
+
+
+def lan_guard(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> None:
+    """别的电脑只有配对过才能用接口；主控这台电脑自己打开页面不受影响。"""
+    if not _is_local(request) and request.url.path not in {"/api/v1/health", "/api/v1/pairing/redeem"}:
+        paired_worker(request, cred, db)
+
+
+def local_only(request: Request) -> None:
+    if not _is_local(request):
+        raise HTTPException(status_code=403, detail={"code": "local_only", "message": "配对码只能在主控电脑上查看"})

@@ -6,9 +6,13 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = Path(SPECPATH).parent
 SCRIPTS_DIR = ROOT / "scripts"
 
-datas = [(str(ROOT / "config" / n), "config") for n in ("generation_workflows.json", "device_pools.json")]
+datas = [(str(ROOT / "config" / n), "config") for n in ("generation_workflows.json", "device_pools.json", "tools.json", "trendradar.yaml")]
 binaries = []
+from uv import find_uv_bin
+
+binaries.append((find_uv_bin(), "bin"))
 hiddenimports = [
+    "uv",
     "temporalio",
     "pynvml",
     "psutil",
@@ -17,7 +21,7 @@ hiddenimports = [
     "adapters.gpu_discovery",
     "adapters.comfy_cli_bridge",
     "adapters.mlt_render",
-    "adapters.aux_engines",
+    "adapters.tool_runner",
     "adapters.temporal_worker",
 ]
 
@@ -25,7 +29,7 @@ if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
 
-for pkg in ("temporalio", "certifi", "imageio_ffmpeg"):
+for pkg in ("temporalio", "certifi"):
     try:
         p_datas, p_bins, p_hidden = collect_all(pkg)
         datas.extend(p_datas)

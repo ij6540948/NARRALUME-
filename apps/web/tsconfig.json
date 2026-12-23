@@ -14,9 +14,8 @@
     "strict": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"],
-      "@openreel/core": ["../../vendor/openreel-video/packages/core/src/index.ts"],
-      "@openreel/core/*": ["../../vendor/openreel-video/packages/core/src/*"]
+      "@/icons/lucide-compat": ["./node_modules/lucide-react"],
+      "@/*": ["./src/*"]
     }
   },
   "include": ["src"]

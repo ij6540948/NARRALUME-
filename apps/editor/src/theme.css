@@ -1,0 +1,72 @@
+/* 叙光的矿物黑、霜瓷白和鸢尾蓝，换掉 OpenReel 原来的绿色；排布和控件都是它自己的 */
+:root[data-theme='dark'] {
+  --bg: #17181b;
+  --bg-1: #1b1d21;
+  --bg-2: #202328;
+  --bg-3: #292d34;
+  --bg-elev: #202328;
+  --border: #2c3037;
+  --border-strong: #3b414b;
+  --fg: #f2f4f8;
+  --fg-2: #d3d8e1;
+  --fg-3: #b7bdc8;
+  --fg-muted: #8f97a6;
+  --hover: #2e333c;
+  --selected: #2b3252;
+  --chip-selected-bg: #2b3252;
+  --control-bg: #17181b;
+  --text-button-bg: #292d34;
+  --track-bg: #17181b;
+  --tl-bg: #141518;
+  --stage-bg: #151515;
+  --screen-bg: #151515;
+  --accent: #8295e8;
+  --accent-strong: #6a7fe0;
+  --accent-soft: #2b3252;
+  --accent-fg: #ffffff;
+  --background: 225 8% 10%;
+  --card: 220 10% 12%;
+  --popover: 218 11% 14%;
+  --secondary: 218 12% 18%;
+  --primary: 229 69% 71%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 229 69% 71%;
+  --c-video: #34508c;
+  --c-text: #57508a;
+  --c-audio: #23483a;
+  --c-music: #24406b;
+  --c-music-waveform: #7fa6e8;
+}
+:root .workspace-audio-property [data-slot='slider-range'] {
+  background: var(--accent);
+}
+:root[data-theme='light'] {
+  --bg: #f2f4f8;
+  --bg-2: #eaedf3;
+  --bg-3: #e1e6f0;
+  --border: #dde2eb;
+  --border-strong: #cdd3df;
+  --fg: #202328;
+  --fg-2: #3a414c;
+  --fg-3: #505966;
+  --fg-muted: #6a7382;
+  --hover: #e1e6f0;
+  --selected: #dfe4f7;
+  --chip-selected-bg: #dfe4f7;
+  --accent: #5066c2;
+  --accent-strong: #4357b0;
+  --accent-soft: #dfe4f7;
+  --accent-fg: #ffffff;
+  --primary: 228 48% 54%;
+  --ring: 228 48% 54%;
+  --c-music: #4f74b8;
+  --c-music-waveform: #dbe6fb;
+}
+/* 项目名和导出在叙光自己的顶栏里；多人协作和它的在线 AI 不用 */
+.workspace-topbar .workspace-brand,
+.workspace-topbar .workspace-project > input,
+.workspace-topbar .workspace-mode,
+.workspace-topbar .workspace-collab,
+.workspace-topbar [data-editor-export-control] {
+  display: none;
+}

@@ -85,7 +85,7 @@ jobs:
         env:
           TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server
         run: |
-          export NARRALUME_SHOTCUT_DIR="$(dirname "$(find runtime/shotcut -name melt -not -path '*/bin/*' | head -1)")"
+          export NARRALUME_SHOTCUT_DIR="$(dirname "$(find "$PWD/runtime/shotcut" -name melt -not -path '*/bin/*' | head -1)")"
           ls -la "$NARRALUME_SHOTCUT_DIR" | head -20
           xvfb-run -a services/controller/.venv/bin/python -m pytest tests/line -q -x --tb=short
       - name: 失败时看各程序日志
@@ -108,24 +108,28 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
-      - name: Pull locked upstream OpenReel core
-        run: bash scripts/setup_vendor_repos.sh
+      - uses: astral-sh/setup-uv@v5
 
-      - name: Build Frontend & Run Playwright Commercial UI Gate (when src exists)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 准备上游、调度程序和主控
         run: |
-          if [ -f "apps/web/src/main.tsx" ]; then
-            pnpm install
-            pnpm --filter @narralume/web typecheck
-            pnpm --filter @narralume/web build
-            pnpm --filter @narralume/web exec playwright install chromium
-            pnpm --filter @narralume/web preview &
-            SERVER_PID=$!
-            sleep 3
-            pnpm --filter @narralume/web test:e2e
-            kill $SERVER_PID || true
-          else
-            echo "Seed stage: apps/web/src/main.tsx pending Remote Agent Stage-1 full build"
-          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          bash scripts/setup_vendor_repos.sh
+          python scripts/fetch_runtime.py
+          (cd services/controller && uv sync --extra dev)
+
+      - name: 构建前端，用真 Chrome 对着真主控逐页操作
+        env:
+          TEMPORAL_SERVER_EXE: ${{ github.workspace }}/runtime/temporal/temporal-server
+        run: |
+          pnpm install
+          pnpm --filter @narralume/web typecheck
+          pnpm --filter @narralume/web build
+          (cd vendor/openreel-video && npx -y pnpm@11.7.0 install --frozen-lockfile --filter "@openreel/web..." && cd apps/web && npx vite build --config ../../../../apps/editor/vite.config.ts)
+          pnpm --filter @narralume/web test:e2e
 
       - name: Upload 6-Screen Commercial Visual Audit Screenshots
         if: always()

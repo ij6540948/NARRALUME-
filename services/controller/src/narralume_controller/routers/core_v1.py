@@ -3,35 +3,39 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 import secrets
+import subprocess
+import tempfile
 import uuid
-from fractions import Fraction
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, AsyncIterable
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from markitdown import MarkItDown, MarkItDownException
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
+from sqlalchemy import desc, func, or_, select
+from sqlalchemy.orm import Session, object_session
 
 from adapters.asset_vault import AssetVault
 from adapters.ai_director import DirectorError
-from adapters.media_engine import find_ffmpeg_binary, probe_media, transcode_proxy
+from adapters.media_engine import find_ffmpeg_binary, probe_media
 from adapters.orchestrator_bridge import POOL_QUEUES, OrchestratorUnavailable
 from adapters.route_admission import (
     bundled_spec_status,
     check_admission,
     load_route_policy,
 )
-from adapters.timeline_exchange import export_otio_file
-from adapters.viral_breakdown import vendor_engine_status
+from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import production
+from .. import activity, live, production, viral
+from .. import db as dbm
 from ..config import settings
 from ..db import get_db
 from ..helpers import (
@@ -39,11 +43,16 @@ from ..helpers import (
     canonical_sha256,
     check_idempotency,
     default_timeline,
+    drop_shot,
     emit_event,
     record_revision,
+    restore_shots,
     save_idempotency,
+    save_preference,
+    sync_timeline,
 )
 from ..paths import find_vendor_dir
+from ..worker_auth import local_only, paired_worker
 from ..models import (
     AgentPlanModel,
     AgentSessionModel,
@@ -96,7 +105,9 @@ def _serialize_project(p: ProjectModel, shots: list[ShotModel] | None = None) ->
 
 
 def _serialize_shot(s: ShotModel) -> dict[str, Any]:
+    shown = object_session(s).get(AssetModel, s.preview_url.split("/")[-2]) if s.preview_url else None
     return {
+        "preview_mime": shown.mime if shown else None,
         "id": s.id,
         "project_id": s.project_id,
         "scene_id": s.scene_id,
@@ -162,7 +173,6 @@ async def get_health(db: Session = Depends(get_db)):
         "offline_mode": settings.offline_mode,
         "mode": settings.mode,
         "orchestrator": orch,
-        "vendor_engines": vendor_engine_status(),
         "director_skills": sorted(p.parent.name for p in production.director().skills.glob("*/SKILL.md")) if find_vendor_dir("shuohao-skills") else [],
         "bundled_resources": {
             **spec_status,
@@ -181,6 +191,17 @@ async def get_health(db: Session = Depends(get_db)):
     }
 
 
+@router.get("/pairing/code", dependencies=[Depends(local_only)])
+def get_pairing_code():
+    return {"pairing_code": settings.current_pairing_code()}
+
+
+@router.post("/pairing/code", dependencies=[Depends(local_only)])
+def renew_pairing_code():
+    """换一个新配对码；已经配对的机器不受影响。"""
+    return {"pairing_code": settings.current_pairing_code(renew=True)}
+
+
 # 2. POST /api/v1/pairing/redeem
 class PairingRedeemReq(BaseModel):
     pairing_code: str
@@ -190,8 +211,10 @@ class PairingRedeemReq(BaseModel):
 
 @router.post("/pairing/redeem")
 def pairing_redeem(req: PairingRedeemReq, db: Session = Depends(get_db)):
-    if req.pairing_code != settings.default_pairing_code and not req.pairing_code.startswith("NARRALUME-"):
-        raise HTTPException(status_code=401, detail={"code": "unauthenticated", "message": "无效的配对码"})
+    if not secrets.compare_digest(req.pairing_code.strip().upper(), settings.current_pairing_code().upper()):
+        raise HTTPException(status_code=401, detail={"code": "unauthenticated", "message": "配对码不对，请到主控的设置页查看"})
+    for old in db.scalars(select(PairingTokenModel).where(PairingTokenModel.worker_public_id == req.worker_public_id)):
+        old.revoked = True
     raw_token = f"nrlm_{secrets.token_urlsafe(24)}"
     tok = PairingTokenModel(
         worker_public_id=req.worker_public_id,
@@ -276,6 +299,17 @@ def create_character(req: CharacterCreateReq, db: Session = Depends(get_db)):
     return {"id": c.id, **req.model_dump()}
 
 
+@router.put("/characters/{character_id}")
+def update_character(character_id: str, req: CharacterCreateReq, db: Session = Depends(get_db)):
+    c = db.get(CharacterBibleModel, character_id)
+    if not c:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "角色不存在"})
+    for key, value in req.model_dump(exclude_unset=True).items():
+        setattr(c, key, value)
+    db.commit()
+    return {"id": c.id, "name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume}
+
+
 # 3. GET /api/v1/projects
 @router.get("/projects")
 def list_projects(
@@ -309,43 +343,8 @@ def create_project(req: ProjectCreateReq, db: Session = Depends(get_db)):
     if cached is not None:
         return cached
 
-    platform = production.load_config("platform.json")
-    default_settings = {**platform["project_defaults"], **req.settings}
-    if default_settings["aspect"] not in platform["aspects"]:
-        raise HTTPException(status_code=422, detail={"code": "unknown_aspect", "message": f"不支持的画幅：{default_settings['aspect']}"})
-    width, height = platform["aspects"][default_settings["aspect"]]
-    default_settings = {"width": width, "height": height, **default_settings}
-    rev_id = str(uuid.uuid4())
-    proj = ProjectModel(
-        title=req.title.strip() or "未命名作品",
-        prompt=req.prompt,
-        active_mode=req.active_mode,
-        series_id=req.series_id,
-        episode_number=req.episode_number,
-        current_revision=rev_id,
-        settings=default_settings,
-        script_data={
-            "logline": req.prompt or req.title,
-            "outline": [],
-        },
-    )
-    db.add(proj)
-    db.flush()
-    shots: list[ShotModel] = []
-    proj.timeline_data = default_timeline(proj, shots)
-
-    rev = RevisionModel(
-        id=rev_id,
-        project_id=proj.id,
-        parent_id=None,
-        command="project.create",
-        delta={"title": proj.title, "prompt": proj.prompt},
-        snapshot={"title": proj.title, "prompt": proj.prompt, "timeline_data": proj.timeline_data},
-        digest=canonical_sha256({"title": proj.title, "prompt": proj.prompt}),
-    )
-    db.add(rev)
-    emit_event(db, "project.created", {"project_id": proj.id, "title": proj.title}, project_id=proj.id)
-    resp = _serialize_project(proj, shots)
+    proj = production.create_project(db, **req.model_dump(exclude={"idempotency_key"}))
+    resp = _serialize_project(proj, [])
     save_idempotency(db, "create_project", req.idempotency_key, req.model_dump(), resp)
     db.commit()
     return resp
@@ -378,7 +377,7 @@ class ProjectCommandReq(BaseModel):
 
 
 @router.post("/projects/{project_id}/commands")
-def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depends(get_db)):
+async def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depends(get_db)):
     cached = check_idempotency(db, f"project_cmd:{project_id}", req.idempotency_key, req.model_dump())
     if cached is not None:
         return cached
@@ -409,9 +408,9 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
             scene_id=p.get("scene_id", "scene-01"),
             order_index=len(shots) + 1,
             title=p.get("title", f"镜头 {len(shots) + 1}"),
-            duration_frames=int(p.get("duration_frames", 144)),
+            duration_frames=int(p.get("duration_frames") or production.new_shot_frames(proj)),
             prompt=p.get("prompt", ""),
-            camera=p.get("camera", {"shot_size": "medium", "movement": "tracking"}),
+            camera=p.get("camera", {}),
             status="storyboard_ready",
         )
         db.add(shot)
@@ -426,7 +425,7 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
     elif cmd == "delete_shot":
         shot = db.get(ShotModel, p.get("shot_id", ""))
         if shot and shot.project_id == project_id:
-            db.delete(shot)
+            drop_shot(db, shot)
     elif cmd == "reorder_shots":
         order_ids: list[str] = p.get("shot_ids", [])
         for idx, sid in enumerate(order_ids, start=1):
@@ -434,10 +433,12 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
             if shot and shot.project_id == project_id:
                 shot.order_index = idx
     else:
-        proj.settings = {**proj.settings, f"last_cmd_{cmd}": p}
+        raise HTTPException(status_code=422, detail={"code": "unknown_command", "message": f"没有这种操作：{cmd}"})
 
     db.flush()
     shots_now = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
+    if cmd in {"add_shot", "delete_shot", "reorder_shots"} or (cmd == "update_shot" and {"title", "duration_frames"} & set(p)):
+        sync_timeline(proj, shots_now)
     rev = record_revision(db, proj, cmd, p)
     proj.timeline_data = {**proj.timeline_data, "revision_id": rev.id}
     emit_event(db, "project.updated", {"project_id": project_id, "revision": rev.id, "command": cmd}, project_id=project_id)
@@ -448,6 +449,8 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
     }
     save_idempotency(db, f"project_cmd:{project_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()
+    if cmd == "delete_shot":
+        await production.settle(db, project_id, p.get("shot_id", ""))
     return resp
 
 
@@ -493,6 +496,8 @@ def restore_project(project_id: str, req: RestoreReq, db: Session = Depends(get_
     for k in ("title", "prompt", "active_mode", "guided_step", "settings", "script_data", "timeline_data"):
         if k in snap:
             setattr(proj, k, snap[k])
+    if "shots" in snap:
+        restore_shots(db, proj, snap)
     rev = record_revision(db, proj, "project.restore", {"restored_from": req.target_revision})
     db.commit()
     return {"id": rev.id, "project_id": proj.id, "parent_id": rev.parent_id, "command": rev.command, "digest": rev.digest}
@@ -509,8 +514,11 @@ def list_assets(
 ):
     q = select(AssetModel).order_by(desc(AssetModel.created_at))
     if project_id:
-        q = q.where(AssetModel.project_id == project_id)
+        proj = db.get(ProjectModel, project_id)
+        q = q.where(or_(AssetModel.project_id == project_id, AssetModel.id.in_((proj.settings or {}).get("linked_assets", []) if proj else [])))
     rows = db.scalars(q).all()
+    proxies = {p for r in rows for p in r.proxy_ids or []}  # 预览小片不当素材列出来
+    rows = [r for r in rows if r.id not in proxies]
     if query:
         ql = query.lower()
         rows = [r for r in rows if ql in r.original_name.lower() or ql in r.mime.lower()]
@@ -533,6 +541,22 @@ def list_assets(
         ],
         "next_cursor": None,
     }
+
+
+class LinkAssetsReq(BaseModel):
+    asset_ids: list[str]
+
+
+@router.post("/projects/{project_id}/assets")
+def link_assets(project_id: str, req: LinkAssetsReq, db: Session = Depends(get_db)):
+    """把素材库里的素材放进一个项目用。只记引用，不复制文件。"""
+    proj = db.get(ProjectModel, project_id)
+    if not proj or any(db.get(AssetModel, a) is None for a in req.asset_ids):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或素材不存在"})
+    linked = list(dict.fromkeys([*(proj.settings or {}).get("linked_assets", []), *req.asset_ids]))
+    proj.settings = {**(proj.settings or {}), "linked_assets": linked}
+    db.commit()
+    return {"linked_assets": linked}
 
 
 # 10. POST /api/v1/assets/uploads
@@ -636,6 +660,21 @@ def commit_upload(upload_id: str, req: UploadCommitReq, db: Session = Depends(ge
 
 
 # 13. GET /api/v1/assets/{asset_id}/content
+@router.get("/assets/{asset_id}/thumbnail")
+def asset_thumbnail(asset_id: str, db: Session = Depends(get_db)):
+    """素材封面：视频取首帧，图片缩小，用 FFmpeg 生成一次后留存。"""
+    asset = db.get(AssetModel, asset_id)
+    if not asset or not asset.mime.startswith(("video/", "image/")):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "这个素材没有画面"})
+    dst = _vault().proxies_dir / f"{asset.sha256}_thumb.jpg"
+    if not dst.is_file():
+        cmd = [find_ffmpeg_binary(), "-v", "error", "-y", "-i", str(_vault().object_path(asset.sha256)), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", str(dst)]
+        res = subprocess.run(cmd, capture_output=True, timeout=60)
+        if res.returncode != 0:
+            raise HTTPException(status_code=422, detail={"code": "unreadable_media", "message": "这个素材打不开，取不到画面"})
+    return FileResponse(dst, media_type="image/jpeg")
+
+
 @router.get("/assets/{asset_id}/content")
 def get_asset_content(
     asset_id: str,
@@ -672,43 +711,26 @@ def get_asset_content(
     return FileResponse(path, media_type=asset.mime, headers={"ETag": f'"{asset.sha256}"', "X-Asset-SHA256": asset.sha256})
 
 
-# 14. POST /api/v1/assets/{asset_id}/proxy
+# 15. POST /api/v1/assets/{asset_id}/proxy
 class ProxyReq(BaseModel):
-    preset: str = "720p_h264"
+    preset: str = "edit"
     idempotency_key: str | None = None
 
 
 @router.post("/assets/{asset_id}/proxy")
-def create_asset_proxy(asset_id: str, req: ProxyReq, db: Session = Depends(get_db)):
+async def create_proxy(asset_id: str, req: ProxyReq, db: Session = Depends(get_db)):
+    """给剪辑预览用的小片：每帧独立，拖到哪都马上出画面；成片始终用原片。"""
     asset = db.get(AssetModel, asset_id)
-    if not asset:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在"})
-    src = _vault().object_path(asset.sha256)
-    dst = _vault().proxies_dir / f"{asset.id}_{req.preset}.mp4"
-    job = JobModel(
-        project_id=asset.project_id or "global",
-        kind="media.proxy",
-        input_assets=[asset.id],
-        params={"preset": req.preset},
-        budget={"gpu_seconds": 0, "retries": 2},
-        idempotency_key=req.idempotency_key or str(uuid.uuid4()),
-        state="queued",
-    )
-    if src.is_file() and asset.mime.startswith("video/"):
-        try:
-            res = transcode_proxy(src, dst, req.preset)
-            job.state = "succeeded"
-            job.progress = 1.0
-            job.events = [{"seq": 1, "state": "succeeded", "detail": res["engine"]}]
-        except Exception as exc:
-            job.state = "retry_wait"
-            job.wait_reason = str(exc)
-    else:
-        job.state = "WAITING_DEVICE"
-        job.wait_reason = "等待辅助机/本地视频素材就绪后由 FFmpeg 转码代理"
-    db.add(job)
-    db.commit()
-    return _serialize_job(job)
+    if not asset or not asset.mime.startswith("video/"):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个视频素材"})
+    key = f"proxy:{asset_id}"
+    job = db.scalar(select(JobModel).where(JobModel.idempotency_key == key).order_by(desc(JobModel.created_at)).limit(1))
+    if job is None or job.state in {"failed", "cancelled"}:
+        job = production.add_job(db, asset.project_id or "library", "media.proxy", {}, asset_ids=[asset_id], idempotency_key=key)
+        db.commit()
+        await production.launch_job(db, job)
+        db.commit()
+    return {"job": _serialize_job(job), "proxy_ids": asset.proxy_ids}
 
 
 # 15. GET /api/v1/capabilities
@@ -773,27 +795,39 @@ def import_model(req: ModelImportReq, db: Session = Depends(get_db)):
     return manifest
 
 
+@router.get("/auth/jwks.json", dependencies=[Depends(local_only)])
+def temporal_jwks():
+    """调度服务来取公钥，核对令牌是不是这台主控发的。"""
+    return production.orchestrator.tokens.jwks()
+
+
 # 18. POST /api/v1/models/download
 class ModelDownloadReq(BaseModel):
-    approved_manifest_id: str
+    worker_id: str
+    templates: list[str] = Field(default_factory=list)
     idempotency_key: str | None = None
 
 
 @router.post("/models/download")
-def download_model(req: ModelDownloadReq, db: Session = Depends(get_db)):
-    job = JobModel(
-        project_id="system",
-        kind="media.ingest",
-        model_ids=[req.approved_manifest_id],
-        params={"approved_manifest_id": req.approved_manifest_id, "downloader": "huggingface_hub"},
-        budget={"retries": 3},
-        idempotency_key=req.idempotency_key or str(uuid.uuid4()),
-        state="WAITING_DEVICE",
-        wait_reason="等待目标算力节点认领权重下载（权重不重复下到主控机）",
-    )
-    db.add(job)
+async def download_model(req: ModelDownloadReq, db: Session = Depends(get_db)):
+    """让那台电脑自己把缺的模型下齐；不指定就全下。权重不经过主控。"""
+    w = db.get(WorkerModel, req.worker_id)
+    if w is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这台电脑"})
+    missing = _missing_models(w)
+    files = {f["filename"]: f for m in missing if not req.templates or m["template"] in req.templates for f in m["files"] if f.get("url")}
+    if not files:
+        raise HTTPException(status_code=409, detail={"code": "nothing_to_download", "message": "这台电脑没有能自动下载的缺失模型"})
+    job = production.add_job(db, "system", "model.download", {"worker_id": w.id, "files": list(files.values())}, idempotency_key=req.idempotency_key, budget={"gpu_seconds": 7 * 24 * 3600})
+    db.commit()
+    await production.launch_job(db, job)
     db.commit()
     return _serialize_job(job)
+
+
+def _missing_models(w: WorkerModel) -> list[dict[str, Any]]:
+    found = (w.capability_manifest or {}).get("live_engines", {}).get("comfyui", {}).get("missing", {})
+    return [{"template": k, "files": v} for k, v in found.items()]
 
 
 # 19. POST /api/v1/workers/register
@@ -805,7 +839,9 @@ class WorkerRegisterReq(BaseModel):
 
 
 @router.post("/workers/register")
-def register_worker(req: WorkerRegisterReq, db: Session = Depends(get_db)):
+def register_worker(req: WorkerRegisterReq, paired: str = Depends(paired_worker), db: Session = Depends(get_db)):
+    if req.worker_id != paired:
+        raise HTTPException(status_code=403, detail={"code": "wrong_worker", "message": "令牌不属于这台机器"})
     hw = req.hardware
     pool = hw.get("pool", "cpu")
     w = db.get(WorkerModel, req.worker_id)
@@ -834,6 +870,8 @@ def register_worker(req: WorkerRegisterReq, db: Session = Depends(get_db)):
             "port": int(settings.temporal_address.rsplit(":", 1)[1]),
             "namespace": settings.temporal_namespace,
             "task_queue": POOL_QUEUES[w.pool],
+            "own_queue": production.own_queue(w.id),
+            "token": production.orchestrator.worker_token(w.id),
         },
     }
 
@@ -846,7 +884,7 @@ class WorkerHeartbeatReq(BaseModel):
     available_models: list[str] = Field(default_factory=list)
 
 
-@router.post("/workers/{worker_id}/heartbeat")
+@router.post("/workers/{worker_id}/heartbeat", dependencies=[Depends(paired_worker)])
 def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depends(get_db)):
     w = db.get(WorkerModel, worker_id)
     if not w:
@@ -859,6 +897,7 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
     db.commit()
     return {
         "lease_renewals": [req.active_attempt] if req.active_attempt else [],
+        "temporal_token": production.orchestrator.worker_token(w.id),
         "commands": [],
         "lease_seconds": settings.lease_seconds,
     }
@@ -872,7 +911,7 @@ class WorkerLeaseReq(BaseModel):
     cache_keys: list[str] = Field(default_factory=list)
 
 
-@router.post("/workers/{worker_id}/lease")
+@router.post("/workers/{worker_id}/lease", dependencies=[Depends(paired_worker)])
 def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_db)):
     w = db.get(WorkerModel, worker_id)
     if not w:
@@ -992,9 +1031,8 @@ async def retry_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
     if job.state in production.ACTIVE_JOB_STATES:
         raise HTTPException(status_code=409, detail={"code": "job_active", "message": "任务还在进行中，不用重试"})
-    production.queue_job(db, job, req.reason)
-    db.commit()
-    await production.launch_job(db, job)
+    await production.redo_job(db, job)
+    db.refresh(job)
     return _serialize_job(job)
 
 
@@ -1029,7 +1067,7 @@ class WorkerJobEventReq(BaseModel):
     log_delta: str = ""
 
 
-@router.post("/workers/{worker_id}/jobs/{job_id}/events")
+@router.post("/workers/{worker_id}/jobs/{job_id}/events", dependencies=[Depends(paired_worker)])
 def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
@@ -1037,7 +1075,9 @@ def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: S
     job.state = req.state
     if req.progress is not None:
         job.progress = max(0.0, min(1.0, float(req.progress)))
-    job.events = [*(job.events or []), req.model_dump()]
+    last = (job.events or [{}])[-1]
+    if (last.get("state"), last.get("log_delta")) != (req.state, req.log_delta):  # 只有百分比在变就不另记一条
+        job.events = [*(job.events or []), {**req.model_dump(), "ts": datetime.now(timezone.utc).isoformat()}]
     if req.state in {"failed", "retry_wait", "cancelled", "succeeded"}:
         w = db.get(WorkerModel, worker_id)
         if w and w.active_attempt == req.attempt_id:
@@ -1059,8 +1099,8 @@ class WorkerJobCommitReq(BaseModel):
     idempotency_key: str | None = None
 
 
-@router.post("/workers/{worker_id}/jobs/{job_id}/commit")
-def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: Session = Depends(get_db)):
+@router.post("/workers/{worker_id}/jobs/{job_id}/commit", dependencies=[Depends(paired_worker)])
+async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
         raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效或 fence 不匹配"})
@@ -1089,31 +1129,33 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
         if proj and (job.params or {}).get("sheet"):
             production.set_sheet(db, proj, job.params["sheet"], first_asset_id)
 
+    following = viral.on_job_done(db, job)
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
     db.commit()
+    for nxt in following:
+        await production.launch_job(db, nxt)
     return _serialize_job(job)
 
 
 # 29. GET /api/v1/events (SSE stream)
-@router.get("/events")
-async def sse_events(
-    cursor: int = 0,
-    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-    once: bool = Query(default=False),
-    db: Session = Depends(get_db),
-):
-    start_id = int(last_event_id) if (last_event_id and last_event_id.isdigit()) else cursor
-    rows = db.scalars(select(EventLogModel).where(EventLogModel.id > start_id).order_by(EventLogModel.id).limit(50)).all()
-
-    async def gen():
+@router.get("/events", response_class=EventSourceResponse)
+async def sse_events(cursor: int | None = None, last_event_id: str | None = Header(default=None, alias="Last-Event-ID"), project_id: str | None = None) -> AsyncIterable[ServerSentEvent]:
+    """一直推送：任务和流程一有变化就告诉界面；指定项目时，AI 正在写的内容也边写边推。断线重连从上次的位置接着推。"""
+    at, shown = int(last_event_id) if last_event_id else cursor, None
+    while True:
+        with dbm.SessionLocal() as db:
+            if at is None:
+                at = db.scalar(select(func.max(EventLogModel.id))) or 0
+            q = select(EventLogModel).where(EventLogModel.id > at).order_by(EventLogModel.id).limit(200)
+            rows = db.scalars(q.where(EventLogModel.project_id == project_id) if project_id else q).all()
         for ev in rows:
-            data = json.dumps({"id": ev.id, "type": ev.event_type, "project_id": ev.project_id, "payload": ev.payload}, ensure_ascii=False)
-            yield f"id: {ev.id}\nevent: {ev.event_type}\ndata: {data}\n\n"
-        yield f"event: heartbeat\ndata: {json.dumps({'ts': datetime.now(timezone.utc).isoformat()})}\n\n"
-        if not once:
-            await asyncio.sleep(0.05)
-
-    return StreamingResponse(gen(), media_type="text/event-stream")
+            at = ev.id
+            yield ServerSentEvent(id=str(ev.id), event="change", data={"type": ev.event_type, "project_id": ev.project_id, "payload": ev.payload})
+        now = live.writing(project_id) if project_id else None
+        if now != shown:
+            shown = now
+            yield ServerSentEvent(event="writing", data=now)
+        await asyncio.sleep(0.4)
 
 
 # 30. GET /api/v1/projects/{project_id}/shots
@@ -1139,12 +1181,14 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
     assert_expected_revision(proj, req.expected_revision)
 
+    spec = production.shot_job(proj, shot)
     job_resp = await create_job(
         JobCreateReq(
             project_id=project_id,
             capability=req.capability,
-            params={"shot_id": shot_id, "prompt": shot.prompt, **req.params},
-            asset_ids=shot.ref_asset_ids,
+            params={**spec["params"], **req.params},
+            asset_ids=spec["asset_ids"],
+            model_selection=spec["model_ids"],
             idempotency_key=req.idempotency_key,
         ),
         db=db,
@@ -1162,6 +1206,28 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
     return {"job": job_resp, "take_id": take.id}
 
 
+@router.get("/projects/{project_id}/shots/{shot_id}/takes")
+def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)):
+    """这个镜头出过的所有版本，新的在前。"""
+    shot = db.get(ShotModel, shot_id)
+    if not shot or shot.project_id != project_id:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
+    takes = db.scalars(select(TakeModel).where(TakeModel.shot_id == shot_id).order_by(desc(TakeModel.created_at))).all()
+    return {
+        "items": [
+            {
+                "id": t.id,
+                "job_id": t.job_id,
+                "preview_url": f"/api/v1/assets/{t.output_asset_ids[0]}/content" if t.output_asset_ids else None,
+                "own_media": (t.params or {}).get("source") == "own_media",
+                "selected": t.id == shot.selected_take_id,
+                "created_at": t.created_at.isoformat(),
+            }
+            for t in takes
+        ]
+    }
+
+
 class OwnMediaReq(BaseModel):
     asset_id: str
 
@@ -1176,7 +1242,7 @@ def _own_media(db: Session, project_id: str, asset_id: str, kinds: tuple[str, ..
 
 
 @router.post("/projects/{project_id}/shots/{shot_id}/media")
-def use_own_media_for_shot(project_id: str, shot_id: str, req: OwnMediaReq, db: Session = Depends(get_db)):
+async def use_own_media_for_shot(project_id: str, shot_id: str, req: OwnMediaReq, db: Session = Depends(get_db)):
     """混合制作：这个镜头用用户自己的素材，不再生成。"""
     proj = _own_media(db, project_id, req.asset_id, ("video/", "image/"))
     shot = db.get(ShotModel, shot_id)
@@ -1189,15 +1255,17 @@ def use_own_media_for_shot(project_id: str, shot_id: str, req: OwnMediaReq, db: 
     production.show_on_shot(db, shot, req.asset_id)
     record_revision(db, proj, "shot.own_media", {"shot_id": shot.id, "asset_id": req.asset_id})
     db.commit()
+    await production.settle(db, project_id, shot.id)
     return _serialize_shot(shot)
 
 
 @router.post("/projects/{project_id}/sheets/{name}/media")
-def use_own_sheet(project_id: str, name: str, req: OwnMediaReq, db: Session = Depends(get_db)):
+async def use_own_sheet(project_id: str, name: str, req: OwnMediaReq, db: Session = Depends(get_db)):
     """用用户自己的图当角色、场景或道具的形象图。"""
     proj = _own_media(db, project_id, req.asset_id, ("image/",))
     production.set_sheet(db, proj, name, req.asset_id)
     db.commit()
+    await production.settle(db, project_id, f"sheet:{name}")
     return {"sheets": proj.script_data["sheets"]}
 
 
@@ -1209,15 +1277,20 @@ class TakeSelectReq(BaseModel):
 
 
 @router.post("/projects/{project_id}/shots/{shot_id}/select")
-def select_shot_take(project_id: str, shot_id: str, req: TakeSelectReq, db: Session = Depends(get_db)):
+async def select_shot_take(project_id: str, shot_id: str, req: TakeSelectReq, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
     shot = db.get(ShotModel, shot_id)
     if not proj or not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
     assert_expected_revision(proj, req.expected_revision)
-    shot.selected_take_id = req.take_id
+    take = db.get(TakeModel, req.take_id)
+    if not take or take.shot_id != shot_id or not take.output_asset_ids:
+        raise HTTPException(status_code=409, detail={"code": "take_not_ready", "message": "这个版本还没有画面"})
+    shot.selected_take_id = take.id
+    production.show_on_shot(db, shot, take.output_asset_ids[0])
     rev = record_revision(db, proj, "shot.select_take", {"shot_id": shot_id, "take_id": req.take_id})
     db.commit()
+    await production.settle(db, project_id, shot_id)
     return {"id": rev.id, "project_id": proj.id, "command": rev.command, "digest": rev.digest}
 
 
@@ -1253,10 +1326,13 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
     assert_expected_revision(proj, req.expected_revision)
 
     tl = dict(proj.timeline_data or default_timeline(proj))
+    tl["edited"] = tl.get("edited") or req.command != "update_color"
     tracks = [dict(t, clips=[dict(c) for c in t.get("clips", [])]) for t in tl.get("tracks", [])]
     p = req.payload
     if req.command == "replace_tracks" and isinstance(p.get("tracks"), list):
         tracks = p["tracks"]
+    elif req.command == "save_editor":  # 剪辑器的完整工程和它对应的轨道一起存
+        tracks, tl["editor"] = p["tracks"], p["editor"]
     elif req.command == "update_color" and isinstance(p.get("color_config"), dict):
         tl["color_config"] = {**tl.get("color_config", {}), **p["color_config"]}
     elif req.command == "split_clip":
@@ -1317,8 +1393,9 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
 # 35. POST /api/v1/projects/{project_id}/renders
 class RenderReq(BaseModel):
     timeline_revision: str | None = None
-    preset: str = "h264_standard"
-    range: dict[str, int] | None = None
+    preset: str | None = None
+    aspect: str | None = None
+    loudness: str | None = None
     idempotency_key: str | None = None
 
 
@@ -1326,7 +1403,7 @@ class RenderReq(BaseModel):
 async def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
     if not db.get(ProjectModel, project_id):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    job = production.add_render_job(db, project_id, req.preset, req.idempotency_key)
+    job = production.add_render_job(db, project_id, req.preset or production.project_setting(db, project_id, "render_preset"), req.idempotency_key, req.aspect, req.loudness)
     db.commit()
     await production.launch_job(db, job)
     return _serialize_job(job)
@@ -1334,84 +1411,41 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
 
 # 36. POST /api/v1/projects/{project_id}/exports
 class ExportReq(BaseModel):
-    timeline_revision: str | None = None
-    format: str = "otio"
-    preset: str = "1080p_rec709"
-    color_space: str = "Rec.709"
-    loudness_lufs: float = -14.0
+    format: str = "mp4"
+    preset: str | None = None
+    aspect: str | None = None
+    loudness: str | None = None
     idempotency_key: str | None = None
-
-
-def _frames_to_srt_ts(frames: int, fps: Fraction) -> str:
-    ms_total = max(0, round(frames / fps * 1000))
-    hrs = ms_total // 3600000
-    mins = (ms_total % 3600000) // 60000
-    secs = (ms_total % 60000) // 1000
-    ms = ms_total % 1000
-    return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
 
 
 @router.post("/projects/{project_id}/exports")
 async def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)):
+    """成片交给渲染任务；剪辑工程包和字幕当场做好，给下载地址。"""
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    vault = _vault()
-    fmt = req.format.lower()
-    if fmt in {"otio", "edl", "fcpxml", "resolve", "premiere"}:
-        out_otio = vault.exports_dir / f"{project_id}.otio"
-        otio_res = export_otio_file(proj.title, proj.timeline_data or {}, out_otio)
-        job = JobModel(
-            project_id=project_id,
-            kind="render.final",
-            params={
-                "format": req.format,
-                "preset": req.preset,
-                "color_space": req.color_space,
-                "loudness_lufs": req.loudness_lufs,
-                "otio": otio_res,
-            },
-            state="succeeded",
-            progress=1.0,
-            idempotency_key=req.idempotency_key or str(uuid.uuid4()),
-        )
-        db.add(job)
-        db.commit()
-        payload = _serialize_job(job)
-        payload["download_filename"] = f"{project_id}.otio"
-        payload["download_mime"] = "application/json"
-        payload["download_content"] = out_otio.read_text(encoding="utf-8") if out_otio.exists() else ""
-        return payload
-    if fmt == "srt":
-        tracks = (proj.timeline_data or {}).get("tracks", [])
-        sub_tracks = [t for t in tracks if t.get("kind") == "subtitle"]
-        clips = sub_tracks[0].get("clips", []) if sub_tracks else []
-        fps = production.project_fps(proj)
-        lines: list[str] = []
-        for idx, clip in enumerate(clips or [{"timeline_start_frame": 0, "timeline_duration_frames": 120, "text": proj.title}], start=1):
-            start_f = int(clip.get("timeline_start_frame", 0))
-            dur_f = int(clip.get("timeline_duration_frames", 120))
-            text = str(clip.get("text") or clip.get("label") or proj.title)
-            lines.append(f"{idx}\n{_frames_to_srt_ts(start_f, fps)} --> {_frames_to_srt_ts(start_f + dur_f, fps)}\n{text}\n")
-        srt_text = "\n".join(lines)
-        out_srt = vault.exports_dir / f"{project_id}.srt"
-        out_srt.write_text(srt_text, encoding="utf-8")
-        job = JobModel(
-            project_id=project_id,
-            kind="render.final",
-            params={"format": "srt", "preset": req.preset, "path": str(out_srt), "subtitle_count": len(lines)},
-            state="succeeded",
-            progress=1.0,
-            idempotency_key=req.idempotency_key or str(uuid.uuid4()),
-        )
-        db.add(job)
-        db.commit()
-        payload = _serialize_job(job)
-        payload["download_filename"] = f"{project_id}.srt"
-        payload["download_mime"] = "text/plain;charset=utf-8"
-        payload["download_content"] = srt_text
-        return payload
-    return await create_render(project_id, RenderReq(timeline_revision=req.timeline_revision, preset=req.preset, idempotency_key=req.idempotency_key), db=db)
+    if req.format == "mp4":
+        return await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, idempotency_key=req.idempotency_key), db=db)
+    if req.format not in EXPORTERS:
+        raise HTTPException(status_code=422, detail={"code": "unknown_format", "message": f"不支持导出这种格式：{req.format}"})
+    suffix, build = EXPORTERS[req.format]
+    ids = {c.get("asset_id") for t in (proj.timeline_data or {}).get("tracks", []) for c in t["clips"]}
+    media = {a.id: (a.original_name, _vault().object_path(a.sha256)) for a in db.scalars(select(AssetModel).where(AssetModel.id.in_(ids)))}
+    out = _vault().exports_dir / f"{project_id}{suffix}"
+    try:
+        info = await asyncio.to_thread(build, proj.title, proj.timeline_data or {}, media, out)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "nothing_to_export", "message": str(exc)}) from exc
+    return {**info, "state": "succeeded", "download_url": f"/api/v1/projects/{project_id}/exports/{req.format}", "download_filename": f"{proj.title}{suffix}"}
+
+
+@router.get("/projects/{project_id}/exports/{fmt}")
+def download_export(project_id: str, fmt: str, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    path = _vault().exports_dir / f"{project_id}{EXPORTERS[fmt][0]}" if proj and fmt in EXPORTERS else None
+    if not path or not path.is_file():
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "还没有导出过"})
+    return FileResponse(path, filename=f"{proj.title}{EXPORTERS[fmt][0]}")
 
 
 @router.get("/director/styles")
@@ -1430,7 +1464,165 @@ def director_style_preview(skill_id: str):
     return FileResponse(d.style_dir / skill_id / style["version"] / "previews" / "preview.webp", media_type="image/webp")
 
 
+@router.get("/director/production-types")
+def list_production_types():
+    """可选的影片类型；不选时由 AI 按创意判断。"""
+    return {"items": production.director().production_types()}
+
+
+@router.get("/projects/{project_id}/director/script")
+def get_director_script(project_id: str, db: Session = Depends(get_db)):
+    """导演已经定下的类型、风格，以及写好的剧本。"""
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    d, cwd = production.director(), production.director_dir(proj)
+    return {**d.choices(cwd), "scenes": d.script(cwd)}
+
+
+class ScriptEditReq(BaseModel):
+    edits: dict[str, str]
+
+
+@router.put("/projects/{project_id}/director/script")
+def edit_director_script(project_id: str, req: ScriptEditReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    d, cwd = production.director(), production.director_dir(proj)
+    try:
+        d.edit_script(cwd, req.edits)
+    except DirectorError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_script", "message": str(exc)}) from exc
+    record_revision(db, proj, "director.script", {"edited": len(req.edits)})
+    db.commit()
+    return {**d.choices(cwd), "scenes": d.script(cwd)}
+
+
+class DirectorTipReq(BaseModel):
+    shot_id: str | None = None
+    request: str = ""
+
+
+@router.post("/projects/{project_id}/director/tip")
+def director_tip(project_id: str, req: DirectorTipReq, db: Session = Depends(get_db)):
+    """请导演改一个镜头：不指定就通看分镜挑最该改的，指定了就按用户的话改。改动由用户点了才写进项目。"""
+    proj = db.get(ProjectModel, project_id)
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
+    if not proj or not shots:
+        raise HTTPException(status_code=409, detail={"code": "no_shots", "message": "先有分镜，导演才能提建议"})
+    d = production.director(project_id)
+    spec, wanted = d.cfg["tip"], next((s for s in shots if s.id == req.shot_id), None)
+    message = spec["request"].replace("{number}", str(wanted.order_index)).replace("{request}", req.request) if wanted else spec["pick"]
+    context = production.director_context(db, proj)
+    try:
+        tip = d.consult("tip", d.question("tip", context, message), production.director_dir(proj))
+        shot = wanted or shots[tip["shot"] - 1]
+    except (DirectorError, ValueError, IndexError) as exc:
+        raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+    camera = {**shot.camera, "summary": tip["summary"], "references": [r for r in tip["references"] if r in context["sheets"]]}
+    return {"shot_id": shot.id, "advice": tip["advice"], "change": {"prompt": tip["prompt"], "camera": camera}}
+
+
+@router.get("/platform/options")
+def platform_options():
+    """界面上可选的画幅、做法说明等，全部来自配置。"""
+    cfg, render = production.load_config("platform.json"), production.load_config("render.json")
+    return {
+        "aspects": [{"id": k, "width": w, "height": h} for k, (w, h) in cfg["aspects"].items()],
+        "render_presets": [{"id": k, "name": v["name"], "description": v["description"]} for k, v in render["presets"].items()],
+        "loudness_targets": render["loudness_targets"],
+        "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")},
+        "defaults": cfg["project_defaults"],
+    }
+
+
+@router.get("/platform/preferences")
+def get_preferences():
+    """设置页要显示和能改的全部选择。"""
+    platform, flows = production.load_config("platform.json"), production.load_config("generation_workflows.json")
+    models = list(dict.fromkeys(e["model"] for e in flows["capabilities"]["video.generate"]))
+    return {
+        "ai": production.director().clients(),
+        "video_models": [{"id": m, "name": flows["model_names"].get(m, m)} for m in models],
+        "defaults": platform["project_defaults"],
+    }
+
+
+class PreferencesReq(BaseModel):
+    ai: str | None = None
+    ai_model: str | None = Field(default=None, max_length=80, pattern=r"^[\w.:/\[\]-]*$")
+    defaults: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.put("/platform/preferences")
+def put_preferences(req: PreferencesReq):
+    known = get_preferences()
+    if req.ai is not None and req.ai not in {c["id"] for c in known["ai"]} or not set(req.defaults) <= {*known["defaults"], "video_model"}:
+        raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这个选项"})
+    if req.ai is not None:
+        save_preference("director.json", {"active": req.ai})
+    if req.ai_model is not None:
+        active = req.ai or next(c["id"] for c in known["ai"] if c["active"])
+        save_preference("director.json", {"clients": {active: {"model": req.ai_model}}})
+    if req.defaults:
+        save_preference("platform.json", {"project_defaults": req.defaults})
+    return get_preferences()
+
+
+@router.post("/platform/ai/check")
+def check_ai():
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            return {"answer": production.director().check(Path(tmp))}
+        except (DirectorError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+
+
+def _next_handoff(proj: ProjectModel) -> tuple[Any, Path, str | None]:
+    d, cwd = production.director(), production.director_dir(proj)
+    waiting = (n for n, s in d.stages(cwd).items() if not (cwd / s["output"]).is_file() or d.problems(n, cwd))
+    return d, cwd, next(waiting, None)
+
+
+def _handoff(proj: ProjectModel, problems: str = "") -> dict[str, Any]:
+    d, cwd, name = _next_handoff(proj)
+    if name is None:
+        return {"stage": None}
+    return {"stage": name, "title": d.stages(cwd)[name]["title"], "prompt": d.repair(name, cwd, problems) if problems else d.prompt(name, cwd), "problems": problems}
+
+
+@router.get("/projects/{project_id}/director/handoff")
+def get_director_handoff(project_id: str, db: Session = Depends(get_db)):
+    """没装 AI 客户端也能做：把这一步的提示词拿去任何 AI 里问，再把回答贴回来。"""
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    return _handoff(proj)
+
+
+class HandoffAnswerReq(BaseModel):
+    stage: str
+    answer: str = Field(min_length=1)
+
+
+@router.post("/projects/{project_id}/director/handoff")
+def post_director_handoff(project_id: str, req: HandoffAnswerReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    d, cwd, name = _next_handoff(proj)
+    if name != req.stage:
+        raise HTTPException(status_code=409, detail={"code": "stage_changed", "message": "这一步已经做完了，刷新后看下一步"})
+    try:
+        problems = d.accept(name, cwd, req.answer)
+    except DirectorError as exc:
+        raise HTTPException(status_code=422, detail={"code": "unreadable_answer", "message": str(exc)}) from exc
+    return _handoff(proj, problems)
+
+
 class DirectorImportReq(BaseModel):
+    production_type: str = ""
     files: dict[str, Any]
 
 
@@ -1440,8 +1632,12 @@ def import_director_files(project_id: str, req: DirectorImportReq, db: Session =
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    d, cwd = production.director(), production.write_brief(proj)
-    stages = {k: s for k, s in d.cfg["stages"].items() if not s.get("choices")}
+    d, cwd = production.director(), production.director_dir(proj)
+    if req.production_type:
+        (cwd / "production.json").write_text(json.dumps({"id": req.production_type}), encoding="utf-8")
+    stages = {k: s for k, s in d.stages(cwd).items() if not s.get("choices")}
+    if not stages:
+        raise HTTPException(status_code=422, detail={"code": "missing_type", "message": "先选定影片类型，再导入导演文件"})
     missing = [s["title"] for name, s in stages.items() if name not in req.files]
     if missing:
         raise HTTPException(status_code=422, detail={"code": "missing_file", "message": f"还缺：{'、'.join(missing)}"})
@@ -1469,15 +1665,19 @@ def create_agent_session(req: AgentSessionCreateReq, db: Session = Depends(get_d
     proj = db.get(ProjectModel, req.project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    sess = AgentSessionModel(project_id=req.project_id, mode=req.mode, messages=[])
-    db.add(sess)
-    db.commit()
+    # 同一个项目接着上次聊，导演记得前面说过的话
+    sess = db.scalar(select(AgentSessionModel).where(AgentSessionModel.project_id == req.project_id, AgentSessionModel.mode == req.mode).limit(1))
+    if sess is None:
+        sess = AgentSessionModel(project_id=req.project_id, mode=req.mode, messages=[])
+        db.add(sess)
+        db.commit()
     return {"id": sess.id, "project_id": sess.project_id, "mode": sess.mode, "messages": sess.messages}
 
 
 # 38. POST /api/v1/agent/sessions/{session_id}/messages
 class AgentMessageReq(BaseModel):
     text: str
+    after_shot_id: str | None = None
     asset_ids: list[str] = Field(default_factory=list)
     idempotency_key: str | None = None
 
@@ -1488,26 +1688,19 @@ def send_agent_message(session_id: str, req: AgentMessageReq, db: Session = Depe
     if not sess:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "导演会话不存在"})
     proj = db.get(ProjectModel, sess.project_id)
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == sess.project_id)).all()
-    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == sess.project_id).order_by(ShotModel.order_index)).all()
-
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    context = {
-        "title": proj.title,
-        "idea": proj.prompt,
-        "characters": [{"name": c.name, "appearance": c.appearance} for c in chars],
-        "shots": [{"title": s.title, "content": s.camera.get("summary") or s.prompt, "seconds": float(s.duration_frames / production.project_fps(proj))} for s in shots],
-        "conversation": [{"role": m["role"], "text": m["text"]} for m in (sess.messages or [])[-8:]],
-    }
-    d = production.director()
+    base = production.director_context(db, proj)
+    after = db.get(ShotModel, req.after_shot_id) if req.after_shot_id else None
+    context = {**base, "after_shot": after.order_index if after else len(base["shots"]), "conversation": [{"role": m["role"], "text": m["text"]} for m in (sess.messages or [])[-8:]]}
+    d = production.director(proj.id)
     try:
-        answer = d.assist(context, req.text, production.director_dir(proj.id))
+        answer = d.consult("assist", d.question("assist", context, req.text), production.director_dir(proj))
     except (DirectorError, ValueError) as exc:
         raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
     route = {"route_source": f"official_cli:{d.cfg['active']}", "skill_refs": [d.cfg["assist"]["skill"]]}
     proposals = [
-        {**p, "option_id": f"opt-{i}", "duration_frames": round(p["seconds"] * production.project_fps(proj)), "continuity_locks": p["characters"], "source": d.cfg["active"]}
+        {**p, "option_id": f"opt-{i}", "duration_frames": round(p["seconds"] * production.project_fps(proj)), "references": [r for r in p["references"] if r in base["sheets"]], "after_shot_id": req.after_shot_id, "source": d.cfg["active"]}
         for i, p in enumerate(answer["proposals"], 1)
     ]
     turn = {"reply": answer["reply"], "proposals": proposals, **route}
@@ -1568,19 +1761,26 @@ def apply_agent_plan(plan_id: str, req: PlanApplyReq, db: Session = Depends(get_
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     assert_expected_revision(proj, req.expected_revision)
-    chosen = next((o for o in plan.proposals if o.get("option_id") == req.option_id), plan.proposals[0] if plan.proposals else {})
-    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id)).all()
+    chosen = next((o for o in plan.proposals if o.get("option_id") == req.option_id), None)
+    if chosen is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个方案"})
+    shots = list(db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)))
+    at = next((i for i, s in enumerate(shots, 1) if s.id == chosen.get("after_shot_id")), len(shots))
     new_shot = ShotModel(
         project_id=proj.id,
-        scene_id="scene-01",
-        order_index=len(shots) + 1,
-        title=chosen.get("title", f"镜头 {len(shots) + 1}"),
-        duration_frames=int(chosen.get("duration_frames", 144)),
-        prompt=chosen.get("description", ""),
-        camera={"plan": chosen.get("camera_plan", "")},
-        status="approved_for_generation",
+        scene_id=shots[at - 1].scene_id if shots else "",
+        title=chosen["title"],
+        duration_frames=int(chosen["duration_frames"]),
+        prompt=chosen["prompt"],
+        camera={"summary": chosen["description"], "plan": chosen["camera_plan"], "references": chosen["references"]},
+        status="storyboard_ready",
     )
     db.add(new_shot)
+    shots.insert(at, new_shot)
+    for i, s in enumerate(shots, 1):
+        s.order_index = i
+    db.flush()
+    sync_timeline(proj, shots)
     plan.applied = True
     rev = record_revision(db, proj, "agent.apply_plan", {"plan_id": plan.id, "approval_id": req.approval_id, "shot_title": new_shot.title})
     db.commit()
@@ -1623,16 +1823,7 @@ def _get_run(db: Session, run_id: str) -> WorkflowRunModel:
     return run
 
 
-async def _start_run(db: Session, run: WorkflowRunModel) -> None:
-    try:
-        await production.orchestrator.start_production(run.id, run.steps)
-    except (OrchestratorUnavailable, RPCError) as exc:
-        run.state = "FAILED"
-        db.commit()
-        raise production.unavailable(exc) from exc
-
-
-async def _control_run(db: Session, run: WorkflowRunModel, signal: str, *args: str) -> None:
+async def _control_run(db: Session, run: WorkflowRunModel, signal: str, *args: Any) -> None:
     try:
         await production.orchestrator.signal(run.id, signal, *args)
         if signal in {"pause", "resume"}:
@@ -1658,28 +1849,45 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
     proj = db.get(ProjectModel, req.project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    has_shots = db.scalar(select(ShotModel.id).where(ShotModel.project_id == proj.id).limit(1)) is not None
-    confirm_before = bool(proj.settings.get("confirm_storyboard_before_generate", True))
-    cfg = production.load_config("director.json")
-    # 已经有分镜（自己排的或导入的）就从出图开始，不重写用户的内容
-    steps = [
-        {**s, "state": "SUCCEEDED" if has_shots and s.get("stages") else "QUEUED", "needs_approval": confirm_before and s["step_id"] == cfg["approval_before"]}
-        for s in cfg["steps"]
-    ]
-    run = WorkflowRunModel(
-        workflow_id=workflow_id, project_id=proj.id, version=req.version, state="QUEUED", inputs=req.inputs, budget=req.budget, steps=steps, logs=[], orchestrator_meta={"engine": "temporal"}
-    )
-    db.add(run)
-    emit_event(db, "workflow.run.started", {"workflow_id": workflow_id}, project_id=proj.id)
-    db.commit()
-    await _start_run(db, run)
+    run = await production.start_run(db, proj, req.inputs, workflow_id=workflow_id, version=req.version, budget=req.budget)
     resp = _serialize_run(run)
     save_idempotency(db, f"wf_run:{workflow_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()
     return resp
 
 
+@router.get("/projects/{project_id}/runs/latest")
+def latest_run(project_id: str, db: Session = Depends(get_db)):
+    run = db.scalar(select(WorkflowRunModel).where(WorkflowRunModel.project_id == project_id).order_by(desc(WorkflowRunModel.created_at)).limit(1))
+    return _serialize_run(run) if run else None
+
+
+@router.post("/documents/text")
+async def read_document(request: Request, filename: str):
+    """把 Word、PDF、PPT、网页等文档读成文字，用 markitdown。"""
+    data = await request.body()
+    try:
+        result = await asyncio.to_thread(MarkItDown().convert_stream, io.BytesIO(data), file_extension=Path(filename).suffix.lower())
+    except MarkItDownException as exc:
+        raise HTTPException(status_code=422, detail={"code": "unreadable_document", "message": f"读不出《{filename}》的内容，可以换成 Word、PDF 或文本文件"}) from exc
+    if not result.text_content.strip():
+        raise HTTPException(status_code=422, detail={"code": "empty_document", "message": f"《{filename}》里没有可读的文字"})
+    return {"text": result.text_content}
+
+
 # 43. GET /api/v1/runs/{run_id}
+@router.get("/runs/attention")
+def runs_attention(db: Session = Depends(get_db)):
+    """所有项目里正在做的、等用户决定的和刚做好的。顶部的铃铛用它。"""
+    return {"items": activity.overview(db)}
+
+
+@router.get("/projects/{project_id}/activity")
+def project_activity(project_id: str, db: Session = Depends(get_db)):
+    """这部片子现在的制作现场：谁在做什么、做到哪、还要多久、哪里等用户。"""
+    return activity.scene(db, project_id)
+
+
 @router.get("/runs/{run_id}")
 def get_workflow_run(run_id: str, db: Session = Depends(get_db)):
     return _serialize_run(_get_run(db, run_id))
@@ -1715,7 +1923,7 @@ async def resume_run(run_id: str, req: RunResumeReq, db: Session = Depends(get_d
         run.steps = [s if s["state"] == "SUCCEEDED" else {**s, "state": "QUEUED"} for s in run.steps]
         run.state = "QUEUED"
         db.commit()
-        await _start_run(db, run)
+        await production.launch_run(db, run)
     elif run.state == "PAUSED":
         await _control_run(db, run, "resume")
         waiting = next((s["state"] for s in run.steps if s["state"] not in {"SUCCEEDED", "QUEUED"}), "RUNNING")
@@ -1740,6 +1948,25 @@ async def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get
     return _serialize_run(run)
 
 
+class RunCheckpointReq(BaseModel):
+    step_id: str
+    on: bool
+
+
+@router.post("/runs/{run_id}/checkpoint")
+async def set_checkpoint(run_id: str, req: RunCheckpointReq, db: Session = Depends(get_db)):
+    """在还没开始的某一步前面加上或去掉“先停下来给我看”。"""
+    run = _get_run(db, run_id)
+    step = next((s for s in run.steps if s["step_id"] == req.step_id), None)
+    if run.state in production.RUN_ENDED or step is None or step["state"] not in {"QUEUED", "WAITING_APPROVAL"}:
+        raise HTTPException(status_code=409, detail={"code": "step_started", "message": "这一步已经开始了，可以用暂停"})
+    await _control_run(db, run, "checkpoint", req.step_id, req.on)
+    db.refresh(run)
+    run.steps = [{**s, "needs_approval": req.on} if s["step_id"] == req.step_id else s for s in run.steps]
+    db.commit()
+    return _serialize_run(run)
+
+
 # 47. POST /api/v1/runs/{run_id}/invalidate
 class RunInvalidateReq(BaseModel):
     changed_inputs: list[str] = Field(default_factory=list)
@@ -1747,15 +1974,34 @@ class RunInvalidateReq(BaseModel):
     idempotency_key: str | None = None
 
 
-@router.post("/runs/{run_id}/invalidate")
-def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get_db)):
+async def _stop_run(db: Session, run: WorkflowRunModel) -> None:
+    if run.state in {"SUCCEEDED", "FAILED", "CANCELED"}:
+        return
+    try:
+        await production.orchestrator.stop(run.id)
+    except (OrchestratorUnavailable, RPCError) as exc:
+        raise production.unavailable(exc) from exc
+    db.refresh(run)
+
+
+@router.post("/runs/{run_id}/stop")
+async def stop_run(run_id: str, db: Session = Depends(get_db)):
+    """停下整条流程。做完的都留着，之后可以接着做或从某一步重来。"""
     run = _get_run(db, run_id)
-    if run.state not in {"SUCCEEDED", "FAILED", "CANCELED"}:
-        raise HTTPException(status_code=409, detail={"code": "run_active", "message": "流程还在跑，先停下再改"})
+    await _stop_run(db, run)
+    return _serialize_run(run)
+
+
+@router.post("/runs/{run_id}/invalidate")
+async def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get_db)):
+    run = _get_run(db, run_id)
+    await _stop_run(db, run)
     order = [s["step_id"] for s in run.steps]
     starts = [order.index(c) for c in req.changed_inputs if c in order]
     affected = order[min(starts) :] if starts else ["export"]
-    run.steps = [{**s, "state": "QUEUED"} if s["step_id"] in affected else s for s in run.steps]
+    production.redo_media(db, run, affected[0])
+    # 用户点名要重做的这一步不用再确认一遍
+    run.steps = [{**s, "state": "QUEUED", "needs_approval": s.get("needs_approval") and s["step_id"] != affected[0]} if s["step_id"] in affected else s for s in run.steps]
     run.state = "CANCELED"
     db.commit()
     return {"run_id": run.id, "affected_nodes": affected}
@@ -1799,6 +2045,8 @@ def get_cluster(db: Session = Depends(get_db)):
                 "health": "online" if production.is_online(w) else "offline",
                 "active_attempt": w.active_attempt,
                 "last_seen": w.last_seen.isoformat() if w.last_seen else None,
+                "role": (w.capability_manifest or {}).get("role", ""),
+                "missing_models": _missing_models(w),
             }
             for w in workers
         ],

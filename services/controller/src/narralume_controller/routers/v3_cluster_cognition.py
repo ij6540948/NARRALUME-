@@ -13,8 +13,10 @@ from sqlalchemy.orm import Session
 from adapters.ai_director import build_handoff_envelope
 from adapters.route_admission import load_route_policy
 
+from .. import production
+from ..worker_auth import paired_worker
 from ..db import get_db
-from ..helpers import check_idempotency, emit_event, save_idempotency, validate_domain_def
+from ..helpers import check_idempotency, emit_event, save_idempotency, save_preference, validate_domain_def
 from ..models import (
     ClusterPolicyModel,
     CognitionTaskModel,
@@ -71,7 +73,7 @@ class QualificationReq(BaseModel):
     idempotency_key: str | None = None
 
 
-@router.post("/cluster/qualifications")
+@router.post("/cluster/qualifications", dependencies=[Depends(paired_worker)])
 def register_qualification(req: QualificationReq, db: Session = Depends(get_db)):
     policy = load_route_policy()
     allowed = policy.get("concrete_task_routes", {}).get(req.task_type, [])
@@ -164,11 +166,21 @@ def get_providers(db: Session = Depends(get_db)):
             if active
             else None
         ),
+        "clients": production.director().clients(),
         "eligibility": "single_subscription_only",
         "capabilities": ["director.plan", "script.adapt", "vision.deep", "market.interpret", "quality.semantic"],
         "quota_observed": None,
-        "modes": ["official_cli_or_sdk", "manual_handoff_envelope_v1", "local_llama_cpp_fallback"],
+        "modes": ["official_cli", "manual_handoff_envelope_v1"],
     }
+
+
+def _use_client(provider_id: str) -> None:
+    client = next((c for c in production.director().clients() if c["id"] == provider_id), None)
+    if client is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_provider", "message": f"没有登记这家 AI：{provider_id}"})
+    if not client["installed"]:
+        raise HTTPException(status_code=409, detail={"code": "client_missing", "message": f"主控电脑还没有装 {client['name']}。{client['login_help']}"})
+    save_preference("director.json", {"active": provider_id})
 
 
 # 55. POST /api/v3/providers/connect
@@ -186,6 +198,7 @@ def connect_provider(req: ProviderConnectReq, db: Session = Depends(get_db)):
     existing = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
     if existing:
         raise HTTPException(status_code=409, detail={"code": "single_subscription_conflict", "message": "系统仅允许一个激活的单订阅，请先切换或断开现有连接"})
+    _use_client(req.provider_id)
     exp = datetime.now(timezone.utc) + timedelta(days=30)
     conn = ProviderConnectionModel(
         provider_id=req.provider_id,
@@ -210,6 +223,8 @@ class ProviderSwitchReq(BaseModel):
 
 @router.post("/providers/switch")
 def switch_provider(req: ProviderSwitchReq, db: Session = Depends(get_db)):
+    if req.target_provider_or_null:
+        _use_client(req.target_provider_or_null)
     active_list = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
     for c in active_list:
         c.active = False

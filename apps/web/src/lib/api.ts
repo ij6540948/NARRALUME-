@@ -1,6 +1,18 @@
-import type { ProjectRecord, TimelineState, WorkflowRunState } from './types';
+import type { AssetRecord, ProjectActivity, RunOverview, Batch, ClusterWorker, DirectorMessage, DirectorScript, DirectorTip, Handoff, JobRecord, PlatformOptions, Preferences, ProjectRecord, ReferenceAnalysis, ReferenceVideo, ShotTake, TimelineState, TrendCandidate, Variant, ViralOptions, WorkflowRunState } from './types';
 
 const API_BASE = '';
+
+/** 主控明确拒绝时的原因，message 可以直接给用户看。 */
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function readError(res: Response): Promise<ApiError> {
+  const body = await res.json().catch(() => undefined);
+  return new ApiError(res.status, body?.detail?.message ?? `主控返回错误 ${res.status}`);
+}
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -10,10 +22,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     },
     ...init,
   });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`HTTP ${res.status}: ${text}`);
-  }
+  if (!res.ok) throw await readError(res);
   return (await res.json()) as T;
 }
 
@@ -25,12 +34,16 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
 }
 
 export const narralumeApi = {
+  activity: (projectId: string) => apiFetch<ProjectActivity>(`/api/v1/projects/${projectId}/activity`),
+  runsAttention: () => apiFetch<{ items: RunOverview[] }>('/api/v1/runs/attention'),
+  setCheckpoint: (runId: string, stepId: string, on: boolean) =>
+    apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/checkpoint`, { method: 'POST', body: JSON.stringify({ step_id: stepId, on }) }),
   getHealth: () => apiFetch<Record<string, unknown>>('/api/v1/health'),
   listProjects: (query?: string) =>
     apiFetch<{ items: ProjectRecord[]; total: number }>(
       `/api/v1/projects${query ? `?query=${encodeURIComponent(query)}` : ''}`,
     ),
-  createProject: (payload: { title: string; prompt: string; active_mode?: string; idempotency_key?: string }) =>
+  createProject: (payload: { title: string; prompt: string; active_mode?: string; settings?: Record<string, unknown>; idempotency_key?: string }) =>
     apiFetch<ProjectRecord>('/api/v1/projects', { method: 'POST', body: JSON.stringify(payload) }),
   getProject: (projectId: string) => apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}`),
   projectCommand: (
@@ -64,21 +77,15 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  renderProject: (projectId: string, preset = '1080p_h264') =>
+  renderProject: (projectId: string, preset = 'h264_standard') =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/renders`, {
       method: 'POST',
       body: JSON.stringify({ preset }),
     }),
-  exportProject: (
-    projectId: string,
-    format: string,
-    preset: string,
-    extra?: { color_space?: string; loudness_lufs?: number },
-  ) =>
-    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/exports`, {
-      method: 'POST',
-      body: JSON.stringify({ format, preset, ...(extra ?? {}) }),
-    }),
+  exportProject: (projectId: string, payload: { format: string; preset?: string; aspect?: string; loudness?: string }) =>
+    apiFetch<{ id?: string; state: string; wait_reason?: string | null; download_url?: string; download_filename?: string }>(`/api/v1/projects/${projectId}/exports`, { method: 'POST', body: JSON.stringify(payload) }),
+  pairingCode: (renew = false) =>
+    apiFetch<{ pairing_code: string }>('/api/v1/pairing/code', renew ? { method: 'POST' } : undefined),
   pairingRedeem: (pairingCode: string, workerPublicId: string, nonce: string) =>
     apiFetch<{ worker_token: string; controller_fingerprint: string }>('/api/v1/pairing/redeem', {
       method: 'POST',
@@ -89,18 +96,28 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ expected_revision: expectedRevision, capability: 'video.generate' }),
     }),
+  useOwnMedia: (projectId: string, shotId: string, assetId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/media`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) }),
+  listProductionTypes: () => apiFetch<{ items: Array<{ id: string; name: string; description: string }> }>('/api/v1/director/production-types'),
+  listStyles: () =>
+    apiFetch<{ items: Array<{ skill_id: string; display_name: string; description: string; category: string; has_preview: boolean }> }>('/api/v1/director/styles'),
+  readDocument: async (file: File) => {
+    const res = await fetch(`/api/v1/documents/text?filename=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+    if (!res.ok) throw await readError(res);
+    return (await res.json()) as { text: string };
+  },
   selectShotTake: (projectId: string, shotId: string, takeId: string, expectedRevision?: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/select`, {
       method: 'POST',
       body: JSON.stringify({ take_id: takeId, expected_revision: expectedRevision }),
     }),
-  createJob: (projectId: string, capability: string, params: Record<string, unknown> = {}) =>
+  createJob: (projectId: string, capability: string, params: Record<string, unknown> = {}, assetIds: string[] = []) =>
     apiFetch<Record<string, unknown>>('/api/v1/jobs', {
       method: 'POST',
-      body: JSON.stringify({ project_id: projectId, capability, params }),
+      body: JSON.stringify({ project_id: projectId, capability, params, asset_ids: assetIds }),
     }),
   listJobs: (projectId?: string) =>
-    apiFetch<{ items: Array<Record<string, unknown>> }>(
+    apiFetch<{ items: JobRecord[] }>(
       `/api/v1/jobs${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
     ),
   cancelJob: (jobId: string, reason = 'creator_cancelled') =>
@@ -114,14 +131,14 @@ export const narralumeApi = {
       body: JSON.stringify({ reason }),
     }),
   createAgentSession: (projectId: string, mode = 'assisted') =>
-    apiFetch<{ id: string; project_id: string; messages: unknown[] }>('/api/v1/agent/sessions', {
+    apiFetch<{ id: string; project_id: string; messages: DirectorMessage[] }>('/api/v1/agent/sessions', {
       method: 'POST',
       body: JSON.stringify({ project_id: projectId, mode }),
     }),
-  sendAgentMessage: (sessionId: string, text: string) =>
+  sendAgentMessage: (sessionId: string, text: string, afterShotId?: string) =>
     apiFetch<{ message: Record<string, unknown>; plan_id: string; plan_proposals: unknown[] }>(
       `/api/v1/agent/sessions/${sessionId}/messages`,
-      { method: 'POST', body: JSON.stringify({ text }) },
+      { method: 'POST', body: JSON.stringify({ text, after_shot_id: afterShotId }) },
     ),
   previewAgentPlan: (planId: string, optionId: string, expectedRevision?: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/agent/plans/${planId}/preview`, {
@@ -133,11 +150,19 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ expected_revision: expectedRevision, approval_id: `appr-${Date.now()}`, option_id: optionId }),
     }),
-  startWorkflowRun: (projectId: string) =>
-    apiFetch<WorkflowRunState>('/api/v1/workflows/auto-film-v1/runs', {
-      method: 'POST',
-      body: JSON.stringify({ project_id: projectId, version: '1.0.0' }),
-    }),
+  startWorkflowRun: (projectId: string, inputs: Record<string, unknown>) =>
+    apiFetch<WorkflowRunState>('/api/v1/workflows/film/runs', { method: 'POST', body: JSON.stringify({ project_id: projectId, inputs, idempotency_key: crypto.randomUUID() }) }),
+  stopRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/stop`, { method: 'POST' }),
+  directorScript: (projectId: string) => apiFetch<DirectorScript>(`/api/v1/projects/${projectId}/director/script`),
+  editDirectorScript: (projectId: string, edits: Record<string, string>) =>
+    apiFetch<DirectorScript>(`/api/v1/projects/${projectId}/director/script`, { method: 'PUT', body: JSON.stringify({ edits }) }),
+  directorTip: (projectId: string, shotId?: string, request = '') =>
+    apiFetch<DirectorTip>(`/api/v1/projects/${projectId}/director/tip`, { method: 'POST', body: JSON.stringify({ shot_id: shotId, request }) }),
+  listTakes: (projectId: string, shotId: string) => apiFetch<{ items: ShotTake[] }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`),
+  platformOptions: () => apiFetch<PlatformOptions>('/api/v1/platform/options'),
+  useOwnSheet: (projectId: string, name: string, assetId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/sheets/${encodeURIComponent(name)}/media`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) }),
+  latestRun: (projectId: string) => apiFetch<WorkflowRunState | null>(`/api/v1/projects/${projectId}/runs/latest`),
   pauseRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/pause`, { method: 'POST', body: '{}' }),
   resumeRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/resume`, { method: 'POST', body: '{}' }),
   approveRun: (runId: string, stepId: string, decision: string) =>
@@ -146,7 +171,7 @@ export const narralumeApi = {
       body: JSON.stringify({ step_id: stepId, decision }),
     }),
   listAssets: (projectId?: string) =>
-    apiFetch<{ items: Array<Record<string, unknown>> }>(
+    apiFetch<{ items: AssetRecord[] }>(
       `/api/v1/assets${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
     ),
   uploadAssetFile: async (file: File, projectId?: string) => {
@@ -166,17 +191,16 @@ export const narralumeApi = {
       headers: { 'x-chunk-sha256': sha256 },
       body: buf,
     });
-    if (!put.ok) throw new Error(`Upload chunk failed: ${put.status}`);
-    return apiFetch<Record<string, unknown>>(`/api/v1/assets/uploads/${init.upload_id}/commit`, {
+    if (!put.ok) throw await readError(put);
+    return apiFetch<AssetRecord>(`/api/v1/assets/uploads/${init.upload_id}/commit`, {
       method: 'POST',
       body: JSON.stringify({ sha256, project_id: projectId }),
     });
   },
-  createAssetProxy: (assetId: string, preset = '720p_h264') =>
-    apiFetch<Record<string, unknown>>(`/api/v1/assets/${assetId}/proxy`, {
-      method: 'POST',
-      body: JSON.stringify({ preset }),
-    }),
+  openCanvas: (projectId: string, theme: string) => apiFetch<{ url: string; directory: string; stage: string; name: string }>(`/api/v1/projects/${projectId}/canvas`, { method: 'POST', body: JSON.stringify({ theme }) }),
+  collectCanvas: (projectId: string) => apiFetch<{ added: number; changed: number }>(`/api/v1/projects/${projectId}/canvas/collect`, { method: 'POST' }),
+  canvasLook: (theme: string) => apiFetch<{ theme: string }>('/api/v1/canvas/look', { method: 'PUT', body: JSON.stringify({ theme }) }),
+  createAssetProxy: (assetId: string) => apiFetch<{ job: JobRecord; proxy_ids: string[] }>(`/api/v1/assets/${assetId}/proxy`, { method: 'POST', body: '{}' }),
   listSeries: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/series'),
   createSeries: (payload: { title: string; logline: string; genre?: string }) =>
     apiFetch<Record<string, unknown>>('/api/v1/series', { method: 'POST', body: JSON.stringify(payload) }),
@@ -186,117 +210,51 @@ export const narralumeApi = {
     ),
   createCharacter: (payload: { project_id?: string; name: string; role: string; appearance: string; costume: string }) =>
     apiFetch<Record<string, unknown>>('/api/v1/characters', { method: 'POST', body: JSON.stringify(payload) }),
-  getCluster: () => apiFetch<Record<string, unknown>>('/api/v1/cluster'),
-  getClusterPools: () => apiFetch<Record<string, unknown>>('/api/v3/cluster/pools'),
-  previewClusterPolicy: (change: Record<string, unknown>) =>
-    apiFetch<Record<string, unknown>>('/api/v3/cluster/policies/preview', {
-      method: 'POST',
-      body: JSON.stringify({ policy_revision: 1, change }),
-    }),
-  listModels: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/models'),
-  getProviders: () => apiFetch<Record<string, unknown>>('/api/v3/providers'),
-  connectProvider: (providerId: string, consentScope: string[]) =>
-    apiFetch<Record<string, unknown>>('/api/v3/providers/connect', {
-      method: 'POST',
-      body: JSON.stringify({ provider_id: providerId, official_flow_id: 'official_cli', consent_scope: consentScope }),
-    }),
-  disconnectProvider: (connectionId: string) =>
-    apiFetch<Record<string, unknown>>('/api/v3/providers/disconnect', {
-      method: 'POST',
-      body: JSON.stringify({ connection_id: connectionId, drain_or_cancel: 'drain' }),
-    }),
-  createCognitionTask: (projectId: string, role: string, schemaId = 'Script', prompt = '') =>
-    apiFetch<Record<string, unknown>>('/api/v3/cognition/tasks', {
-      method: 'POST',
-      body: JSON.stringify({ project_id: projectId, role, schema_id: schemaId, prompt }),
-    }),
-  cognitionHandoff: (
-    taskId: string,
-    action: 'export' | 'import',
-    payload?: Record<string, unknown>,
-    handoffId?: string,
-    expectedSchema?: string,
-  ) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/cognition/tasks/${taskId}/handoff`, {
-      method: 'POST',
-      body: JSON.stringify({ action, payload, handoff_id: handoffId, expected_schema: expectedSchema }),
-    }),
-  listTrendCandidates: () => apiFetch<Record<string, unknown>>('/api/v3/trends/candidates'),
-  getTrendCohorts: () => apiFetch<Record<string, unknown>>('/api/v3/trends/cohorts'),
-  collectLiveTrends: (market = 'US', limit = 10) =>
-    apiFetch<{ import_id: string; collected_count: number; sources_tried: string[]; errors: Array<{ url: string; error: string }> }>('/api/v3/trends/collect', {
-      method: 'POST',
-      body: JSON.stringify({ market, limit }),
-    }),
-  importTrends: (payload: Record<string, unknown>) =>
-    apiFetch<Record<string, unknown>>('/api/v3/trends/imports', { method: 'POST', body: JSON.stringify(payload) }),
-  commitTrendImport: (importId: string) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/trends/imports/${importId}/commit`, {
-      method: 'POST',
-      body: JSON.stringify({ expected_revision: 1 }),
-    }),
-  setCandidateDisposition: (candidateId: string, action: 'save' | 'exclude' | 'merge') =>
-    apiFetch<Record<string, unknown>>(`/api/v3/trends/candidates/${candidateId}/disposition`, {
-      method: 'POST',
-      body: JSON.stringify({ action }),
-    }),
-  createReference: (payload: Record<string, unknown>) =>
-    apiFetch<{ reference_id: string; immutable_source_hash: string }>('/api/v3/references', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  analyzeReference: (refId: string) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/references/${refId}/analyze`, { method: 'POST', body: '{}' }),
-  referenceAnalysisCommand: (refId: string, command: 'split' | 'merge' | 'retime', expectedRevision: number) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/references/${refId}/analysis/commands`, {
-      method: 'POST',
-      body: JSON.stringify({ command, expected_revision: expectedRevision }),
-    }),
-  createRecipe: (projectId: string, analysisIds: string[]) =>
-    apiFetch<{ recipe_id: string; revision: number }>('/api/v3/recipes', {
-      method: 'POST',
-      body: JSON.stringify({ project_id: projectId, reference_analysis_ids: analysisIds }),
-    }),
-  adaptRecipe: (recipeId: string, payload: Record<string, unknown>) =>
-    apiFetch<{ adaptation_id: string; alternatives: unknown[]; QA_state: string }>(`/api/v3/recipes/${recipeId}/adapt`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  approveAdaptation: (adaptationId: string, revision = 1) =>
-    apiFetch<{ approved_revision: number; workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({ revision }),
-    }),
-  previewProduction: (payload: Record<string, unknown>) =>
-    apiFetch<{ plan_id: string; variants: Array<Record<string, unknown>>; cost_estimate: Record<string, unknown> }>(
-      '/api/v3/production/preview',
-      { method: 'POST', body: JSON.stringify(payload) },
-    ),
-  startProductionRun: (planId: string) =>
-    apiFetch<{ run_id: string; job_ids: string[] }>('/api/v3/production/runs', {
-      method: 'POST',
-      body: JSON.stringify({ plan_id: planId, approval_id: `appr-${Date.now()}` }),
-    }),
-  getProductionQuality: (runId: string) =>
-    apiFetch<{
-      technical_checks: Array<Record<string, unknown>>;
-      semantic_checks: Array<Record<string, unknown>>;
-      failed_shots: string[];
-      artifacts: Array<Record<string, unknown>>;
-      unreadable_reason?: string | null;
-    }>(`/api/v3/production/runs/${runId}/quality`),
-  postProductionReview: (runId: string, payload: { finding: Record<string, unknown>; approval_scope?: string; reviewer?: string }) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/review`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  updateCharacter: (id: string, payload: { name: string; appearance: string; costume: string }) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/characters/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  downloadModels: (worker_id: string) => apiFetch<JobRecord>('/api/v1/models/download', { method: 'POST', body: JSON.stringify({ worker_id }) }),
+  getCluster: () => apiFetch<{ workers: ClusterWorker[]; active_jobs: JobRecord[] }>('/api/v1/cluster'),
+  preferences: () => apiFetch<Preferences>('/api/v1/platform/preferences'),
+  savePreferences: (change: { ai?: string; ai_model?: string; defaults?: Record<string, unknown> }) =>
+    apiFetch<Preferences>('/api/v1/platform/preferences', { method: 'PUT', body: JSON.stringify(change) }),
+  checkAi: () => apiFetch<{ answer: string }>('/api/v1/platform/ai/check', { method: 'POST' }),
+  handoff: (projectId: string) => apiFetch<Handoff>(`/api/v1/projects/${projectId}/director/handoff`),
+  answerHandoff: (projectId: string, stage: string, answer: string) =>
+    apiFetch<Handoff>(`/api/v1/projects/${projectId}/director/handoff`, { method: 'POST', body: JSON.stringify({ stage, answer }) }),
+  viralOptions: () => apiFetch<ViralOptions>('/api/v3/viral/options'),
+  listTrends: (query: { platform?: string; cohort?: string; sort?: string; cursor?: string; limit?: string; saved?: string }) =>
+    apiFetch<{ items: TrendCandidate[]; topics: Array<{ name: string; count: number; observed_at: string }>; next_cursor: string | null }>(`/api/v3/trends/candidates?${new URLSearchParams(Object.entries(query).filter(([, v]) => v) as string[][])}`),
+  collectTrends: (payload: { source: string; keyword?: string; window?: string }) =>
+    apiFetch<{ job_id: string }>('/api/v3/trends/collect', { method: 'POST', body: JSON.stringify(payload) }),
+  getJob: (jobId: string) => apiFetch<JobRecord>(`/api/v1/jobs/${jobId}`),
+  markTrend: (id: string, action: 'save' | 'exclude') =>
+    apiFetch<Record<string, unknown>>(`/api/v3/trends/candidates/${id}/disposition`, { method: 'POST', body: JSON.stringify({ action }) }),
+  listReferences: () => apiFetch<{ items: ReferenceVideo[] }>('/api/v3/references'),
+  addReference: async (source: { url?: string; asset_id?: string; title?: string }, permission: string) => {
+    const ref = await apiFetch<{ reference_id: string }>('/api/v3/references', { method: 'POST', body: JSON.stringify({ permission, source_asset_id_or_metadata: source }) });
+    await narralumeApi.analyzeReference(ref.reference_id);
+    return ref.reference_id;
+  },
+  analyzeReference: (id: string) => apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analyze`, { method: 'POST', body: '{}' }),
+  referenceAnalysis: (id: string) => apiFetch<ReferenceAnalysis>(`/api/v3/references/${id}/analysis`),
+  editAnalysis: (id: string, command: 'split' | 'merge' | 'retime', revision: number, payload: { shot_id: string; tick?: number }) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analysis/commands`, { method: 'POST', body: JSON.stringify({ command, expected_revision: revision, payload }) }),
+  linkAssets: (projectId: string, assetIds: string[]) => apiFetch<{ linked_assets: string[] }>(`/api/v1/projects/${projectId}/assets`, { method: 'POST', body: JSON.stringify({ asset_ids: assetIds }) }),
+  createRecipe: async (referenceIds: string[]) => (await apiFetch<{ recipe_id: string }>('/api/v3/recipes', { method: 'POST', body: JSON.stringify({ reference_analysis_ids: referenceIds }) })).recipe_id,
+  adaptPrompt: (recipeId: string, brief: Record<string, unknown>) =>
+    apiFetch<{ prompt: string }>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify({ ...brief, handoff: true }) }),
+  writeVariants: (recipeId: string, brief: Record<string, unknown>) =>
+    apiFetch<{ adaptation_id: string; summary: string; alternatives: Variant[] }>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify(brief) }),
+  /** 用户改好、勾选的版本定下来，各开一部片子。 */
+  makeVariants: async (adaptationId: string, revision: number, variants: Variant[]) => {
+    const saved = await apiFetch<{ revision: number }>(`/api/v3/adaptations/${adaptationId}/commands`, { method: 'POST', body: JSON.stringify({ expected_revision: revision, alternatives: variants }) });
+    const ok = await apiFetch<{ workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, { method: 'POST', body: JSON.stringify({ revision: saved.revision }) });
+    const plan = await apiFetch<{ plan_id: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: ok.workflow_draft_id }) });
+    return apiFetch<{ run_id: string }>('/api/v3/production/runs', { method: 'POST', body: JSON.stringify({ plan_id: plan.plan_id, approval_id: crypto.randomUUID() }) });
+  },
+  listBatches: () => apiFetch<{ items: Batch[] }>('/api/v3/production/runs'),
+  batchCommand: (runId: string, command: 'pause' | 'resume' | 'cancel' | 'retry') =>
+    apiFetch<Batch>(`/api/v3/production/runs/${runId}/commands`, { method: 'POST', body: JSON.stringify({ command }) }),
   postFeedback: (runId: string, payload: Record<string, unknown>) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  getFeedback: (runId: string) =>
-    apiFetch<{ run_id: string; observations: Array<Record<string, unknown>>; unknown_fields_policy: string }>(
-      `/api/v3/production/runs/${runId}/feedback`,
-    ),
+    apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, { method: 'POST', body: JSON.stringify(payload) }),
 };

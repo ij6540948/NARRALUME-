@@ -11,20 +11,17 @@ import temporalio.service
 from google.protobuf.duration_pb2 import Duration
 from temporalio.api.common.v1 import WorkflowExecution
 from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest
-from temporalio.client import Client
+from temporalio.client import Client, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
+from .route_admission import load_device_pools
+from .temporal_tokens import TemporalTokens
 from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, JobWorkflow, ProductionWorkflow
 
 log = logging.getLogger("narralume.temporal")
-POOL_QUEUES = {
-    "video": "narralume-video-50xx",
-    "aux_cuda": "narralume-aux-3050",
-    "aux_amd": "narralume-aux-amd",
-    "cpu": "narralume-cpu-control",
-}
+POOL_QUEUES = {r["profile"]["pool"]: r["profile"]["task_queue"] for r in load_device_pools()["rules"]}
 
 
 class OrchestratorUnavailable(RuntimeError):
@@ -32,12 +29,12 @@ class OrchestratorUnavailable(RuntimeError):
 
 
 class Orchestrator:
-    def __init__(self, address: str, namespace: str) -> None:
-        self.address, self.namespace = address, namespace
+    def __init__(self, address: str, namespace: str, tokens: TemporalTokens) -> None:
+        self.address, self.namespace, self.tokens = address, namespace, tokens
         self._client: Client | None = None
 
     async def connect(self) -> Client:
-        client = await Client.connect(self.address, namespace=self.namespace)
+        client = await Client.connect(self.address, namespace=self.namespace, api_key=self.tokens.issue("controller", ["temporal-system:admin"]), tls=False)
         try:
             await client.workflow_service.register_namespace(
                 RegisterNamespaceRequest(namespace=self.namespace, workflow_execution_retention_period=Duration(seconds=int(timedelta(days=90).total_seconds())))
@@ -85,8 +82,21 @@ class Orchestrator:
     async def cancel(self, workflow_id: str) -> None:
         await self.client.get_workflow_handle(workflow_id).cancel()
 
+    async def stop(self, workflow_id: str) -> None:
+        """取消并等它真正停下。"""
+        handle = self.client.get_workflow_handle(workflow_id)
+        await handle.cancel()
+        try:
+            await handle.result()
+        except WorkflowFailureError:
+            pass  # 被取消的流程就是以“已取消”结束
+
     async def signal(self, run_id: str, name: str, *args: Any) -> None:
         await self.client.get_workflow_handle(run_id).signal(name, args=list(args))
+
+    def worker_token(self, worker_id: str) -> str:
+        """执行机只能领活和交活，一天有效，随心跳换新。"""
+        return self.tokens.issue(worker_id, [f"{self.namespace}:write"], timedelta(days=1))
 
     async def set_job_paused(self, job_id: str, paused: bool) -> None:
         target = {"namespace": self.namespace, "execution": WorkflowExecution(workflow_id=job_id), "id": JOB_ACTIVITY_ID, "identity": "narralume"}

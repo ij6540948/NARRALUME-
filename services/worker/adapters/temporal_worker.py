@@ -31,7 +31,15 @@ def build_execute_job(run_job: JobRunner):
     return execute_job
 
 
-async def serve(address: str, namespace: str, task_queue: str, run_job: JobRunner) -> None:
-    client = await Client.connect(address, namespace=namespace)
-    # 一块显卡同一时间只跑一个任务
-    await Worker(client, task_queue=task_queue, activities=[build_execute_job(run_job)], max_concurrent_activities=1).run()
+async def connect(address: str, namespace: str, token: str) -> Client:
+    return await Client.connect(address, namespace=namespace, api_key=token, tls=False)
+
+
+async def serve(client: Client, task_queue: str, own_queue: str, run_job: JobRunner, together: int = 1) -> None:
+    # 一块显卡同一时间只跑一个任务；不用显卡的杂活可以同时做几件，数量在 device_pools.json
+    activities = [build_execute_job(run_job)]
+    await asyncio.gather(
+        Worker(client, task_queue=task_queue, activities=activities, max_concurrent_activities=together).run(),
+        # 只能由这台电脑做的事（给它自己下模型）走它自己的队列，不占出片的位置
+        Worker(client, task_queue=own_queue, activities=activities, max_concurrent_activities=1).run(),
+    )

@@ -18,21 +18,12 @@ from typing import Any
 
 import httpx
 
-from adapters.aux_engines import discover_aux_engines, execute_aux_task
 from adapters import comfy_cli_bridge as comfy
-from adapters import mlt_render
-from adapters.gpu_discovery import probe_local_hardware
-from adapters.temporal_worker import serve
+from adapters import mlt_render, tool_runner
+from adapters.gpu_discovery import config_path, probe_local_hardware
+from adapters.temporal_worker import connect, serve
 
 VERSION = "1.4.0"
-
-
-def _catalog_path() -> Path:
-    env = os.getenv("NARRALUME_WORKFLOW_CONFIG")
-    if env:
-        return Path(env)
-    here = Path(getattr(sys, "_MEIPASS", "") or Path(__file__).resolve().parents[4])
-    return here / "config" / "generation_workflows.json"
 
 
 def is_task_permitted_on_hardware(hardware: dict[str, Any], task_kind: str) -> bool:
@@ -42,13 +33,24 @@ def is_task_permitted_on_hardware(hardware: dict[str, Any], task_kind: str) -> b
     return any(fnmatch.fnmatchcase(task_kind, pat) for pat in hardware.get("allow_tasks", []))
 
 
+def _pairing_code_file() -> str:
+    """和主控装在同一台电脑时，直接读主控生成的配对码。"""
+    file = os.getenv("NARRALUME_PAIRING_FILE")
+    return Path(file).read_text(encoding="utf-8").strip() if file else ""
+
+
 class NarralumeWorkerAgent:
     def __init__(self, controller_url: str, worker_id: str | None = None, pairing_code: str | None = None) -> None:
         self.controller_url = controller_url.rstrip("/")
         self.hardware = probe_local_hardware()
         self.worker_id = worker_id or f"worker-{self.hardware['pool']}-{self.hardware['hostname']}"
-        self.pairing_code = pairing_code or os.getenv("NARRALUME_PAIRING_CODE", "")
-        self.catalog = comfy.load_catalog(_catalog_path())
+        self.pairing_code = pairing_code or os.getenv("NARRALUME_PAIRING_CODE") or _pairing_code_file()
+        self.catalog = comfy.load_catalog(config_path("generation_workflows.json"))
+        self.tools = tool_runner.load(config_path("tools.json"))
+        self.templates: set[str] = set()
+        os.environ["UV_TORCH_BACKEND"] = self.hardware["acceleration"]["torch_backend"]  # 老显卡跑不了新版 CUDA，按配置用 CPU
+        bundled = getattr(sys, "_MEIPASS", None)  # 安装包里自带 uv
+        self.path = os.pathsep.join(filter(None, [bundled and str(Path(bundled) / "bin"), os.getenv("NARRALUME_SHOTCUT_DIR"), os.environ["PATH"]]))
         self.http = httpx.Client(base_url=self.controller_url, timeout=120.0)
 
     def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -57,13 +59,18 @@ class NarralumeWorkerAgent:
             raise RuntimeError(f"{path} -> {r.status_code} {r.text[:400]}")
         return r.json()
 
+    def _allowed(self, task: str) -> bool:
+        return is_task_permitted_on_hardware(self.hardware, task)
+
     def probe_live_engines(self) -> dict[str, Any]:
-        """只把真能跑的能力报给主控：官方模板所需的模型齐了才算。"""
-        if self.hardware["pool"] != "video":
-            return {"aux": {**discover_aux_engines(), "melt": mlt_render.find_melt()}}
+        """只把真能跑的能力报给主控：官方模板所需的模型齐了、程序在才算。"""
+        engines: dict[str, Any] = {"tools": [t for t in tool_runner.ready(self.tools, self.path) if self._allowed(t)], "melt": mlt_render.find_melt()}
+        wanted = {task: entries for task, entries in self.catalog["capabilities"].items() if self._allowed(task)}
+        if not wanted:
+            return engines
         url, ready, missing = comfy.comfy_url(), [], {}
         with tempfile.TemporaryDirectory(prefix="nrlm_probe_") as tmp:
-            for task, entries in self.catalog["capabilities"].items():
+            for task, entries in wanted.items():
                 for entry in entries:
                     name = entry["template"]
                     if name not in missing:
@@ -74,34 +81,31 @@ class NarralumeWorkerAgent:
                             missing[name] = [{"error": str(exc)[:300]}]
                     if not missing[name]:
                         ready.append([task, entry["model"]])
-        return {"comfyui": {"url": url, "ready": ready, "missing": {k: v for k, v in missing.items() if v}}}
+        self.templates = {name for name, lack in missing.items() if not lack}
+        return {**engines, "comfyui": {"url": url, "ready": ready, "missing": {k: v for k, v in missing.items() if v}}}
 
     def qualified_pairs(self, engines: dict[str, Any]) -> list[tuple[str, str]]:
-        if "comfyui" in engines:
-            pairs = {(t, m) for t, m in engines["comfyui"]["ready"]} | {(t, "default") for t, _ in engines["comfyui"]["ready"]}
-        else:
-            aux = engines["aux"]
-            needs = {
-                "ffmpeg": ("media.proxy", "scene.detect"),
-                "melt": ("render.final",),
-                "ffprobe": ("quality.technical",),
-                "whisper_python": ("asr.transcribe",),
-                "ocr_python": ("ocr.extract",),
-                "tts_python": ("audio.tts",),
-                "music_python": ("audio.music",),
-            }
-            pairs = {(task, "default") for engine, tasks in needs.items() if aux.get(engine) for task in tasks}
-        return sorted(p for p in pairs if is_task_permitted_on_hardware(self.hardware, p[0]))
+        pairs = {(task, "default") for task in engines["tools"]} | ({("render.final", "default")} if engines["melt"] else set())
+        for task, model in engines.get("comfyui", {}).get("ready", []):
+            pairs |= {(task, model), (task, "default")}
+        if any("url" in f for files in engines.get("comfyui", {}).get("missing", {}).values() for f in files):
+            pairs.add(("model.download", "default"))
+        return sorted(p for p in pairs if self._allowed(p[0]))
 
     def register(self) -> dict[str, Any]:
+        paired = self._post("/api/v1/pairing/redeem", {"pairing_code": self.pairing_code, "worker_public_id": self.worker_id, "nonce": str(time.time())})
+        self.http.headers["Authorization"] = f"Bearer {paired['worker_token']}"
+        return self.report()
+
+    def report(self) -> dict[str, Any]:
+        """把这台电脑现在真能做的事报给主控；模型下完后会再报一次。"""
         engines = self.probe_live_engines()
-        self._post("/api/v1/pairing/redeem", {"pairing_code": self.pairing_code, "worker_public_id": self.worker_id, "nonce": str(time.time())})
         reg = self._post(
             "/api/v1/workers/register",
             {
                 "worker_id": self.worker_id,
                 "version": VERSION,
-                "capability_manifest": {"pool": self.hardware["pool"], "live_engines": engines},
+                "capability_manifest": {"pool": self.hardware["pool"], "role": self.hardware["role"], "live_engines": engines},
                 "hardware": self.hardware,
             },
         )
@@ -121,8 +125,8 @@ class NarralumeWorkerAgent:
             )
         return reg
 
-    def heartbeat(self) -> None:
-        self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": {}, "available_models": []})
+    def heartbeat(self) -> dict[str, Any]:
+        return self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": {}, "available_models": []})
 
     def _download_inputs(self, refs: list[str], work_dir: Path) -> list[Path]:
         files = []
@@ -163,11 +167,18 @@ class NarralumeWorkerAgent:
                 {"attempt_id": lease["attempt_id"], "fence": lease["fence"], "seq": seq, "state": state, "progress": progress, "log_delta": detail},
             )
 
+        doing, shown = "", -1
+
         def on_comfy(event: dict[str, Any]) -> None:
+            nonlocal doing, shown
             if event["type"] == "progress" and event.get("total"):
-                emit("running", event["completed"] / event["total"], str(event.get("node")))
+                percent = 100 * event["completed"] // event["total"]
+                if percent != shown:
+                    shown = percent
+                    emit("running", percent / 100, doing)
             elif event["type"] == "executing":
-                emit("running", None, str(event.get("title") or event.get("class_type") or event.get("node")))
+                doing, shown = str(event.get("title") or event.get("class_type") or event.get("node")), -1
+                emit("running", None, doing)
 
         if not is_task_permitted_on_hardware(self.hardware, kind):
             raise PermissionError(f"本机不承担 {kind}")
@@ -176,25 +187,27 @@ class NarralumeWorkerAgent:
             with tempfile.TemporaryDirectory(prefix="nrlm_job_", ignore_cleanup_errors=True) as tmp:
                 work_dir = Path(tmp)
                 inputs = self._download_inputs(lease.get("download_refs") or [], work_dir)
-                if self.hardware["pool"] == "video":
+                if kind == "render.final":
+                    engine = "mlt"
+                    outputs = mlt_render.render(params["plan"], inputs, work_dir, lambda p: emit("running", p, "合成中"), stop)
+                elif kind == "model.download":
+                    engine, outputs = "comfy-cli", []
+                    comfy.download_models(comfy.comfy_url(), params["files"], lambda p, name: emit("running", p, name), stop)
+                elif kind in self.catalog["capabilities"]:
                     url = comfy.comfy_url()
                     media: dict[str, list[Path]] = {}
                     for f in inputs:
                         media.setdefault(comfy.media_kind(f), []).append(f)
-                    entry = comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media)
+                    entry = comfy.choose(self.catalog, kind, (job.get("model_ids") or ["default"])[0], media, self.templates)
                     engine = f"comfyui:{entry['template']}"
                     try:
                         outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
                     finally:
                         comfy.release_memory(url)
-                elif kind == "render.final":
-                    engine = "mlt"
-                    outputs = mlt_render.render(params["plan"], inputs, work_dir, lambda p: emit("running", p, "合成中"), stop)
                 else:
-                    engine = self.hardware["pool"]
-                    outputs = [Path(a["path"]) for a in execute_aux_task(kind, params, inputs, work_dir)]
+                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, params, inputs, work_dir, self.path, lambda p, line: emit("running", p, line), stop)
                 saved = [self._upload(job["project_id"], p) for p in outputs]
-                return self._post(
+                done = self._post(
                     f"/api/v1/workers/{self.worker_id}/jobs/{job_id}/commit",
                     {
                         "attempt_id": lease["attempt_id"],
@@ -204,25 +217,30 @@ class NarralumeWorkerAgent:
                         "metrics": {"engine": engine, "worker_id": self.worker_id},
                     },
                 )
+            if kind == "model.download":
+                self.report()
+            return done
         except Exception as exc:
             if not stop.is_set():
                 emit("retry_wait", None, f"{type(exc).__name__}: {exc}"[:1500])
             raise
 
     async def serve(self, reg: dict[str, Any]) -> None:
+        host = httpx.URL(self.controller_url).host
+        t = reg["temporal"]
+        client = await connect(f"{host}:{t['port']}", t["namespace"], t["token"])
+
         async def beat() -> None:
             while True:
                 try:
-                    await asyncio.to_thread(self.heartbeat)
+                    client.api_key = (await asyncio.to_thread(self.heartbeat))["temporal_token"]
                 except Exception:
                     logging.exception("心跳没送到主控，稍后再试")
                 await asyncio.sleep(10)
 
-        host = httpx.URL(self.controller_url).host
-        t = reg["temporal"]
         beating = asyncio.create_task(beat())
         try:
-            await serve(f"{host}:{t['port']}", t["namespace"], t["task_queue"], self.run_job)
+            await serve(client, t["task_queue"], t["own_queue"], self.run_job, self.hardware.get("together", 1))
         finally:
             beating.cancel()
 

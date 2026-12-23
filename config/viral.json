@@ -1,0 +1,185 @@
+{
+  "说明": "爆款雷达的来源、市场、可变化的地方和原创底线。加来源、加市场只改这里。{keyword}、{window} 由界面填。",
+  "sources": [
+    {
+      "id": "video_search",
+      "name": "海外爆款视频",
+      "hint": "按播放量排，搜一个题材",
+      "needs_keyword": true,
+      "windows": [
+        {
+          "id": "CAMSBggCEAEYAQ%3D%3D",
+          "name": "今天"
+        },
+        {
+          "id": "CAMSBggDEAEYAQ%3D%3D",
+          "name": "本周"
+        },
+        {
+          "id": "CAMSBggEEAEYAQ%3D%3D",
+          "name": "本月"
+        }
+      ],
+      "platform": "YouTube",
+      "region": "overseas",
+      "params": {
+        "source": "video_search",
+        "limit": 30,
+        "url": "https://www.youtube.com/results?search_query={keyword}&sp={window}"
+      }
+    },
+    {
+      "id": "hot_topics",
+      "name": "国内热榜和海外热点",
+      "hint": "抖音、快手、微博、B 站、头条、知乎等热榜，加海外网络文化",
+      "needs_keyword": false,
+      "windows": [],
+      "platform": "",
+      "region": "all",
+      "params": {
+        "source": "hot_topics"
+      }
+    }
+  ],
+  "domestic_platforms": [
+    "今日头条",
+    "百度热搜",
+    "华尔街见闻",
+    "澎湃新闻",
+    "bilibili 热搜",
+    "财联社热门",
+    "凤凰网",
+    "贴吧",
+    "微博",
+    "抖音",
+    "快手",
+    "知乎"
+  ],
+  "markets": [
+    {
+      "id": "CN",
+      "name": "中国大陆",
+      "language": "zh-CN"
+    },
+    {
+      "id": "US",
+      "name": "美国",
+      "language": "en-US"
+    },
+    {
+      "id": "GB",
+      "name": "英国",
+      "language": "en-GB"
+    },
+    {
+      "id": "JP",
+      "name": "日本",
+      "language": "ja-JP"
+    },
+    {
+      "id": "KR",
+      "name": "韩国",
+      "language": "ko-KR"
+    },
+    {
+      "id": "BR",
+      "name": "巴西",
+      "language": "pt-BR"
+    },
+    {
+      "id": "MX",
+      "name": "墨西哥",
+      "language": "es-MX"
+    },
+    {
+      "id": "DE",
+      "name": "德国",
+      "language": "de-DE"
+    },
+    {
+      "id": "FR",
+      "name": "法国",
+      "language": "fr-FR"
+    },
+    {
+      "id": "ID",
+      "name": "印度尼西亚",
+      "language": "id-ID"
+    },
+    {
+      "id": "TH",
+      "name": "泰国",
+      "language": "th-TH"
+    },
+    {
+      "id": "SA",
+      "name": "沙特与中东",
+      "language": "ar-SA"
+    }
+  ],
+  "modes": [
+    {
+      "id": "structure",
+      "name": "借鉴结构",
+      "hint": "学它的节奏和转折，内容全换成你的",
+      "how": "保留参考片的段落作用、节奏和转折位置，故事、人物、画面、台词全部重新创作。"
+    },
+    {
+      "id": "topic_change",
+      "name": "换个题材",
+      "hint": "同样的路子，讲另一件事",
+      "how": "保留叙事手法和情绪走向，把题材换成用户要讲的内容，场景和人物随题材重新设计。"
+    },
+    {
+      "id": "deep_rewrite",
+      "name": "彻底重写",
+      "hint": "只留最打动人的那一点",
+      "how": "只提炼参考片最打动人的一个原因，重新设计结构、人物关系和视觉表达。"
+    },
+    {
+      "id": "localize",
+      "name": "改给别国的人看",
+      "hint": "换语言，也换生活习惯和笑点",
+      "how": "按目标市场的语言、生活习惯、场景、单位、幽默方式和节奏重新创作，不是逐字翻译，也不套刻板印象。"
+    },
+    {
+      "id": "multi_reference",
+      "name": "几条融在一起",
+      "hint": "各取一条的长处",
+      "how": "说明从每条参考片各取了什么手法，互相冲突的地方怎么取舍，融成一个完整的新作品。",
+      "needs": 2
+    },
+    {
+      "id": "creative_upgrade",
+      "name": "做得比它更好",
+      "hint": "找出它的短板，补上去",
+      "how": "先指出参考片的短板，再在开头、情绪、画面或结尾上做得更好，保留用户的意图。"
+    }
+  ],
+  "vary": [
+    {
+      "id": "hook",
+      "name": "开头"
+    },
+    {
+      "id": "cast",
+      "name": "人物"
+    },
+    {
+      "id": "setting",
+      "name": "场景"
+    },
+    {
+      "id": "ending",
+      "name": "结尾"
+    },
+    {
+      "id": "style",
+      "name": "画面风格"
+    }
+  ],
+  "max_variants": 10,
+  "originality": [
+    "只学结构、节奏和手法，不照搬原片的台词、画面、人物形象、音乐和商标"
+  ]
+}

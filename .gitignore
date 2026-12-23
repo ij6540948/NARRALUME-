@@ -30,3 +30,4 @@ runtime/
 
 # 方案是完整原文，一个文件都不能少
 !spec/**
+*.tsbuildinfo

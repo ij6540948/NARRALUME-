@@ -1,0 +1,76 @@
+{
+ "说明": "造型室：角色、场景、道具怎么设计、出哪些图。提示词在 director.json 的 cast_character / cast_scene / cast_prop；画风前两种由 character-refs 自带，这里可以继续加。",
+ "kinds": [
+  {
+   "id": "character",
+   "name": "角色",
+   "hint": "比如：二十出头的女记者，短发，灰呢大衣，看人时眼神很直",
+   "ask": "cast_character",
+   "anchor": "front-full",
+   "aspect": "2:3",
+   "auto_tiers": [
+    2
+   ]
+  },
+  {
+   "id": "scene",
+   "name": "场景",
+   "hint": "比如：江边老茶馆，木格窗，傍晚的光斜照进来",
+   "ask": "cast_scene",
+   "anchor": "main",
+   "aspect": "16:9",
+   "angles": "image.angles"
+  },
+  {
+   "id": "prop",
+   "name": "道具",
+   "hint": "比如：祖父留下的铜壳怀表，表盖有一道划痕",
+   "ask": "cast_prop",
+   "anchor": "main",
+   "aspect": "1:1"
+  }
+ ],
+ "default_look": "realistic-photo",
+ "scene_styles": {
+  "realistic-photo": "A real photograph on location, natural true-to-life colours and white balance, real materials, subtle film grain.",
+  "anime": "A clean 2D Japanese anime background painting for a TV anime, crisp line work, soft cel shading, flat clean colours."
+ },
+ "looks": [
+  {
+   "id": "guofeng-3d",
+   "name": "国风三维",
+   "medium": "drawn",
+   "style": "A polished stylised 3D animated character in the manner of a modern Chinese animated feature: refined facial modelling, smooth sculpted hair strands, rich embroidered fabric with believable folds, soft subsurface skin shading.",
+   "clean": "Plain pure white background, evenly lit studio light with one soft key. Exactly one character, empty hands, no props, no text, no watermark.",
+   "neg": "photograph, film grain, pores, flat 2D line art, sketch, watercolor, low poly, plastic toy, character sheet, multiple views",
+   "scene": "A polished stylised 3D animated environment in the manner of a modern Chinese animated feature, rich materials, cinematic soft light."
+  },
+  {
+   "id": "ink",
+   "name": "水墨国画",
+   "medium": "drawn",
+   "style": "A traditional Chinese ink-and-colour figure painting: confident calligraphic brush lines of varying weight, restrained mineral pigments, light washes for shading, delicate facial features.",
+   "clean": "Plain pure white background. Exactly one character, empty hands, no props, no text, no seal, no watermark.",
+   "neg": "photograph, 3D render, CGI, cel shading, thick outlines, neon colours, character sheet, multiple views",
+   "scene": "A traditional Chinese ink-and-colour landscape painting with calligraphic brush lines, restrained mineral pigments and light washes."
+  },
+  {
+   "id": "american-comic",
+   "name": "美式漫画",
+   "medium": "drawn",
+   "style": "A bold American comic-book illustration: strong inked outlines with varied weight, dynamic spot blacks, halftone-free flat colours with hard-edged shadows, heroic but believable anatomy.",
+   "clean": "Plain pure white background. Exactly one character, empty hands, no props, no text, no logo, no watermark.",
+   "neg": "photograph, film grain, 3D render, watercolor, anime eyes, chibi, character sheet, multiple views, speech bubble",
+   "scene": "A bold American comic-book background with strong inked outlines, spot blacks and flat colours with hard-edged shadows."
+  }
+ ],
+ "candidates": 4,
+ "photo_words": {
+  "en": "the same person as in the reference photo, a {age}-year-old {gender}",
+  "text": "照着照片里的人，{age} 岁"
+ },
+ "photo_rule": "Keep the face, hairstyle and skin tone of the person in the reference photo.",
+ "say_rule": "Change only what is asked and keep everything else in the image exactly the same: ",
+ "sheet_rule": "keep the structure, materials and wear identical to the reference image. ",
+ "voice_line": "你好，很高兴认识你。接下来的故事，由我讲给你听。"
+}

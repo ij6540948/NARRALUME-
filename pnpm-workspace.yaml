@@ -1,6 +1,5 @@
 packages:
-  - 'apps/*'
-  - 'vendor/openreel-video/packages/core'
+  - 'apps/web'
 allowBuilds:
   esbuild: true
   protobufjs: true

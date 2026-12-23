@@ -55,5 +55,6 @@
     "with_references": "minimax-h3-ref",
     "plain": "default"
   },
+  "new_shot_seconds": 6,
   "sheet_aspect_ratio": "16:9"
 }

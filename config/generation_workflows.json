@@ -1,302 +1,346 @@
 {
- "说明": "能力→ComfyUI 官方模板；slots 是平台参数对应的模板位置。换模型、加模板只改这里。模板取自显卡机 ComfyUI 自带的官方模板包。按顺序选第一个模型匹配且素材够用的。",
- "value_maps": {
-  "aspect_ratio": {
-   "1:1": "1:1 (Square)",
-   "2:3": "2:3 (Portrait Photo)",
-   "3:2": "3:2 (Photo)",
-   "3:4": "3:4 (Portrait Standard)",
-   "4:3": "4:3 (Standard)",
-   "9:16": "9:16 (Portrait Widescreen)",
-   "16:9": "16:9 (Widescreen)",
-   "21:9": "21:9 (Ultrawide)"
+  "说明": "能力→ComfyUI 官方模板；slots 是平台参数对应的模板位置。换模型、加模板只改这里。模板取自显卡机 ComfyUI 自带的官方模板包。按顺序选第一个模型匹配且素材够用的。",
+  "value_maps": {
+    "aspect_ratio": {
+      "1:1": "1:1 (Square)",
+      "2:3": "2:3 (Portrait Photo)",
+      "3:2": "3:2 (Photo)",
+      "3:4": "3:4 (Portrait Standard)",
+      "4:3": "4:3 (Standard)",
+      "9:16": "9:16 (Portrait Widescreen)",
+      "16:9": "16:9 (Widescreen)",
+      "21:9": "21:9 (Ultrawide)"
+    }
+  },
+  "capabilities": {
+    "video.generate": [
+      {
+        "model": "minimax-h3",
+        "template": "video_minimax_h3_i2v",
+        "inputs": {
+          "image": [
+            "114.image"
+          ]
+        },
+        "slots": {
+          "prompt": "105.prompt",
+          "duration_s": "105.value_1",
+          "seed": "105.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "model": "minimax-h3",
+        "template": "video_minimax_h3_t2v",
+        "inputs": {},
+        "slots": {
+          "prompt": "140.prompt",
+          "duration_s": "140.value_1",
+          "seed": "140.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "model": "minimax-h3-ref",
+        "template": "video_minimax_h3_r2v",
+        "inputs": {
+          "image": [
+            "137.image",
+            "139.image"
+          ]
+        },
+        "slots": {
+          "prompt": "138.value",
+          "duration_s": "132.value",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        },
+        "more_inputs": {
+          "image": {
+            "class_type": "LoadImage",
+            "widget": "image",
+            "output": "IMAGE",
+            "target": "136.ref_images.ref_image_{i}",
+            "max": 9
+          }
+        }
+      },
+      {
+        "model": "wan-2.2",
+        "template": "video_wan2_2_14B_i2v",
+        "inputs": {
+          "image": [
+            "97.image"
+          ]
+        },
+        "slots": {
+          "prompt": "129.text",
+          "width": "129.width",
+          "height": "129.height",
+          "duration_s": "129.value_1",
+          "seed": "129.noise_seed"
+        }
+      }
+    ],
+    "video.extend": [
+      {
+        "model": "minimax-h3",
+        "template": "video_minimax_h3_i2v_continuation",
+        "inputs": {
+          "image": [
+            "114.image"
+          ]
+        },
+        "slots": {
+          "prompt": "105.prompt",
+          "duration_s": "105.value_1",
+          "seed": "105.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      }
+    ],
+    "video.retake": [
+      {
+        "model": "minimax-h3",
+        "template": "video_minimax_h3_i2v",
+        "inputs": {
+          "image": [
+            "114.image"
+          ]
+        },
+        "slots": {
+          "prompt": "105.prompt",
+          "duration_s": "105.value_1",
+          "seed": "105.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "model": "minimax-h3",
+        "template": "video_minimax_h3_t2v",
+        "inputs": {},
+        "slots": {
+          "prompt": "140.prompt",
+          "duration_s": "140.value_1",
+          "seed": "140.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      }
+    ],
+    "video.condition": [
+      {
+        "model": "minimax-h3-control",
+        "template": "video_minimax_h3_fun_controlnet_union",
+        "inputs": {
+          "video": [
+            "174.file"
+          ]
+        },
+        "slots": {
+          "prompt": "136.prompt",
+          "length": "136.length",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      }
+    ],
+    "image.generate": [
+      {
+        "model": "minimax-h3-image",
+        "template": "image_minimax_h3_t2i",
+        "inputs": {},
+        "slots": {
+          "prompt": "58.text",
+          "seed": "58.noise_seed",
+          "aspect_ratio": "79.aspect_ratio",
+          "megapixels": "79.megapixels"
+        }
+      },
+      {
+        "model": "qwen-image",
+        "template": "image_qwen_image",
+        "inputs": {},
+        "slots": {
+          "prompt": "76.text",
+          "width": "76.width",
+          "height": "76.height",
+          "seed": "76.seed"
+        }
+      },
+      {
+        "model": "z-image-turbo",
+        "template": "image_z_image_turbo",
+        "inputs": {},
+        "slots": {
+          "prompt": "57.text",
+          "width": "57.width",
+          "height": "57.height",
+          "seed": "57.seed"
+        }
+      }
+    ],
+    "image.edit": [
+      {
+        "model": "qwen-image-edit",
+        "template": "image_qwen_image_edit_2511",
+        "inputs": {
+          "image": [
+            "41.image",
+            "83.image"
+          ]
+        },
+        "slots": {
+          "prompt": "170.prompt",
+          "seed": "170.seed"
+        }
+      }
+    ],
+    "image.layered": [
+      {
+        "model": "qwen-image-layered",
+        "template": "image_qwen_image_layered",
+        "inputs": {
+          "image": [
+            "74.image"
+          ]
+        },
+        "slots": {
+          "prompt": "115.text",
+          "seed": "115.seed"
+        }
+      }
+    ],
+    "enhance.video": [
+      {
+        "model": "seedvr2",
+        "template": "utility_seedvr2_3b_int8_upscale_video",
+        "inputs": {
+          "video": [
+            "73.file"
+          ]
+        },
+        "slots": {
+          "duration_s": "66.duration"
+        }
+      }
+    ],
+    "video.inpaint": [
+      {
+        "model": "void",
+        "template": "utility_void_video_inpainting",
+        "inputs": {
+          "video": [
+            "4.file"
+          ]
+        },
+        "slots": {
+          "seed": "167.noise_seed"
+        }
+      }
+    ],
+    "video.segment": [
+      {
+        "model": "sam3",
+        "template": "utility_video_segment_sam3",
+        "inputs": {
+          "video": [
+            "115.file"
+          ]
+        },
+        "slots": {
+          "prompt": "114.text"
+        }
+      }
+    ],
+    "video.depth": [
+      {
+        "model": "depth-anything-3",
+        "template": "utility_depth_anything3_video_depth_estimation",
+        "inputs": {
+          "video": [
+            "87.file"
+          ]
+        },
+        "slots": {
+          "duration_s": "14.duration"
+        }
+      }
+    ],
+    "video.pose": [
+      {
+        "model": "sdpose",
+        "template": "utility_sdpose_multi_person_video",
+        "inputs": {
+          "video": [
+            "694.file"
+          ]
+        },
+        "slots": {}
+      }
+    ],
+    "image.keyframe": [
+      {
+        "model": "minimax-h3-image",
+        "template": "image_minimax_h3_t2i",
+        "inputs": {},
+        "slots": {
+          "prompt": "58.text",
+          "seed": "58.noise_seed",
+          "aspect_ratio": "79.aspect_ratio",
+          "megapixels": "79.megapixels"
+        }
+      },
+      {
+        "model": "qwen-image",
+        "template": "image_qwen_image",
+        "inputs": {},
+        "slots": {
+          "prompt": "76.text",
+          "width": "76.width",
+          "height": "76.height",
+          "seed": "76.seed"
+        }
+      }
+    ],
+    "audio.music": [
+      {
+        "model": "ace-step-1.5",
+        "template": "audio_ace_step_1_5_checkpoint",
+        "inputs": {},
+        "slots": {
+          "prompt": "94.tags",
+          "lyrics": "94.lyrics",
+          "duration_s": "99.value",
+          "seed": "102.value"
+        }
+      },
+      {
+        "model": "stable-audio-3",
+        "template": "audio_stable_audio_3_medium",
+        "inputs": {},
+        "slots": {
+          "prompt": "52.user_input",
+          "duration_s": "52.duration",
+          "seed": "52.seed"
+        }
+      }
+    ]
+  },
+  "model_names": {
+    "minimax-h3": "MiniMax H3",
+    "minimax-h3-ref": "MiniMax H3 多图参考",
+    "wan-2.2": "Wan 2.2",
+    "minimax-h3-image": "MiniMax H3 出图",
+    "qwen-image": "Qwen Image",
+    "z-image-turbo": "Z-Image Turbo（显存小也能用）",
+    "ace-step-1.5": "ACE-Step 1.5",
+    "stable-audio-3": "Stable Audio 3"
   }
- },
- "capabilities": {
-  "video.generate": [
-   {
-    "model": "minimax-h3",
-    "template": "video_minimax_h3_i2v",
-    "inputs": {
-     "image": [
-      "114.image"
-     ]
-    },
-    "slots": {
-     "prompt": "105.prompt",
-     "duration_s": "105.value_1",
-     "seed": "105.noise_seed",
-     "aspect_ratio": "115.aspect_ratio",
-     "megapixels": "115.megapixels"
-    }
-   },
-   {
-    "model": "minimax-h3",
-    "template": "video_minimax_h3_t2v",
-    "inputs": {},
-    "slots": {
-     "prompt": "140.prompt",
-     "duration_s": "140.value_1",
-     "seed": "140.noise_seed",
-     "aspect_ratio": "115.aspect_ratio",
-     "megapixels": "115.megapixels"
-    }
-   },
-   {
-    "model": "minimax-h3-ref",
-    "template": "video_minimax_h3_r2v",
-    "inputs": {
-     "image": [
-      "137.image",
-      "139.image"
-     ]
-    },
-    "slots": {
-     "prompt": "138.value",
-     "duration_s": "132.value",
-     "seed": "129.noise_seed",
-     "aspect_ratio": "115.aspect_ratio",
-     "megapixels": "115.megapixels"
-    },
-    "more_inputs": {
-     "image": {
-      "class_type": "LoadImage",
-      "widget": "image",
-      "output": "IMAGE",
-      "target": "136.ref_images.ref_image_{i}",
-      "max": 9
-     }
-    }
-   },
-   {
-    "model": "wan-2.2",
-    "template": "video_wan2_2_14B_i2v",
-    "inputs": {
-     "image": [
-      "97.image"
-     ]
-    },
-    "slots": {
-     "prompt": "129.text",
-     "width": "129.width",
-     "height": "129.height",
-     "duration_s": "129.value_1",
-     "seed": "129.noise_seed"
-    }
-   }
-  ],
-  "video.extend": [
-   {
-    "model": "minimax-h3",
-    "template": "video_minimax_h3_i2v_continuation",
-    "inputs": {
-     "image": [
-      "114.image"
-     ]
-    },
-    "slots": {
-     "prompt": "105.prompt",
-     "duration_s": "105.value_1",
-     "seed": "105.noise_seed",
-     "aspect_ratio": "115.aspect_ratio",
-     "megapixels": "115.megapixels"
-    }
-   }
-  ],
-  "video.retake": [
-   {
-    "model": "minimax-h3",
-    "template": "video_minimax_h3_i2v",
-    "inputs": {
-     "image": [
-      "114.image"
-     ]
-    },
-    "slots": {
-     "prompt": "105.prompt",
-     "duration_s": "105.value_1",
-     "seed": "105.noise_seed",
-     "aspect_ratio": "115.aspect_ratio",
-     "megapixels": "115.megapixels"
-    }
-   },
-   {
-    "model": "minimax-h3",
-    "template": "video_minimax_h3_t2v",
-    "inputs": {},
-    "slots": {
-     "prompt": "140.prompt",
-     "duration_s": "140.value_1",
-     "seed": "140.noise_seed",
-     "aspect_ratio": "115.aspect_ratio",
-     "megapixels": "115.megapixels"
-    }
-   }
-  ],
-  "video.condition": [
-   {
-    "model": "minimax-h3-control",
-    "template": "video_minimax_h3_fun_controlnet_union",
-    "inputs": {
-     "video": [
-      "174.file"
-     ]
-    },
-    "slots": {
-     "prompt": "136.prompt",
-     "length": "136.length",
-     "seed": "129.noise_seed",
-     "aspect_ratio": "115.aspect_ratio",
-     "megapixels": "115.megapixels"
-    }
-   }
-  ],
-  "image.generate": [
-   {
-    "model": "minimax-h3-image",
-    "template": "image_minimax_h3_t2i",
-    "inputs": {},
-    "slots": {
-     "prompt": "58.text",
-     "seed": "58.noise_seed",
-     "aspect_ratio": "79.aspect_ratio",
-     "megapixels": "79.megapixels"
-    }
-   },
-   {
-    "model": "qwen-image",
-    "template": "image_qwen_image",
-    "inputs": {},
-    "slots": {
-     "prompt": "76.text",
-     "width": "76.width",
-     "height": "76.height",
-     "seed": "76.seed"
-    }
-   }
-  ],
-  "image.edit": [
-   {
-    "model": "qwen-image-edit",
-    "template": "image_qwen_image_edit_2511",
-    "inputs": {
-     "image": [
-      "41.image",
-      "83.image"
-     ]
-    },
-    "slots": {
-     "prompt": "170.prompt",
-     "seed": "170.seed"
-    }
-   }
-  ],
-  "image.layered": [
-   {
-    "model": "qwen-image-layered",
-    "template": "image_qwen_image_layered",
-    "inputs": {
-     "image": [
-      "74.image"
-     ]
-    },
-    "slots": {
-     "prompt": "115.text",
-     "seed": "115.seed"
-    }
-   }
-  ],
-  "enhance.video": [
-   {
-    "model": "seedvr2",
-    "template": "utility_seedvr2_3b_int8_upscale_video",
-    "inputs": {
-     "video": [
-      "73.file"
-     ]
-    },
-    "slots": {
-     "duration_s": "66.duration"
-    }
-   }
-  ],
-  "video.inpaint": [
-   {
-    "model": "void",
-    "template": "utility_void_video_inpainting",
-    "inputs": {
-     "video": [
-      "4.file"
-     ]
-    },
-    "slots": {
-     "seed": "167.noise_seed"
-    }
-   }
-  ],
-  "video.segment": [
-   {
-    "model": "sam3",
-    "template": "utility_video_segment_sam3",
-    "inputs": {
-     "video": [
-      "115.file"
-     ]
-    },
-    "slots": {
-     "prompt": "114.text"
-    }
-   }
-  ],
-  "video.depth": [
-   {
-    "model": "depth-anything-3",
-    "template": "utility_depth_anything3_video_depth_estimation",
-    "inputs": {
-     "video": [
-      "87.file"
-     ]
-    },
-    "slots": {
-     "duration_s": "14.duration"
-    }
-   }
-  ],
-  "video.pose": [
-   {
-    "model": "sdpose",
-    "template": "utility_sdpose_multi_person_video",
-    "inputs": {
-     "video": [
-      "694.file"
-     ]
-    },
-    "slots": {}
-   }
-  ],
-  "image.keyframe": [
-   {
-    "model": "minimax-h3-image",
-    "template": "image_minimax_h3_t2i",
-    "inputs": {},
-    "slots": {
-     "prompt": "58.text",
-     "seed": "58.noise_seed",
-     "aspect_ratio": "79.aspect_ratio",
-     "megapixels": "79.megapixels"
-    }
-   },
-   {
-    "model": "qwen-image",
-    "template": "image_qwen_image",
-    "inputs": {},
-    "slots": {
-     "prompt": "76.text",
-     "width": "76.width",
-     "height": "76.height",
-     "seed": "76.seed"
-    }
-   }
-  ]
- }
 }
