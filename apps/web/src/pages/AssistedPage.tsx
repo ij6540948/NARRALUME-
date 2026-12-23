@@ -32,7 +32,9 @@ import {
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { AssetMentionInput } from '@/components/AssetMentionInput';
 import { FlowingNMark } from '@/components/BrandLogo';
+import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -108,6 +110,7 @@ export const AssistedPage: React.FC = () => {
   const [serverPreviewInfo, setServerPreviewInfo] = useState<string | null>(null);
   const [quickEditOpen, setQuickEditOpen] = useState(false);
   const [takesOpen, setTakesOpen] = useState(false);
+  const [studioDrawerOpen, setStudioDrawerOpen] = useState(false);
   const [cloudFlowOpen, setCloudFlowOpen] = useState(false);
   const [cloudFlowBusy, setCloudFlowBusy] = useState(false);
   const [flowHandoff, setFlowHandoff] = useState<Record<string, unknown> | null>(null);
@@ -122,6 +125,9 @@ export const AssistedPage: React.FC = () => {
   const [newCharName, setNewCharName] = useState('');
   const [newCharCostume, setNewCharCostume] = useState('');
   const [serverRevisions, setServerRevisions] = useState<Array<{ id: string; command: string; created_at: string }>>([]);
+  const [agentSessions, setAgentSessions] = useState<Array<{ id: string; mode: string; message_count: number; created_at: string }>>([]);
+  const [agentAuditLogs, setAgentAuditLogs] = useState<Array<Record<string, unknown>>>([]);
+  const [showAuditLogs, setShowAuditLogs] = useState(false);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
@@ -129,10 +135,20 @@ export const AssistedPage: React.FC = () => {
 
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
+    if (rightTab === 'chat') {
+      narralumeApi
+        .listAgentSessions(project.id)
+        .then((res) => setAgentSessions(res.items ?? []))
+        .catch(() => {});
+    }
     if (rightTab === 'history') {
       narralumeApi
         .listRevisions(project.id)
         .then((res) => setServerRevisions(res.items ?? []))
+        .catch(() => {});
+      narralumeApi
+        .getAgentAuditLog(project.id, 40)
+        .then((res) => setAgentAuditLogs(res.items ?? []))
         .catch(() => {});
     }
     if (rightTab === 'bible') {
@@ -531,6 +547,15 @@ export const AssistedPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    data-testid="ai-open-media-studio-btn"
+                    onClick={() => setStudioDrawerOpen(true)}
+                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)]"
+                  >
+                    <SlidersHorizontal className="h-3 w-3" />
+                    <span>图像/视频精修与运镜</span>
+                  </button>
+                  <button
+                    type="button"
                     data-testid="ai-takes-compare-btn"
                     onClick={() => {
                       setTakesOpen(!takesOpen);
@@ -816,15 +841,54 @@ export const AssistedPage: React.FC = () => {
                       深度自检
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="ai-diff-preview-btn"
-                    onClick={handleOpenDiffPreview}
-                    className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                  >
-                    <GitCompareArrows className="h-3 w-3" />
-                    <span>改前改后对比</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {backendOnline && (
+                      <button
+                        type="button"
+                        data-testid="ai-auto-organize-btn"
+                        onClick={async () => {
+                          try {
+                            const res = await narralumeApi.agentAutoOrganize(project.id);
+                            setToast(`AI 导演已自动整理 ${res.organized_count} 项项目素材并归档`);
+                          } catch (err) {
+                            setToast(`素材整理提示：${String(err)}`);
+                          }
+                        }}
+                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        title="自动识别并归集项目素材"
+                      >
+                        整理素材
+                      </button>
+                    )}
+                    {backendOnline && (
+                      <button
+                        type="button"
+                        data-testid="ai-new-session-btn"
+                        onClick={async () => {
+                          try {
+                            const s = await narralumeApi.createAgentSession(project.id, 'assisted');
+                            setAgentSessions((prev) => [{ id: s.id, mode: 'assisted', message_count: 0, created_at: new Date().toISOString() }, ...prev]);
+                            setToast(`已新建导演会话（当前共 ${agentSessions.length + 1} 个会话）`);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        title="新建多轮导演会话"
+                      >
+                        新会话({Math.max(1, agentSessions.length)})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="ai-diff-preview-btn"
+                      onClick={handleOpenDiffPreview}
+                      className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    >
+                      <GitCompareArrows className="h-3 w-3" />
+                      <span>改前改后对比</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex flex-1 flex-col gap-3 overflow-y-auto pr-1">
@@ -918,23 +982,23 @@ export const AssistedPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Chat Input */}
+                {/* Chat Input with live @asset & @pack mentions (A03-08, A14-04) */}
                 <div className="mt-2.5 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5">
-                  <input
-                    type="text"
+                  <AssetMentionInput
+                    projectId={project.id}
                     value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSend();
-                    }}
-                    placeholder="告诉你想怎样修改…"
-                    className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
+                    onChange={setChatInput}
+                    onSubmit={handleSend}
+                    backendOnline={backendOnline}
+                    testId="ai-director-chat-input"
+                    placeholder="告诉你想怎样修改，输入 @ 可引用素材或参考包…"
+                    className="min-w-0 w-full bg-transparent text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleSend}
                     aria-label="发送导演指令"
-                    className="btn-iris flex h-7 w-7 items-center justify-center rounded-full"
+                    className="btn-iris flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
                   >
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
@@ -1011,53 +1075,105 @@ export const AssistedPage: React.FC = () => {
 
             {rightTab === 'history' && (
               <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto text-[12.5px]">
-                <div className="rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] p-3">
-                  <div className="font-semibold text-[var(--text)]">当前工作版本</div>
-                  <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">
-                    共 {shots.length} 个镜头 · 已锁定 {shots.filter((s) => s.locked).length} 镜
-                  </div>
+                <div className="flex items-center gap-1 rounded-lg bg-[var(--bg)] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowAuditLogs(false)}
+                    className={`flex-1 rounded-md py-1 ${!showAuditLogs ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
+                  >
+                    版本检查点
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="ai-audit-log-toggle"
+                    onClick={() => setShowAuditLogs(true)}
+                    className={`flex-1 rounded-md py-1 ${showAuditLogs ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
+                  >
+                    导演操作日志 ({agentAuditLogs.length})
+                  </button>
                 </div>
-                {historyItems.map((h, i) => (
-                  <div key={`${h.revision}-${i}`} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[var(--text)]">{h.label}</div>
-                      <div className="timecode text-[11px] text-[var(--muted-dim)]">{h.ts}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => rollbackProjectRevision(project.id, h.revision)}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11.5px] text-[var(--accent)] hover:border-[var(--accent)]"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>回滚</span>
-                    </button>
+
+                {showAuditLogs ? (
+                  <div className="space-y-2">
+                    {agentAuditLogs.length === 0 ? (
+                      <p className="py-6 text-center text-[12px] text-[var(--muted)]">暂无记录，AI 导演提案、整理素材与批量派发将自动记录在此。</p>
+                    ) : (
+                      agentAuditLogs.slice(0, 25).map((lg, idx) => (
+                        <div key={String(lg.id || idx)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-2.5 text-[11.5px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-[var(--text)]">{String(lg.event_type || 'event')}</span>
+                            <span className="timecode text-[10px] text-[var(--muted-dim)]">{String(lg.created_at || '').slice(11, 19)}</span>
+                          </div>
+                          <div className="mt-1 truncate text-[10.5px] text-[var(--muted)]">{JSON.stringify(lg.payload || {})}</div>
+                        </div>
+                      ))
+                    )}
                   </div>
-                ))}
-                {serverRevisions.slice(0, 8).map((rev) => (
-                  <div key={rev.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-2.5">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[var(--text)]">{rev.command}</div>
-                      <div className="timecode text-[10.5px] text-[var(--muted-dim)]">{rev.created_at.slice(11, 19)}</div>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] p-3">
+                      <div className="font-semibold text-[var(--text)]">当前工作版本</div>
+                      <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">
+                        共 {shots.length} 个镜头 · 已锁定 {shots.filter((s) => s.locked).length} 镜
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => rollbackProjectRevision(project.id, rev.id)}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>恢复</span>
-                    </button>
-                  </div>
-                ))}
-                {historyItems.length === 0 && serverRevisions.length === 0 && (
-                  <p className="py-6 text-center text-[12px] text-[var(--muted)]">
-                    采纳方案后，改前快照将自动出现在这里，随时一键无损回滚。
-                  </p>
+                    {historyItems.map((h, i) => (
+                      <div key={`${h.revision}-${i}`} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[var(--text)]">{h.label}</div>
+                          <div className="timecode text-[11px] text-[var(--muted-dim)]">{h.ts}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => rollbackProjectRevision(project.id, h.revision)}
+                          className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11.5px] text-[var(--accent)] hover:border-[var(--accent)]"
+                        >
+                          <Undo2 className="h-3 w-3" />
+                          <span>回滚</span>
+                        </button>
+                      </div>
+                    ))}
+                    {serverRevisions.slice(0, 8).map((rev) => (
+                      <div key={rev.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-2.5">
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[var(--text)]">{rev.command}</div>
+                          <div className="timecode text-[10.5px] text-[var(--muted-dim)]">{rev.created_at.slice(11, 19)}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => rollbackProjectRevision(project.id, rev.id)}
+                          className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        >
+                          <Undo2 className="h-3 w-3" />
+                          <span>恢复</span>
+                        </button>
+                      </div>
+                    ))}
+                    {historyItems.length === 0 && serverRevisions.length === 0 && (
+                      <p className="py-6 text-center text-[12px] text-[var(--muted)]">
+                        采纳方案后，改前快照将自动出现在这里，随时一键无损回滚。
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             )}
           </aside>
         </div>
+
+        {/* Wave 2 Commercial Image/Video Creation, Konva Mask & 3D Camera Studio Drawer */}
+        <MediaCreationDrawer
+          open={studioDrawerOpen}
+          onOpenChange={setStudioDrawerOpen}
+          projectId={project.id}
+          activeShot={activeShot}
+          onCameraApplied={(cam) => {
+            if (activeShot) {
+              updateShot(project.id, activeShot.id, { camera: { ...activeShot.camera, ...cam } });
+              setToast(`已将 3D 运镜（${cam.shot_size} · ${cam.movement} · ${cam.lens_mm}mm）绑定至当前镜头`);
+            }
+          }}
+        />
 
         {/* Before / After Diff Preview Modal wired to /agent/plans/{id}/preview */}
         <Dialog.Root open={diffOpen} onOpenChange={setDiffOpen}>

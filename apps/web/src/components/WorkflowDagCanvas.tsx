@@ -257,6 +257,52 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {backendOnline && (
+              <button
+                type="button"
+                data-testid="dag-nl-modify-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const wid = workflowId || (await handleSaveWorkflow());
+                  if (!wid || !nlPrompt.trim()) return;
+                  try {
+                    const res = await narralumeApi.modifyWorkflowNl(wid, nlPrompt.trim());
+                    applySchemaToCanvas(res.schema);
+                    setToast(`已用自然语言增量修改当前编排：${(res.changes || []).join('、')}`);
+                  } catch (err) {
+                    setToast(`增量修改失败：${String(err)}`);
+                  }
+                }}
+                className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>自然语言修改当前图</span>
+              </button>
+            )}
+            {backendOnline && workflowId && (
+              <button
+                type="button"
+                data-testid="dag-export-bundle-btn"
+                onClick={async () => {
+                  try {
+                    const bundle = await narralumeApi.exportWorkflowBundle(workflowId);
+                    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${workflowName || workflowId}_workflow.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    setToast('已导出带完整校验摘要的可移植工作流包');
+                  } catch (err) {
+                    setToast(`导出失败：${String(err)}`);
+                  }
+                }}
+                className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                导出工作流包
+              </button>
+            )}
             <button
               type="button"
               data-testid="dag-save-btn"

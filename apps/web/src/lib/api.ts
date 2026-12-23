@@ -253,14 +253,24 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ step_id: stepId, decision }),
     }),
-  listAssets: (projectId?: string) =>
-    apiFetch<{ items: Array<Record<string, unknown>> }>(
-      `/api/v1/assets${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-    ),
-  uploadAssetFile: async (file: File, projectId?: string) => {
+  listAssets: (
+    projectId?: string,
+    opts?: { query?: string; tag?: string; collection?: string; mime_prefix?: string; favorite?: boolean },
+  ) => {
+    const sp = new URLSearchParams();
+    if (projectId) sp.set('project_id', projectId);
+    if (opts?.query) sp.set('query', opts.query);
+    if (opts?.tag) sp.set('tag', opts.tag);
+    if (opts?.collection) sp.set('collection', opts.collection);
+    if (opts?.mime_prefix) sp.set('mime_prefix', opts.mime_prefix);
+    if (opts?.favorite !== undefined) sp.set('favorite', String(opts.favorite));
+    const qs = sp.toString();
+    return apiFetch<{ items: Array<Record<string, unknown>> }>(`/api/v1/assets${qs ? `?${qs}` : ''}`);
+  },
+  uploadAssetFile: async (file: File, projectId?: string, onProgress?: (pct: number) => void) => {
     const buf = await file.arrayBuffer();
     const sha256 = await sha256Hex(buf);
-    const init = await apiFetch<{ upload_id: string }>('/api/v1/assets/uploads', {
+    const init = await apiFetch<{ upload_id: string; chunk_size?: number }>('/api/v1/assets/uploads', {
       method: 'POST',
       body: JSON.stringify({
         sha256,
@@ -269,17 +279,256 @@ export const narralumeApi = {
         filename: file.name,
       }),
     });
-    const put = await fetch(`/api/v1/assets/uploads/${init.upload_id}/chunks/0`, {
-      method: 'PUT',
-      headers: { 'x-chunk-sha256': sha256 },
-      body: buf,
-    });
-    if (!put.ok) throw new Error(`Upload chunk failed: ${put.status}`);
-    return apiFetch<Record<string, unknown>>(`/api/v1/assets/uploads/${init.upload_id}/commit`, {
+    const chunkSize = Math.max(1024 * 1024, Number(init.chunk_size) || 4 * 1024 * 1024);
+    const totalChunks = Math.max(1, Math.ceil(buf.byteLength / chunkSize));
+    for (let idx = 0; idx < totalChunks; idx += 1) {
+      const slice = buf.slice(idx * chunkSize, Math.min(buf.byteLength, (idx + 1) * chunkSize));
+      const chunkSha = await sha256Hex(slice);
+      let ok = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const put = await fetch(`/api/v1/assets/uploads/${init.upload_id}/chunks/${idx}`, {
+          method: 'PUT',
+          headers: { 'x-chunk-sha256': chunkSha },
+          body: slice,
+        });
+        if (put.ok) {
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) throw new Error(`Upload chunk ${idx} failed`);
+      onProgress?.(Math.round(((idx + 1) / totalChunks) * 95));
+    }
+    const committed = await apiFetch<Record<string, unknown>>(`/api/v1/assets/uploads/${init.upload_id}/commit`, {
       method: 'POST',
       body: JSON.stringify({ sha256, project_id: projectId }),
     });
+    onProgress?.(100);
+    return committed;
   },
+  patchAsset: (
+    assetId: string,
+    payload: { original_name?: string; tags?: string[]; collection?: string; favorite?: boolean; notes?: string },
+  ) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/assets/${assetId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  batchAssets: (payload: {
+    asset_ids: string[];
+    action: 'tag' | 'move_collection' | 'favorite' | 'copy_to_project' | 'delete';
+    tags?: string[];
+    collection?: string;
+    favorite?: boolean;
+    target_project_id?: string;
+  }) =>
+    apiFetch<{ action: string; affected_count: number; affected_ids: string[]; created_copies: Array<Record<string, unknown>> }>(
+      '/api/v1/assets/batch',
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  autoTagAsset: (assetId: string) =>
+    apiFetch<{ asset: Record<string, unknown>; classification: Record<string, unknown> }>(`/api/v1/assets/${assetId}/auto-tag`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  listAssetDuplicates: (projectId?: string) =>
+    apiFetch<{ duplicate_groups: Array<Record<string, unknown>>; total_groups: number }>(
+      `/api/v1/assets/duplicates${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+    ),
+  searchAssetMentions: (projectId?: string, q = '') => {
+    const sp = new URLSearchParams();
+    if (projectId) sp.set('project_id', projectId);
+    if (q) sp.set('q', q);
+    return apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(`/api/v1/assets/mentions?${sp.toString()}`);
+  },
+  listReferencePacks: (projectId?: string, packType?: string) => {
+    const sp = new URLSearchParams();
+    if (projectId) sp.set('project_id', projectId);
+    if (packType) sp.set('pack_type', packType);
+    const qs = sp.toString();
+    return apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(`/api/v1/reference-packs${qs ? `?${qs}` : ''}`);
+  },
+  createReferencePack: (payload: {
+    project_id?: string;
+    pack_type: 'character' | 'product' | 'scene' | 'style';
+    name: string;
+    description?: string;
+    ref_asset_ids?: string[];
+    ref_weights?: Record<string, number>;
+    attributes?: Record<string, unknown>;
+    shot_states?: Array<Record<string, unknown>>;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/reference-packs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateReferencePack: (packId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/reference-packs/${packId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteReferencePack: (packId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/v1/reference-packs/${packId}`, { method: 'DELETE' }),
+  updateProjectInstructions: (projectId: string, creativeInstructions: string, expectedRevision?: string, styleBibleNotes?: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/instructions`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        creative_instructions: creativeInstructions,
+        style_bible_notes: styleBibleNotes,
+        expected_revision: expectedRevision,
+      }),
+    }),
+  setProjectCover: (projectId: string, assetId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/cover`, {
+      method: 'PATCH',
+      body: JSON.stringify({ asset_id: assetId }),
+    }),
+  getStorageQuota: () => apiFetch<Record<string, unknown>>('/api/v1/storage/quota'),
+  runStorageGc: (dryRun = true) =>
+    apiFetch<Record<string, unknown>>('/api/v1/storage/gc', {
+      method: 'POST',
+      body: JSON.stringify({ dry_run: dryRun }),
+    }),
+  deleteAgentSession: (sessionId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/v1/agent/sessions/${sessionId}`, { method: 'DELETE' }),
+  agentAutoOrganize: (projectId: string) =>
+    apiFetch<{ organized_count: number; collections: Record<string, number> }>(`/api/v1/projects/${projectId}/agent/auto-organize`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  getAgentAuditLog: (projectId: string, limit = 60) =>
+    apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(
+      `/api/v1/projects/${projectId}/agent/audit-log?limit=${limit}`,
+    ),
+  studioGenerateImages: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ project_id: string; queued_count: number; resolved_refs: string[]; jobs: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/images/generate`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  studioEditImage: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/images/edit`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  studioGenerateVideos: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ project_id: string; engine: string; queued_count: number; jobs: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/videos/generate`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  studioEditVideo: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/videos/edit`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listCreationPresets: (projectId: string) =>
+    apiFetch<{ items: Array<{ id: string; name: string; kind: string; config: Record<string, unknown> }>; total: number }>(
+      `/api/v1/projects/${projectId}/presets`,
+    ),
+  saveCreationPreset: (projectId: string, payload: { name: string; kind: 'image' | 'video'; config: Record<string, unknown> }) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/presets`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  extractVideoFrame: (projectId: string, assetId: string, timestampS: number) =>
+    apiFetch<{ asset_id: string; preview_url: string; timestamp_s: number }>(
+      `/api/v1/projects/${projectId}/assets/${assetId}/extract-frame`,
+      { method: 'POST', body: JSON.stringify({ timestamp_s: timestampS }) },
+    ),
+  listBrandKits: (projectId: string) =>
+    apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(`/api/v1/projects/${projectId}/brand-kits`),
+  createBrandKit: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/brand-kits`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteBrandKit: (kitId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/v1/brand-kits/${kitId}`, { method: 'DELETE' }),
+  listMotionTemplates: () =>
+    apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/motion-templates'),
+  createMotionTemplate: (payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v1/motion-templates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  renderBrandOverlay: (projectId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ asset_id: string; kind: string; preview_url: string; mounted_clip: Record<string, unknown> | null; timeline: TimelineState }>(
+      `/api/v1/projects/${projectId}/brand-overlays/render`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  saveRevisionAsProject: (projectId: string, revisionId: string, title?: string) =>
+    apiFetch<ProjectRecord>(
+      `/api/v1/projects/${projectId}/revisions/${revisionId}/save-as${title ? `?title=${encodeURIComponent(title)}` : ''}`,
+      { method: 'POST', body: '{}' },
+    ),
+  compareRevisions: (projectId: string, revA: string, revB: string) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/projects/${projectId}/revisions/compare?rev_a=${encodeURIComponent(revA)}&rev_b=${encodeURIComponent(revB)}`,
+    ),
+  rerunJob: (jobId: string, payload: { override_seed?: number; override_params?: Record<string, unknown> } = {}) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/jobs/${jobId}/rerun`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateJobPriority: (jobId: string, priority: number) =>
+    apiFetch<{ job_id: string; priority: number; state: string }>(`/api/v1/jobs/${jobId}/priority`, {
+      method: 'PATCH',
+      body: JSON.stringify({ priority }),
+    }),
+  getProjectLineage: (projectId: string) =>
+    apiFetch<{ project_id: string; nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>>; counts: Record<string, number> }>(
+      `/api/v1/projects/${projectId}/lineage`,
+    ),
+  exportSmartReframe: (projectId: string, assetId: string, targetAspect = '9:16', smartTrack = true) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/exports/reframe`, {
+      method: 'POST',
+      body: JSON.stringify({ asset_id: assetId, target_aspect: targetAspect, smart_track: smartTrack }),
+    }),
+  exportAudioOnly: (projectId: string, assetId: string, format: 'wav' | 'mp3' = 'wav') =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/exports/audio-only`, {
+      method: 'POST',
+      body: JSON.stringify({ asset_id: assetId, format }),
+    }),
+  exportBatchMultiFormat: (projectId: string, versionTag = 'v1') =>
+    apiFetch<{ project_id: string; version_tag: string; deliverables: Array<Record<string, unknown>> }>(
+      `/api/v1/projects/${projectId}/exports/batch`,
+      { method: 'POST', body: JSON.stringify({ version_tag: versionTag }) },
+    ),
+  listCustomModels: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/models/custom'),
+  saveCustomModel: (payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/api/v1/models/custom', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteCustomModel: (modelId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/v1/models/custom/${encodeURIComponent(modelId)}`, { method: 'DELETE' }),
+  rollbackCustomModel: (modelId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/models/custom/${encodeURIComponent(modelId)}/rollback`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  matchModelsHardware: () => apiFetch<{ workers_matched: number; recommendations: Array<Record<string, unknown>> }>('/api/v1/models/hardware-match'),
+  listBenchmarks: () =>
+    apiFetch<{ benchmarks: Array<Record<string, unknown>>; job_duration_summary: Record<string, { count: number; avg_s: number; min_s: number; max_s: number }> }>(
+      '/api/v1/analytics/benchmarks',
+    ),
+  getSystemDiagnostics: () => apiFetch<Record<string, unknown>>('/api/v1/system/diagnostics'),
+  createPortableBackup: () =>
+    apiFetch<{ backup_path: string; checksum_sha256: string; roundtrip_verified: boolean; counts: Record<string, number> }>(
+      '/api/v1/system/portable-backup',
+      { method: 'POST', body: '{}' },
+    ),
+  modifyWorkflowNl: (workflowId: string, instruction: string) =>
+    apiFetch<{ id: string; version: string; digest: string; changes: string[]; schema: Record<string, unknown> }>(
+      `/api/v1/workflows/${workflowId}/modify-nl`,
+      { method: 'POST', body: JSON.stringify({ instruction }) },
+    ),
+  exportWorkflowBundle: (workflowId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/export-bundle`),
+  patchAdaptation: (adaptationId: string, payload: { scene_index?: number; scene_patch?: Record<string, unknown>; logline?: string; cta?: string }) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/adaptations/${adaptationId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   createAssetProxy: (assetId: string, preset = '720p_h264') =>
     apiFetch<Record<string, unknown>>(`/api/v1/assets/${assetId}/proxy`, {
       method: 'POST',

@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, Copy, Download, Film, Plus, Trash2, Upload, Users } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { BookOpen, Copy, Download, FileText, Film, Plus, Search, Trash2, Upload, Users, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { MediaPreview } from '@/components/MediaPreview';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
+import type { ProjectRecord } from '@/lib/types';
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -16,6 +18,12 @@ export const ProjectsPage: React.FC = () => {
   const [newCharName, setNewCharName] = useState('');
   const [newCharCostume, setNewCharCostume] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [modeFilter, setModeFilter] = useState<'all' | 'guided' | 'assisted' | 'manual' | 'auto'>('all');
+  const [instrProject, setInstrProject] = useState<ProjectRecord | null>(null);
+  const [instrText, setInstrText] = useState('');
+  const [styleNotesText, setStyleNotesText] = useState('');
+  const [savingInstr, setSavingInstr] = useState(false);
 
   useEffect(() => {
     if (!backendOnline) {
@@ -26,6 +34,13 @@ export const ProjectsPage: React.FC = () => {
     narralumeApi.listSeries().then((r) => setSeriesList(r.items || [])).catch(() => {});
     narralumeApi.listCharacters().then((r) => setCharacters(r.items || [])).catch(() => {});
   }, [backendOnline]);
+
+  const filteredProjects = projects.filter((p) => {
+    const q = searchQuery.trim().toLowerCase();
+    const matchText = !q || p.title.toLowerCase().includes(q) || (p.prompt || '').toLowerCase().includes(q);
+    const matchMode = modeFilter === 'all' || p.active_mode === modeFilter;
+    return matchText && matchMode;
+  });
 
   const handleAddSeries = async () => {
     if (!newSeriesTitle.trim()) return;
@@ -72,14 +87,42 @@ export const ProjectsPage: React.FC = () => {
     setNewCharCostume('');
   };
 
+  const openInstructionsModal = (p: ProjectRecord) => {
+    setInstrProject(p);
+    setInstrText(String(p.settings?.creative_instructions || ''));
+    setStyleNotesText(String(p.settings?.style_bible_notes || ''));
+  };
+
+  const handleSaveInstructions = async () => {
+    if (!instrProject) return;
+    setSavingInstr(true);
+    try {
+      if (backendOnline) {
+        await narralumeApi.updateProjectInstructions(
+          instrProject.id,
+          instrText,
+          instrProject.current_revision,
+          styleNotesText,
+        );
+        await bootstrap();
+      }
+      setToast(`已保存《${instrProject.title}》项目长期创作指令，所有 AI 导演与剧本生成将自动遵守`);
+      setInstrProject(null);
+    } catch (err) {
+      setToast(`保存创作指令失败：${String(err)}`);
+    } finally {
+      setSavingInstr(false);
+    }
+  };
+
   return (
-    <AppShell>
+    <AppShell searchValue={searchQuery} onSearchChange={setSearchQuery}>
       <div className="mx-auto max-w-[1320px] space-y-8 px-8 py-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-[24px] font-semibold text-[var(--text)]">项目与多集短剧管理</h1>
             <p className="mt-1 text-[13px] text-[var(--muted)]">
-              原生支持「系列 → 分集 → 场次 → 镜头 → 版本」统一工程结构，全剧继承角色与视觉圣经。
+              原生支持「系列 → 分集 → 场次 → 镜头 → 版本」统一工程结构，全剧继承角色圣经与项目长期创作指令。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -192,19 +235,63 @@ export const ProjectsPage: React.FC = () => {
           </section>
         </div>
 
-        {/* All Projects List */}
-        <section className="space-y-3">
-          <div className="flex items-center gap-2 text-[16px] font-semibold">
-            <Film className="h-4 w-4 text-[var(--accent)]" />
-            <span>全部工程（{projects.length}）</span>
+        {/* All Projects Search, Filter Chips & Cards (A02-05, A02-10) */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[16px] font-semibold">
+              <Film className="h-4 w-4 text-[var(--accent)]" />
+              <span>全部工程（{filteredProjects.length} / {projects.length}）</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-dim)]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="筛选项目标题或创意..."
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] py-1.5 pl-8 pr-3 text-[12.5px]"
+                />
+              </div>
+              <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 text-[12px]">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['guided', '引导'],
+                    ['assisted', 'AI 辅助'],
+                    ['manual', '专业剪辑'],
+                    ['auto', '自动成片'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setModeFilter(k)}
+                    className={`rounded-full px-3 py-1 transition-colors ${
+                      modeFilter === k ? 'btn-iris text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
+
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {projects.map((p) => (
+            {filteredProjects.map((p) => (
               <div key={p.id} className="surface-card overflow-hidden">
                 <MediaPreview src={p.cover_url || '/media/coast-closeup.jpg'} alt={p.title} className="aspect-[16/9] w-full object-cover" />
                 <div className="space-y-3 p-4">
                   <div>
-                    <div className="font-semibold text-[var(--text)]">{p.title}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold text-[var(--text)]">{p.title}</span>
+                      {p.settings?.creative_instructions ? (
+                        <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
+                          已设长期指令
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="mt-1 line-clamp-2 text-[12px] text-[var(--muted)]">{p.prompt}</p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -222,66 +309,139 @@ export const ProjectsPage: React.FC = () => {
                       </button>
                     ))}
                   </div>
-                  {backendOnline && (
-                    <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11.5px] text-[var(--muted)]">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const dup = await narralumeApi.duplicateProject(p.id);
-                          await bootstrap();
-                          setToast(`已复制工程《${dup.title}》`);
-                        }}
-                        className="flex items-center gap-1 hover:text-[var(--text)]"
-                      >
-                        <Copy className="h-3 w-3" />
-                        <span>复制</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const bk = await narralumeApi.exportProjectBackup(p.id);
-                          const blob = new Blob([JSON.stringify(bk, null, 2)], { type: 'application/json' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `${p.title || p.id}_backup.json`;
-                          a.click();
-                          URL.revokeObjectURL(url);
-                          setToast('已导出带 SHA-256 校验和的离线项目备份包');
-                        }}
-                        className="flex items-center gap-1 hover:text-[var(--text)]"
-                      >
-                        <Download className="h-3 w-3" />
-                        <span>备份</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingId === p.id}
-                        onClick={async () => {
-                          if (deletingId === p.id) return;
-                          setDeletingId(p.id);
-                          try {
-                            await narralumeApi.deleteProject(p.id);
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11.5px] text-[var(--muted)]">
+                    <button
+                      type="button"
+                      data-testid={`project-instructions-btn-${p.id}`}
+                      onClick={() => openInstructionsModal(p)}
+                      className="flex items-center gap-1 text-[var(--accent)] hover:underline"
+                    >
+                      <FileText className="h-3 w-3" />
+                      <span>长期创作指令</span>
+                    </button>
+                    {backendOnline && (
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const dup = await narralumeApi.duplicateProject(p.id);
                             await bootstrap();
-                            setToast(`已删除工程《${p.title}》`);
-                          } catch (err) {
-                            setToast(`删除提示：${String(err)}`);
-                          } finally {
-                            setDeletingId(null);
-                          }
-                        }}
-                        className="flex items-center gap-1 hover:text-[var(--error)] disabled:opacity-40"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        <span>{deletingId === p.id ? '删除中…' : '删除'}</span>
-                      </button>
-                    </div>
-                  )}
+                            setToast(`已复制工程《${dup.title}》`);
+                          }}
+                          className="flex items-center gap-1 hover:text-[var(--text)]"
+                        >
+                          <Copy className="h-3 w-3" />
+                          <span>复制</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const bk = await narralumeApi.exportProjectBackup(p.id);
+                            const blob = new Blob([JSON.stringify(bk, null, 2)], { type: 'application/json' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `${p.title || p.id}_backup.json`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                            setToast('已导出带完整校验和的离线项目备份包');
+                          }}
+                          className="flex items-center gap-1 hover:text-[var(--text)]"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>备份</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === p.id}
+                          onClick={async () => {
+                            if (deletingId === p.id) return;
+                            setDeletingId(p.id);
+                            try {
+                              await narralumeApi.deleteProject(p.id);
+                              await bootstrap();
+                              setToast(`已删除工程《${p.title}》`);
+                            } catch (err) {
+                              setToast(`删除提示：${String(err)}`);
+                            } finally {
+                              setDeletingId(null);
+                            }
+                          }}
+                          className="flex items-center gap-1 hover:text-[var(--error)] disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>{deletingId === p.id ? '删除中…' : '删除'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         </section>
+
+        {/* Project-Level Persistent Creative Instructions Modal (A02-10, A14-12) */}
+        <Dialog.Root open={Boolean(instrProject)} onOpenChange={(v) => !v && setInstrProject(null)}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs" />
+            <Dialog.Content
+              data-testid="project-instructions-modal"
+              className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-[580px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl"
+            >
+              <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
+                <Dialog.Title className="text-[16px] font-semibold text-[var(--text)]">
+                  项目长期创作指令 · {instrProject?.title}
+                </Dialog.Title>
+                <button type="button" onClick={() => setInstrProject(null)} className="text-[var(--muted)] hover:text-[var(--text)]">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3 text-[13px]">
+                <p className="text-[12px] text-[var(--muted)]">
+                  在此设定本项目长期生效的导演风格、节奏禁忌、画风与台词要求；所有 AI 导演多轮对话与剧本分镜都会自动继承。
+                </p>
+                <div className="space-y-1">
+                  <label className="text-[12px] font-medium text-[var(--text)]">长期导演与剧情规则</label>
+                  <textarea
+                    rows={4}
+                    value={instrText}
+                    onChange={(e) => setInstrText(e.target.value)}
+                    placeholder="例如：全程冷调电影感，前3秒必须有强悬念，对白克制不油腻，主角服装全程保持深锈棕连帽大衣..."
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[12.5px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[12px] font-medium text-[var(--text)]">拍摄风格圣经备注（景别 / 灯光 / 色调）</label>
+                  <textarea
+                    rows={3}
+                    value={styleNotesText}
+                    onChange={(e) => setStyleNotesText(e.target.value)}
+                    placeholder="例如：主光源采用海岸蓝调暮光，镜头多用低机位中景跟拍与 50mm 情绪特写..."
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[12.5px]"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setInstrProject(null)}
+                    className="rounded-xl border border-[var(--border)] px-4 py-2 text-[12.5px] text-[var(--muted)]"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingInstr}
+                    onClick={handleSaveInstructions}
+                    className="btn-iris rounded-xl px-5 py-2 text-[12.5px] font-medium disabled:opacity-50"
+                  >
+                    {savingInstr ? '保存中…' : '保存长期指令'}
+                  </button>
+                </div>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
       </div>
     </AppShell>
   );

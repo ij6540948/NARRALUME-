@@ -1,0 +1,85 @@
+export type UiLocale = 'zh' | 'en';
+
+const LOCALE_KEY = 'narralume-locale';
+
+export function loadInitialLocale(): UiLocale {
+  if (typeof window === 'undefined') return 'zh';
+  return window.localStorage.getItem(LOCALE_KEY) === 'en' ? 'en' : 'zh';
+}
+
+export function persistLocale(locale: UiLocale): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(LOCALE_KEY, locale);
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN';
+  }
+}
+
+export const UI_DICT: Record<UiLocale, Record<string, string>> = {
+  zh: {
+    nav_home: '首页',
+    nav_projects: '项目',
+    nav_media: '素材',
+    nav_studio: '工作台',
+    nav_settings: '设置',
+    mode_guided: '引导制作',
+    mode_assisted: 'AI 辅助',
+    mode_manual: '专业手动',
+    mode_auto: '自动成片',
+    export_btn: '导出',
+    history_title: '项目版本历史',
+    task_center: '任务中心',
+    command_palette: '快捷命令面板',
+    shortcuts_help: '快捷键与新手引导',
+    search_placeholder: '搜索项目、素材或创意...',
+    assets_tab: '本地素材库',
+    packs_tab: '参考资产包',
+    radar_tab: '热点雷达',
+    breakdown_tab: '双片逐镜拆解',
+    adapt_tab: '跨文化变体与回流',
+    grid_view: '网格视图',
+    list_view: '列表视图',
+    upload_media: '上传视频 / 图片 / 音频',
+    fullscreen_preview: '全屏预览',
+    popout_window: '独立窗口预览',
+    auto_tag: 'AI 智能打标',
+    batch_selected: '已选素材',
+    copy_to_project: '跨项目复用',
+    project_instructions: '项目长期创作指令',
+  },
+  en: {
+    nav_home: 'Home',
+    nav_projects: 'Projects',
+    nav_media: 'Library',
+    nav_studio: 'Studio',
+    nav_settings: 'Settings',
+    mode_guided: 'Guided',
+    mode_assisted: 'AI Assisted',
+    mode_manual: 'Pro Editor',
+    mode_auto: 'Auto Film',
+    export_btn: 'Export',
+    history_title: 'Revision History',
+    task_center: 'Task Queue',
+    command_palette: 'Command Palette',
+    shortcuts_help: 'Shortcuts & Guide',
+    search_placeholder: 'Search projects, assets, or ideas...',
+    assets_tab: 'Media Library',
+    packs_tab: 'Reference Packs',
+    radar_tab: 'Trend Radar',
+    breakdown_tab: 'Shot Breakdown',
+    adapt_tab: 'Adapt & Batch',
+    grid_view: 'Grid',
+    list_view: 'List',
+    upload_media: 'Upload Video / Image / Audio',
+    fullscreen_preview: 'Fullscreen',
+    popout_window: 'Pop-out Window',
+    auto_tag: 'AI Auto-Tag',
+    batch_selected: 'Selected',
+    copy_to_project: 'Reuse in Project',
+    project_instructions: 'Project Creative Instructions',
+  },
+};
+
+export function tUi(locale: UiLocale, key: string): string {
+  return UI_DICT[locale]?.[key] ?? UI_DICT.zh[key] ?? key;
+}

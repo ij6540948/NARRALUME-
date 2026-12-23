@@ -98,7 +98,29 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     expect(anlBody.staged_results.track_status.shots).toBe('NOT_RUN');
     expect(anlBody.staged_results.evidence[0].confidence).toBeNull();
 
-    // 7. Verify zero console errors and zero unexpected HTTP >= 400 across full live session
+    // 7. Waves 1–7 Live UI + Backend Coverage: Brand Motion Panel, ReferencePack, Command Palette, Diagnostics & Portable Backup
+    await page.getByTestId('mode-manual').click();
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('manual-inspector-tab-brand').click();
+    await expect(page.getByTestId('brand-motion-panel')).toBeVisible();
+
+    await page.goto(`${LIVE_URL}/media`, { waitUntil: 'networkidle' });
+    await page.getByTestId('media-tab-packs').click();
+    await page.getByTestId('refpack-name-input').fill('实测主角参考包');
+    await page.getByTestId('refpack-create-btn').click();
+    await page.waitForTimeout(400);
+    const rpRes = await request.get(`${LIVE_URL}/api/v1/reference-packs`);
+    expect(rpRes.status()).toBe(200);
+    const rpBody = await rpRes.json();
+    expect((rpBody.items || []).some((p: { name?: string }) => p.name === '实测主角参考包')).toBe(true);
+
+    await page.goto(`${LIVE_URL}/settings`, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('models-queue-ops-panel')).toBeVisible();
+    await page.getByTestId('system-diagnostics-btn').click();
+    await page.getByTestId('system-portable-backup-btn').click();
+    await page.waitForTimeout(400);
+
+    // 8. Verify zero console errors and zero unexpected HTTP >= 400 across full live session
     expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
   });

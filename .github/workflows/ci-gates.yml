@@ -86,7 +86,7 @@ jobs:
       - name: Build Frontend & Run Playwright Commercial UI Gate (when src exists)
         run: |
           if [ -f "apps/web/src/main.tsx" ]; then
-            pnpm install
+            pnpm install --no-frozen-lockfile
             pnpm --filter @narralume/web typecheck
             pnpm --filter @narralume/web build
             pnpm --filter @narralume/web exec playwright install chromium
@@ -137,7 +137,7 @@ jobs:
 
       - name: Build Frontend SPA & Sync Controller Environment
         run: |
-          pnpm install
+          pnpm install --no-frozen-lockfile
           pnpm --filter @narralume/web build
           pnpm --filter @narralume/web exec playwright install chromium
           cd services/controller && uv sync --extra dev

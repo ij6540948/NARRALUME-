@@ -15,6 +15,7 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { CloudAccountsPanel } from '@/components/CloudAccountsPanel';
+import { ModelsQueueOpsPanel } from '@/components/ModelsQueueOpsPanel';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -510,6 +511,9 @@ export const SettingsComputePage: React.FC = () => {
             ))}
           </div>
         </section>
+
+        {/* Wave 4: Custom Models CRUD/Rollback, Hardware Match, Queue Priority, Rerun & Benchmark Analytics */}
+        <ModelsQueueOpsPanel />
       </div>
     </AppShell>
   );

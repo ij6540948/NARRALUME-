@@ -21,6 +21,8 @@ EFFECT_FILTER_MAP: dict[str, str] = {
     "flip_h": "hflip",
     "flip_v": "vflip",
     "optical_flare": "eq=brightness=0.06:contrast=1.08:saturation=1.12",
+    "denoise": "hqdn3d=4:3:6:4.5",
+    "stabilize": "deshake=rx=16:ry=16",
 }
 
 VALID_XFADES = {
@@ -252,6 +254,16 @@ def apply_overlay_tracks_ffmpeg(
         ov_chain = [f"fps={fps:.3f}", f"scale={ow}:{oh}:force_original_aspect_ratio=decrease", "format=rgba"]
         if opacity < 0.995:
             ov_chain.append(f"colorchannelmixer=aa={opacity:.3f}")
+        anim = str(tr.get("animation") or ov.get("clip", {}).get("animation") or "").lower()
+        if anim in {"fade_in", "fade_slide_up", "zoom_in"}:
+            f_dur = min(0.6, max(0.15, ov["duration_s"] * 0.25))
+            ov_chain.append(f"fade=t=in:st=0:d={f_dur:.2f}:alpha=1")
+            if ov["duration_s"] > f_dur * 2.2:
+                ov_chain.append(f"fade=t=out:st={max(0.1, ov['duration_s'] - f_dur):.2f}:d={f_dur:.2f}:alpha=1")
+        if anim == "fade_slide_up" and not ov.get("keyframes"):
+            y_expr = f"{def_y:.1f}+max(0,36*(1-(t-{start_s:.3f})/0.45))"
+        elif anim == "slide_left" and not ov.get("keyframes"):
+            x_expr = f"{def_x:.1f}-max(0,80*(1-(t-{start_s:.3f})/0.45))"
         ov_chain.extend(build_clip_effects(ov["clip"]))
         ov_chain.append(f"setpts=PTS-STARTPTS+{start_s:.3f}/TB")
         filters.append(f"[{idx}:v]{','.join(ov_chain)}[ov{idx}]")

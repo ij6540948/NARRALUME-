@@ -8,57 +8,46 @@ import {
   Layers,
   Sparkles,
   SplitSquareHorizontal,
-  Upload,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { AssetLibraryPanel, type LibraryAsset } from '@/components/AssetLibraryPanel';
 import { MediaPreview } from '@/components/MediaPreview';
+import { ReferencePackPanel } from '@/components/ReferencePackPanel';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export const MediaViralPage: React.FC = () => {
   const { projects, backendOnline, setToast } = useStudioStore();
-  const [tab, setTab] = useState<'assets' | 'radar' | 'breakdown' | 'adapt'>('assets');
+  const [tab, setTab] = useState<'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt'>('assets');
   const [uploadedAssets, setUploadedAssets] = useState<Array<Record<string, unknown>>>([]);
+  const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>([]);
+  const [pendingPackAsset, setPendingPackAsset] = useState<LibraryAsset | null>(null);
   const [trendTitle, setTrendTitle] = useState('');
   const [trendViews, setTrendViews] = useState('125000');
   const [candidates, setCandidates] = useState<Array<Record<string, unknown>>>([]);
   const [cohortSummary, setCohortSummary] = useState<Record<string, unknown> | null>(null);
   const [refId, setRefId] = useState<string | null>(null);
+  const [analyzedRefIds, setAnalyzedRefIds] = useState<string[]>([]);
   const [refRevision, setRefRevision] = useState(1);
   const [refKeyframeUrl, setRefKeyframeUrl] = useState<string | null>(null);
   const [videoMd, setVideoMd] = useState<string>('');
   const [refUrl, setRefUrl] = useState('');
   const [syncFrame, setSyncFrame] = useState(48);
   const [recipeId, setRecipeId] = useState<string | null>(null);
+  const [adaptationId, setAdaptationId] = useState<string | null>(null);
   const [targetMarket, setTargetMarket] = useState('US');
   const [targetLang, setTargetLang] = useState('en-US');
   const [adaptedScript, setAdaptedScript] = useState<Record<string, unknown> | null>(null);
+  const [editLogline, setEditLogline] = useState('');
   const [similarityReport, setSimilarityReport] = useState<Record<string, unknown> | null>(null);
   const [variants, setVariants] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedVariantIds, setSelectedVariantIds] = useState<string[]>([]);
   const [prodRunId, setProdRunId] = useState<string | null>(null);
   const [feedbackViews, setFeedbackViews] = useState('18400');
   const [feedbackReceipt, setFeedbackReceipt] = useState<string | null>(null);
 
   const pid = projects[0]?.id || 'coast-light';
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (backendOnline) {
-      try {
-        const asset = await narralumeApi.uploadAssetFile(file, pid);
-        setUploadedAssets((prev) => [asset, ...prev]);
-        setToast(`已完成不可变 SHA-256 分片入库：${file.name}`);
-        return;
-      } catch (err) {
-        setToast(`上传提示：${String(err)}`);
-        return;
-      }
-    }
-    setUploadedAssets((prev) => [{ id: `local-${Date.now()}`, original_name: file.name, size: file.size, mime: file.type }, ...prev]);
-    setToast(`已登记本地素材：${file.name}`);
-  };
 
   const handleCollectLiveTrends = async () => {
     if (!backendOnline) {
@@ -123,6 +112,7 @@ export const MediaViralPage: React.FC = () => {
           source_asset_id_or_metadata: meta,
         });
         setRefId(ref.reference_id);
+        setAnalyzedRefIds((prev) => Array.from(new Set([...prev, ref.reference_id])));
         setRefRevision(1);
         const anl = (await narralumeApi.analyzeReference(ref.reference_id)) as {
           video_md?: string;
@@ -132,9 +122,14 @@ export const MediaViralPage: React.FC = () => {
         const kfId = anl.staged_results?.shots?.[0]?.keyframe_asset_ids?.[0];
         if (kfId) setRefKeyframeUrl(`/api/v1/assets/${kfId}/content`);
         else if (latestVideo) setRefKeyframeUrl(`/api/v1/assets/${String(latestVideo.id)}/content`);
-        const rec = await narralumeApi.createRecipe(pid, [ref.reference_id]);
+        const allRefs = Array.from(new Set([...analyzedRefIds, ref.reference_id]));
+        const rec = await narralumeApi.createRecipe(pid, allRefs);
         setRecipeId(rec.recipe_id);
-        setToast('已完成逐镜拆解与关键帧提取，并生成抽象叙事配方（严禁复制原画面/台词）');
+        setToast(
+          allRefs.length > 1
+            ? `已完成多参考融合（共融合 ${allRefs.length} 条参考拆解）并生成抽象原创配方`
+            : '已完成逐镜拆解与关键帧提取，并生成抽象叙事配方（严禁复制原画面/台词）',
+        );
         return;
       } catch (err) {
         setToast(`参考拆解提示：${String(err)}`);
@@ -169,8 +164,14 @@ export const MediaViralPage: React.FC = () => {
           aspect: '9:16',
           seconds: 60,
         });
+        setAdaptationId(adp.adaptation_id);
         setAdaptedScript(adp.script || null);
+        setEditLogline(String((adp.script as Record<string, unknown> | undefined)?.logline || ''));
         setSimilarityReport(adp.originality_similarity || null);
+        if (adp.QA_state === 'BLOCKED_SIMILARITY') {
+          setToast('原创性硬门禁已拦截：改编结果与参考相似度过高，请先增量重写故事主线后再批准');
+          return;
+        }
         const appv = await narralumeApi.approveAdaptation(adp.adaptation_id, 1);
         const prev = await narralumeApi.previewProduction({
           workflow_draft_id: appv.workflow_draft_id,
@@ -239,6 +240,7 @@ export const MediaViralPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
             {[
               { id: 'assets', label: '本地素材库', icon: Film },
+              { id: 'packs', label: '参考资产包', icon: Layers },
               { id: 'radar', label: '热点雷达', icon: BarChart3 },
               { id: 'breakdown', label: '双片逐镜拆解', icon: SplitSquareHorizontal },
               { id: 'adapt', label: '跨文化变体与回流', icon: Globe2 },
@@ -248,7 +250,8 @@ export const MediaViralPage: React.FC = () => {
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id as 'assets' | 'radar' | 'breakdown' | 'adapt')}
+                  data-testid={`media-tab-${t.id}`}
+                  onClick={() => setTab(t.id as 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt')}
                   className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium ${
                     tab === t.id ? 'btn-iris text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
@@ -262,57 +265,26 @@ export const MediaViralPage: React.FC = () => {
         </div>
 
         {tab === 'assets' && (
-          <div className="space-y-4">
-            <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="text-[13px] text-[var(--muted)]">
-                所有上传素材均自动计算 SHA-256 内容寻址，保留原始文件不可变，支持 FFmpeg 一键生成可剪辑代理。
-              </div>
-              <label className="btn-iris flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium">
-                <Upload className="h-4 w-4" />
-                <span>上传本地视频 / 图片 / 音频</span>
-                <input type="file" onChange={handleFileUpload} className="hidden" />
-              </label>
-            </div>
+          <AssetLibraryPanel
+            projectId={pid}
+            onAssetsLoaded={(items) => {
+              setLibraryAssets(items);
+              setUploadedAssets(items as unknown as Array<Record<string, unknown>>);
+            }}
+            onAddToRefPack={(asset) => {
+              setPendingPackAsset(asset);
+              setTab('packs');
+            }}
+          />
+        )}
 
-            {uploadedAssets.length > 0 && (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                {uploadedAssets.map((u) => (
-                  <div key={String(u.id)} className="surface-card flex items-center justify-between p-3.5 text-[12.5px]">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[var(--text)]">{String(u.original_name)}</div>
-                      <div className="text-[11px] text-[var(--muted)]">{String(u.mime)} · 已校验 SHA-256</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => backendOnline && narralumeApi.createAssetProxy(String(u.id)).then(() => setToast('已触发 FFmpeg 代理转码'))}
-                      className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
-                    >
-                      生成代理
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                { name: '海岸特写主视觉.jpg', spec: '16:9 · 原创视觉参考', img: '/media/coast-closeup.jpg' },
-                { name: '暮色灯塔远景.jpg', spec: '16:9 · 场景建立参考', img: '/media/coast-lighthouse.jpg' },
-                { name: '沿岸背影跟拍.jpg', spec: '16:9 · 服装一致性锁定', img: '/media/coast-walking.jpg' },
-                { name: '礁石海浪空镜.jpg', spec: '16:9 · 转场空镜', img: '/media/coast-waves.jpg' },
-                { name: '山谷晨雾航拍.jpg', spec: '16:9 · 自然纪实素材', img: '/media/valley-echo.jpg' },
-                { name: '跨江黄昏城市.jpg', spec: '16:9 · 都市切片素材', img: '/media/city-dusk.jpg' },
-              ].map((a) => (
-                <div key={a.name} className="surface-card overflow-hidden">
-                  <img src={a.img} alt={a.name} className="aspect-[16/9] w-full object-cover" />
-                  <div className="p-3.5">
-                    <div className="font-medium text-[var(--text)]">{a.name}</div>
-                    <div className="mt-1 text-[12px] text-[var(--muted)]">{a.spec}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+        {tab === 'packs' && (
+          <ReferencePackPanel
+            projectId={pid}
+            availableAssets={libraryAssets}
+            pendingAsset={pendingPackAsset}
+            onClearPendingAsset={() => setPendingPackAsset(null)}
+          />
         )}
 
         {tab === 'radar' && (
@@ -482,16 +454,35 @@ export const MediaViralPage: React.FC = () => {
               </button>
 
               {adaptedScript && (
-                <div className="space-y-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3 text-[12px]">
+                <div className="space-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3 text-[12px]">
                   <div className="flex items-center justify-between font-semibold text-[var(--text)]">
-                    <span>AI 跨文化原创剧本预览</span>
+                    <span>AI 跨文化原创剧本（支持增量编辑）</span>
                     {similarityReport && (
                       <span className="timecode rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--success)]">
                         相似度 {Math.round(Number(similarityReport.max_similarity || 0) * 100)}% ({String(similarityReport.status || 'PASS')})
                       </span>
                     )}
                   </div>
-                  <p className="text-[var(--muted)]">{String(adaptedScript.logline || '')}</p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={editLogline}
+                      onChange={(e) => setEditLogline(e.target.value)}
+                      className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]"
+                    />
+                    {backendOnline && adaptationId && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await narralumeApi.patchAdaptation(adaptationId, { logline: editLogline });
+                          setToast('已增量保存改编主线（无需重写全片）');
+                        }}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
+                      >
+                        增量保存
+                      </button>
+                    )}
+                  </div>
                   <div className="text-[11px] text-[var(--muted-dim)]">
                     共 {Array.isArray(adaptedScript.scenes) ? adaptedScript.scenes.length : 0} 场原创分场 · CTA：{String(adaptedScript.cta || '')}
                   </div>
@@ -499,12 +490,30 @@ export const MediaViralPage: React.FC = () => {
               )}
 
               {variants.length > 0 && (
-                <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {variants.map((v) => {
+                    const vid = String(v.variant_id);
+                    const picked = selectedVariantIds.includes(vid);
                     const asgn = (v.assignments as Record<string, unknown> | undefined) || {};
                     return (
-                      <div key={String(v.variant_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]">
-                        <div className="font-medium text-[var(--text)]">变体 {String(v.variant_id)}</div>
+                      <div
+                        key={vid}
+                        className={`rounded-xl border p-3 text-[12px] ${
+                          picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[var(--text)]">变体 {vid}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedVariantIds((prev) => (prev.includes(vid) ? prev.filter((x) => x !== vid) : [...prev, vid]))
+                            }
+                            className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10.5px] text-[var(--accent)]"
+                          >
+                            {picked ? '已入选 ✓' : '选定对比'}
+                          </button>
+                        </div>
                         <div className="mt-1 flex flex-wrap gap-1.5 text-[11.5px] text-[var(--muted)]">
                           {Object.entries(asgn).map(([k, val]) => (
                             <span key={k} className="rounded-full bg-[var(--surface)] px-2.5 py-0.5">

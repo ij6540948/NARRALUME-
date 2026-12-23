@@ -453,3 +453,57 @@ class AccountProfileModel(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ReferencePackModel(Base):
+    """Unified ReferencePack library for Character, Product/Prop, Scene, and Style packs (A03-11..14, A09, A28-01/02)."""
+
+    __tablename__ = "reference_packs"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    project_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    pack_type: Mapped[str] = mapped_column(String(32), index=True, default="character")  # character | product | scene | style
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    ref_asset_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    ref_weights: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    shot_states: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class BrandKitModel(Base):
+    """Deterministic Brand Kit & Motion Overlay definitions per project (A13-01..12)."""
+
+    __tablename__ = "brand_kits"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="默认品牌套件")
+    logo_asset_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    primary_color: Mapped[str] = mapped_column(String(32), default="#5B6BFF")
+    secondary_color: Mapped[str] = mapped_column(String(32), default="#17181B")
+    accent_color: Mapped[str] = mapped_column(String(32), default="#34D399")
+    font_family: Mapped[str] = mapped_column(String(128), default="Microsoft YaHei")
+    motion_presets: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    overlays: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class BenchmarkRecordModel(Base):
+    """Persistent GPU/model generation duration & benchmark history (A18-15/16, A24-02/03)."""
+
+    __tablename__ = "benchmark_records"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    worker_id: Mapped[str] = mapped_column(String(64), index=True, default="local")
+    gpu_name: Mapped[str] = mapped_column(String(128), default="Unknown GPU")
+    task_type: Mapped[str] = mapped_column(String(64), index=True)
+    model_id: Mapped[str] = mapped_column(String(128), default="default")
+    width: Mapped[int] = mapped_column(Integer, default=832)
+    height: Mapped[int] = mapped_column(Integer, default=480)
+    frames: Mapped[int] = mapped_column(Integer, default=1)
+    duration_s: Mapped[float] = mapped_column(Float, default=0.0)
+    vram_peak_mb: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(32), default="succeeded")
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

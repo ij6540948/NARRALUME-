@@ -101,10 +101,11 @@ def execute_localized_video_retake(
     gen_win = work_dir / "retake_gen_win.mp4"
     gen_win.write_bytes(gen_arts[0]["bytes"])
 
-    # 4. Feathered spatial mask or feathered bbox compositing (soft Gaussian boundary, non-edited pixels preserved!)
+    # 4. Feathered spatial mask / deterministic text replacement (A07-17) / feathered bbox compositing
     edited_win = work_dir / "retake_edited_win.mp4"
     bbox = params.get("bbox")
     feather = max(2, int(params.get("feather_sigma", 8)))
+    rep_text = str(params.get("replacement_text") or "").strip() if params.get("edit_mode") == "replace_text" else ""
     if mask_img and mask_img.is_file():
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win), "-loop", "1", "-t", f"{win_dur:.3f}", "-i", str(mask_img),
@@ -113,11 +114,16 @@ def execute_localized_video_retake(
         ])
     elif isinstance(bbox, dict) and all(k in bbox for k in ("x", "y", "w", "h")):
         bx, by, bw, bh = int(bbox["x"]), int(bbox["y"]), max(16, int(bbox["w"])), max(16, int(bbox["h"]))
+        text_chain = ""
+        if rep_text:
+            safe_txt = rep_text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "")
+            fsize = max(18, min(64, int(bh * 0.52)))
+            text_chain = f",drawtext=text='{safe_txt}':x={bx + 8}:y={by + max(4, (bh - fsize) // 2)}:fontsize={fsize}:fontcolor=white:borderw=2:bordercolor=black@0.75"
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win),
             "-filter_complex",
             f"color=black:s={w}x{h}:d={win_dur:.3f},format=gray,drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=white:t=fill,gblur=sigma={feather}[m];"
-            f"[1:v]{vf_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
+            f"[1:v]{vf_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1{text_chain},format=yuv420p[out]",
             "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),
         ])
     else:

@@ -1,0 +1,428 @@
+"""Wave 2 Unified Image & Video Generation, Editing, Non-Destructive Crop & Preset APIs (A04–A08, A27-07/08, A28-04).
+
+Directly consumes Wave 1 ReferencePacks and `@asset`/`@pack` mention resolution!
+"""
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from adapters.asset_vault import AssetVault
+from adapters.route_admission import is_gpu_only_task
+from adapters.workbench_library import resolve_mentions_in_prompt
+
+from ..config import settings
+from ..db import get_db
+from ..helpers import canonical_sha256, emit_event, record_revision
+from ..models import AssetModel, JobModel, ProjectModel, ReferencePackModel, ShotModel, TakeModel, WorkerModel
+
+router = APIRouter(prefix="/api/v1", tags=["v3-studio-media"])
+
+
+def _vault() -> AssetVault:
+    return AssetVault(settings.resolved_data_dir() / "vault")
+
+
+def _resolve_pack_assets(db: Session, pack_ids: list[str]) -> tuple[list[str], list[str]]:
+    asset_ids: list[str] = []
+    prompt_notes: list[str] = []
+    if not pack_ids:
+        return asset_ids, prompt_notes
+    packs = db.scalars(select(ReferencePackModel).where(ReferencePackModel.id.in_(pack_ids))).all()
+    for p in packs:
+        for aid in p.ref_asset_ids or []:
+            if aid not in asset_ids:
+                asset_ids.append(aid)
+        if p.description:
+            prompt_notes.append(f"[{p.pack_type}:{p.name}] {p.description}")
+    return asset_ids, prompt_notes
+
+
+def _dims_from_aspect(aspect: str, resolution: str = "hd") -> tuple[int, int]:
+    is_hi = resolution.lower() in {"1080p", "2k", "high", "quality"}
+    if aspect == "9:16":
+        return (720, 1280) if is_hi else (480, 832)
+    if aspect == "1:1":
+        return (1024, 1024) if is_hi else (640, 640)
+    if aspect == "4:3":
+        return (1024, 768) if is_hi else (768, 576)
+    return (1280, 720) if is_hi else (832, 480)
+
+
+# 1. Unified Image Studio Generation (A04-01..14, A27-07)
+class ImageStudioGenReq(BaseModel):
+    prompt: str
+    negative_prompt: str = "blurry, distorted, low quality, watermark, text"
+    aspect: str = "16:9"
+    resolution: str = "hd"
+    width: int | None = None
+    height: int | None = None
+    batch_count: int = 1
+    seed: int | None = None
+    quality_tier: str = "quality"  # quality | fast
+    reference_pack_ids: list[str] = Field(default_factory=list)
+    ref_asset_ids: list[str] = Field(default_factory=list)
+    shot_id: str | None = None
+    preset_name: str | None = None
+
+
+@router.post("/projects/{project_id}/images/generate")
+def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    mentions = resolve_mentions_in_prompt(db, project_id, req.prompt)
+    pack_assets, pack_notes = _resolve_pack_assets(db, req.reference_pack_ids)
+    all_refs = list(dict.fromkeys([*req.ref_asset_ids, *pack_assets, *mentions["resolved_asset_ids"]]))
+    w, h = (req.width, req.height) if (req.width and req.height) else _dims_from_aspect(req.aspect, req.resolution)
+    full_prompt = req.prompt + (f" | {' ; '.join(pack_notes)}" if pack_notes else "")
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    state = "queued" if workers or not is_gpu_only_task("image.generate") else "WAITING_DEVICE"
+
+    count = max(1, min(4, int(req.batch_count)))
+    base_seed = int(req.seed) if req.seed is not None else int(uuid.uuid4().int % 2_000_000_000)
+    jobs_out: list[dict[str, Any]] = []
+    for i in range(count):
+        s_i = base_seed + i
+        params = {
+            "prompt": full_prompt,
+            "negative_prompt": req.negative_prompt,
+            "width": int(w),
+            "height": int(h),
+            "aspect": req.aspect,
+            "seed": s_i,
+            "quality_tier": req.quality_tier,
+            "reference_pack_ids": req.reference_pack_ids,
+            "multi_ref": len(all_refs) > 0,
+            "shot_id": req.shot_id,
+            "preset_name": req.preset_name,
+        }
+        job = JobModel(
+            project_id=project_id,
+            kind="image.generate",
+            input_digest=canonical_sha256(params),
+            input_assets=all_refs[:3],
+            model_ids=["flux-qwen-image-nvfp4"],
+            seed=s_i,
+            params=params,
+            budget={"gpu_seconds": 120, "retries": 2},
+            state=state,
+            wait_reason=None if state == "queued" else "等待 50 系算力机上线执行图像生成",
+            idempotency_key=f"img-{project_id}-{uuid.uuid4().hex[:10]}",
+        )
+        db.add(job)
+        db.flush()
+        if req.shot_id:
+            db.add(TakeModel(shot_id=req.shot_id, job_id=job.id, input_digest=job.input_digest, params=params, actual_seed=s_i, model_lock_ids=job.model_ids))
+        jobs_out.append({"job_id": job.id, "seed": s_i, "state": job.state, "ref_count": len(all_refs)})
+    emit_event(db, "studio.images_queued", {"count": len(jobs_out), "refs": len(all_refs), "quality_tier": req.quality_tier}, project_id=project_id)
+    db.commit()
+    return {"project_id": project_id, "queued_count": len(jobs_out), "resolved_refs": all_refs, "jobs": jobs_out}
+
+
+# 2. Unified Image Edit Studio (Inpaint, Add/Remove/Replace, Outpaint, Non-Destructive Crop, Batch & Multi-Turn) (A05-01..24, A28-04)
+class ImageStudioEditReq(BaseModel):
+    operation: str = "natural_edit"  # natural_edit | inpaint | add_object | remove_object | replace_object | replace_bg | wardrobe | pose_expression | lighting_color | style_transfer | outpaint | upscale | crop
+    source_asset_id: str
+    mask_asset_id: str | None = None
+    prompt: str = ""
+    negative_prompt: str = "blurry, distorted, artifacts, watermark"
+    denoise: float = 0.72
+    seed: int | None = None
+    crop_box: dict[str, int] | None = None  # {x, y, w, h}
+    outpaint_pad: dict[str, int] | None = None  # {left, top, right, bottom, feathering}
+    batch_asset_ids: list[str] = Field(default_factory=list)
+    conversation_turn: int = 1
+    protect_unmasked: bool = True
+    shot_id: str | None = None
+
+
+@router.post("/projects/{project_id}/images/edit")
+def studio_edit_image(project_id: str, req: ImageStudioEditReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    src_asset = db.get(AssetModel, req.source_asset_id)
+    if not src_asset:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "源图片素材不存在"})
+
+    # Instant deterministic non-destructive crop right on controller (A05-18, A05-24)
+    if req.operation == "crop":
+        box = req.crop_box or {}
+        vault = _vault()
+        src_path = vault.object_path(src_asset.sha256)
+        if not src_path.is_file():
+            raise HTTPException(status_code=422, detail={"code": "missing_file", "message": "源图片尚未落盘"})
+        from PIL import Image
+        import io
+
+        with Image.open(src_path) as im:
+            iw, ih = im.size
+            x = max(0, min(iw - 16, int(box.get("x", 0))))
+            y = max(0, min(ih - 16, int(box.get("y", 0))))
+            cw = max(16, min(iw - x, int(box.get("w", iw - x))))
+            ch = max(16, min(ih - y, int(box.get("h", ih - y))))
+            cropped = im.crop((x, y, x + cw, y + ch))
+            buf = io.BytesIO()
+            cropped.save(buf, format="PNG")
+            raw = buf.getvalue()
+        _, size, sha = vault.store_bytes(raw)
+        vault.generate_thumbnail(sha, "image/png")
+        new_asset = AssetModel(
+            project_id=project_id,
+            sha256=sha,
+            size=size,
+            mime="image/png",
+            original_name=f"crop_{src_asset.original_name.rsplit('.', 1)[0]}.png",
+            media_info={"width": cw, "height": ch, "crop_box": {"x": x, "y": y, "w": cw, "h": ch}},
+            source={"origin": "non_destructive_crop", "parent_asset_id": src_asset.id, "tags": ["非破坏裁剪"], "collection": "视觉参考图"},
+        )
+        db.add(new_asset)
+        db.flush()
+        new_asset.media_info = {**(new_asset.media_info or {}), "thumb_url": f"/api/v1/assets/{new_asset.id}/thumbnail"}
+        emit_event(db, "studio.image_cropped", {"source_asset_id": src_asset.id, "output_asset_id": new_asset.id, "box": {"x": x, "y": y, "w": cw, "h": ch}}, project_id=project_id)
+        db.commit()
+        return {
+            "status": "succeeded",
+            "operation": "crop",
+            "source_asset_id": src_asset.id,
+            "output_asset_id": new_asset.id,
+            "preview_url": f"/api/v1/assets/{new_asset.id}/content",
+            "preserved_original": True,
+        }
+
+    targets = list(dict.fromkeys([req.source_asset_id, *req.batch_asset_ids]))
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    state = "queued" if workers else "WAITING_DEVICE"
+    base_seed = int(req.seed) if req.seed is not None else int(uuid.uuid4().int % 2_000_000_000)
+    jobs_out: list[dict[str, Any]] = []
+    for idx, aid in enumerate(targets):
+        in_assets = [aid]
+        if req.mask_asset_id:
+            in_assets.append(req.mask_asset_id)
+        params = {
+            "edit_mode": req.operation,
+            "prompt": req.prompt,
+            "negative_prompt": req.negative_prompt,
+            "denoise": req.denoise,
+            "seed": base_seed + idx,
+            "protect_unmasked": req.protect_unmasked,
+            "outpaint_pad": req.outpaint_pad,
+            "conversation_turn": req.conversation_turn,
+            "parent_asset_id": aid,
+            "mask_asset_id": req.mask_asset_id,
+            "shot_id": req.shot_id,
+        }
+        job = JobModel(
+            project_id=project_id,
+            kind="enhance.video" if req.operation == "upscale" else "image.generate",
+            input_digest=canonical_sha256(params),
+            input_assets=in_assets,
+            model_ids=["flux-qwen-image-nvfp4"],
+            seed=base_seed + idx,
+            params=params,
+            budget={"gpu_seconds": 120, "retries": 2},
+            state=state,
+            wait_reason=None if state == "queued" else "等待 50 系算力机上线执行图像编辑",
+            idempotency_key=f"imgedit-{project_id}-{uuid.uuid4().hex[:10]}",
+        )
+        db.add(job)
+        db.flush()
+        jobs_out.append({"job_id": job.id, "source_asset_id": aid, "state": job.state, "operation": req.operation})
+    emit_event(db, "studio.image_edit_queued", {"operation": req.operation, "count": len(jobs_out), "has_mask": bool(req.mask_asset_id)}, project_id=project_id)
+    db.commit()
+    return {"project_id": project_id, "operation": req.operation, "queued_count": len(jobs_out), "jobs": jobs_out}
+
+
+# 3. Unified Video Studio Generation (MiniMax H3 Sync AV/Ref2VA, Wan 2.2, WanGP, Camera, Motion Track, Presets) (A06-01..21, A08, A27-08)
+class VideoStudioGenReq(BaseModel):
+    prompt: str
+    engine: str = "auto"  # auto | minimax_h3 | wan2.2 | wangp
+    sync_audio: bool = False
+    aspect: str = "16:9"
+    resolution: str = "hd"
+    duration_seconds: float = 5.0
+    fps: float = 16.0
+    batch_count: int = 1
+    seed: int | None = None
+    quality_tier: str = "quality"  # quality | fast
+    first_frame_asset_id: str | None = None
+    last_frame_asset_id: str | None = None
+    reference_pack_ids: list[str] = Field(default_factory=list)
+    ref_asset_ids: list[str] = Field(default_factory=list)
+    camera: dict[str, Any] = Field(default_factory=dict)
+    motion_track_coords: list[dict[str, Any]] = Field(default_factory=list)
+    shot_id: str | None = None
+
+
+@router.post("/projects/{project_id}/videos/generate")
+def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    mentions = resolve_mentions_in_prompt(db, project_id, req.prompt)
+    pack_assets, pack_notes = _resolve_pack_assets(db, req.reference_pack_ids)
+    input_assets: list[str] = []
+    if req.first_frame_asset_id:
+        input_assets.append(req.first_frame_asset_id)
+    if req.last_frame_asset_id:
+        input_assets.append(req.last_frame_asset_id)
+    for aid in [*req.ref_asset_ids, *pack_assets, *mentions["resolved_asset_ids"]]:
+        if aid not in input_assets:
+            input_assets.append(aid)
+
+    w, h = _dims_from_aspect(req.aspect, req.resolution)
+    effective_engine = "minimax_h3" if (req.sync_audio or req.engine == "minimax_h3") else req.engine
+    full_prompt = req.prompt + (f" | {' ; '.join(pack_notes)}" if pack_notes else "")
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    state = "queued" if workers else "WAITING_DEVICE"
+    frames = max(17, ((int(round(req.duration_seconds * req.fps)) - 1) // 4) * 4 + 1)
+    base_seed = int(req.seed) if req.seed is not None else int(uuid.uuid4().int % 2_000_000_000)
+
+    jobs_out: list[dict[str, Any]] = []
+    for i in range(max(1, min(4, int(req.batch_count)))):
+        s_i = base_seed + i
+        params = {
+            "prompt": full_prompt,
+            "engine": effective_engine,
+            "sync_audio": req.sync_audio or effective_engine == "minimax_h3",
+            "character_ref": bool(req.reference_pack_ids or mentions["reference_packs"]),
+            "width": w,
+            "height": h,
+            "frames": frames,
+            "fps": 24.0 if effective_engine == "minimax_h3" else req.fps,
+            "target_duration_seconds": req.duration_seconds,
+            "seed": s_i,
+            "quality_tier": req.quality_tier,
+            "camera": req.camera,
+            "motion_track_coords": req.motion_track_coords,
+            "first_frame_asset_id": req.first_frame_asset_id,
+            "last_frame_asset_id": req.last_frame_asset_id,
+            "shot_id": req.shot_id,
+        }
+        job = JobModel(
+            project_id=project_id,
+            kind="video.generate",
+            input_digest=canonical_sha256(params),
+            input_assets=input_assets,
+            model_ids=["minimax-h3-nvfp4" if effective_engine == "minimax_h3" else "wan-2.2-14b-nvfp4-lightx2v"],
+            seed=s_i,
+            params=params,
+            budget={"gpu_seconds": 360, "retries": 2},
+            state=state,
+            wait_reason=None if state == "queued" else "等待 6×16GB RTX 50 系算力机上线执行视频生成",
+            idempotency_key=f"vid-{project_id}-{uuid.uuid4().hex[:10]}",
+        )
+        db.add(job)
+        db.flush()
+        if req.shot_id:
+            db.add(TakeModel(shot_id=req.shot_id, job_id=job.id, input_digest=job.input_digest, params=params, actual_seed=s_i, model_lock_ids=job.model_ids))
+        jobs_out.append({"job_id": job.id, "seed": s_i, "engine": effective_engine, "state": job.state})
+    emit_event(db, "studio.videos_queued", {"count": len(jobs_out), "engine": effective_engine, "sync_audio": req.sync_audio}, project_id=project_id)
+    db.commit()
+    return {"project_id": project_id, "engine": effective_engine, "queued_count": len(jobs_out), "jobs": jobs_out}
+
+
+# 4. Unified Video Edit Studio (Localized Retake, MiniMaxRemover Object Removal, Motion Transfer, Text Replace, Batch) (A07-01..22)
+class VideoStudioEditReq(BaseModel):
+    edit_mode: str = "retake_range"  # retake_range | remove_object | replace_object | replace_bg | motion_transfer | replace_text | lighting_weather | style_transfer
+    source_video_asset_id: str
+    mask_asset_id: str | None = None
+    drive_video_asset_id: str | None = None
+    ref_image_asset_id: str | None = None
+    prompt: str = ""
+    replacement_text: str | None = None
+    edit_start_s: float = 0.0
+    edit_end_s: float = 2.0
+    bbox: dict[str, int] | None = None
+    feather_sigma: int = 8
+    batch_video_asset_ids: list[str] = Field(default_factory=list)
+    conversation_turn: int = 1
+    shot_id: str | None = None
+
+
+@router.post("/projects/{project_id}/videos/edit")
+def studio_edit_video(project_id: str, req: VideoStudioEditReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    if not db.get(AssetModel, req.source_video_asset_id):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "源视频素材不存在"})
+
+    targets = list(dict.fromkeys([req.source_video_asset_id, *req.batch_video_asset_ids]))
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    state = "queued" if workers else "WAITING_DEVICE"
+    jobs_out: list[dict[str, Any]] = []
+    for vid_id in targets:
+        in_assets = [vid_id]
+        for extra in (req.mask_asset_id, req.drive_video_asset_id, req.ref_image_asset_id):
+            if extra and extra not in in_assets:
+                in_assets.append(extra)
+        params = {
+            "edit_mode": req.edit_mode,
+            "prompt": req.prompt,
+            "replacement_text": req.replacement_text,
+            "edit_start_s": req.edit_start_s,
+            "edit_end_s": req.edit_end_s,
+            "bbox": req.bbox,
+            "feather_sigma": req.feather_sigma,
+            "conversation_turn": req.conversation_turn,
+            "mask_asset_id": req.mask_asset_id,
+            "shot_id": req.shot_id,
+        }
+        job = JobModel(
+            project_id=project_id,
+            kind="video.retake",
+            input_digest=canonical_sha256(params),
+            input_assets=in_assets,
+            model_ids=["wan-2.2-14b-nvfp4-lightx2v"],
+            seed=int(uuid.uuid4().int % 2_000_000_000),
+            params=params,
+            budget={"gpu_seconds": 300, "retries": 2},
+            state=state,
+            wait_reason=None if state == "queued" else "等待 50 系算力机上线执行视频局部编辑",
+            idempotency_key=f"videdit-{project_id}-{uuid.uuid4().hex[:10]}",
+        )
+        db.add(job)
+        db.flush()
+        jobs_out.append({"job_id": job.id, "source_video_asset_id": vid_id, "edit_mode": req.edit_mode, "state": job.state})
+    emit_event(db, "studio.video_edit_queued", {"edit_mode": req.edit_mode, "count": len(jobs_out)}, project_id=project_id)
+    db.commit()
+    return {"project_id": project_id, "edit_mode": req.edit_mode, "queued_count": len(jobs_out), "jobs": jobs_out}
+
+
+# 5. Parameter Presets Save & Reuse (A04-13, A06-21, A21-22)
+class CreationPresetReq(BaseModel):
+    name: str
+    kind: str = "video"  # image | video
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/projects/{project_id}/presets")
+def list_creation_presets(project_id: str, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    presets = list((proj.settings or {}).get("creation_presets") or [])
+    return {"items": presets, "total": len(presets)}
+
+
+@router.post("/projects/{project_id}/presets")
+def save_creation_preset(project_id: str, req: CreationPresetReq, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    s = dict(proj.settings or {})
+    presets = [p for p in (s.get("creation_presets") or []) if p.get("name") != req.name]
+    entry = {"id": f"pre-{uuid.uuid4().hex[:8]}", "name": req.name.strip() or "自定义预设", "kind": req.kind, "config": req.config}
+    presets.insert(0, entry)
+    s["creation_presets"] = presets[:30]
+    proj.settings = s
+    record_revision(db, proj, "project.save_preset", {"name": entry["name"], "kind": req.kind})
+    db.commit()
+    return entry

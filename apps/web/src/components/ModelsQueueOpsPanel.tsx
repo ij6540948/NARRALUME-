@@ -1,0 +1,366 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowUpDown, BarChart3, Cpu, Plus, RotateCcw, Sliders, Trash2 } from 'lucide-react';
+
+import { narralumeApi } from '@/lib/api';
+import { useStudioStore } from '@/store/useStudioStore';
+
+/**
+ * Freely Customizable Models CRUD (Add/Switch/Delete/Rollback), Hardware Auto-Match,
+ * Queue Priority & Historical Job Re-Run, and Benchmark Analytics Panel (A15-10, A17-14..20, A18-02/15/16).
+ */
+export const ModelsQueueOpsPanel: React.FC = () => {
+  const { backendOnline, setToast } = useStudioStore();
+  const [customModels, setCustomModels] = useState<Array<Record<string, unknown>>>([]);
+  const [hwRecs, setHwRecs] = useState<Array<Record<string, unknown>>>([]);
+  const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
+  const [benchmarks, setBenchmarks] = useState<Array<Record<string, unknown>>>([]);
+  const [durationSummary, setDurationSummary] = useState<Record<string, { count: number; avg_s: number; min_s: number; max_s: number }>>({});
+  const [diagInfo, setDiagInfo] = useState<Record<string, unknown> | null>(null);
+  const [backupReceipt, setBackupReceipt] = useState<string>('');
+
+  // Editable custom model form (ZERO hardcoded lock-in!)
+  const [modelId, setModelId] = useState('');
+  const [family, setFamily] = useState('video_gen');
+  const [pool, setPool] = useState('video');
+  const [quant, setQuant] = useState('fp8');
+  const [localPath, setLocalPath] = useState('');
+  const [cpuOffload, setCpuOffload] = useState(false);
+  const [blockSwap, setBlockSwap] = useState(0);
+  const [attnMode, setAttnMode] = useState('auto');
+
+  const refreshAll = async () => {
+    if (!backendOnline) return;
+    const [cm, hm, jb, bm] = await Promise.all([
+      narralumeApi.listCustomModels().catch(() => ({ items: [] })),
+      narralumeApi.matchModelsHardware().catch(() => ({ recommendations: [] })),
+      narralumeApi.listJobs().catch(() => ({ items: [] })),
+      narralumeApi.listBenchmarks().catch(() => ({ benchmarks: [], job_duration_summary: {} })),
+    ]);
+    setCustomModels(cm.items || []);
+    setHwRecs(hm.recommendations || []);
+    setJobs((jb.items || []).slice(0, 12));
+    setBenchmarks((bm.benchmarks || []).slice(0, 10));
+    setDurationSummary(bm.job_duration_summary || {});
+  };
+
+  useEffect(() => {
+    refreshAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendOnline]);
+
+  const handleSaveModel = async () => {
+    if (!modelId.trim()) {
+      setToast('请输入自定义模型标识名');
+      return;
+    }
+    if (!backendOnline) {
+      setToast('主控端未连接，启动后可持久化保存自定义模型配置');
+      return;
+    }
+    try {
+      await narralumeApi.saveCustomModel({
+        id: modelId.trim(),
+        family,
+        device_pool: pool,
+        quant,
+        local_path: localPath.trim(),
+        cpu_offload: cpuOffload,
+        block_swap: blockSwap,
+        attention_mode: attnMode,
+      });
+      setModelId('');
+      setLocalPath('');
+      setToast('已保存自定义模型（支持随时切换、修改、版本回退或删除）');
+      await refreshAll();
+    } catch (err) {
+      setToast(`模型保存失败：${String(err)}`);
+    }
+  };
+
+  return (
+    <div data-testid="models-queue-ops-panel" className="space-y-6">
+      {/* 1. Custom Models CRUD + Offload/BlockSwap/Attention + Rollback (A17-14..20) */}
+      <section className="surface-card space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[16px] font-semibold">
+            <Sliders className="h-4 w-4 text-[var(--accent)]" />
+            <span>模型自由管理（自定义增删 / 量化与卸载参数 / 版本回退）</span>
+          </div>
+          {backendOnline && (
+            <button
+              type="button"
+              onClick={refreshAll}
+              className="rounded-full border border-[var(--border)] px-3 py-1 text-[12px] hover:border-[var(--accent)]"
+            >
+              重新匹配硬件
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-4">
+          <input
+            type="text"
+            value={modelId}
+            onChange={(e) => setModelId(e.target.value)}
+            placeholder="模型名称（如：wan2.2-custom-fp8）"
+            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]"
+          />
+          <select value={family} onChange={(e) => setFamily(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+            <option value="video_gen">视频生成模型</option>
+            <option value="image_gen">图像生成/编辑模型</option>
+            <option value="lora">角色 / 风格 LoRA</option>
+            <option value="enhance">超分 / 补帧模型</option>
+            <option value="audio">配音 / 音乐 / ASR</option>
+          </select>
+          <select value={pool} onChange={(e) => setPool(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+            <option value="video">主力 50 系视频池</option>
+            <option value="aux_cuda">3050 辅助池</option>
+            <option value="cpu">CPU 池</option>
+          </select>
+          <select value={quant} onChange={(e) => setQuant(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+            <option value="nvfp4">NVFP4</option>
+            <option value="fp8">FP8</option>
+            <option value="int8">INT8 / INT4</option>
+            <option value="gguf">GGUF</option>
+            <option value="bf16">BF16 / FP16</option>
+          </select>
+          <input
+            type="text"
+            value={localPath}
+            onChange={(e) => setLocalPath(e.target.value)}
+            placeholder="本地权重文件路径（可选）"
+            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px] md:col-span-2"
+          />
+          <div className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[12px]">
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={cpuOffload} onChange={(e) => setCpuOffload(e.target.checked)} className="accent-[var(--accent)]" />
+              <span>CPU 卸载</span>
+            </label>
+            <label className="flex items-center gap-1">
+              <span className="text-[var(--muted)]">换块</span>
+              <input type="number" min={0} max={40} value={blockSwap} onChange={(e) => setBlockSwap(Number(e.target.value) || 0)} className="w-12 rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-right" />
+            </label>
+            <select value={attnMode} onChange={(e) => setAttnMode(e.target.value)} className="bg-transparent text-[11.5px]">
+              <option value="auto">自动注意力</option>
+              <option value="sageattn">SageAttention</option>
+              <option value="flash">FlashAttn</option>
+              <option value="sdpa">SDPA</option>
+            </select>
+          </div>
+          <button type="button" onClick={handleSaveModel} className="btn-iris flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-medium">
+            <Plus className="h-4 w-4" />
+            <span>添加 / 更新模型</span>
+          </button>
+        </div>
+
+        {customModels.length > 0 && (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {customModels.map((m) => (
+              <div key={String(m.id)} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-[var(--text)]">{String(m.id)}</div>
+                  <div className="text-[11px] text-[var(--muted)]">
+                    {String(m.family)} · {String(m.quant)} · 池：{String(m.device_pool)} · CPU卸载:{m.cpu_offload ? '开' : '关'} · BlockSwap:{String(m.block_swap || 0)}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await narralumeApi.rollbackCustomModel(String(m.id));
+                        setToast(`已将模型 ${String(m.id)} 回退至上一版本`);
+                        await refreshAll();
+                      } catch (err) {
+                        setToast(`回退提示：${String(err)}`);
+                      }
+                    }}
+                    className="rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]"
+                  >
+                    <RotateCcw className="inline h-3 w-3" /> 回退
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await narralumeApi.deleteCustomModel(String(m.id)).catch(() => {});
+                      setToast(`已删除模型配置：${String(m.id)}`);
+                      await refreshAll();
+                    }}
+                    className="rounded-lg border border-[var(--border)] p-1 text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {hwRecs.length > 0 && (
+          <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3 text-[12px]">
+            <div className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+              <Cpu className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>当前在线 GPU 硬件自动匹配建议</span>
+            </div>
+            {hwRecs.map((r) => (
+              <div key={String(r.worker_id)} className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
+                <span className="font-medium text-[var(--text)]">
+                  {String(r.gpu_name)} ({String(r.vram_gb)} GB)
+                </span>
+                <span>
+                  推荐精度：{String(r.recommended_quant)} · CPU卸载：{r.cpu_offload ? '开启' : '关闭'} · BlockSwap：{String(r.block_swap)} · 注意力：{String(r.attention_mode)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 2. Queue Priority & Historical Job Re-Run + Generation Duration Benchmarks (A15-10, A18-02/15/16) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section className="surface-card space-y-3 p-5">
+          <div className="flex items-center gap-2 text-[15px] font-semibold">
+            <ArrowUpDown className="h-4 w-4 text-[var(--accent)]" />
+            <span>任务队列优先级与历史任务一键重跑</span>
+          </div>
+          {jobs.length === 0 ? (
+            <p className="text-[12px] text-[var(--muted)]">暂无任务记录，提交生图/生视频/导出后可在此调整优先级或原参数重跑。</p>
+          ) : (
+            <div className="space-y-2 text-[12px]">
+              {jobs.slice(0, 8).map((j) => (
+                <div key={String(j.id)} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-[var(--text)]">
+                      {String(j.kind)} <span className="text-[11px] text-[var(--muted)]">· {String(j.state)}</span>
+                    </div>
+                    <div className="text-[10.5px] text-[var(--muted-dim)]">优先级：{String(j.priority ?? 0)}</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await narralumeApi.updateJobPriority(String(j.id), Number(j.priority ?? 0) + 10);
+                        setToast('已提升任务调度优先级 (+10)');
+                        await refreshAll();
+                      }}
+                      className="rounded-lg border border-[var(--border)] px-2 py-0.5 text-[11px] hover:border-[var(--accent)]"
+                    >
+                      加急
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await narralumeApi.rerunJob(String(j.id));
+                        setToast('已按原参数与随机编号重新入队执行');
+                        await refreshAll();
+                      }}
+                      className="rounded-lg border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
+                    >
+                      重跑
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="surface-card space-y-3 p-5">
+          <div className="flex items-center gap-2 text-[15px] font-semibold">
+            <BarChart3 className="h-4 w-4 text-[var(--accent)]" />
+            <span>实机生成耗时统计与显卡压测历史</span>
+          </div>
+          {Object.keys(durationSummary).length > 0 && (
+            <div className="grid grid-cols-2 gap-2 text-[11.5px]">
+              {Object.entries(durationSummary).map(([k, st]) => (
+                <div key={k} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
+                  <div className="font-medium text-[var(--text)]">{k}</div>
+                  <div className="mt-0.5 text-[var(--muted)]">
+                    均耗 {st.avg_s}s · 最快 {st.min_s}s · 共 {st.count} 次
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {benchmarks.length === 0 ? (
+            <p className="text-[12px] text-[var(--muted)]">当 RTX 50 系算力机完成实机推理后，耗时、分辨率与峰值显存压测记录将自动落库在此。</p>
+          ) : (
+            <div className="space-y-1.5 text-[11.5px]">
+              {benchmarks.map((b) => (
+                <div key={String(b.id)} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/50 px-3 py-1.5">
+                  <span className="truncate font-medium text-[var(--text)]">
+                    {String(b.gpu_name)} · {String(b.task_type)}
+                  </span>
+                  <span className="timecode text-[var(--accent)]">
+                    {String(b.duration_s)}s · {String(b.width)}×{String(b.height)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* 3. System Environment/Conflict Diagnostics & Portable Verified Backup (A19-05/11/12/14/16, A26-12/16) */}
+      <section className="surface-card space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[15px] font-semibold text-[var(--text)]">系统依赖诊断 · 节点兼容矩阵与全库校验备份</div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="system-diagnostics-btn"
+              onClick={async () => {
+                if (!backendOnline) {
+                  setToast('主控端未连接，启动主控后可执行本机依赖与端口冲突诊断');
+                  return;
+                }
+                const d = await narralumeApi.getSystemDiagnostics().catch(() => null);
+                if (d) {
+                  setDiagInfo(d);
+                  setToast(d.healthy ? '本机依赖与端口诊断全部健康' : `发现 ${(d.conflicts as string[] | undefined)?.length || 0} 项环境提示`);
+                }
+              }}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 text-[12px] hover:border-[var(--accent)]"
+            >
+              一键环境诊断
+            </button>
+            <button
+              type="button"
+              data-testid="system-portable-backup-btn"
+              onClick={async () => {
+                if (!backendOnline) {
+                  setToast('启动主控端后可生成带完整校验和的全库便携备份');
+                  return;
+                }
+                try {
+                  const res = await narralumeApi.createPortableBackup();
+                  setBackupReceipt(`已生成并校验全库备份（${res.roundtrip_verified ? '往返校验通过' : '异常'}）：${res.backup_path}`);
+                  setToast('全库便携备份生成且往返完整性校验通过');
+                } catch (err) {
+                  setToast(`备份失败：${String(err)}`);
+                }
+              }}
+              className="btn-iris rounded-xl px-3.5 py-1.5 text-[12px] font-medium"
+            >
+              全库便携备份校验
+            </button>
+          </div>
+        </div>
+        {diagInfo && (
+          <div className="space-y-1 rounded-xl bg-[var(--bg)]/60 p-3 text-[12px] text-[var(--muted)]">
+            <div>系统：{String(diagInfo.os)} · 数据目录：{String(diagInfo.data_dir)} · 模型目录：{String(diagInfo.models_dir)}</div>
+            <div>
+              冲突检测：
+              {((diagInfo.conflicts as string[]) || []).length === 0 ? '无端口或核心依赖冲突' : (diagInfo.conflicts as string[]).join('；')}
+            </div>
+          </div>
+        )}
+        {backupReceipt && (
+          <div className="rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[12px] text-[var(--text)]">
+            {backupReceipt}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

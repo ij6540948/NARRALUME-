@@ -1,0 +1,126 @@
+{
+  "comfy_url": "http://127.0.0.1:8189",
+  "started_at": "2026-12-23T14:51:23Z",
+  "tests": {
+    "source_keyframe": {
+      "ok": true,
+      "model": "flux1-schnell-fp8.safetensors",
+      "bytes": 732221,
+      "elapsed_s": 0.18
+    },
+    "qwen_multiref_masked_edit": {
+      "ok": true,
+      "model": "qwen_image_edit_2511_fp8mixed.safetensors:qwen_edit_4step_masked_refs2",
+      "output_size": [
+        1392,
+        752
+      ],
+      "outside_unmasked_mae": 3.849,
+      "inside_masked_mae": 45.143,
+      "elapsed_s": 39.25,
+      "artifact": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-waves-v32\\02_qwen_masked_multiref_edit.png"
+    },
+    "minimax_h3_native_av": {
+      "ok": true,
+      "model": "minimax_h3_fl2va_pruned_int8_convrot.safetensors:fl2va",
+      "mime": "video/mp4",
+      "probe": {
+        "file": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-waves-v32\\03_minimax_h3_native_av.mp4",
+        "bytes": 285637,
+        "video": {
+          "width": 640,
+          "height": 384,
+          "frames_decoded": 73,
+          "codec": "h264"
+        },
+        "audio": {
+          "sample_rate": 32000,
+          "channels": 2,
+          "rms": 0.008724,
+          "codec": "aac"
+        }
+      },
+      "elapsed_s": 51.83,
+      "artifact": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-waves-v32\\03_minimax_h3_native_av.mp4"
+    },
+    "brand_reframe_audio": {
+      "ok": true,
+      "reframe": {
+        "status": "succeeded",
+        "target_aspect": "9:16",
+        "output_dims": [
+          1080,
+          1920
+        ],
+        "crop_window": {
+          "x": 282,
+          "y": 0,
+          "w": 216,
+          "h": 384
+        },
+        "framing_method": "opencv_yunet+sface_128d_face_centered",
+        "subject_center_x": 0.609
+      },
+      "reframe_probe": {
+        "file": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\test-results\\live-waves-v32\\05_smart_reframe_9x16.mp4",
+        "bytes": 1471589,
+        "video": {
+          "width": 1080,
+          "height": 1920,
+          "frames_decoded": 73,
+          "codec": "h264"
+        },
+        "audio": {
+          "sample_rate": 32000,
+          "channels": 2,
+          "rms": 0.008724,
+          "codec": "aac"
+        }
+      },
+      "audio_export": {
+        "status": "succeeded",
+        "format": "wav",
+        "bytes": 584082,
+        "synthesized_silence": false
+      },
+      "brand_png_bytes": {
+        "title_card": 36081,
+        "dynamic_chart": 24534
+      },
+      "elapsed_s": 4.01
+    },
+    "yunet_auto_tag": {
+      "ok": true,
+      "collection": "人物参考",
+      "tags": [
+        "图片",
+        "横屏16:9",
+        "冷色调",
+        "自然光",
+        "1080p高清",
+        "人物人像"
+      ],
+      "forensics": {
+        "width": 1024,
+        "height": 576,
+        "orientation": "横屏16:9",
+        "tone": "冷色调",
+        "lighting": "自然光",
+        "resolution_tier": "1080p高清",
+        "faces_detected": 1,
+        "luma_mean": 148.4
+      }
+    }
+  },
+  "catalog_summary": {
+    "has_minimax_h3": true,
+    "has_minimax_h3_ref": true,
+    "has_separate_av": true,
+    "has_qwen_edit": true,
+    "has_composite_masked": true,
+    "has_outpaint": true,
+    "has_wan_move_track": true,
+    "camera_poses_count": 9
+  },
+  "all_passed": true
+}

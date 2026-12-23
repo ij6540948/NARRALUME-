@@ -22,9 +22,11 @@ from adapters.playbook_loader import list_screenwriting_skills, load_playbook_ex
 class DirectorState(TypedDict, total=False):
     project_title: str
     project_prompt: str
+    creative_instructions: str
     user_prompt: str
     planning_depth: str
     character_bible: list[dict[str, Any]]
+    reference_packs: list[dict[str, Any]]
     existing_shots: list[dict[str, Any]]
     project_assets: list[dict[str, Any]]
     history: list[dict[str, Any]]
@@ -108,9 +110,11 @@ def _node_director_composer(state: DirectorState) -> DirectorState:
         '"duration_frames":144,"continuity_locks":["..."],"operations":[{"op":"append_shot|update_shot|add_character|update_color|queue_generation",...}]}]}'
     )
     user_p = (
-        f"项目：《{state.get('project_title')}》\n意图：{state.get('intent')}\n深度：{state.get('planning_depth','normal')}\n"
+        f"项目：《{state.get('project_title')}》\n项目长期创作指令：{state.get('creative_instructions') or '无'}\n"
+        f"意图：{state.get('intent')}\n深度：{state.get('planning_depth','normal')}\n"
         f"锁定镜头：{state.get('locked_shot_ids')}\n角色圣经：{state.get('character_bible')}\n"
-        f"引用素材：{state.get('referenced_assets')}\n当前分镜：{shots_summary}\n用户指令：{state.get('user_prompt')}"
+        f"参考包：{state.get('reference_packs')}\n引用素材：{state.get('referenced_assets')}\n"
+        f"当前分镜：{shots_summary}\n用户指令：{state.get('user_prompt')}"
     )
     res = invoke_cognition_json(sys_p, user_p, active_provider=state.get("active_provider"), history=state.get("history"), provider_model=state.get("provider_model"))
     if res["ok"] and isinstance(res["data"], dict) and isinstance(res["data"].get("proposals"), list) and res["data"]["proposals"]:
@@ -175,6 +179,8 @@ def run_director_turn(
     provider_model: str | None = None,
     *,
     project_prompt: str = "",
+    creative_instructions: str = "",
+    reference_packs: list[dict[str, Any]] | None = None,
     project_assets: list[dict[str, Any]] | None = None,
     history: list[dict[str, Any]] | None = None,
     planning_depth: str = "normal",
@@ -185,9 +191,11 @@ def run_director_turn(
         {
             "project_title": project_title,
             "project_prompt": project_prompt,
+            "creative_instructions": creative_instructions,
             "user_prompt": user_prompt,
             "planning_depth": planning_depth,
             "character_bible": character_bible or [],
+            "reference_packs": reference_packs or [],
             "existing_shots": existing_shots or [],
             "project_assets": project_assets or [],
             "history": history or [],

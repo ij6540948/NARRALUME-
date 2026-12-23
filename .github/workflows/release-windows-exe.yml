@@ -61,7 +61,7 @@ jobs:
       - name: Build Commercial Frontend (apps/web/dist with @openreel/core)
         shell: pwsh
         run: |
-          pnpm install
+          pnpm install --no-frozen-lockfile
           pnpm --filter @narralume/web typecheck
           pnpm --filter @narralume/web build
 

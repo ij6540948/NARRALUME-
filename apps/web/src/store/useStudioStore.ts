@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { narralumeApi } from '@/lib/api';
+import { loadInitialLocale, persistLocale, type UiLocale } from '@/lib/i18n';
 import {
   deleteTrackClipWithOpenReel,
   splitTrackClipWithOpenReel,
@@ -360,6 +361,7 @@ function hydrateProjectMedia(p: ProjectRecord, idx = 0): ProjectRecord {
 
 interface StudioState {
   theme: ThemeMode;
+  locale: UiLocale;
   backendOnline: boolean;
   hardwareNotice: string;
   videoWorkersOnline: number;
@@ -376,6 +378,7 @@ interface StudioState {
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
+  toggleLocale: () => void;
   setToast: (msg: string | null) => void;
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
@@ -415,6 +418,7 @@ const initialProjects = buildLocalStarterProjects();
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
+  locale: loadInitialLocale(),
   backendOnline: false,
   hardwareNotice: '等待算力机上线（尚未连入 6×16GB RTX 50 系显卡节点）',
   videoWorkersOnline: 0,
@@ -472,6 +476,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleTheme: () => {
     const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
     get().setTheme(next);
+  },
+
+  toggleLocale: () => {
+    const next: UiLocale = get().locale === 'zh' ? 'en' : 'zh';
+    persistLocale(next);
+    set({ locale: next, toastMessage: next === 'en' ? 'Switched UI to English' : '已切换为中文界面' });
   },
 
   bootstrap: async () => {

@@ -23,6 +23,7 @@ import httpx
 from adapters.aux_engines import discover_aux_engines, execute_aux_task
 from adapters.comfy_advanced import (
     build_image_edit_workflow,
+    build_wan_motion_track_workflow,
     enrich_prompt_with_camera,
     execute_multi_segment_video,
     execute_video_extend,
@@ -315,17 +316,27 @@ class NarralumeWorkerAgent:
                         return {"lease": lease, "engine_status": {"comfyui": comfy, "wangp": wangp}}
                     elif kind in {"image.generate", "image.keyframe"}:
                         img_inputs = [p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}]
-                        if img_inputs and (params.get("edit_mode") or len(img_inputs) >= 1 and params.get("denoise") is not None):
+                        if img_inputs and (params.get("edit_mode") or params.get("multi_ref") or params.get("denoise") is not None):
                             src_name = upload_image_to_comfyui(comfy["url"], img_inputs[0].name, img_inputs[0].read_bytes())
-                            mask_name = upload_image_to_comfyui(comfy["url"], img_inputs[1].name, img_inputs[1].read_bytes()) if len(img_inputs) > 1 else None
+                            mask_name = None
+                            extra_refs: list[str] = []
+                            if params.get("mask_asset_id") and len(img_inputs) > 1:
+                                mask_name = upload_image_to_comfyui(comfy["url"], img_inputs[1].name, img_inputs[1].read_bytes())
+                            else:
+                                for ep in img_inputs[1:3]:
+                                    extra_refs.append(upload_image_to_comfyui(comfy["url"], ep.name, ep.read_bytes()))
                             wf, model_used = build_image_edit_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
                                 source_image_name=src_name,
                                 mask_image_name=mask_name,
+                                extra_ref_image_names=extra_refs or None,
+                                outpaint_pad=params.get("outpaint_pad"),
+                                protect_unmasked=bool(params.get("protect_unmasked", True)),
                                 denoise=float(params.get("denoise", 0.65)),
                                 seed=seed,
                                 lora_name=params.get("lora_name"),
+                                negative_prompt=str(params.get("negative_prompt") or "blurry, distorted, artifacts, watermark"),
                             )
                         else:
                             wf, model_used = build_live_image_workflow(
@@ -334,11 +345,46 @@ class NarralumeWorkerAgent:
                                 width=int(params.get("width", 1024)),
                                 height=int(params.get("height", 576)),
                                 seed=seed,
+                                negative_prompt=str(params.get("negative_prompt") or "blurry, distorted, low quality, watermark, text"),
+                                model_override=params.get("model_override"),
                             )
                         missing_nodes = validate_workflow_against_object_info(comfy["url"], wf)
                         if missing_nodes:
                             raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
-                        artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
+                        t0_gen = time.time()
+                        try:
+                            artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
+                        except RuntimeError as oom_exc:
+                            if any(tok in str(oom_exc).lower() for tok in ("out of memory", "oom", "allocation on device")):
+                                interrupt_and_free_comfyui(comfy["url"])
+                                safe_w = max(512, (int(params.get("width", 1024)) * 3 // 4) // 16 * 16)
+                                safe_h = max(384, (int(params.get("height", 576)) * 3 // 4) // 16 * 16)
+                                _progress(0.2, f"图像生成显存不足 (OOM)，自动释放显存并降档至 {safe_w}x{safe_h} 重试...")
+                                wf_retry, model_used = build_live_image_workflow(prompt=prompt_text, catalog=comfy, width=safe_w, height=safe_h, seed=seed)
+                                artifacts = submit_and_wait_comfyui(comfy["url"], wf_retry, on_progress=_progress)
+                                model_used = f"{model_used}:oom_recovered({safe_w}x{safe_h})"
+                            else:
+                                raise
+                        try:
+                            telem_now = probe_live_gpu_telemetry()
+                            client.post(
+                                f"{self.controller_url}/api/v1/analytics/benchmarks",
+                                json={
+                                    "worker_id": self.worker_id,
+                                    "gpu_name": self.hardware.get("gpu_name", "GPU"),
+                                    "task_type": kind,
+                                    "model_id": model_used,
+                                    "width": int(params.get("width", 1024)),
+                                    "height": int(params.get("height", 576)),
+                                    "frames": 1,
+                                    "duration_s": round(time.time() - t0_gen, 2),
+                                    "vram_peak_mb": float(telem_now.get("vram_used_mb", 0.0)),
+                                    "status": "succeeded",
+                                },
+                                timeout=5.0,
+                            )
+                        except Exception:
+                            pass
                     elif kind == "video.extend":
                         artifacts, model_used = execute_video_extend(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
                     elif kind in {"video.generate", "video.retake"}:
@@ -361,7 +407,19 @@ class NarralumeWorkerAgent:
                             kf_out = submit_and_wait_comfyui(comfy["url"], kf_wf, on_progress=_progress, timeout_s=300.0)
                             start_img_name = upload_image_to_comfyui(comfy["url"], kf_out[0]["filename"], kf_out[0]["bytes"])
 
-                        if requested_engine == "minimax_h3" and comfy.get("has_minimax_h3"):
+                        if params.get("motion_track_coords") and start_img_name and comfy.get("has_wan_move_track"):
+                            wf, model_used = build_wan_motion_track_workflow(
+                                prompt=prompt_text,
+                                catalog=comfy,
+                                start_image_name=start_img_name,
+                                track_coords=params.get("motion_track_coords") or [],
+                                width=int(params.get("width", 832)),
+                                height=int(params.get("height", 480)),
+                                frames=int(params.get("frames", 33)),
+                                fps=float(params.get("fps", 16.0)),
+                                seed=seed,
+                            )
+                        elif requested_engine == "minimax_h3" and comfy.get("has_minimax_h3"):
                             ref_names = [start_img_name] if (start_img_name and params.get("character_ref")) else None
                             wf, model_used = build_minimax_h3_video_workflow(
                                 prompt=prompt_text,
@@ -391,7 +449,53 @@ class NarralumeWorkerAgent:
                         missing_nodes = validate_workflow_against_object_info(comfy["url"], wf)
                         if missing_nodes:
                             raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
-                        artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
+                        t0_gen = time.time()
+                        try:
+                            artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
+                        except RuntimeError as oom_exc:
+                            if any(tok in str(oom_exc).lower() for tok in ("out of memory", "oom", "allocation on device")):
+                                # Automatic OOM Recovery: free VRAM, step down dimensions/frames & retry once (A18-10)
+                                interrupt_and_free_comfyui(comfy["url"])
+                                safe_w = max(384, (int(params.get("width", 832)) * 3 // 4) // 16 * 16)
+                                safe_h = max(256, (int(params.get("height", 480)) * 3 // 4) // 16 * 16)
+                                safe_f = max(17, min(int(params.get("frames", 33)), 33))
+                                _progress(0.2, f"检测到显存不足 (OOM)，自动释放显存并降档至 {safe_w}x{safe_h} ({safe_f}f) 重试...")
+                                wf_retry, model_used = build_live_video_workflow(
+                                    prompt=prompt_text,
+                                    catalog=comfy,
+                                    start_image_name=start_img_name,
+                                    end_image_name=end_img_name,
+                                    camera=params.get("camera"),
+                                    width=safe_w,
+                                    height=safe_h,
+                                    frames=safe_f,
+                                    fps=float(params.get("fps", 16.0)),
+                                    seed=seed,
+                                )
+                                artifacts = submit_and_wait_comfyui(comfy["url"], wf_retry, on_progress=_progress)
+                                model_used = f"{model_used}:oom_recovered({safe_w}x{safe_h})"
+                            else:
+                                raise
+                        try:
+                            telem_now = probe_live_gpu_telemetry()
+                            client.post(
+                                f"{self.controller_url}/api/v1/analytics/benchmarks",
+                                json={
+                                    "worker_id": self.worker_id,
+                                    "gpu_name": self.hardware.get("gpu_name", "GPU"),
+                                    "task_type": kind,
+                                    "model_id": model_used,
+                                    "width": int(params.get("width", 832)),
+                                    "height": int(params.get("height", 480)),
+                                    "frames": int(params.get("frames", 33)),
+                                    "duration_s": round(time.time() - t0_gen, 2),
+                                    "vram_peak_mb": float(telem_now.get("vram_used_mb", 0.0)),
+                                    "status": "succeeded",
+                                },
+                                timeout=5.0,
+                            )
+                        except Exception:
+                            pass
                         if params.get("extend_segments") and requested_engine != "minimax_h3":
                             artifacts, ext_tag = execute_multi_segment_video(comfy, artifacts, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
                             if ext_tag:

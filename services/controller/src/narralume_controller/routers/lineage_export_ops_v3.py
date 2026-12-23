@@ -1,0 +1,496 @@
+"""Wave 4 Lineage, Revision Save-As/Compare, Historical Job Re-Run, Smart Reframe, Batch Multi-Format Export,
+Freely Customizable Model Registry CRUD & Rollback, Queue Priority & Benchmark Analytics APIs (A15–A18, A25-11, A28-13).
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from adapters.asset_vault import AssetVault
+from adapters.auto_pipeline import sync_shots_to_timeline
+from adapters.media_engine import render_timeline_headless
+from adapters.route_admission import default_commercial_models
+from adapters.smart_reframe import extract_audio_only, smart_reframe_video
+from adapters.timeline_compositor import build_subtitle_text
+from adapters.timeline_exchange import export_otio_file
+
+from ..config import settings
+from ..db import get_db
+from ..helpers import canonical_sha256, emit_event, record_revision
+from ..models import (
+    AssetModel,
+    BenchmarkRecordModel,
+    JobModel,
+    ProjectModel,
+    RevisionModel,
+    ShotModel,
+    TakeModel,
+    WorkerModel,
+)
+
+router = APIRouter(prefix="/api/v1", tags=["v3-lineage-export-ops"])
+
+
+def _vault() -> AssetVault:
+    return AssetVault(settings.resolved_data_dir() / "vault")
+
+
+def _custom_models_file() -> Path:
+    p = settings.resolved_data_dir() / "custom_models.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+# 1. Historical Revision Save-As New Project & Structured Revision Compare (A15-08, A15-09)
+@router.post("/projects/{project_id}/revisions/{revision_id}/save-as")
+def save_revision_as_new_project(project_id: str, revision_id: str, title: str | None = None, db: Session = Depends(get_db)):
+    orig = db.get(ProjectModel, project_id)
+    rev = db.get(RevisionModel, revision_id)
+    if not orig or not rev or rev.project_id != project_id:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或历史版本不存在"})
+    snap = rev.snapshot or {}
+    new_proj = ProjectModel(
+        title=(title or f"{snap.get('title', orig.title)}（历史分支 {rev.id[:6]}）").strip(),
+        prompt=str(snap.get("prompt") or orig.prompt),
+        active_mode=orig.active_mode,
+        series_id=orig.series_id,
+        episode_number=orig.episode_number,
+        settings=dict(snap.get("settings") or orig.settings or {}),
+        script_data=dict(snap.get("script_data") or orig.script_data or {}),
+        timeline_data=dict(snap.get("timeline_data") or orig.timeline_data or {}),
+        cover_url=orig.cover_url,
+    )
+    db.add(new_proj)
+    db.flush()
+    new_shots: list[ShotModel] = []
+    for idx, sh in enumerate(snap.get("shots") or [], start=1):
+        ns = ShotModel(
+            project_id=new_proj.id,
+            scene_id=str(sh.get("scene_id") or "scene-01"),
+            order_index=int(sh.get("order") or idx),
+            title=str(sh.get("title") or f"镜头 {idx}"),
+            duration_frames=int(sh.get("duration_frames") or 144),
+            prompt=str(sh.get("prompt") or ""),
+            camera=dict(sh.get("camera") or {}),
+            locked=bool(sh.get("locked", False)),
+            preview_url=sh.get("preview_url"),
+            status=str(sh.get("status") or "storyboard_ready"),
+        )
+        db.add(ns)
+        new_shots.append(ns)
+    db.flush()
+    if new_shots and not (new_proj.timeline_data or {}).get("tracks"):
+        sync_shots_to_timeline(new_proj, new_shots)
+    record_revision(db, new_proj, "project.save_as_revision", {"source_project_id": project_id, "source_revision_id": revision_id})
+    db.commit()
+    from .core_v1 import _serialize_project
+
+    return _serialize_project(new_proj, new_shots)
+
+
+@router.get("/projects/{project_id}/revisions/compare")
+def compare_revisions(project_id: str, rev_a: str, rev_b: str, db: Session = Depends(get_db)):
+    ra = db.get(RevisionModel, rev_a)
+    rb = db.get(RevisionModel, rev_b)
+    if not ra or not rb or ra.project_id != project_id or rb.project_id != project_id:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "待对比的版本记录不存在"})
+    sa = ra.snapshot or {}
+    sb = rb.snapshot or {}
+    shots_a = {str(s.get("id") or i): s for i, s in enumerate(sa.get("shots") or [])}
+    shots_b = {str(s.get("id") or i): s for i, s in enumerate(sb.get("shots") or [])}
+    added = [s for k, s in shots_b.items() if k not in shots_a]
+    removed = [s for k, s in shots_a.items() if k not in shots_b]
+    changed = [
+        {"id": k, "before": shots_a[k], "after": shots_b[k]}
+        for k in shots_a.keys() & shots_b.keys()
+        if shots_a[k] != shots_b[k]
+    ]
+    return {
+        "project_id": project_id,
+        "rev_a": {"id": ra.id, "command": ra.command, "created_at": ra.created_at.isoformat()},
+        "rev_b": {"id": rb.id, "command": rb.command, "created_at": rb.created_at.isoformat()},
+        "title_changed": sa.get("title") != sb.get("title"),
+        "shot_diff": {"added_count": len(added), "removed_count": len(removed), "changed_count": len(changed), "added": added, "removed": removed, "changed": changed},
+        "settings_changed": sa.get("settings") != sb.get("settings"),
+    }
+
+
+# 2. Historical Job Re-Execution & Priority Reordering (A15-10, A18-02)
+class JobRerunReq(BaseModel):
+    override_seed: int | None = None
+    override_params: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/jobs/{job_id}/rerun")
+def rerun_historical_job(job_id: str, req: JobRerunReq, db: Session = Depends(get_db)):
+    orig = db.get(JobModel, job_id)
+    if not orig:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "历史任务不存在"})
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.health == "online")).all()
+    new_params = {**(orig.params or {}), **req.override_params, "rerun_of_job_id": orig.id}
+    new_seed = int(req.override_seed) if req.override_seed is not None else orig.seed
+    new_job = JobModel(
+        project_id=orig.project_id,
+        kind=orig.kind,
+        input_digest=canonical_sha256(new_params),
+        input_assets=list(orig.input_assets or []),
+        workflow_sha=orig.workflow_sha,
+        model_ids=list(orig.model_ids or []),
+        seed=new_seed,
+        params=new_params,
+        budget=dict(orig.budget or {"retries": 2}),
+        priority=orig.priority,
+        state="queued" if workers else "WAITING_DEVICE",
+        wait_reason=None if workers else "等待算力节点上线重跑历史任务",
+        idempotency_key=f"rerun-{orig.id}-{uuid.uuid4().hex[:8]}",
+    )
+    db.add(new_job)
+    db.flush()
+    emit_event(db, "job.rerun", {"original_job_id": orig.id, "new_job_id": new_job.id}, project_id=orig.project_id)
+    db.commit()
+    from .core_v1 import _serialize_job
+
+    return _serialize_job(new_job)
+
+
+class JobPriorityReq(BaseModel):
+    priority: int = Field(ge=-10, le=100)
+
+
+@router.patch("/jobs/{job_id}/priority")
+def update_job_priority(job_id: str, req: JobPriorityReq, db: Session = Depends(get_db)):
+    job = db.get(JobModel, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
+    job.priority = int(req.priority)
+    emit_event(db, "job.priority_updated", {"job_id": job.id, "priority": job.priority}, project_id=job.project_id)
+    db.commit()
+    return {"job_id": job.id, "priority": job.priority, "state": job.state}
+
+
+# 3. Project Asset -> Shot -> Take -> Timeline Dependency Lineage Graph (A15-11)
+@router.get("/projects/{project_id}/lineage")
+def get_project_lineage(project_id: str, db: Session = Depends(get_db)):
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
+    shot_ids = [s.id for s in shots]
+    takes = db.scalars(select(TakeModel).where(TakeModel.shot_id.in_(shot_ids))).all() if shot_ids else []
+
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    for a in assets:
+        nodes.append({"id": f"asset:{a.id}", "kind": "asset", "label": a.original_name or a.id[:8], "mime": a.mime, "origin": (a.source or {}).get("origin", "upload")})
+        parent_aid = (a.source or {}).get("parent_asset_id") or (a.source or {}).get("source_asset_id")
+        if parent_aid:
+            edges.append({"source": f"asset:{parent_aid}", "target": f"asset:{a.id}", "relation": "derived_from"})
+    for s in shots:
+        nodes.append({"id": f"shot:{s.id}", "kind": "shot", "label": s.title or f"镜 {s.order_index}", "status": s.status})
+        for aid in s.ref_asset_ids or []:
+            edges.append({"source": f"asset:{aid}", "target": f"shot:{s.id}", "relation": "references"})
+    for tk in takes:
+        nodes.append({"id": f"take:{tk.id}", "kind": "take", "label": f"Take {tk.id[:6]}", "seed": tk.actual_seed})
+        edges.append({"source": f"shot:{tk.shot_id}", "target": f"take:{tk.id}", "relation": "produced_take"})
+        for out_aid in tk.output_asset_ids or []:
+            edges.append({"source": f"take:{tk.id}", "target": f"asset:{out_aid}", "relation": "rendered_asset"})
+    return {"project_id": project_id, "nodes": nodes, "edges": edges, "counts": {"assets": len(assets), "shots": len(shots), "takes": len(takes)}}
+
+
+# 4. Smart Face-Centered Reframing (16:9->9:16/1:1/4:3), Audio-Only Export & Batch Multi-Format Delivery (A16-08/09/12/14, A25-11, A28-13, X06-06)
+class SmartReframeReq(BaseModel):
+    asset_id: str
+    target_aspect: str = "9:16"  # 9:16 | 1:1 | 4:3 | 16:9
+    smart_track: bool = True
+
+
+@router.post("/projects/{project_id}/exports/reframe")
+def export_smart_reframe(project_id: str, req: SmartReframeReq, db: Session = Depends(get_db)):
+    asset = db.get(AssetModel, req.asset_id)
+    if not asset:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "源视频资产不存在"})
+    vault = _vault()
+    src = vault.object_path(asset.sha256)
+    if not src.is_file():
+        raise HTTPException(status_code=422, detail={"code": "missing_file", "message": "源视频尚未落盘"})
+    tag = req.target_aspect.replace(":", "x")
+    out_file = vault.exports_dir / f"{project_id}_{asset.id[:8]}_reframe_{tag}.mp4"
+    res = smart_reframe_video(src, out_file, target_aspect=req.target_aspect, smart_track=req.smart_track)
+    _, sz, sha = vault.store_bytes(out_file.read_bytes())
+    vault.generate_thumbnail(sha, "video/mp4")
+    out_asset = AssetModel(
+        project_id=project_id,
+        sha256=sha,
+        size=sz,
+        mime="video/mp4",
+        original_name=out_file.name,
+        media_info=res.get("probe") or {},
+        source={"origin": "smart_reframe", "parent_asset_id": asset.id, "target_aspect": req.target_aspect, "framing_method": res["framing_method"], "tags": ["智能重构", req.target_aspect], "collection": "成片导出"},
+    )
+    db.add(out_asset)
+    db.flush()
+    out_asset.media_info = {**(out_asset.media_info or {}), "thumb_url": f"/api/v1/assets/{out_asset.id}/thumbnail"}
+    db.commit()
+    return {**res, "asset_id": out_asset.id, "download_url": f"/api/v1/assets/{out_asset.id}/content", "filename": out_file.name}
+
+
+class AudioOnlyExportReq(BaseModel):
+    asset_id: str
+    format: str = "wav"  # wav | mp3
+
+
+@router.post("/projects/{project_id}/exports/audio-only")
+def export_standalone_audio(project_id: str, req: AudioOnlyExportReq, db: Session = Depends(get_db)):
+    asset = db.get(AssetModel, req.asset_id)
+    if not asset:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "源媒体资产不存在"})
+    vault = _vault()
+    src = vault.object_path(asset.sha256)
+    fmt = "mp3" if req.format.lower() == "mp3" else "wav"
+    out_file = vault.exports_dir / f"{project_id}_{asset.id[:8]}_audio.{fmt}"
+    res = extract_audio_only(src, out_file, fmt=fmt)
+    _, sz, sha = vault.store_bytes(out_file.read_bytes())
+    out_asset = AssetModel(
+        project_id=project_id,
+        sha256=sha,
+        size=sz,
+        mime="audio/mpeg" if fmt == "mp3" else "audio/wav",
+        original_name=out_file.name,
+        source={"origin": "audio_export", "parent_asset_id": asset.id, "tags": ["独立音频导出"], "collection": "配音与音乐"},
+    )
+    db.add(out_asset)
+    db.commit()
+    return {**res, "asset_id": out_asset.id, "download_url": f"/api/v1/assets/{out_asset.id}/content", "filename": out_file.name}
+
+
+class BatchExportReq(BaseModel):
+    targets: list[dict[str, Any]] = Field(
+        default_factory=lambda: [
+            {"format": "mp4", "preset": "1080p_rec709", "label": "横屏1080p母版"},
+            {"format": "mp4", "preset": "9x16_short_drama", "label": "竖屏9:16短剧版"},
+            {"format": "srt", "preset": "subtitles", "label": "双语字幕文件"},
+            {"format": "otio", "preset": "nle_exchange", "label": "专业剪辑工程"},
+        ]
+    )
+    delivery_prefix: str | None = None
+    version_tag: str = "v1"
+
+
+@router.post("/projects/{project_id}/exports/batch")
+def export_batch_multi_format(project_id: str, req: BatchExportReq, db: Session = Depends(get_db)):
+    """Batch multi-format commercial delivery export with standardized versioned naming (A16-14, A25-11, X06-06)."""
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    vault = _vault()
+    prefix = (req.delivery_prefix or proj.title or project_id).replace(" ", "_")[:32]
+    all_assets = db.scalars(select(AssetModel)).all()
+    resolver = {a.id: vault.object_path(a.sha256) for a in all_assets if vault.object_path(a.sha256).is_file()}
+    deliverables: list[dict[str, Any]] = []
+    for idx, tgt in enumerate(req.targets, start=1):
+        fmt = str(tgt.get("format") or "mp4").lower()
+        preset = str(tgt.get("preset") or "1080p_rec709")
+        fname = f"{prefix}_{req.version_tag}_{idx:02d}_{preset}.{fmt}"
+        if fmt == "srt":
+            srt_raw = build_subtitle_text(proj.timeline_data or {}, fmt="srt")
+            srt_txt = srt_raw[0] if isinstance(srt_raw, tuple) else str(srt_raw)
+            _, sz, sha = vault.store_bytes(srt_txt.encode("utf-8"))
+            a = AssetModel(project_id=project_id, sha256=sha, size=sz, mime="text/plain; charset=utf-8", original_name=fname, source={"origin": "batch_export", "preset": preset})
+            db.add(a)
+            db.flush()
+            deliverables.append({"label": tgt.get("label", fmt), "format": fmt, "filename": fname, "status": "succeeded", "asset_id": a.id, "download_url": f"/api/v1/assets/{a.id}/content"})
+        elif fmt == "otio":
+            out_otio = vault.exports_dir / fname
+            export_otio_file(proj.title, proj.timeline_data or {}, out_otio)
+            raw = out_otio.read_bytes()
+            _, sz, sha = vault.store_bytes(raw)
+            a = AssetModel(project_id=project_id, sha256=sha, size=sz, mime="application/json", original_name=fname, source={"origin": "batch_export", "preset": preset})
+            db.add(a)
+            db.flush()
+            deliverables.append({"label": tgt.get("label", fmt), "format": fmt, "filename": fname, "status": "succeeded", "asset_id": a.id, "download_url": f"/api/v1/assets/{a.id}/content"})
+        else:
+            out_f = vault.exports_dir / fname
+            r = render_timeline_headless(proj.timeline_data or {}, out_f, resolver, preset=preset)
+            if r.get("status") == "SUCCEEDED" and out_f.is_file():
+                _, sz, sha = vault.store_bytes(out_f.read_bytes())
+                a = AssetModel(project_id=project_id, sha256=sha, size=sz, mime=f"video/{fmt}" if fmt != "mov" else "video/quicktime", original_name=fname, media_info=r.get("probe") or {}, source={"origin": "batch_export", "preset": preset})
+                db.add(a)
+                db.flush()
+                deliverables.append({"label": tgt.get("label", fmt), "format": fmt, "filename": fname, "status": "succeeded", "asset_id": a.id, "download_url": f"/api/v1/assets/{a.id}/content"})
+            else:
+                deliverables.append({"label": tgt.get("label", fmt), "format": fmt, "filename": fname, "status": r.get("status", "waiting"), "detail": r.get("detail")})
+    emit_event(db, "exports.batch_completed", {"count": len(deliverables), "version_tag": req.version_tag}, project_id=project_id)
+    db.commit()
+    return {"project_id": project_id, "version_tag": req.version_tag, "deliverables": deliverables}
+
+
+# 5. Freely Customizable Model Registry CRUD, Hardware Auto-Match & Rollback (A17-14..20)
+class CustomModelReq(BaseModel):
+    id: str
+    family: str = "custom"
+    device_pool: str = "video"  # video | aux_cuda | cpu
+    quant: str = "fp8"
+    vram_gb: float = 12.0
+    local_path: str = ""
+    cpu_offload: bool = False
+    block_swap: int = 0
+    attention_mode: str = "auto"  # auto | sageattn | flash | sdpa
+    version: str = "1.0.0"
+    notes: str = ""
+
+
+@router.post("/models/custom")
+def add_or_update_custom_model(req: CustomModelReq, db: Session = Depends(get_db)):
+    fp = _custom_models_file()
+    items: list[dict[str, Any]] = json.loads(fp.read_text(encoding="utf-8")) if fp.is_file() else []
+    prev = next((m for m in items if m.get("id") == req.id), None)
+    history = list((prev or {}).get("version_history") or [])
+    if prev:
+        history.insert(0, {k: v for k, v in prev.items() if k != "version_history"})
+    entry = {
+        **req.model_dump(),
+        "custom": True,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "version_history": history[:8],
+    }
+    items = [m for m in items if m.get("id") != req.id]
+    items.insert(0, entry)
+    fp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    emit_event(db, "model.custom_saved", {"id": req.id, "family": req.family, "quant": req.quant})
+    db.commit()
+    return entry
+
+
+@router.get("/models/custom")
+def list_custom_models():
+    fp = _custom_models_file()
+    items = json.loads(fp.read_text(encoding="utf-8")) if fp.is_file() else []
+    return {"items": items, "total": len(items)}
+
+
+@router.delete("/models/custom/{model_id}")
+def delete_custom_model(model_id: str, db: Session = Depends(get_db)):
+    fp = _custom_models_file()
+    items = json.loads(fp.read_text(encoding="utf-8")) if fp.is_file() else []
+    nxt = [m for m in items if m.get("id") != model_id]
+    fp.write_text(json.dumps(nxt, ensure_ascii=False, indent=2), encoding="utf-8")
+    emit_event(db, "model.custom_deleted", {"id": model_id})
+    db.commit()
+    return {"deleted": len(nxt) != len(items), "id": model_id}
+
+
+@router.post("/models/custom/{model_id}/rollback")
+def rollback_custom_model(model_id: str, db: Session = Depends(get_db)):
+    fp = _custom_models_file()
+    items = json.loads(fp.read_text(encoding="utf-8")) if fp.is_file() else []
+    target = next((m for m in items if m.get("id") == model_id), None)
+    if not target or not target.get("version_history"):
+        raise HTTPException(status_code=404, detail={"code": "no_previous_version", "message": "该模型暂无可回退的历史版本"})
+    restored = dict(target["version_history"][0])
+    restored["version_history"] = target["version_history"][1:]
+    restored["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
+    items = [restored if m.get("id") == model_id else m for m in items]
+    fp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    emit_event(db, "model.rolled_back", {"id": model_id, "version": restored.get("version")})
+    db.commit()
+    return restored
+
+
+@router.get("/models/hardware-match")
+def match_models_to_hardware(db: Session = Depends(get_db)):
+    """Auto-match connected GPU VRAM to recommended quantization, CPU offload, block swap & attention (A17-14..17)."""
+    workers = db.scalars(select(WorkerModel)).all()
+    recs: list[dict[str, Any]] = []
+    for w in workers:
+        vram_gb = round((w.vram_bytes or 0) / (1024**3), 1)
+        if w.pool == "video":
+            recs.append({
+                "worker_id": w.id,
+                "gpu_name": w.gpu_name,
+                "vram_gb": vram_gb,
+                "recommended_quant": "nvfp4_or_fp8" if vram_gb >= 15.0 else "gguf_q4_k_m",
+                "cpu_offload": vram_gb < 16.0,
+                "block_swap": 0 if vram_gb >= 16.0 else 12,
+                "attention_mode": "sageattn_qk_int8_pv_fp16_cuda" if vram_gb >= 15.0 else "sdpa",
+                "max_concurrent_jobs": 1,
+            })
+        else:
+            recs.append({
+                "worker_id": w.id,
+                "gpu_name": w.gpu_name,
+                "vram_gb": vram_gb,
+                "recommended_quant": "int8_or_fp16_aux",
+                "cpu_offload": vram_gb < 8.0,
+                "block_swap": 0,
+                "attention_mode": "sdpa",
+                "allowed_roles": ["TTS", "ASR", "OCR", "Audio-Mix", "FFmpeg-Render"],
+            })
+    return {"workers_matched": len(recs), "recommendations": recs, "catalog_count": len(default_commercial_models())}
+
+
+# 6. Generation Duration & GPU Benchmark History Analytics (A18-15, A18-16, A24-02)
+class BenchmarkPostReq(BaseModel):
+    worker_id: str = "local"
+    gpu_name: str = "RTX 5070 Ti 16GB"
+    task_type: str
+    model_id: str = "default"
+    width: int = 832
+    height: int = 480
+    frames: int = 1
+    duration_s: float
+    vram_peak_mb: float = 0.0
+    status: str = "succeeded"
+    metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/analytics/benchmarks")
+def record_benchmark(req: BenchmarkPostReq, db: Session = Depends(get_db)):
+    row = BenchmarkRecordModel(**req.model_dump())
+    db.add(row)
+    db.commit()
+    return {"id": row.id, **req.model_dump(), "created_at": row.created_at.isoformat()}
+
+
+@router.get("/analytics/benchmarks")
+def list_benchmarks(limit: int = 50, db: Session = Depends(get_db)):
+    rows = db.scalars(select(BenchmarkRecordModel).order_by(desc(BenchmarkRecordModel.created_at)).limit(max(1, min(200, limit)))).all()
+    jobs = db.scalars(select(JobModel).order_by(desc(JobModel.updated_at)).limit(200)).all()
+    by_kind: dict[str, list[float]] = {}
+    for j in jobs:
+        if j.state == "succeeded" and j.created_at and j.updated_at:
+            dt = max(0.0, (j.updated_at - j.created_at).total_seconds())
+            by_kind.setdefault(j.kind, []).append(dt)
+    job_stats = {
+        k: {"count": len(vs), "avg_s": round(sum(vs) / len(vs), 2), "min_s": round(min(vs), 2), "max_s": round(max(vs), 2)}
+        for k, vs in by_kind.items()
+    }
+    return {
+        "benchmarks": [
+            {
+                "id": r.id,
+                "worker_id": r.worker_id,
+                "gpu_name": r.gpu_name,
+                "task_type": r.task_type,
+                "model_id": r.model_id,
+                "width": r.width,
+                "height": r.height,
+                "frames": r.frames,
+                "duration_s": r.duration_s,
+                "vram_peak_mb": r.vram_peak_mb,
+                "status": r.status,
+                "metrics": r.metrics,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ],
+        "job_duration_summary": job_stats,
+    }

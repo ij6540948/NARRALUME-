@@ -427,6 +427,10 @@ def create_project(req: ProjectCreateReq, db: Session = Depends(get_db)):
     resp = _serialize_project(proj, shots)
     save_idempotency(db, "create_project", req.idempotency_key, req.model_dump(), resp)
     db.commit()
+    try:
+        _vector_index().upsert(f"project:{proj.id}", "project", f"{proj.title} {proj.prompt}", {"project_id": proj.id})
+    except Exception:
+        pass
     return resp
 
 
@@ -481,7 +485,7 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
             proj.settings = {**proj.settings, **p["settings"]}
     elif cmd == "update_script":
         proj.script_data = {**proj.script_data, **p}
-    elif cmd == "add_shot":
+    elif cmd in {"add_shot", "shot.add"}:
         shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all()
         shot = ShotModel(
             project_id=project_id,
@@ -495,14 +499,14 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
         )
         db.add(shot)
         db.flush()
-    elif cmd == "update_shot":
+    elif cmd in {"update_shot", "shot.update"}:
         shot = db.get(ShotModel, p.get("shot_id", ""))
         if not shot or shot.project_id != project_id:
             raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
         for field in ("title", "prompt", "negative_prompt", "duration_frames", "camera", "locked", "status"):
             if field in p:
                 setattr(shot, field, p[field])
-    elif cmd == "delete_shot":
+    elif cmd in {"delete_shot", "shot.delete"}:
         shot = db.get(ShotModel, p.get("shot_id", ""))
         if shot and shot.project_id == project_id:
             for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == shot.id)).all():
@@ -641,6 +645,10 @@ def list_assets(
     cursor: str | None = None,
     filters: str | None = None,
     query: str | None = None,
+    tag: str | None = None,
+    collection: str | None = None,
+    mime_prefix: str | None = None,
+    favorite: bool | None = None,
     db: Session = Depends(get_db),
 ):
     q = select(AssetModel).order_by(desc(AssetModel.created_at))
@@ -649,7 +657,22 @@ def list_assets(
     rows = db.scalars(q).all()
     if query:
         ql = query.lower()
-        rows = [r for r in rows if ql in r.original_name.lower() or ql in r.mime.lower()]
+        rows = [
+            r for r in rows
+            if ql in r.original_name.lower()
+            or ql in r.mime.lower()
+            or any(ql in str(t).lower() for t in ((r.source or {}).get("tags") or []))
+            or ql in str((r.source or {}).get("collection") or "").lower()
+        ]
+    if tag:
+        tl = tag.lower()
+        rows = [r for r in rows if any(tl == str(t).lower() for t in ((r.source or {}).get("tags") or []))]
+    if collection:
+        rows = [r for r in rows if str((r.source or {}).get("collection") or "未分类素材") == collection]
+    if mime_prefix:
+        rows = [r for r in rows if r.mime.startswith(mime_prefix)]
+    if favorite is not None:
+        rows = [r for r in rows if bool((r.source or {}).get("favorite", False)) is favorite]
     return {
         "items": [
             {
@@ -663,6 +686,12 @@ def list_assets(
                 "immutable": a.immutable,
                 "proxy_ids": a.proxy_ids,
                 "original_name": a.original_name,
+                "thumb_url": (a.media_info or {}).get("thumb_url") or (f"/api/v1/assets/{a.id}/thumbnail" if a.mime.startswith(("image/", "video/")) else None),
+                "content_url": f"/api/v1/assets/{a.id}/content",
+                "tags": list((a.source or {}).get("tags") or []),
+                "collection": (a.source or {}).get("collection") or "未分类素材",
+                "favorite": bool((a.source or {}).get("favorite", False)),
+                "deduplicated": bool((a.source or {}).get("deduplicated", False)),
                 "created_at": a.created_at.isoformat(),
             }
             for a in rows
@@ -675,12 +704,19 @@ def list_assets(
 @router.get("/assets/search")
 def search_assets_semantic(query: str, kind: str | None = None, top_k: int = 10, db: Session = Depends(get_db)):
     idx = _vector_index()
-    # Ensure existing projects/assets are indexed
-    if not idx.records:
-        for p in db.scalars(select(ProjectModel)).all():
-            idx.upsert(f"project:{p.id}", "project", f"{p.title} {p.prompt}", {"project_id": p.id})
-        for a in db.scalars(select(AssetModel)).all():
-            idx.upsert(f"asset:{a.id}", "asset", f"{a.original_name} {a.mime}", {"asset_id": a.id, "project_id": a.project_id})
+    # Incrementally sync any newly created DB projects/assets into the vector index
+    existing_ids = {r.get("id") for r in (idx.records.values() if isinstance(idx.records, dict) else idx.records) if isinstance(r, dict)} if idx.records else set()
+    if isinstance(idx.records, dict):
+        existing_ids |= set(idx.records.keys())
+    for p in db.scalars(select(ProjectModel)).all():
+        key = f"project:{p.id}"
+        if key not in existing_ids:
+            idx.upsert(key, "project", f"{p.title} {p.prompt}", {"project_id": p.id})
+    for a in db.scalars(select(AssetModel)).all():
+        key = f"asset:{a.id}"
+        if key not in existing_ids:
+            tags_txt = " ".join(str(t) for t in ((a.source or {}).get("tags") or []))
+            idx.upsert(key, "asset", f"{a.original_name} {a.mime} {tags_txt}".strip(), {"asset_id": a.id, "project_id": a.project_id})
     return {"query": query, "results": idx.search(query, top_k=top_k, kind=kind), "backend": vector_backend_status()}
 
 
@@ -751,24 +787,47 @@ def commit_upload(upload_id: str, req: UploadCommitReq, db: Session = Depends(ge
     sess = db.get(UploadSessionModel, upload_id)
     if not sess:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "上传会话不存在"})
+    vault = _vault()
     try:
-        final_path, total, digest = _vault().commit_upload(upload_id, req.sha256)
+        final_path, total, digest = vault.commit_upload(upload_id, req.sha256)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail={"code": "invalid_schema", "message": str(exc)}) from exc
     media_info = probe_media(final_path) if sess.media_type.startswith(("video/", "audio/")) else {"bytes": total}
+    thumb_path = vault.generate_thumbnail(digest, sess.media_type)
+    dup_q = select(AssetModel).where(AssetModel.sha256 == digest)
+    if req.project_id:
+        dup_q = dup_q.where(AssetModel.project_id == req.project_id)
+    existing_dup = db.scalar(dup_q)
+    src_meta: dict[str, Any] = {
+        "origin": "local_upload",
+        "tags": [],
+        "collection": "视觉参考图" if sess.media_type.startswith("image/") else ("分镜视频" if sess.media_type.startswith("video/") else "配音与音乐"),
+        "favorite": False,
+        "deduplicated": existing_dup is not None,
+    }
+    if existing_dup is not None:
+        src_meta["duplicate_of_asset_id"] = existing_dup.id
     asset = AssetModel(
         project_id=req.project_id,
         sha256=digest,
         size=total,
         mime=sess.media_type,
         media_info=media_info,
-        source={"origin": "local_upload"},
+        source=src_meta,
         immutable=True,
         original_name=sess.filename,
     )
     sess.committed = True
     db.add(asset)
     db.flush()
+    if thumb_path is not None:
+        asset.media_info = {**(asset.media_info or {}), "thumb_url": f"/api/v1/assets/{asset.id}/thumbnail"}
+    _vector_index().upsert(
+        f"asset:{asset.id}",
+        "asset",
+        f"{asset.original_name} {asset.mime} {src_meta['collection']}",
+        {"asset_id": asset.id, "project_id": asset.project_id},
+    )
     resp = {
         "id": asset.id,
         "project_id": asset.project_id,
@@ -776,6 +835,13 @@ def commit_upload(upload_id: str, req: UploadCommitReq, db: Session = Depends(ge
         "size": asset.size,
         "mime": asset.mime,
         "media_info": asset.media_info,
+        "thumb_url": (asset.media_info or {}).get("thumb_url"),
+        "content_url": f"/api/v1/assets/{asset.id}/content",
+        "tags": src_meta["tags"],
+        "collection": src_meta["collection"],
+        "favorite": False,
+        "deduplicated": existing_dup is not None,
+        "duplicate_of_asset_id": existing_dup.id if existing_dup is not None else None,
         "immutable": True,
         "original_name": asset.original_name,
     }
@@ -1855,10 +1921,14 @@ def send_agent_message(session_id: str, req: AgentMessageReq, db: Session = Depe
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == sess.project_id).order_by(ShotModel.order_index)).all()
     assets = db.scalars(select(AssetModel).where(AssetModel.project_id == sess.project_id)).all()
     from ..helpers import resolve_active_cognition_provider
+    from adapters.workbench_library import resolve_mentions_in_prompt
 
+    mentions = resolve_mentions_in_prompt(db, sess.project_id, req.text)
     turn = run_director_turn(
         project_title=proj.title if proj else "未命名项目",
         project_prompt=proj.prompt if proj else "",
+        creative_instructions=str(((proj.settings if proj else None) or {}).get("creative_instructions") or ""),
+        reference_packs=mentions.get("reference_packs") or [],
         user_prompt=req.text,
         character_bible=[{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars],
         existing_shots=[_serialize_shot(s) for s in shots],

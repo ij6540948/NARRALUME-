@@ -34,11 +34,14 @@ def probe_nvenc_encoders(ffmpeg: str) -> dict[str, bool]:
 def container_codec_args(ffmpeg: str, output_path: Path, preset: str = "1080p", prefer_nvenc: bool = True) -> tuple[list[str], str]:
     """Select GPU NVENC when genuinely available on host, else clean libx264/libvpx-vp9."""
     ext = output_path.suffix.lower()
+    low = (preset or "").lower()
     if ext == ".webm":
-        return ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-c:a", "libopus", "-ar", "48000"], "libvpx-vp9"
+        pix = "yuva420p" if "alpha" in low else "yuv420p"
+        return ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-pix_fmt", pix, "-c:a", "libopus", "-ar", "48000"], "libvpx-vp9"
+    if ext == ".mov" and ("alpha" in low or "prores4444" in low):
+        return ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-c:a", "pcm_s16le", "-ar", "48000"], "prores_ks_4444_alpha"
 
     nvenc = probe_nvenc_encoders(ffmpeg) if prefer_nvenc else {"h264_nvenc": False, "hevc_nvenc": False}
-    low = (preset or "").lower()
     if ("hevc" in low or "h265" in low or "4k" in low) and nvenc.get("hevc_nvenc"):
         args = ["-c:v", "hevc_nvenc", "-preset", "p5", "-cq", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
         if ext == ".mp4":
@@ -114,7 +117,7 @@ def build_pro_audio_filtergraph(
 
     for idx, e in enumerate(entries, start=1):
         lbl = f"ac{idx}"
-        chain: list[str] = ["aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
+        chain: list[str] = ["aresample=48000:async=1:first_pts=0", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
         if e["src_in_s"] > 0.001 or e["dur_s"] > 0.1:
             end_trim = e["src_in_s"] + e["dur_s"] * e["speed"]
             if e["loop"]:

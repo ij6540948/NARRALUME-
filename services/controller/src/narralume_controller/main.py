@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db import SessionLocal, init_db
 from .models import ProjectModel
-from .routers import accounts_cloud_v2, core_v1, studio_ai_v2, v3_cluster_cognition, v3_viral_factory
+from .routers import accounts_cloud_v2, brand_pro_v3, core_v1, lineage_export_ops_v3, studio_ai_v2, studio_media_v3, system_viral_v3, v3_cluster_cognition, v3_viral_factory, workbench_v3
 
 
 async def _background_scheduler_loop(stop_event: asyncio.Event) -> None:
@@ -96,6 +96,11 @@ def create_app() -> FastAPI:
     app.include_router(accounts_cloud_v2.router)
     app.include_router(v3_cluster_cognition.router)
     app.include_router(v3_viral_factory.router)
+    app.include_router(workbench_v3.router)
+    app.include_router(studio_media_v3.router)
+    app.include_router(brand_pro_v3.router)
+    app.include_router(lineage_export_ops_v3.router)
+    app.include_router(system_viral_v3.router)
 
     from .paths import find_static_dir
 

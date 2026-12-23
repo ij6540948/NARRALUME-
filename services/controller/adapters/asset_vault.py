@@ -1,4 +1,4 @@
-"""Immutable SHA-256 local asset vault with chunked upload & Range streaming.
+"""Immutable SHA-256 local asset vault with chunked upload, Range streaming, auto-thumbnails & safe GC.
 
 Default storage is content-addressed local filesystem (replacing archived MinIO).
 Optional multi-node S3 scaling uses RustFS when `RUSTFS_ENDPOINT` is configured.
@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +19,9 @@ class AssetVault:
         self.objects_dir = root_dir / "objects"
         self.uploads_dir = root_dir / "uploads"
         self.proxies_dir = root_dir / "proxies"
+        self.thumbs_dir = root_dir / "thumbs"
         self.exports_dir = root_dir / "exports"
-        for d in (self.objects_dir, self.uploads_dir, self.proxies_dir, self.exports_dir):
+        for d in (self.objects_dir, self.uploads_dir, self.proxies_dir, self.thumbs_dir, self.exports_dir):
             d.mkdir(parents=True, exist_ok=True)
         self.rustfs_endpoint = os.getenv("RUSTFS_ENDPOINT")
         self.rustfs_bucket = os.getenv("RUSTFS_BUCKET", "narralume")
@@ -37,11 +40,21 @@ class AssetVault:
             return False
 
     def object_path(self, sha256_hex: str) -> Path:
-        prefix = sha256_hex[:2]
-        return self.objects_dir / prefix / sha256_hex
+        clean = "".join(ch for ch in sha256_hex.lower() if ch in "0123456789abcdef")
+        if len(clean) < 4:
+            raise ValueError(f"invalid sha256 digest: {sha256_hex!r}")
+        prefix = clean[:2]
+        return self.objects_dir / prefix / clean
+
+    def thumb_path(self, sha256_hex: str) -> Path:
+        clean = "".join(ch for ch in sha256_hex.lower() if ch in "0123456789abcdef")
+        return self.thumbs_dir / f"{clean}.jpg"
 
     def chunk_path(self, upload_id: str, index: int) -> Path:
-        d = self.uploads_dir / upload_id
+        safe_id = Path(upload_id).name
+        if safe_id != upload_id or ".." in safe_id:
+            raise ValueError("invalid upload_id")
+        d = self.uploads_dir / safe_id
         d.mkdir(parents=True, exist_ok=True)
         return d / f"{index:08d}.part"
 
@@ -54,7 +67,8 @@ class AssetVault:
         return {"index": index, "bytes": len(data), "sha256": actual}
 
     def commit_upload(self, upload_id: str, expected_sha256: str) -> tuple[Path, int, str]:
-        d = self.uploads_dir / upload_id
+        safe_id = Path(upload_id).name
+        d = self.uploads_dir / safe_id
         if not d.is_dir():
             raise FileNotFoundError(f"upload session {upload_id} has no chunks")
         parts = sorted(d.glob("*.part"))
@@ -77,6 +91,7 @@ class AssetVault:
             tmp_path.replace(final_path)
         else:
             tmp_path.unlink(missing_ok=True)
+        shutil.rmtree(d, ignore_errors=True)
         return final_path, total, digest
 
     def store_bytes(self, data: bytes) -> tuple[Path, int, str]:
@@ -87,6 +102,121 @@ class AssetVault:
             final_path.write_bytes(data)
         self._sync_to_rustfs(digest, data)
         return final_path, len(data), digest
+
+    def generate_thumbnail(self, sha256_hex: str, mime: str, max_width: int = 360) -> Path | None:
+        """Generate a real JPEG thumbnail for images (Pillow) or videos (PyAV first frame) (A03-04)."""
+        src = self.object_path(sha256_hex)
+        if not src.is_file():
+            return None
+        dst = self.thumb_path(sha256_hex)
+        if dst.is_file() and dst.stat().st_size > 0:
+            return dst
+        try:
+            from PIL import Image
+
+            img: Image.Image | None = None
+            if mime.startswith("image/"):
+                img = Image.open(src).convert("RGB")
+            elif mime.startswith("video/"):
+                import av
+
+                with av.open(str(src)) as container:
+                    vstream = next((s for s in container.streams if s.type == "video"), None)
+                    if vstream is not None:
+                        for frame in container.decode(vstream):
+                            img = frame.to_image().convert("RGB")
+                            break
+            if img is None:
+                return None
+            w, h = img.size
+            if w > max_width and w > 0:
+                new_h = max(1, int(h * max_width / w))
+                img = img.resize((max_width, new_h), Image.Resampling.LANCZOS)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            img.save(dst, format="JPEG", quality=82, optimize=True)
+            return dst
+        except Exception:
+            return None
+
+    def _dir_stats(self, directory: Path) -> tuple[int, int]:
+        count, total = 0, 0
+        if directory.is_dir():
+            for p in directory.rglob("*"):
+                if p.is_file():
+                    count += 1
+                    try:
+                        total += p.stat().st_size
+                    except OSError:
+                        pass
+        return count, total
+
+    def compute_storage_quota(self, referenced_sha256s: set[str], quota_gb: float = 200.0) -> dict[str, Any]:
+        """Compute exact vault disk usage, ref counts, and orphan blobs (A26-05/06)."""
+        obj_count, obj_bytes = self._dir_stats(self.objects_dir)
+        proxy_count, proxy_bytes = self._dir_stats(self.proxies_dir)
+        thumb_count, thumb_bytes = self._dir_stats(self.thumbs_dir)
+        export_count, export_bytes = self._dir_stats(self.exports_dir)
+        upload_count, upload_bytes = self._dir_stats(self.uploads_dir)
+
+        orphan_blobs: list[str] = []
+        orphan_bytes = 0
+        for p in self.objects_dir.rglob("*"):
+            if p.is_file() and p.name.lower() not in referenced_sha256s:
+                orphan_blobs.append(p.name)
+                try:
+                    orphan_bytes += p.stat().st_size
+                except OSError:
+                    pass
+
+        total_bytes = obj_bytes + proxy_bytes + thumb_bytes + export_bytes + upload_bytes
+        quota_bytes = int(quota_gb * (1024**3))
+        disk_usage = shutil.disk_usage(self.root)
+        return {
+            "quota_gb": quota_gb,
+            "used_bytes": total_bytes,
+            "used_mb": round(total_bytes / (1024**2), 2),
+            "usage_ratio": round(total_bytes / max(1, quota_bytes), 4),
+            "disk_free_gb": round(disk_usage.free / (1024**3), 2),
+            "breakdown": {
+                "objects": {"count": obj_count, "bytes": obj_bytes},
+                "proxies": {"count": proxy_count, "bytes": proxy_bytes},
+                "thumbs": {"count": thumb_count, "bytes": thumb_bytes},
+                "exports": {"count": export_count, "bytes": export_bytes},
+                "uploads_staging": {"count": upload_count, "bytes": upload_bytes},
+            },
+            "referenced_objects": len(referenced_sha256s),
+            "orphan_objects_count": len(orphan_blobs),
+            "orphan_bytes": orphan_bytes,
+        }
+
+    def run_safe_gc(self, referenced_sha256s: set[str], dry_run: bool = True, stale_upload_hours: float = 24.0) -> dict[str, Any]:
+        """Reference-counted safe GC: NEVER removes any blob referenced by AssetModel (A26-06)."""
+        reclaimed_blobs: list[str] = []
+        reclaimed_bytes = 0
+        for p in list(self.objects_dir.rglob("*")):
+            if p.is_file() and p.name.lower() not in referenced_sha256s:
+                sz = p.stat().st_size
+                reclaimed_blobs.append(p.name)
+                reclaimed_bytes += sz
+                if not dry_run:
+                    p.unlink(missing_ok=True)
+                    self.thumb_path(p.name).unlink(missing_ok=True)
+
+        stale_uploads_removed: list[str] = []
+        cutoff = time.time() - stale_upload_hours * 3600.0
+        for d in list(self.uploads_dir.iterdir()):
+            if d.is_dir() and d.stat().st_mtime < cutoff:
+                stale_uploads_removed.append(d.name)
+                if not dry_run:
+                    shutil.rmtree(d, ignore_errors=True)
+
+        return {
+            "dry_run": dry_run,
+            "reclaimed_blobs_count": len(reclaimed_blobs),
+            "reclaimed_bytes": reclaimed_bytes,
+            "stale_uploads_removed": stale_uploads_removed,
+            "protected_referenced_count": len(referenced_sha256s),
+        }
 
     def storage_info(self) -> dict[str, Any]:
         return {

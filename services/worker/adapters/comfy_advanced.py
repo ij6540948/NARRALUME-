@@ -85,18 +85,24 @@ def build_image_edit_workflow(
     source_image_name: str,
     *,
     mask_image_name: str | None = None,
+    extra_ref_image_names: list[str] | None = None,
+    outpaint_pad: dict[str, int] | None = None,
+    protect_unmasked: bool = True,
     denoise: float = 0.65,
     seed: int = 42,
     lora_name: str | None = None,
     negative_prompt: str = "blurry, distorted, artifacts, watermark",
 ) -> tuple[dict[str, Any], str]:
-    """Compile executable ComfyUI image edit workflow: prefers Qwen-Image-Edit-2511 (4-step Lightning) when installed, else FLUX img2img/inpaint."""
-    # Prefer official ComfyUI 0.48 Qwen-Image-Edit-2511 blueprint when no hard alpha mask is requested and weights exist
+    """Compile executable ComfyUI image edit workflow:
+    - Multi-ref generation/editing (up to 3 images via TextEncodeQwenImageEditPlus image1/image2/image3, A04-03..07)
+    - Outpaint via native ImagePadForOutpaint (A05-19)
+    - Strict unmasked pixel protection via ImageCompositeMasked when mask_image_name is provided (A05-04/05/07..13, A28-04)
+    """
     qwen_unet = _pick(catalog.get("unets", []), ("qwen_image_edit_2511", "qwen_image_edit"))
     qwen_clip = _pick(catalog.get("clips", []), ("qwen_2.5_vl_7b", "qwen_image"))
     qwen_vae = _pick(catalog.get("vaes", []), ("qwen_image_vae", "qwen_image_2.1_vae"))
     qwen_lightning = _pick(catalog.get("loras", []), ("qwen-image-edit-2511-lightning", "qwen_image_edit_2511_lightning"))
-    if not mask_image_name and catalog.get("has_qwen_edit") and qwen_unet and qwen_clip and qwen_vae:
+    if not outpaint_pad and catalog.get("has_qwen_edit") and qwen_unet and qwen_clip and qwen_vae:
         steps = 4 if qwen_lightning else 20
         cfg = 1.0 if qwen_lightning else 4.0
         wf_q: dict[str, Any] = {
@@ -112,15 +118,35 @@ def build_image_edit_workflow(
             m_ref = ["15", 0]
         wf_q["6"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": m_ref, "shift": 3.1}}
         wf_q["7"] = {"class_type": "CFGNorm", "inputs": {"model": ["6", 0], "strength": 1.0}}
-        wf_q["8"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": prompt}}
-        wf_q["9"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": ""}}
+        enc_in: dict[str, Any] = {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": prompt}
+        neg_in: dict[str, Any] = {"clip": ["2", 0], "vae": ["3", 0], "image1": ["5", 0], "prompt": ""}
+        for r_idx, r_name in enumerate((extra_ref_image_names or [])[:2], start=2):
+            nid = str(20 + r_idx)
+            snid = str(25 + r_idx)
+            wf_q[nid] = {"class_type": "LoadImage", "inputs": {"image": r_name}}
+            wf_q[snid] = {"class_type": "FluxKontextImageScale", "inputs": {"image": [nid, 0]}}
+            enc_in[f"image{r_idx}"] = [snid, 0]
+            neg_in[f"image{r_idx}"] = [snid, 0]
+        wf_q["8"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": enc_in}
+        wf_q["9"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": neg_in}
         wf_q["10"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["8", 0], "reference_latents_method": "index_timestep_zero"}}
         wf_q["11"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["9", 0], "reference_latents_method": "index_timestep_zero"}}
         wf_q["12"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["5", 0], "vae": ["3", 0]}}
-        wf_q["13"] = {"class_type": "KSampler", "inputs": {"model": ["7", 0], "positive": ["10", 0], "negative": ["11", 0], "latent_image": ["12", 0], "seed": int(seed), "steps": steps, "cfg": cfg, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
+        lat_ref: list[Any] = ["12", 0]
+        if mask_image_name:
+            wf_q["17"] = {"class_type": "LoadImageMask", "inputs": {"image": mask_image_name, "channel": "red"}}
+            wf_q["18"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["12", 0], "mask": ["17", 0]}}
+            lat_ref = ["18", 0]
+        wf_q["13"] = {"class_type": "KSampler", "inputs": {"model": ["7", 0], "positive": ["10", 0], "negative": ["11", 0], "latent_image": lat_ref, "seed": int(seed), "steps": steps, "cfg": cfg, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
         wf_q["14"] = {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}}
-        wf_q["16"] = {"class_type": "SaveImage", "inputs": {"images": ["14", 0], "filename_prefix": "narralume_qwen_edit"}}
-        return wf_q, f"{qwen_unet}:qwen_edit_{steps}step"
+        out_img_ref: list[Any] = ["14", 0]
+        if mask_image_name and protect_unmasked and catalog.get("has_composite_masked", True):
+            # Enforce pixel-identical preservation outside edited mask region (A28-04)
+            wf_q["19"] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": ["5", 0], "source": ["14", 0], "x": 0, "y": 0, "resize_source": True, "mask": ["17", 0]}}
+            out_img_ref = ["19", 0]
+        wf_q["16"] = {"class_type": "SaveImage", "inputs": {"images": out_img_ref, "filename_prefix": "narralume_qwen_edit"}}
+        tag = f"qwen_edit_{steps}step" + ("_masked" if mask_image_name else "") + (f"_refs{1 + len(extra_ref_image_names or [])}" if extra_ref_image_names else "")
+        return wf_q, f"{qwen_unet}:{tag}"
 
     ckpt = _pick(catalog.get("checkpoints", []), ("flux1-schnell", "flux", "sdxl", "sd")) or (
         catalog["checkpoints"][0] if catalog.get("checkpoints") else None
@@ -136,8 +162,24 @@ def build_image_edit_workflow(
         "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
         "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative_prompt, "clip": ["1", 1]}},
         "4": {"class_type": "LoadImage", "inputs": {"image": source_image_name}},
-        "5": {"class_type": "VAEEncode", "inputs": {"pixels": ["4", 0], "vae": ["1", 2]}},
     }
+    src_px_ref: list[Any] = ["4", 0]
+    mask_ref: list[Any] | None = None
+    if outpaint_pad and catalog.get("has_outpaint", True):
+        wf["15"] = {
+            "class_type": "ImagePadForOutpaint",
+            "inputs": {
+                "image": ["4", 0],
+                "left": max(0, int(outpaint_pad.get("left", 128))),
+                "top": max(0, int(outpaint_pad.get("top", 0))),
+                "right": max(0, int(outpaint_pad.get("right", 128))),
+                "bottom": max(0, int(outpaint_pad.get("bottom", 0))),
+                "feathering": max(8, int(outpaint_pad.get("feathering", 40))),
+            },
+        }
+        src_px_ref = ["15", 0]
+        mask_ref = ["15", 1]
+    wf["5"] = {"class_type": "VAEEncode", "inputs": {"pixels": src_px_ref, "vae": ["1", 2]}}
     model_ref: list[Any] = ["1", 0]
     if lora_name and lora_name in (catalog.get("loras") or []):
         wf["11"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": model_ref, "lora_name": lora_name, "strength_model": 0.85}}
@@ -147,9 +189,11 @@ def build_image_edit_workflow(
         model_ref = ["12", 0]
 
     latent_ref: list[Any] = ["5", 0]
-    if mask_image_name:
-        wf["13"] = {"class_type": "LoadImageMask", "inputs": {"image": mask_image_name, "channel": "alpha"}}
-        wf["14"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["5", 0], "mask": ["13", 0]}}
+    if mask_image_name and not mask_ref:
+        wf["13"] = {"class_type": "LoadImageMask", "inputs": {"image": mask_image_name, "channel": "red"}}
+        mask_ref = ["13", 0]
+    if mask_ref:
+        wf["14"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["5", 0], "mask": mask_ref}}
         latent_ref = ["14", 0]
 
     wf["6"] = {
@@ -164,12 +208,56 @@ def build_image_edit_workflow(
             "cfg": cfg,
             "sampler_name": "euler",
             "scheduler": "simple",
-            "denoise": max(0.15, min(1.0, float(denoise))),
+            "denoise": 1.0 if outpaint_pad else max(0.15, min(1.0, float(denoise))),
         },
     }
     wf["7"] = {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": ["1", 2]}}
-    wf["8"] = {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": "narralume_edit"}}
-    return wf, f"{ckpt}:img2img"
+    final_img_ref: list[Any] = ["7", 0]
+    if mask_ref and protect_unmasked and not outpaint_pad and catalog.get("has_composite_masked", True):
+        wf["16"] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": src_px_ref, "source": ["7", 0], "x": 0, "y": 0, "resize_source": True, "mask": mask_ref}}
+        final_img_ref = ["16", 0]
+    wf["8"] = {"class_type": "SaveImage", "inputs": {"images": final_img_ref, "filename_prefix": "narralume_outpaint" if outpaint_pad else "narralume_edit"}}
+    return wf, f"{ckpt}:{'outpaint' if outpaint_pad else 'img2img'}"
+
+
+def build_wan_motion_track_workflow(
+    prompt: str,
+    catalog: dict[str, Any],
+    start_image_name: str,
+    track_coords: list[dict[str, Any]],
+    *,
+    width: int = 832,
+    height: int = 480,
+    frames: int = 33,
+    fps: float = 16.0,
+    seed: int = 42,
+) -> tuple[dict[str, Any], str]:
+    """Compile ComfyUI 0.48 WanMoveTracksFromCoords + WanMoveTrackToVideo motion trajectory workflow (A06-12)."""
+    import json as _json
+
+    wan_unet = _pick(catalog.get("unets", []), ("wan2.2_i2v_low_noise", "wan2.2_i2v_high_noise", "wan2.2"))
+    wan_clip = _pick(catalog.get("clips", []), ("umt5_xxl",))
+    wan_vae = _pick(catalog.get("vaes", []), ("wan_2.1_vae", "wan2_1_vae"))
+    if not (wan_unet and wan_clip and wan_vae and catalog.get("has_wan_move_track")):
+        raise RuntimeError("本机 ComfyUI 缺少 WanMoveTrackToVideo 节点或 Wan 2.2 权重")
+    w, h = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16)
+    length = max(17, ((int(frames) - 1) // 4) * 4 + 1)
+    coords_str = _json.dumps([[{"x": int(p.get("x", 0)), "y": int(p.get("y", 0))} for p in (track_coords or [{"x": 120, "y": 120}, {"x": 400, "y": 140}])]])
+    wf: dict[str, Any] = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": wan_unet, "weight_dtype": "fp8_e4m3fn"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": wan_clip, "type": "wan"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": wan_vae}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, distorted, low quality", "clip": ["2", 0]}},
+        "6": {"class_type": "LoadImage", "inputs": {"image": start_image_name}},
+        "7": {"class_type": "WanMoveTracksFromCoords", "inputs": {"track_coords": coords_str}},
+        "8": {"class_type": "WanMoveTrackToVideo", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0], "strength": 1.0, "width": w, "height": h, "length": length, "batch_size": 1, "start_image": ["6", 0], "tracks": ["7", 0]}},
+        "9": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["8", 0], "negative": ["8", 1], "latent_image": ["8", 2], "seed": int(seed), "steps": 12, "cfg": 3.5, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
+        "10": {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": ["3", 0]}},
+        "11": {"class_type": "CreateVideo", "inputs": {"images": ["10", 0], "fps": float(fps)}},
+        "12": {"class_type": "SaveVideo", "inputs": {"video": ["11", 0], "filename_prefix": "video/narralume_wan_track", "format": "auto", "codec": "auto"}},
+    }
+    return wf, f"{wan_unet}:wan_move_track"
 
 
 def extract_last_frame(video_path: Path, out_png: Path) -> Path:

@@ -7,7 +7,7 @@ import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
-type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_1080p' | 'otio' | 'mlt' | 'srt' | 'vtt';
+type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_alpha' | 'otio' | 'mlt' | 'srt' | 'vtt' | 'batch_all';
 
 const EXPORT_FORMATS: Array<{
   id: ExportFormatId;
@@ -45,11 +45,18 @@ const EXPORT_FORMATS: Array<{
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
-    id: 'webm_1080p',
-    title: 'WebM 轻量发行版 (.webm)',
-    desc: 'VP9 + Opus 现代网页与海外社媒轻量直出容器',
-    badge: 'Web',
+    id: 'webm_alpha',
+    title: 'WebM 透明通道与轻量发行 (.webm)',
+    desc: '支持 Alpha 透明通道与 VP9+Opus 网页轻量直出',
+    badge: '透明',
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
+  },
+  {
+    id: 'batch_all',
+    title: '批量多规格交付套件（一键全出）',
+    desc: '按规范版本命名一次输出 1080p 横屏 + 9:16 竖屏 + SRT + OTIO',
+    badge: '批导',
+    icon: <Download className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
     id: 'otio',
@@ -145,7 +152,8 @@ export const ExportModal: React.FC<{
       mp4_4k: `4k_${colorSpace.toLowerCase().replace('.', '')}`,
       mp4_9x16: `9x16_vertical_${colorSpace.toLowerCase().replace('.', '')}`,
       mov_1080p: `1080p_mov_${colorSpace.toLowerCase().replace('.', '')}`,
-      webm_1080p: `1080p_webm_${colorSpace.toLowerCase().replace('.', '')}`,
+      webm_alpha: `1080p_webm_alpha_${colorSpace.toLowerCase().replace('.', '')}`,
+      batch_all: 'batch_multi_delivery',
       otio: `otio_${colorSpace.toLowerCase().replace('.', '')}`,
       mlt: `mlt_${colorSpace.toLowerCase().replace('.', '')}`,
       srt: 'bilingual_srt',
@@ -160,6 +168,14 @@ export const ExportModal: React.FC<{
           : format;
 
     try {
+      if (backendOnline && format === 'batch_all') {
+        const res = await narralumeApi.exportBatchMultiFormat(project.id, 'v1');
+        const okCount = (res.deliverables || []).filter((d) => d.status === 'succeeded').length;
+        const msg = `批量交付已完成：共处理 ${res.deliverables.length} 项规格（${okCount} 项已生成可下载文件）`;
+        setLastResult({ summary: msg });
+        setToast(msg);
+        return;
+      }
       if (backendOnline) {
         const res = await narralumeApi.exportProject(project.id, backendFormat, presetMap[format], {
           color_space: colorSpace,

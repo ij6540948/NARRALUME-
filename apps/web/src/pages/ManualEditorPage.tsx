@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { BrandMotionPanel } from '@/components/BrandMotionPanel';
 import { ExportModal } from '@/components/ExportModal';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
@@ -258,7 +259,9 @@ export const ManualEditorPage: React.FC = () => {
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const otioInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [inspectorTab, setInspectorTab] = useState<'video' | 'audio' | 'subtitle'>('video');
+  const [inspectorTab, setInspectorTab] = useState<'video' | 'audio' | 'subtitle' | 'brand'>('video');
+  const [useProxyMode, setUseProxyMode] = useState(true);
+  const [timelineMarkers, setTimelineMarkers] = useState<Array<{ frame: number; label: string }>>([]);
   const [tool, setTool] = useState<'select' | 'hand' | 'trim'>('select');
   const [snapOn, setSnapOn] = useState(true);
   const [playheadFrame, setPlayheadFrame] = useState(192);
@@ -739,17 +742,18 @@ export const ManualEditorPage: React.FC = () => {
 
           {/* Right Inspector Panel (画面 / 声音 / 字幕 — all 3 real and live!) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-y-auto p-3.5">
-            <div className="mb-3 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
+            <div className="mb-3 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'video', label: '画面' },
                 { id: 'audio', label: '声音' },
                 { id: 'subtitle', label: '字幕' },
+                { id: 'brand', label: '品牌' },
               ].map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   data-testid={`manual-inspector-tab-${tab.id}`}
-                  onClick={() => setInspectorTab(tab.id as 'video' | 'audio' | 'subtitle')}
+                  onClick={() => setInspectorTab(tab.id as 'video' | 'audio' | 'subtitle' | 'brand')}
                   className={`flex-1 rounded-md py-1 font-medium ${
                     inspectorTab === tab.id ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'
                   }`}
@@ -973,10 +977,12 @@ export const ManualEditorPage: React.FC = () => {
                     {(
                       [
                         ['vignette', '暗角'],
-                        ['grain', '胶片颗粒'],
-                        ['glow', '柔光'],
+                        ['film_grain', '胶片颗粒'],
+                        ['optical_flare', '柔光'],
                         ['sharpen', '锐化'],
-                        ['mono', '黑白'],
+                        ['bw', '黑白'],
+                        ['denoise', '画质去噪'],
+                        ['stabilize', '画面防抖'],
                       ] as const
                     ).map(([fx, label]) => {
                       const active = clipEffects.includes(fx);
@@ -1144,7 +1150,7 @@ export const ManualEditorPage: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ) : (
+            ) : inspectorTab === 'subtitle' ? (
               <div className="space-y-3 text-[12px]">
                 <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
                   <label className="flex items-center justify-between gap-2">
@@ -1221,6 +1227,14 @@ export const ManualEditorPage: React.FC = () => {
                   <span>导出双语 .srt 字幕</span>
                 </button>
               </div>
+            ) : (
+              <BrandMotionPanel
+                projectId={project.id}
+                playheadFrame={playheadFrame}
+                onOverlayMounted={() => {
+                  selectProject(project.id);
+                }}
+              />
             )}
           </aside>
         </div>
@@ -1260,6 +1274,34 @@ export const ManualEditorPage: React.FC = () => {
               >
                 <Magnet className="h-3.5 w-3.5" />
                 <span>吸附</span>
+              </button>
+              <button
+                type="button"
+                data-testid="manual-add-marker-btn"
+                onClick={() => {
+                  const lbl = `M${timelineMarkers.length + 1}@${formatTimecode(playheadFrame)}`;
+                  setTimelineMarkers((prev) => [...prev, { frame: playheadFrame, label: lbl }]);
+                  setToast(`已在 ${formatTimecode(playheadFrame)} 添加时间线标记`);
+                }}
+                className="flex items-center gap-1 rounded-lg px-2 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                title="在当前播放头添加时间线标记"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>标记({timelineMarkers.length})</span>
+              </button>
+              <button
+                type="button"
+                data-testid="manual-proxy-toggle-btn"
+                onClick={() => {
+                  const next = !useProxyMode;
+                  setUseProxyMode(next);
+                  setToast(next ? '已切换至代理流畅预览（导出自动重链接高清母版）' : '已切换至高清母版直出预览');
+                }}
+                className={`rounded-lg px-2 py-1 text-[11.5px] ${
+                  useProxyMode ? 'bg-[var(--surface-raised)] text-[var(--text)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                }`}
+              >
+                {useProxyMode ? '代理' : '母版'}
               </button>
               {[
                 { id: 'select', label: '选择', icon: MousePointer2 },

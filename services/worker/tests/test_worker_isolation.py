@@ -195,5 +195,41 @@ def test_visual_enhance_never_mislabels_traditional_ffmpeg_as_seedvr2_or_rife(tm
     assert "rife_v4.26.safetensors" in rm and rwf["3"]["class_type"] == "FrameInterpolationModelLoader" and rwf["4"]["class_type"] == "FrameInterpolate"
 
 
+def test_wave2_minimax_h3_av_split_qwen_multiref_mask_outpaint_and_motion_track():
+    from adapters.comfy_advanced import build_image_edit_workflow, build_wan_motion_track_workflow
+    from adapters.comfy_runner import build_minimax_h3_video_workflow
+
+    cat = {
+        "checkpoints": ["flux1-schnell-fp8.safetensors"],
+        "unets": ["qwen_image_edit_2511_fp8mixed.safetensors", "minimax_h3_fl2va_nvfp4.safetensors", "minimax_h3_ref2va_pruned_nvfp4.safetensors", "wan2.2_i2v_low_noise_fp8.safetensors"],
+        "clips": ["qwen_2.5_vl_7b.safetensors", "qwen3vl_32b_minimax_h3.safetensors", "umt5_xxl_fp8.safetensors"],
+        "vaes": ["qwen_image_vae.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae.safetensors", "wan_2.1_vae.safetensors"],
+        "loras": ["qwen-image-edit-2511-lightning-4steps.safetensors", "minimax_h3_fl2v_turbo_4step.safetensors"],
+        "has_qwen_edit": True,
+        "has_composite_masked": True,
+        "has_outpaint": True,
+        "has_minimax_h3": True,
+        "has_minimax_h3_ref": True,
+        "has_separate_av": True,
+        "has_wan_move_track": True,
+    }
+    # 1. Multi-ref + masked protected-region Qwen edit (A04-03..07, A05-04/05, A28-04)
+    wf_m, tag_m = build_image_edit_workflow("change jacket to blue", cat, "src.png", mask_image_name="mask.png", extra_ref_image_names=["ref2.png"], protect_unmasked=True)
+    assert "image2" in wf_m["8"]["inputs"] and wf_m["19"]["class_type"] == "ImageCompositeMasked" and "masked" in tag_m
+
+    # 2. Native ImagePadForOutpaint (A05-19)
+    wf_o, tag_o = build_image_edit_workflow("expand coastal sky", cat, "src.png", outpaint_pad={"left": 128, "right": 128, "top": 0, "bottom": 0, "feathering": 40})
+    assert wf_o["15"]["class_type"] == "ImagePadForOutpaint" and "outpaint" in tag_o
+
+    # 3. MiniMax H3 FL2VA & Ref2VA with LTXVSeparateAVLatent sync audio+video (A06-08/09/18)
+    wf_h3, tag_h3 = build_minimax_h3_video_workflow("ocean breeze dialogue", cat, ref_image_names=["hero.png"], duration_seconds=3.0)
+    assert wf_h3["6"]["class_type"] == "MiniMaxH3ReferenceToVideo" and wf_h3["18"]["class_type"] == "LTXVSeparateAVLatent" and "ref2va" in tag_h3
+
+    # 4. WanMoveTrackToVideo motion trajectory (A06-12)
+    wf_tr, tag_tr = build_wan_motion_track_workflow("character walks right", cat, "start.png", [{"x": 100, "y": 120}, {"x": 380, "y": 130}])
+    assert wf_tr["7"]["class_type"] == "WanMoveTracksFromCoords" and wf_tr["8"]["class_type"] == "WanMoveTrackToVideo" and "wan_move_track" in tag_tr
+
+
+
 
 

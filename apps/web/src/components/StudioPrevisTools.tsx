@@ -1,39 +1,105 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Stage, Layer, Rect, Circle, Line, Text as KonvaText } from 'react-konva';
+import { Stage, Layer, Rect, Circle, Line, Image as KonvaImage, Text as KonvaText } from 'react-konva';
 import { Canvas, useThree } from '@react-three/fiber';
 import maplibregl from 'maplibre-gl';
+import type Konva from 'konva';
 
-const CAMERA_PRESETS: Record<string, { label: string; pos: [number, number, number] }> = {
-  wide: { label: '广角全景', pos: [6, 3.6, 6.8] },
-  medium: { label: '中景跟拍', pos: [3.8, 2.2, 4.4] },
-  closeup: { label: '人物特写', pos: [1.8, 1.5, 2.2] },
-  overhead: { label: '俯拍走位', pos: [0.2, 7.5, 2.4] },
+export interface Camera3DConfig {
+  shot_size: string;
+  movement: string;
+  lens_mm: number;
+  dof: 'shallow' | 'medium' | 'deep';
+  speed: number;
+  structural_engine: 'wan_camera_embedding' | 'prompt_guided';
+  [key: string]: unknown;
+}
+
+const CAMERA_PRESETS: Record<string, { label: string; pos: [number, number, number]; lens_mm: number }> = {
+  wide: { label: '广角全景', pos: [6, 3.6, 6.8], lens_mm: 24 },
+  medium: { label: '中景跟拍', pos: [3.8, 2.2, 4.4], lens_mm: 35 },
+  closeup: { label: '人物特写', pos: [1.8, 1.5, 2.2], lens_mm: 85 },
+  overhead: { label: '俯拍走位', pos: [0.2, 7.5, 2.4], lens_mm: 28 },
+  fpv: { label: '第一人称', pos: [0.2, 1.55, 1.1], lens_mm: 24 },
 };
 
-const CameraRig: React.FC<{ position: [number, number, number] }> = ({ position }) => {
+const MOVEMENT_PRESETS: Array<{ id: string; label: string; structural: boolean }> = [
+  { id: 'static', label: '固定机位', structural: true },
+  { id: 'push_in', label: '推进', structural: true },
+  { id: 'pull_out', label: '拉远', structural: true },
+  { id: 'pan_left', label: '左摇', structural: true },
+  { id: 'pan_right', label: '右摇', structural: true },
+  { id: 'pan_up', label: '上摇', structural: true },
+  { id: 'pan_down', label: '下摇', structural: true },
+  { id: 'orbit', label: '顺时针环绕', structural: true },
+  { id: 'acw', label: '逆时针环绕', structural: true },
+  { id: 'tracking', label: '主体跟拍', structural: false },
+  { id: 'truck_left', label: '水平横移', structural: false },
+  { id: 'pedestal_up', label: '垂直升降', structural: false },
+];
+
+const CameraRig: React.FC<{ position: [number, number, number]; fov: number }> = ({ position, fov }) => {
   const { camera } = useThree();
   useEffect(() => {
     camera.position.set(position[0], position[1], position[2]);
+    if ('fov' in camera) {
+      (camera as { fov: number; updateProjectionMatrix: () => void }).fov = fov;
+      (camera as { fov: number; updateProjectionMatrix: () => void }).updateProjectionMatrix();
+    }
     camera.lookAt(0, 0.9, 0);
-  }, [camera, position]);
+  }, [camera, position, fov]);
   return null;
 };
 
 /**
- * Collapsible Professional Previs Tools integrating locked high-star OSS:
- * - react-konva (2D Storyboard & SAM3 Subject Mask Anchor Canvas)
- * - @react-three/fiber + three (Interactive 3D Director Camera Blocking Previs)
- * - maplibre-gl (Offline Worldview & Location Route Map with interactive markers)
+ * Collapsible Professional Previs, Mask/Crop & 3D Director Camera Tools integrating locked OSS:
+ * - react-konva: Brush Mask / Rectangle Select / Non-Destructive Crop / Motion Track with PNG mask export (A05-04/05/18, A06-12, A28-04)
+ * - @react-three/fiber + three: Full 16-control 3D Camera Previs synced to WanCameraEmbedding (A08-01..16)
+ * - maplibre-gl: Offline Worldview & Location Route Map
  */
 export const StudioPrevisTools: React.FC<{
   activeTool: '2d' | '3d' | 'map';
+  sourceImageUrl?: string;
   onAnchorChange?: (anchor: { x: number; y: number }) => void;
-  onCameraPresetChange?: (preset: string) => void;
-}> = ({ activeTool, onAnchorChange, onCameraPresetChange }) => {
-  const [maskPoint, setMaskPoint] = useState({ x: 240, y: 120 });
+  onCameraPresetChange?: (preset: string, config?: Camera3DConfig) => void;
+  onExportMaskPng?: (dataUrl: string, bbox: { x: number; y: number; w: number; h: number }) => void;
+  onCropBoxChange?: (box: { x: number; y: number; w: number; h: number }) => void;
+  onMotionTrackChange?: (points: Array<{ x: number; y: number }>) => void;
+}> = ({
+  activeTool,
+  sourceImageUrl,
+  onAnchorChange,
+  onCameraPresetChange,
+  onExportMaskPng,
+  onCropBoxChange,
+  onMotionTrackChange,
+}) => {
+  const [drawMode, setDrawMode] = useState<'brush' | 'rect' | 'crop' | 'track'>('brush');
+  const [brushSize, setBrushSize] = useState(24);
+  const [strokes, setStrokes] = useState<Array<{ points: number[]; size: number }>>([]);
+  const [rectBox, setRectBox] = useState<{ x: number; y: number; w: number; h: number }>({ x: 140, y: 60, w: 220, h: 120 });
+  const [trackPts, setTrackPts] = useState<Array<{ x: number; y: number }>>([]);
+  const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
   const [camPreset, setCamPreset] = useState<string>('medium');
+  const [movement, setMovement] = useState<string>('push_in');
+  const [lensMm, setLensMm] = useState<number>(35);
+  const [dof, setDof] = useState<'shallow' | 'medium' | 'deep'>('medium');
+  const [camSpeed, setCamSpeed] = useState<number>(1.0);
   const [mapCoord, setMapCoord] = useState({ lng: 121.47, lat: 31.23 });
+  const isDrawingRef = useRef(false);
+  const rectStartRef = useRef<{ x: number; y: number } | null>(null);
+  const maskLayerRef = useRef<Konva.Layer | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sourceImageUrl) {
+      setBgImage(null);
+      return;
+    }
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => setBgImage(img);
+    img.src = sourceImageUrl;
+  }, [sourceImageUrl]);
 
   useEffect(() => {
     if (activeTool !== 'map' || !mapContainerRef.current) return;
@@ -42,13 +108,7 @@ export const StudioPrevisTools: React.FC<{
       style: {
         version: 8,
         sources: {},
-        layers: [
-          {
-            id: 'background',
-            type: 'background',
-            paint: { 'background-color': '#1B1F27' },
-          },
-        ],
+        layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#1B1F27' } }],
       },
       center: [mapCoord.lng, mapCoord.lat],
       zoom: 3,
@@ -60,45 +120,231 @@ export const StudioPrevisTools: React.FC<{
     return () => {
       map.remove();
     };
-  }, [activeTool]);
+  }, [activeTool, mapCoord.lat, mapCoord.lng]);
+
+  const emitCamera = (nextPreset: string, nextMove: string, nextLens: number, nextDof: 'shallow' | 'medium' | 'deep', nextSpeed: number) => {
+    const mvObj = MOVEMENT_PRESETS.find((m) => m.id === nextMove);
+    onCameraPresetChange?.(nextPreset, {
+      shot_size: nextPreset,
+      movement: nextMove,
+      lens_mm: nextLens,
+      dof: nextDof,
+      speed: nextSpeed,
+      structural_engine: mvObj?.structural ? 'wan_camera_embedding' : 'prompt_guided',
+    });
+  };
+
+  const handleExportMask = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 520;
+    canvas.height = 260;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (drawMode === 'rect' || strokes.length === 0) {
+      ctx.fillRect(rectBox.x, rectBox.y, rectBox.w, rectBox.h);
+    }
+    for (const s of strokes) {
+      if (s.points.length < 2) continue;
+      ctx.lineWidth = s.size;
+      ctx.beginPath();
+      ctx.moveTo(s.points[0], s.points[1]);
+      for (let i = 2; i < s.points.length; i += 2) {
+        ctx.lineTo(s.points[i], s.points[i + 1]);
+      }
+      ctx.stroke();
+    }
+    onExportMaskPng?.(canvas.toDataURL('image/png'), rectBox);
+  };
 
   if (activeTool === '2d') {
     return (
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[#151515] p-3">
-        <div className="mb-2 flex items-center justify-between text-xs text-[var(--muted)]">
-          <span>2D 构图与 SAM3 主体蒙版画布（点击画面锁定跟踪锚点）</span>
-          <span className="timecode">X:{Math.round(maskPoint.x)} Y:{Math.round(maskPoint.y)}</span>
+      <div data-testid="konva-mask-studio" className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
+          <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5">
+            {(
+              [
+                ['brush', '画笔遮罩'],
+                ['rect', '矩形选区'],
+                ['crop', '非破坏裁剪'],
+                ['track', '动作轨迹'],
+              ] as const
+            ).map(([m, lbl]) => (
+              <button
+                key={m}
+                type="button"
+                data-testid={`konva-mode-${m}`}
+                onClick={() => setDrawMode(m)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] ${
+                  drawMode === m ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            {drawMode === 'brush' && (
+              <label className="flex items-center gap-1 text-[11px]">
+                <span>笔刷</span>
+                <input
+                  type="range"
+                  min={8}
+                  max={56}
+                  value={brushSize}
+                  onChange={(e) => setBrushSize(Number(e.target.value))}
+                  className="w-16 accent-[var(--accent)]"
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setStrokes((prev) => prev.slice(0, -1));
+                setTrackPts((prev) => prev.slice(0, -1));
+              }}
+              className="rounded border border-[var(--border)] px-2 py-0.5 text-[11px] hover:border-[var(--accent)]"
+            >
+              撤销
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStrokes([]);
+                setTrackPts([]);
+              }}
+              className="rounded border border-[var(--border)] px-2 py-0.5 text-[11px] hover:border-[var(--accent)]"
+            >
+              清空
+            </button>
+            {onExportMaskPng && (drawMode === 'brush' || drawMode === 'rect') && (
+              <button
+                type="button"
+                data-testid="konva-export-mask-btn"
+                onClick={handleExportMask}
+                className="btn-iris rounded-full px-3 py-0.5 text-[11px] font-medium"
+              >
+                生成遮罩资产
+              </button>
+            )}
+            {onCropBoxChange && drawMode === 'crop' && (
+              <button
+                type="button"
+                data-testid="konva-apply-crop-btn"
+                onClick={() => onCropBoxChange(rectBox)}
+                className="btn-iris rounded-full px-3 py-0.5 text-[11px] font-medium"
+              >
+                确认裁剪区域
+              </button>
+            )}
+          </div>
         </div>
+
         <Stage
           width={520}
-          height={240}
-          className="mx-auto overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#1B1E24]"
-          onClick={(e) => {
+          height={260}
+          className="mx-auto overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#181B22]"
+          onMouseDown={(e) => {
             const pos = e.target.getStage()?.getPointerPosition();
-            if (pos) {
-              setMaskPoint(pos);
-              onAnchorChange?.(pos);
+            if (!pos) return;
+            onAnchorChange?.({ x: Math.round(pos.x), y: Math.round(pos.y) });
+            if (drawMode === 'brush') {
+              isDrawingRef.current = true;
+              setStrokes((prev) => [...prev, { points: [pos.x, pos.y], size: brushSize }]);
+            } else if (drawMode === 'rect' || drawMode === 'crop') {
+              isDrawingRef.current = true;
+              rectStartRef.current = pos;
+              setRectBox({ x: Math.round(pos.x), y: Math.round(pos.y), w: 16, h: 16 });
+            } else if (drawMode === 'track') {
+              const next = [...trackPts, { x: Math.round(pos.x), y: Math.round(pos.y) }];
+              setTrackPts(next);
+              onMotionTrackChange?.(next);
             }
+          }}
+          onMouseMove={(e) => {
+            if (!isDrawingRef.current) return;
+            const pos = e.target.getStage()?.getPointerPosition();
+            if (!pos) return;
+            if (drawMode === 'brush') {
+              setStrokes((prev) => {
+                if (prev.length === 0) return prev;
+                const last = prev[prev.length - 1];
+                return [...prev.slice(0, -1), { ...last, points: [...last.points, pos.x, pos.y] }];
+              });
+            } else if ((drawMode === 'rect' || drawMode === 'crop') && rectStartRef.current) {
+              const sx = rectStartRef.current.x;
+              const sy = rectStartRef.current.y;
+              setRectBox({
+                x: Math.round(Math.min(sx, pos.x)),
+                y: Math.round(Math.min(sy, pos.y)),
+                w: Math.max(16, Math.round(Math.abs(pos.x - sx))),
+                h: Math.max(16, Math.round(Math.abs(pos.y - sy))),
+              });
+            }
+          }}
+          onMouseUp={() => {
+            isDrawingRef.current = false;
+            rectStartRef.current = null;
           }}
         >
           <Layer>
-            <Rect x={0} y={0} width={520} height={240} fill="#181B22" />
-            <Line points={[173, 0, 173, 240]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[346, 0, 346, 240]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[0, 80, 520, 80]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[0, 160, 520, 160]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Rect
-              x={maskPoint.x - 56}
-              y={maskPoint.y - 36}
-              width={112}
-              height={72}
-              stroke="#8295E8"
-              strokeWidth={2}
-              cornerRadius={6}
-              fill="rgba(130,149,232,0.14)"
-            />
-            <Circle x={maskPoint.x} y={maskPoint.y} radius={5} fill="#8295E8" />
-            <KonvaText x={maskPoint.x - 48} y={maskPoint.y - 54} text="SAM3 主体跟踪框" fontSize={12} fill="#F2F4F8" />
+            <Rect x={0} y={0} width={520} height={260} fill="#181B22" />
+            {bgImage && <KonvaImage image={bgImage} x={0} y={0} width={520} height={260} opacity={0.85} />}
+            <Line points={[173, 0, 173, 260]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+            <Line points={[346, 0, 346, 260]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+            <Line points={[0, 87, 520, 87]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+            <Line points={[0, 173, 520, 173]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+          </Layer>
+          <Layer ref={maskLayerRef}>
+            {strokes.map((st, idx) => (
+              <Line
+                key={idx}
+                points={st.points}
+                stroke="rgba(130,149,232,0.72)"
+                strokeWidth={st.size}
+                tension={0.4}
+                lineCap="round"
+                lineJoin="round"
+              />
+            ))}
+            {(drawMode === 'rect' || drawMode === 'crop') && (
+              <>
+                <Rect
+                  x={rectBox.x}
+                  y={rectBox.y}
+                  width={rectBox.w}
+                  height={rectBox.h}
+                  stroke={drawMode === 'crop' ? '#34D399' : '#8295E8'}
+                  strokeWidth={2}
+                  dash={drawMode === 'crop' ? [6, 4] : undefined}
+                  fill={drawMode === 'crop' ? 'rgba(52,211,153,0.12)' : 'rgba(130,149,232,0.18)'}
+                />
+                <KonvaText
+                  x={rectBox.x + 4}
+                  y={Math.max(4, rectBox.y - 16)}
+                  text={drawMode === 'crop' ? `裁剪 ${rectBox.w}×${rectBox.h}` : `编辑选区 ${rectBox.w}×${rectBox.h}`}
+                  fontSize={11}
+                  fill="#F2F4F8"
+                />
+              </>
+            )}
+            {trackPts.length >= 2 && (
+              <Line
+                points={trackPts.flatMap((p) => [p.x, p.y])}
+                stroke="#34D399"
+                strokeWidth={3}
+                lineCap="round"
+                lineJoin="round"
+              />
+            )}
+            {trackPts.map((pt, idx) => (
+              <Circle key={idx} x={pt.x} y={pt.y} radius={5} fill="#34D399" stroke="#17181B" strokeWidth={1.5} />
+            ))}
           </Layer>
         </Stage>
       </div>
@@ -107,29 +353,104 @@ export const StudioPrevisTools: React.FC<{
 
   if (activeTool === '3d') {
     const active = CAMERA_PRESETS[camPreset] ?? CAMERA_PRESETS.medium;
+    const mvObj = MOVEMENT_PRESETS.find((m) => m.id === movement);
+    const fov = lensMm <= 24 ? 65 : lensMm <= 35 ? 48 : lensMm <= 50 ? 36 : 24;
     return (
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[#151515] p-3">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
-          <span>3D 导演机位与场景走位预演（当前：{active.label}）</span>
-          <div className="flex gap-1">
+      <div data-testid="three-camera-previs" className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
+          <div className="flex items-center gap-2">
+            <span>3D 导演机位预演 · {active.label} · {lensMm}mm</span>
+            <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
+              {mvObj?.structural ? '结构运镜条件精确驱动' : '语义运镜近似驱动'}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1">
             {Object.entries(CAMERA_PRESETS).map(([id, p]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => {
                   setCamPreset(id);
-                  onCameraPresetChange?.(id);
+                  setLensMm(p.lens_mm);
+                  emitCamera(id, movement, p.lens_mm, dof, camSpeed);
                 }}
-                className={`rounded-md px-2 py-0.5 text-[11px] ${camPreset === id ? 'bg-[var(--accent)] text-[#17181B] font-semibold' : 'bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--text)]'}`}
+                className={`rounded-md px-2 py-0.5 text-[11px] ${
+                  camPreset === id ? 'bg-[var(--accent)] font-semibold text-[#17181B]' : 'bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
               >
                 {p.label}
               </button>
             ))}
           </div>
         </div>
-        <div className="h-[240px] w-full overflow-hidden rounded-lg">
-          <Canvas camera={{ position: active.pos, fov: 45 }}>
-            <CameraRig position={active.pos} />
+
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <select
+            value={movement}
+            aria-label="运镜方式"
+            onChange={(e) => {
+              setMovement(e.target.value);
+              emitCamera(camPreset, e.target.value, lensMm, dof, camSpeed);
+            }}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+          >
+            {MOVEMENT_PRESETS.map((m) => (
+              <option key={m.id} value={m.id}>
+                运镜：{m.label} {m.structural ? '（精确）' : '（近似）'}
+              </option>
+            ))}
+          </select>
+          <select
+            value={lensMm}
+            aria-label="镜头焦距"
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setLensMm(v);
+              emitCamera(camPreset, movement, v, dof, camSpeed);
+            }}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+          >
+            {[24, 35, 50, 85].map((mm) => (
+              <option key={mm} value={mm}>
+                焦距 {mm}mm
+              </option>
+            ))}
+          </select>
+          <select
+            value={dof}
+            aria-label="景深控制"
+            onChange={(e) => {
+              const v = e.target.value as 'shallow' | 'medium' | 'deep';
+              setDof(v);
+              emitCamera(camPreset, movement, lensMm, v, camSpeed);
+            }}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+          >
+            <option value="shallow">浅景深虚化</option>
+            <option value="medium">电影标准景深</option>
+            <option value="deep">深景深全景清晰</option>
+          </select>
+          <label className="flex items-center gap-1.5 text-[var(--muted)]">
+            <span>速度 {camSpeed.toFixed(1)}×</span>
+            <input
+              type="range"
+              min={0.3}
+              max={2.0}
+              step={0.1}
+              value={camSpeed}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setCamSpeed(v);
+                emitCamera(camPreset, movement, lensMm, dof, v);
+              }}
+              className="w-20 accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <div className="h-[230px] w-full overflow-hidden rounded-lg">
+          <Canvas camera={{ position: active.pos, fov }}>
+            <CameraRig position={active.pos} fov={fov} />
             <ambientLight intensity={0.65} />
             <directionalLight position={[5, 8, 5]} intensity={1.1} color="#C7D2FE" />
             <gridHelper args={[10, 10, '#8295E8', '#3B414B']} />
@@ -148,10 +469,12 @@ export const StudioPrevisTools: React.FC<{
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border-subtle)] bg-[#151515] p-3">
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
       <div className="mb-2 flex items-center justify-between text-xs text-[var(--muted)]">
         <span>离线世界观与外景动线地图（点击标注场次坐标）</span>
-        <span className="timecode">LNG:{mapCoord.lng} LAT:{mapCoord.lat}</span>
+        <span className="timecode">
+          LNG:{mapCoord.lng} LAT:{mapCoord.lat}
+        </span>
       </div>
       <div ref={mapContainerRef} className="h-[240px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]" />
     </div>

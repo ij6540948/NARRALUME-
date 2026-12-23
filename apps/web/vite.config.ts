@@ -51,6 +51,7 @@ export default defineConfig({
           react: ['react', 'react-dom', 'react-router-dom'],
           three: ['three', '@react-three/fiber'],
           konva: ['konva', 'react-konva'],
+          xyflow: ['@xyflow/react'],
           media: ['wavesurfer.js', 'mediabunny'],
         },
       },

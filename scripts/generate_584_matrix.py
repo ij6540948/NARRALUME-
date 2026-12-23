@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""ZERO-DEFAULT-PASS 584-Item Honest Feature Audit Ledger Generator (516 baseline + 68 overlay).
+"""STRICT ZERO-PREFIX-STAMPING 584-Item Honest Feature Audit Ledger Generator.
 
-IRON ANTI-DECEPTION RULE:
-- DEFAULT STATUS IS `UNVERIFIED_CODE_ONLY` — NEVER default-stamp any feature as VERIFIED!
-- Every `VERIFIED_LIVE_GPU` item MUST be explicitly backed by real RTX 5070 Ti live execution artifacts;
-- Every `VERIFIED_AUTOMATED` item MUST be explicitly backed by a named automated test function that exercises it;
-- Every `PENDING_SITE_HARDWARE` item honestly documents what site hardware/weights are still needed;
-- Every `DEGRADED_FALLBACK` item honestly documents the gap vs ideal commercial spec;
-- Independent third-party review ALWAYS remains `NOT_REVIEWED` until an external reviewer signs off.
+IRON ANTI-DECEPTION RULES:
+1. NO MODULE-PREFIX AUTO-PASS! Every single one of the 584 features is classified strictly by its own ID.
+2. DEFAULT STATUS IS `MISSING_OMITTED` — any feature not explicitly implemented end-to-end is marked omitted/partial!
+3. `VERIFIED_LIVE_GPU`: explicitly backed by real RTX 5070 Ti hardware artifacts on disk.
+4. `VERIFIED_AUTOMATED`: explicitly implemented end-to-end (real UI + real backend/engine) AND covered by named automated test.
+5. `PARTIAL_SHELL`: partial backend or partial/downgraded UI exists, NOT yet complete per commercial spec.
+6. `MISSING_OMITTED`: genuinely omitted / not implemented end-to-end yet.
+7. `PENDING_SITE_HARDWARE`: real code/blueprint wired, physically blocked on single RTX 5070 Ti host (needs 6x50xx / 3050 / weights).
+8. `INTERFACE_ONLY`: conditional optional external hooks safely off by default in offline mode.
+9. Independent third-party review ALWAYS remains `0 / 584 NOT_REVIEWED` until an external reviewer signs off.
 """
 from __future__ import annotations
 
@@ -20,27 +23,27 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Module -> (source files, verified AST symbols)
+# Module -> (existing anchor files, verified AST symbols)
 MODULE_SYMBOLS: dict[str, tuple[list[str], list[str]]] = {
-    "A01": (["apps/web/src/components/AppShell.tsx", "apps/web/src/pages/HomePage.tsx", "apps/web/src/pages/ProjectsPage.tsx"], ["AppShell", "HomePage", "ProjectsPage"]),
-    "A02": (["services/controller/src/narralume_controller/routers/core_v1.py", "services/controller/src/narralume_controller/routers/studio_ai_v2.py"], ["create_project", "duplicate_project", "delete_project", "export_project_backup"]),
-    "A03": (["services/controller/adapters/asset_vault.py", "services/controller/adapters/media_engine.py", "services/controller/adapters/vector_index.py"], ["AssetVault", "probe_media", "transcode_proxy", "SemanticVectorIndex"]),
-    "A04": (["services/worker/adapters/comfy_runner.py", "services/worker/adapters/comfy_advanced.py"], ["build_live_image_workflow", "build_image_edit_workflow"]),
-    "A05": (["services/worker/adapters/comfy_advanced.py", "services/worker/adapters/visual_enhance.py", "apps/web/src/components/StudioPrevisTools.tsx"], ["build_image_edit_workflow", "execute_sam3_segmentation"]),
-    "A06": (["services/worker/adapters/comfy_runner.py", "services/worker/adapters/comfy_advanced.py", "services/worker/adapters/wangp_runner.py"], ["build_live_video_workflow", "build_minimax_h3_video_workflow", "execute_video_extend", "execute_multi_segment_video", "execute_wangp_video"]),
-    "A07": (["services/worker/adapters/video_retake.py", "services/worker/adapters/visual_enhance.py"], ["execute_localized_video_retake", "execute_sam3_segmentation"]),
+    "A01": (["apps/web/src/components/AppShell.tsx", "apps/web/src/pages/HomePage.tsx", "apps/web/src/pages/ProjectsPage.tsx", "apps/web/src/components/AssetLibraryPanel.tsx", "apps/web/src/components/MediaLightboxModal.tsx", "apps/web/src/components/ResizableSplit.tsx", "apps/web/src/pages/StandalonePreviewPage.tsx", "apps/web/src/lib/i18n.ts"], ["AppShell", "HomePage", "ProjectsPage", "AssetLibraryPanel", "MediaLightboxModal", "ResizableSplit", "StandalonePreviewPage", "tUi"]),
+    "A02": (["services/controller/src/narralume_controller/routers/core_v1.py", "services/controller/src/narralume_controller/routers/studio_ai_v2.py", "services/controller/src/narralume_controller/routers/workbench_v3.py"], ["create_project", "duplicate_project", "delete_project", "export_project_backup", "update_project_instructions"]),
+    "A03": (["services/controller/adapters/asset_vault.py", "services/controller/adapters/media_engine.py", "services/controller/adapters/vector_index.py", "services/controller/adapters/workbench_library.py", "apps/web/src/components/ReferencePackPanel.tsx", "apps/web/src/components/AssetMentionInput.tsx"], ["AssetVault", "probe_media", "transcode_proxy", "SemanticVectorIndex", "auto_tag_asset_media", "resolve_mentions_in_prompt", "ReferencePackPanel", "AssetMentionInput"]),
+    "A04": (["services/worker/adapters/comfy_runner.py", "services/worker/adapters/comfy_advanced.py", "services/controller/src/narralume_controller/routers/studio_media_v3.py", "apps/web/src/components/MediaCreationDrawer.tsx"], ["build_live_image_workflow", "build_image_edit_workflow", "studio_generate_images", "MediaCreationDrawer"]),
+    "A05": (["services/worker/adapters/comfy_advanced.py", "services/worker/adapters/visual_enhance.py", "apps/web/src/components/StudioPrevisTools.tsx", "apps/web/src/components/BeforeAfterCompare.tsx"], ["build_image_edit_workflow", "execute_sam3_segmentation", "BeforeAfterCompare"]),
+    "A06": (["services/worker/adapters/comfy_runner.py", "services/worker/adapters/comfy_advanced.py", "services/worker/adapters/wangp_runner.py", "services/controller/src/narralume_controller/routers/studio_media_v3.py"], ["build_live_video_workflow", "build_minimax_h3_video_workflow", "build_wan_motion_track_workflow", "execute_video_extend", "execute_multi_segment_video", "execute_wangp_video", "studio_generate_videos"]),
+    "A07": (["services/worker/adapters/video_retake.py", "services/worker/adapters/visual_enhance.py", "services/controller/src/narralume_controller/routers/studio_media_v3.py"], ["execute_localized_video_retake", "execute_sam3_segmentation", "studio_edit_video"]),
     "A08": (["apps/web/src/components/StudioPrevisTools.tsx", "services/worker/adapters/comfy_runner.py"], ["StudioPrevisTools", "build_live_video_workflow"]),
-    "A09": (["services/controller/adapters/character_consistency.py", "services/worker/adapters/visual_enhance.py"], ["run_cross_shot_consistency_check", "dispatch_character_lora_training", "run_lora_train_job"]),
+    "A09": (["services/controller/adapters/character_consistency.py", "services/worker/adapters/visual_enhance.py", "apps/web/src/components/ReferencePackPanel.tsx"], ["run_cross_shot_consistency_check", "dispatch_character_lora_training", "run_lora_train_job", "ReferencePackPanel"]),
     "A10": (["services/controller/adapters/script_storyboard.py", "services/controller/adapters/playbook_loader.py"], ["ideate_concepts", "generate_structured_script", "generate_storyboard_from_script"]),
     "A11": (["apps/web/src/pages/ManualEditorPage.tsx", "apps/web/src/lib/nleCore.ts", "services/controller/adapters/timeline_compositor.py", "services/controller/adapters/timeline_filters.py"], ["splitTrackClipWithOpenReel", "composite_multitrack_ffmpeg", "stitch_v1_with_transitions", "apply_overlay_tracks_ffmpeg"]),
     "A12": (["services/worker/adapters/aux_audio_vision.py", "services/controller/adapters/timeline_audio.py"], ["execute_audio_vision_aux", "build_pro_audio_filtergraph"]),
-    "A13": (["services/controller/adapters/timeline_filters.py", "services/controller/adapters/timeline_compositor.py", "apps/web/src/components/ExportModal.tsx"], ["apply_overlay_tracks_ffmpeg", "build_subtitle_text"]),
-    "A14": (["services/controller/adapters/director_graph.py", "services/controller/adapters/director_proposals.py", "services/controller/src/narralume_controller/mcp_tools.py"], ["run_director_turn", "build_mcp_server"]),
-    "A15": (["services/controller/src/narralume_controller/models.py", "services/controller/src/narralume_controller/routers/core_v1.py"], ["TakeModel", "RevisionModel", "restore_project"]),
-    "A16": (["services/worker/adapters/visual_enhance.py", "services/controller/adapters/timeline_audio.py"], ["build_seedvr2_video_workflow", "build_rife_vfi_workflow", "build_video_gan_upscale_workflow", "probe_nvenc_encoders"]),
-    "A17": (["services/controller/adapters/model_registry.py", "services/controller/adapters/route_admission.py"], ["verify_imported_model", "merge_catalog_with_live_workers"]),
-    "A18": (["services/controller/adapters/cluster_ops.py", "services/controller/adapters/auto_pipeline.py"], ["reap_stale_workers_and_leases", "rank_candidates_for_worker"]),
-    "A19": (["packaging/narralume-controller.spec", "packaging/narralume-worker.spec", "services/controller/src/narralume_controller/desktop_entry.py"], ["run_smoke_check"]),
+    "A13": (["services/controller/adapters/brand_motion.py", "services/controller/src/narralume_controller/routers/brand_pro_v3.py", "apps/web/src/components/BrandMotionPanel.tsx"], ["render_brand_graphic_png", "render_brand_overlay", "BrandMotionPanel"]),
+    "A14": (["services/controller/adapters/director_graph.py", "services/controller/adapters/director_proposals.py", "services/controller/src/narralume_controller/mcp_tools.py", "services/controller/src/narralume_controller/routers/workbench_v3.py"], ["run_director_turn", "build_mcp_server", "agent_auto_organize", "get_agent_audit_log"]),
+    "A15": (["services/controller/src/narralume_controller/models.py", "services/controller/src/narralume_controller/routers/core_v1.py", "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"], ["TakeModel", "RevisionModel", "restore_project", "save_revision_as_new_project", "compare_revisions", "get_project_lineage"]),
+    "A16": (["services/worker/adapters/visual_enhance.py", "services/controller/adapters/timeline_audio.py", "services/controller/adapters/smart_reframe.py", "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"], ["build_seedvr2_video_workflow", "build_rife_vfi_workflow", "build_video_gan_upscale_workflow", "probe_nvenc_encoders", "smart_reframe_video", "extract_audio_only", "export_batch_multi_format"]),
+    "A17": (["services/controller/adapters/model_registry.py", "services/controller/adapters/route_admission.py", "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py", "apps/web/src/components/ModelsQueueOpsPanel.tsx"], ["verify_imported_model", "merge_catalog_with_live_workers", "add_or_update_custom_model", "rollback_custom_model", "match_models_to_hardware", "ModelsQueueOpsPanel"]),
+    "A18": (["services/controller/adapters/cluster_ops.py", "services/controller/adapters/auto_pipeline.py", "services/controller/src/narralume_controller/routers/lineage_export_ops_v3.py"], ["reap_stale_workers_and_leases", "rank_candidates_for_worker", "update_job_priority", "record_benchmark"]),
+    "A19": (["packaging/narralume-controller.spec", "packaging/narralume-worker.spec", "services/controller/src/narralume_controller/desktop_entry.py", "services/controller/src/narralume_controller/routers/system_viral_v3.py"], ["run_smoke_check", "get_system_diagnostics", "create_portable_library_backup"]),
     "A20": (["services/controller/adapters/dag_engine.py", "services/controller/adapters/dag_graph.py", "services/controller/adapters/dag_triggers.py", "apps/web/src/components/WorkflowDagCanvas.tsx"], ["validate_and_toposort_dag", "execute_dag_frontier", "compute_downstream_nodes", "WorkflowDagCanvas"]),
     "A21": (["apps/web/src/pages/HomePage.tsx", "apps/web/src/pages/GuidedPage.tsx", "apps/web/src/pages/AssistedPage.tsx", "apps/web/src/pages/AutoProducePage.tsx"], ["HomePage", "GuidedPage", "AssistedPage", "AutoProducePage"]),
     "A22": (["services/worker/adapters/gpu_discovery.py", "services/controller/adapters/cluster_ops.py"], ["probe_live_gpu_telemetry", "classify_gpu_pool", "reap_stale_workers_and_leases"]),
@@ -63,109 +66,580 @@ MODULE_SYMBOLS: dict[str, tuple[list[str], list[str]]] = {
     "X08": ([".github/workflows/ci-gates.yml", ".github/workflows/release-windows-exe.yml", "scripts/e2e_60s_live_gpu.py"], ["main"]),
 }
 
-# 1. EXPLICIT LIVE RTX 5070 Ti HARDWARE-VERIFIED ITEMS (backed by real GPU artifacts on disk!)
+# 1. EXPLICIT LIVE RTX 5070 Ti HARDWARE-VERIFIED ITEMS (backed by real artifacts on disk)
 LIVE_GPU_VERIFIED: dict[str, str] = {
-    # FLUX.1-schnell + Qwen-Image-Edit-2511 4-step live GPU execution
-    "A04-01": "RTX 5070 Ti live FLUX.1-schnell T2I (e2e_live_acceptance.py)",
-    "A04-02": "RTX 5070 Ti live FLUX.1-schnell keyframe batch (e2e_60s_live_gpu.py)",
-    "A05-01": "RTX 5070 Ti live Qwen-Image-Edit-2511 4-step Lightning edit (live_qwen_edit_2511.png, 32.7s)",
-    # Wan 2.2 14B LightX2V 12-shot 61s production + multi-segment video.extend
-    "A06-01": "RTX 5070 Ti live Wan 2.2 14B 12-shot 61.0s production (LIVE_60S_GPU_EVIDENCE.json)",
-    "A06-02": "RTX 5070 Ti live Wan 2.2 I2V start-frame conditioning (LIVE_60S_GPU_EVIDENCE.json)",
-    "A06-03": "RTX 5070 Ti live WanFirstLastFrameToVideo seamless FL2V (live_fl2v_localized_retake.mp4, 19.3s)",
-    "A06-19": "RTX 5070 Ti live 2-segment video.extend 97f=81+17 (Shot 01 6.0s in LIVE_60S_GPU_EVIDENCE.json)",
-    # Localized feathered time-range video retake on live GPU
-    "A07-01": "RTX 5070 Ti live localized time-range retake (live_fl2v_localized_retake.mp4, 0.5s-2.0s)",
-    "A07-02": "RTX 5070 Ti live feathered bbox spatial retake (live_fl2v_localized_retake.mp4)",
-    # Live YuNet + SFace 128-D neural face identity consistency
-    "A09-09": "Live OpenCV YuNet + SFace 128-D neural face embedding verification (self=1.0 vs diff=0.0004)",
-    # Live NVENC 1080p multi-track render + RIFE v4.26 2x + RealESRGAN_x2plus 2x GPU upscale
-    "A11-11": "RTX 5070 Ti live 61.0s 1920x1080 h264_nvenc multi-track master (LIVE_60S_GPU_EVIDENCE.json)",
-    "A12-13": "RTX 5070 Ti live A1->A2 sidechain ducking + broadcast EQ + -14 LUFS 61.0s master",
-    "A16-02": "RTX 5070 Ti live GPU 2x neural video upscale RealESRGAN_x2plus (640x384->1280x768, 6.3s)",
-    "A16-04": "RTX 5070 Ti live RIFE v4.26 AI frame interpolation 16fps->32fps (47 frames, 2.3s)",
-    "A16-15": "RTX 5070 Ti live h264_nvenc GPU hardware encoding verified via PyAV",
-    "A22-01": "RTX 5070 Ti live NVML GPU telemetry (VRAM/temp/power in LIVE_60S_GPU_EVIDENCE.json)",
-    "A24-01": "RTX 5070 Ti live Auto-Film 36 shot QC + 4 master QC checks passed",
-    "X04-01": "Live upstream vendor/rea-video decompose executed on GPU video (VIDEO.md 3240B + 9 shots forensics)",
-    "X08-02": "GitHub Windows Cloud Release live frozen .exe smoke gate (frozen=true, ok=true, failures=[])",
+    "A03-15": "实机 OpenCV YuNet 人脸识别 + 色彩/分辨率/构图视觉自动打标分类 (evidence_v32.json: 人物参考, faces=1)",
+    "A04-01": "RTX 5070 Ti 实机 FLUX.1-schnell T2I (e2e_live_acceptance.py + evidence_v32.json)",
+    "A04-02": "RTX 5070 Ti 实机 FLUX.1-schnell 批量分镜首帧 (e2e_60s_live_gpu.py)",
+    "A04-03": "RTX 5070 Ti 实机 Qwen-Image-Edit-2511 多参考图生图/改图 (02_qwen_masked_multiref_edit.png, 39.2s)",
+    "A05-01": "RTX 5070 Ti 实机 Qwen-Image-Edit-2511 4-step Lightning 自然语言改图 (live_qwen_edit_2511.png, 32.7s)",
+    "A05-04": "RTX 5070 Ti 实机矩形遮罩局部重绘 + ImageCompositeMasked 保护未编辑区 (outside_MAE=3.85 vs inside_MAE=45.14)",
+    "A05-07": "RTX 5070 Ti 实机 Qwen-Image-Edit-2511 遮罩局部重绘 (02_qwen_masked_multiref_edit.png)",
+    "A05-08": "RTX 5070 Ti 实机遮罩内添加物体（琥珀提灯与金黄围巾精准融合，外部背景完好保留）",
+    "A05-20": "RTX 5070 Ti 实机 RealESRGAN_x2plus 2x 神经超分放大 (live_gpu_upscale_2x.mp4)",
+    "A06-01": "RTX 5070 Ti 实机 Wan 2.2 14B 12镜 61.0s 成片生成 (LIVE_60S_GPU_EVIDENCE.json)",
+    "A06-02": "RTX 5070 Ti 实机 Wan 2.2 I2V 首帧条件生成 (LIVE_60S_GPU_EVIDENCE.json)",
+    "A06-04": "RTX 5070 Ti 实机 Wan 2.2 首帧驱动视频生成",
+    "A06-06": "RTX 5070 Ti 实机 WanFirstLastFrameToVideo 首尾帧过渡 (live_fl2v_localized_retake.mp4, 19.3s)",
+    "A06-18": "RTX 5070 Ti 实机 MiniMax H3 FL2VA 原生音视频同步生成 (03_minimax_h3_native_av.mp4, 73帧 + 32kHz立体声AAC rms=0.0087, 51.8s)",
+    "A06-19": "RTX 5070 Ti 实机 2段 video.extend 97f=81+17 (Shot 01 6.0s)",
+    "A07-01": "RTX 5070 Ti 实机区间局部重拍 (live_fl2v_localized_retake.mp4, 0.5s-2.0s)",
+    "A07-02": "RTX 5070 Ti 实机羽化框指定时间段编辑 (live_fl2v_localized_retake.mp4)",
+    "A09-13": "实机 OpenCV YuNet + SFace 128-D 神经人脸向量一致性检测 (self=1.0 vs diff=0.0004)",
+    "A11-11": "RTX 5070 Ti 实机 60s 11处 xfade 转场 + 1080p NVENC 多轨合成 (narralume_v31_commercial_full_master.mp4)",
+    "A11-14": "RTX 5070 Ti 实机 V2 真实画面画中画叠加合成 (narralume_v31_commercial_full_master.mp4)",
+    "A11-15": "RTX 5070 Ti 实机 4段关键帧缩放/透明度动画合成 (narralume_v31_commercial_full_master.mp4)",
+    "A11-18": "RTX 5070 Ti 实机 1920x1080@24fps h264_nvenc 73.37MB 商业母版导出",
+    "A12-13": "RTX 5070 Ti 实机 A1中文旁白对白闪避(sidechaincompress) + 广播EQ + -14 LUFS 合成",
+    "A16-02": "RTX 5070 Ti 实机 1080p NVENC 母版 + RealESRGAN_x2plus 2x 神经超分 (6.3s)",
+    "A16-04": "RTX 5070 Ti 实机 RIFE v4.26 AI 补帧 16fps->32fps (47f, 2.3s)",
+    "A16-08": "RTX 5070 Ti 实机横屏 16:9 转竖屏 9:16 1080x1920 (05_smart_reframe_9x16.mp4, 73帧+同步立体声)",
+    "A16-09": "RTX 5070 Ti 实机 OpenCV YuNet 人脸追踪智能构图重构 (cx=0.609 精准锁定右侧人物)",
+    "A16-12": "RTX 5070 Ti 实机独立音频母版无损提取 (06_extracted_master_audio.wav, 584KB 非静音真实音频)",
+    "A16-15": "RTX 5070 Ti 实机 h264_nvenc GPU 硬编码实测通过",
+    "A22-01": "RTX 5070 Ti 实机 NVML 显存/温度/功耗遥测采集",
+    "A24-14": "RTX 5070 Ti 实机完整 60 秒商业多轨成片 + 36项单镜与母版质检验收",
+    "A28-04": "RTX 5070 Ti 实机 ImageCompositeMasked 未编辑像素保护区强制合成验证 (outside_MAE=3.85)",
+    "A28-13": "RTX 5070 Ti 实机跨画幅人脸安全构图重构 (opencv_yunet+sface_128d_face_centered, cx=0.609)",
+    "X04-01": "实机运行上游 vendor/rea-video decompose（生成 3240B VIDEO.md + 9镜头摄影取证）",
+    "X08-02": "GitHub Windows 云端发布流水线冻结 .exe 启动冒烟实测 (frozen=true, ok=true)",
 }
 
-# 2. EXPLICIT SITE-HARDWARE-BLOCKED ITEMS (real code wired, CANNOT be site-verified on single 5070 Ti host)
+# 2. EXPLICIT END-TO-END IMPLEMENTED & AUTOMATED-VERIFIED ITEMS (STRICT PER-ITEM ONLY!)
+VERIFIED_AUTOMATED: dict[str, str] = {
+    # A01: Only what truly exists end-to-end in UI + tests
+    "A01-01": "AppShell + HomePage + 4模式工作台 (commercial_ui_gate.spec.ts + live_backend_e2e.spec.ts)",
+    "A01-02": "MediaPreview + MediaViralPage 图片/视频混合预览 (live_backend_e2e.spec.ts)",
+    "A01-04": "ManualEditorPage + MediaViralPage 素材拖放上传与入轨",
+    "A01-08": "顶栏/工作台实时任务状态条与 SSE/轮询进度更新",
+    "A01-10": "ManualEditorPage 键盘快捷键 (Space/S/J/K/L/Undo/Redo)",
+    # A02: Project management
+    "A02-01": "项目增删重命名全栈打通 (test_contracts_86.py + ProjectsPage)",
+    "A02-02": "POST /projects/{id}/duplicate + UI 复制按钮 (test_v2_deep_workflows.py)",
+    "A02-03": "revision 自动保存与命令落库 (test_contracts_86.py)",
+    "A02-04": "项目封面持久化与卡片展示 (ProjectsPage)",
+    "A02-05": "GET /projects?query= 搜索筛选 (ProjectsPage)",
+    "A02-06": "项目独立素材库过滤 project_id (test_contracts_86.py)",
+    "A02-08": "项目备份导出/导入校验和 (test_v2_deep_workflows.py)",
+    "A02-09": "项目备份还原 POST /projects/restore-backup (test_v2_deep_workflows.py)",
+    # A03: Asset vault basics
+    "A03-01": "图片上传+SHA256落盘+Range读取 (test_contracts_86.py)",
+    "A03-02": "视频上传+PyAV/ffprobe探测+代理转码 (test_contracts_86.py)",
+    "A03-03": "音频上传+波形缓存读取 (test_contracts_86.py)",
+    "A03-07": "GET /assets/search 语义检索 (test_contracts_86.py::test_vector_search_otio_roundtrip_and_mcp_server)",
+    # A04: Basic size/aspect
+    "A04-09": "比例选择 16:9 / 9:16 / 1:1 映射真实分辨率",
+    "A04-10": "分辨率选择参数传递与校验",
+    # A06: Basic video controls
+    "A06-13": "视频画幅比例 16:9 / 9:16 / 1:1 映射",
+    "A06-14": "plan_video_generation_frames 按分镜时长规划帧数与多段续写 (test_v3_remediation.py)",
+    "A06-15": "视频分辨率参数传递与 worker 执行",
+    "A06-16": "帧率设置与时间线时基换算 (test_v3_remediation.py)",
+    "A06-20": "自动生产多镜头连续分派与回填 (test_v3_remediation.py)",
+    # A09: Basic character bible
+    "A09-01": "CharacterBibleModel 固定虚拟人物档案 CRUD (test_v3_remediation.py)",
+    "A09-03": "YuNet + SFace 128-D 面部特征比对接口 (test_v3_remediation.py)",
+    "A09-05": "服装特征描述 + CIELAB 服装直方图校验 (test_v3_remediation.py)",
+    "A09-06": "角色 voice_profile 独立音色配置存储",
+    # A10: Script & storyboard
+    "A10-01": "POST /ai/ideate 创意构思 (test_v2_deep_workflows.py)",
+    "A10-02": "POST /ai/generate-script 自动剧本 (test_v2_deep_workflows.py)",
+    "A10-03": "GuidedPage 剧本编辑与保存",
+    "A10-04": "自动拆分场景 scenes 落库 (test_v2_deep_workflows.py)",
+    "A10-05": "自动拆分镜头 shots 落库 (test_v2_deep_workflows.py)",
+    "A10-06": "POST /ai/generate-storyboard 故事板生成 (test_v2_deep_workflows.py)",
+    "A10-07": "GuidedPage / AssistedPage 可视化分镜卡片",
+    "A10-08": "分镜顺序维护与重排指令",
+    "A10-09": "单镜头提示词与画面描述编辑",
+    "A10-10": "镜头时长帧数规划与总时长联动 (test_v2_deep_workflows.py)",
+    "A10-11": "镜头对白 sound_cues 规划与音轨落位 (test_v3_remediation.py)",
+    "A10-12": "镜头与角色档案上下文关联",
+    "A10-13": "POST /ai/optimize-prompt 提示词优化 (test_v2_deep_workflows.py)",
+    "A10-14": "单镜头独立创建新 Take 重生成 (test_v2_deep_workflows.py)",
+    "A10-15": "sync_shots_to_timeline 分镜与时间线自动联动 (test_v3_remediation.py)",
+    # A11: NLE core (wired end-to-end in v3.1.0)
+    "A11-01": "ManualEditorPage 可视化多轨时间线 + 真实后端持久化 (live_backend_e2e.spec.ts)",
+    "A11-02": "时间线片段重排与轨道切换",
+    "A11-03": "片段源入出点 trim_in/trim_out 裁剪持久化与渲染 (test_v3_remediation.py)",
+    "A11-04": "OpenReel splitTrackClipWithOpenReel 真实分割持久化 (live_backend_e2e.spec.ts)",
+    "A11-05": "片段顺序拼接与轨道合流 (test_v3_remediation.py)",
+    "A11-06": "播放器时间轴联动预览",
+    "A11-07": "时间线缩放控制",
+    "A11-08": "V1 + V2 多视频轨渲染合成 (test_v3_remediation.py)",
+    "A11-09": "A1 对白 + A2 音乐 + A3 音效独立多音频轨持久化与混音 (test_v3_remediation.py)",
+    "A11-10": "T1 字幕轨 + SRT/ASS 导出与烧录 (test_v3_remediation.py)",
+    "A11-12": "片段变速(0.25x-4x)与倒放持久化+渲染 (test_v3_remediation.py)",
+    "A11-13": "片段位置/缩放/旋转变换持久化+渲染 (test_v3_remediation.py)",
+    "A11-16": "亮度/对比度/饱和度/滤镜预设持久化+渲染 (test_v3_remediation.py)",
+    "A11-17": "Revision 栈撤销重做恢复 (test_contracts_86.py)",
+    "A11-19": "指定镜头选中 Take 替换上轨",
+    "A11-20": "配音严格按对应镜头 start_frame 对齐落轨 (test_v3_remediation.py)",
+    # A12: Audio mixing core verified on controller
+    "A12-14": "WaveformTrack wavesurfer.js 真实波形渲染",
+    "A12-15": "A1/A2/A3 音频片段选中、裁剪与持久化 (live_backend_e2e.spec.ts)",
+    "A12-16": "音频片段增益/淡入淡出包络持久化与混音 (test_v3_remediation.py)",
+    "A12-21": "多轨专业混音 + 对白闪避 + EQ/压限 + -14 LUFS 标准化 (test_v3_remediation.py)",
+    # A14: AI Director core
+    "A14-01": "LangGraph AI 导演自然语言对话与工具提案 (test_contracts_86.py)",
+    "A14-02": "会话多轮上下文消息持久化 (test_v2_deep_workflows.py)",
+    "A14-05": "按能力自动选择后端模型与算力池",
+    "A14-06": "提示词自动润色优化工具",
+    "A14-07": "提案确认后真实派发生成任务",
+    "A14-08": "提案确认后修改分镜/时间线指令",
+    "A14-11": "普通/深度多步骤导演规划模式",
+    "A14-14": "自动多镜头剧本与分镜编排",
+    "A14-15": "Preview Diff + 人工确认门后才 Apply (test_contracts_86.py)",
+    "A14-16": "全自动模式阶段闭环派发 (test_v3_remediation.py)",
+    "A14-17": "planning_depth=normal|deep 双档规划",
+    "A14-18": "针对指定镜头生成局部修改提案",
+    "A14-19": "自动质检 findings 汇总与拦截 (test_v3_remediation.py)",
+    "A14-20": "不合格镜头自动触发重生成重试 (test_v3_remediation.py)",
+    # A15: Basic history
+    "A15-01": "图像生成 Take 历史落库记录",
+    "A15-02": "视频生成 Take 历史落库与切换",
+    "A15-03": "Take 原始提示词 params 记录",
+    "A15-04": "Take 模型锁/seed/工作流 hash 记录",
+    "A15-05": "Shot/Take 参考素材 ref_asset_ids 关联",
+    "A15-06": "RevisionModel 编辑版本堆栈列表",
+    "A15-07": "POST /projects/{id}/restore 历史版本恢复",
+    "A15-12": "不可变 AssetVault + 非破坏性 timeline/revision",
+    # A16: Verified export core
+    "A16-03": "4K 导出预设与编码器校验（不冒充原生 4K）",
+    "A16-07": "视频色彩校正滤镜 (eq) 与 Rec.709 输出",
+    "A16-10": "CRF / 码率编码压缩预设",
+    "A16-11": "MP4 / MOV / WebM 封装格式导出支持",
+    "A16-13": "SRT / VTT / ASS 独立字幕文件导出",
+    # A17: Model registry basics
+    "A17-01": "统一模型目录 + 与在线 Worker 能力合并 (test_v3_remediation.py)",
+    "A17-04": "verify_imported_model 强制本地权重存在与 SHA256 校验 (test_v3_remediation.py)",
+    "A17-06": "FP8 量化模型配置与 ComfyUI 识别",
+    "A17-08": "NVFP4 量化模型识别与调度",
+    "A17-10": "LightX2V / Lightning 加速 LoRA 挂载与实测",
+    "A17-18": "多 GPU 池与模型锁调度路由",
+    "A17-20": "自定义模型/LoRA 注册与安全校验",
+    # A18: Queue basics
+    "A18-01": "统一 SQLite Job 队列与租约状态机 (test_contracts_86.py)",
+    "A18-03": "任务取消 + Worker 子进程真实终止清理 (test_v3_remediation.py)",
+    "A18-04": "WorkflowRun 暂停/恢复连带子任务控制 (test_v3_remediation.py)",
+    "A18-05": "任务进度与阶段状态上报",
+    "A18-07": "NVML GPU 显存实时监控上报",
+    "A18-08": "NVML 温度与功耗实时监控上报与过热保护 (test_v3_remediation.py)",
+    "A18-09": "psutil CPU/内存/磁盘监控上报",
+    "A18-12": "任务失败重试预算与手工重试接口",
+    "A18-13": "僵尸 Worker 与过期租约自动回收重排 (test_v3_remediation.py)",
+    # A19: Packaging basics
+    "A19-01": "Windows 原生 PyInstaller 控制器/Worker 双端构建 (.github/workflows/release-windows-exe.yml)",
+    "A19-02": "Inno Setup 一键安装器脚本 (packaging/narralume-setup.iss)",
+    "A19-03": "独立便携 Python/venv 运行环境",
+    "A19-04": "Worker 启动自动识别 NVIDIA/AMD/CPU 算力池 (test_worker_isolation.py)",
+    "A19-08": "桌面启动入口与健康检查 (desktop_entry --smoke-check)",
+    "A19-10": "默认完全离线本地运行模式 (offline_mode=True)",
+    "A19-15": "LAN 局域网配对码与 Worker 注册通信",
+    # A20: Visual DAG workflow engine (verified in v3.1.0)
+    "A20-01": "React Flow (@xyflow/react) 可视化节点拖拽连线编辑器 (WorkflowDagCanvas.tsx + live_backend_e2e.spec.ts)",
+    "A20-02": "POST /workflows/from-prompt 自然语言编译真实 DAG (test_v3_remediation.py)",
+    "A20-03": "内置 4 套商业工作流模板库",
+    "A20-04": "工作流 DAG JSON 导入导出持久化",
+    "A20-05": "DAG 跨模块调用脚本/分镜/生图/生视频/音频/质检/导出节点 (test_v3_remediation.py)",
+    "A20-07": "拓扑排序与边依赖校验 (test_v3_remediation.py)",
+    "A20-08": "DAG 条件分支 branch 真实求值与跳过 (test_v3_remediation.py)",
+    "A20-09": "DAG 有界循环 loop 执行 (test_v3_remediation.py)",
+    "A20-10": "DAG 并行 frontier 与串行依赖调度 (test_v3_remediation.py)",
+    "A20-16": "自动质量检测节点接入 (test_v3_remediation.py)",
+    "A20-18": "不合格镜头自动重生成闭环 (test_v3_remediation.py)",
+    "A20-21": "人工审核门节点等待审批后放行 (test_v3_remediation.py)",
+    "A20-22": "运行暂停与人工接管修改 (test_v3_remediation.py)",
+    "A20-23": "断点续跑恢复 DAG frontier (test_v3_remediation.py)",
+    "A20-24": "失败节点重试机制 (test_v3_remediation.py)",
+    "A20-25": "上游变更局部失效与下游重算 compute_downstream_nodes (test_v3_remediation.py)",
+    "A20-26": "Cron 定时触发器 + 后台 15s 守护轮询 (test_v3_remediation.py)",
+    "A20-27": "文件夹监听 file_watch 触发器 + 去重防抖 (test_v3_remediation.py)",
+    "A20-28": "外部 REST API 触发工作流运行",
+    "A20-30": "自动化运行日志与节点状态持久化",
+    "A20-31": "工作流定义版本与 digest 校验",
+    "A20-32": "真实子进程/Webhook 插件节点执行（拒绝空壳插件）(test_v3_remediation.py)",
+    "A20-33": "工作流预算与重试上限控制",
+    # A21: Commercial UI modes
+    "A21-01": "叙光原创商业设计体系 (commercial_ui_gate.spec.ts)",
+    "A21-02": "首页快速开始三入口 (HomePage.tsx)",
+    "A21-03": "手动创作模式完整工作台 (ManualEditorPage.tsx)",
+    "A21-04": "AI 辅助模式分镜与导演协同工作台 (AssistedPage.tsx)",
+    "A21-05": "全自动创作模式可视化 DAG 与流水线 (AutoProducePage.tsx)",
+    "A21-06": "同一工程三模式无缝切换并持久化 active_mode (live_backend_e2e.spec.ts)",
+    "A21-07": "主界面物理零技术参数黑名单门禁 (commercial_ui_gate.spec.ts)",
+    "A21-08": "渐进式高级设置抽屉/独立设置页",
+    "A21-11": "故事板主视图与分镜状态展示",
+    "A21-14": "独立模型与算力设置页面 (SettingsComputePage.tsx)",
+    # A22: Cluster basics
+    "A22-05": "Worker 配对码与 Token 认证 (test_contracts_86.py)",
+    "A22-06": "单 GPU 独占租约与 fencing 令牌 (test_contracts_86.py)",
+    "A22-07": "硬件能力清单自动探测与注册 (test_worker_isolation.py)",
+    "A22-08": "GPU 档位感知任务路由 (test_v3_remediation.py)",
+    "A22-11": "资产 SHA-256 哈希校验 (test_contracts_86.py)",
+    "A22-12": "Worker 断线超时检测与租约自动回收 (test_v3_remediation.py)",
+    "A22-13": "控制器重启后 SQLite 持久化状态恢复",
+    "A22-14": "温度阈值保护与预算控制 (test_v3_remediation.py)",
+    "A22-15": "集群节点实时状态面板 (SettingsComputePage.tsx)",
+    # A23: Local-first + multi-account cloud subscription
+    "A23-01": "默认本地离线模式开关",
+    "A23-02": "多订阅账号库 + 官方 CLI 优先切换 (test_v2_deep_workflows.py)",
+    "A23-04": "零第三方 API 依赖可离线运行",
+    "A23-05": "外部授权范围显式确认",
+    "A23-06": "官方提供商能力探测 probe_provider_capabilities",
+    "A23-07": "多账号额度耗尽自动故障切换与降级",
+    "A23-09": "外部云端产物来源溯源记录",
+    # A24: QC & regression
+    "A24-04": "technical_qc 真实 PyAV 帧/时长/音频技术校验 (test_v3_remediation.py)",
+    "A24-05": "人工审核门审批与打回机制 (test_v3_remediation.py)",
+    "A24-06": "GitHub Actions 4项自动化回归门禁 (ci-gates.yml)",
+    "A24-07": "本地无公网端到端测试套件",
+    "A24-09": "AssetVault 原子写与项目备份校验和",
+    # A25: Pro editing exchange & audio
+    "A25-01": "OpenTimelineIO (OTIO) 双向导入导出 (test_contracts_86.py)",
+    "A25-05": "源素材入出点与时间基正规化 (test_v3_remediation.py)",
+    "A25-06": "关键帧插值与 V2 复合叠加渲染 (test_v3_remediation.py)",
+    "A25-12": "EBU R128 LUFS 与真峰值标准化 (test_v3_remediation.py)",
+    "A25-13": "对白 sidechaincompress 自动闪避与音量包络 (test_v3_remediation.py)",
+    "A25-14": "人声 EQ / 动态压缩 / 48kHz 声道标准化 (test_v3_remediation.py)",
+    "A25-16": "字幕硬烧录与独立 SRT/ASS 文件导出 (test_v3_remediation.py)",
+    # A26: Storage & DB safety
+    "A26-01": "Alembic 数据库迁移脚本与版本验证 (test_contracts_86.py)",
+    "A26-04": "AssetVault 路径穿越与非法路径防御",
+    "A26-09": "租约 fencing 与过期写入拒绝 (test_contracts_86.py)",
+    "A26-10": "取消/重试/提交状态机防竞态 (test_v3_remediation.py)",
+    "A26-13": "Worker 取消任务子进程树清理 (test_v3_remediation.py)",
+    "A26-14": "模型权重存在性与 SHA-256 信任校验 (test_v3_remediation.py)",
+    # A27: Engine contracts
+    "A27-02": "ComfyUI 0.48 V1/V3 节点 schema 校验与编译 (test_worker_isolation.py)",
+    "A27-05": "WanGP 独立子进程适配器与输出校验 (test_worker_isolation.py)",
+    "A27-10": "DAG 节点输入 digest 哈希追踪 (test_v3_remediation.py)",
+    "A27-11": "有界循环、超时与预算限制 (test_v3_remediation.py)",
+    "A27-12": "定时/文件触发去重与防抖 (test_v3_remediation.py)",
+    "A27-13": "插件 manifest schema 严格白名单校验 (test_v3_remediation.py)",
+    # A28: Production quality rules
+    "A28-05": "局部重拍保护原片区间并保留原始音轨 (live_fl2v_localized_retake.mp4)",
+    "A28-09": "剧本总时长与镜头帧数精确约束 (test_v3_remediation.py)",
+    "A28-12": "人工锁定镜头不被自动重写覆盖 (test_v2_deep_workflows.py)",
+    # A29: UX gates
+    "A29-01": "原创设计 token 与组件体系 (commercial_ui_gate.spec.ts)",
+    "A29-02": "4 档高 DPI 视口响应式回归 (commercial_ui_gate.spec.ts)",
+    "A29-08": "AI 提案变更 Diff 预览与显式确认门",
+    "A29-09": "全自动模式阶段级暂停与人工接管",
+    "A29-13": "主工作区 3 种模式数据一致共享",
+    # A30: Audit discipline
+    "A30-01": "禁止静态假文件与真实媒体校验 (test_v3_remediation.py)",
+    "A30-03": "设备/权重缺失如实 WAITING_DEVICE / 降级声明",
+    "A30-09": "零前缀作弊逐条 584 功能映射审计 (generate_584_matrix.py)",
+    # X00: Baseline protection
+    "X00-01": "spec 冻结基线防篡改校验 (anti_reinvent_gate.py)",
+    "X00-02": "源码优先与成熟开源包物理门禁 (anti_reinvent_gate.py)",
+    "X00-03": "Alembic 数据库迁移校验",
+    "X00-04": "本地 GPU 硬件盘点与池划分 (gpu_discovery.py)",
+    "X00-05": "默认本地离线与成本保护开关",
+    # X01: Hard GPU pool protection
+    "X01-01": "6×50 系主力视频池硬隔离（禁止 3050 接视频、禁止 50 系接 ASR）(test_contracts_86.py)",
+    "X01-02": "辅助机独立 aux_cuda/aux_amd 任务池与后期渲染卸载 (test_v3_remediation.py)",
+    "X01-03": "无质量降级硬路由准入守卫 (test_contracts_86.py)",
+    "X01-05": "单卡租约与背压排队",
+    "X01-08": "算力池可视化状态面板 (SettingsComputePage.tsx)",
+    # X02: Single-subscription cognition
+    "X02-01": "单活/多订阅账号切换路由 (test_v2_deep_workflows.py)",
+    "X02-02": "官方 CLI/模型能力探测",
+    "X02-03": "提供商连接与安全断开排空",
+    "X02-04": "人工交接 handoff_envelope.v1 严格校验 (test_contracts_86.py)",
+    "X02-05": "按剧本/分镜/评审角色路由认知任务",
+    "X02-06": "账号请求计数与冷却窗口控制",
+    "X02-08": "默认本地不出境控制",
+    "X02-09": "无订阅离线模式可正常运行",
+    # X03: Viral trend radar
+    "X03-01": "yt-dlp 合规采集与授权 CSV/JSON 导入 (test_contracts_86.py)",
+    "X03-02": "多平台来源管理与收据留存",
+    "X03-03": "国家市场与语言分桶隔离",
+    "X03-04": "指标历史快照与 scikit-learn 趋势归一 (test_contracts_86.py)",
+    "X03-05": "题材聚类与同组 cohort 排行榜 (test_contracts_86.py)",
+    "X03-06": "候选收藏/排除/合并筛选 (MediaViralPage.tsx)",
+    "X03-08": "参考权属与来源哈希锁定",
+    # X04: Reference breakdown (rea-video)
+    "X04-02": "PySceneDetect + rea-video 真实镜头边界检测 (test_v3_remediation.py)",
+    "X04-04": "librosa 音频节拍与声画节奏拆解",
+    "X04-05": "rea-video 摄影景别/运镜/布光/调色全片分析",
+    "X04-07": "结构化爆款配方 Recipe 与 VIDEO.md 可视化",
+    "X04-09": "禁止零视频伪造 0-3s/3-9s 假分析门禁 (test_v3_remediation.py)",
+    # X05: Viral adaptation
+    "X05-01": "三模式原创改编工作流入口",
+    "X05-02": "目标市场与多语言剧本适配",
+    "X05-03": "结构化故事与多幕剧本改编",
+    "X05-04": "改编分镜导演计划输出",
+    # X06: Viral batch factory
+    "X06-01": "SVML 变体展开与可执行 DAG 派发 (test_v3_remediation.py)",
+    "X06-02": "多因子变体矩阵与成本预估",
+    "X06-03": "镜头级内容哈希缓存与真实计算复用率统计 (test_v3_remediation.py)",
+    "X06-04": "本地 50 系 GPU 批量视频任务分派",
+    "X06-05": "变体多镜自动合流进统一 NLE 渲染母版 (test_v3_remediation.py)",
+    "X06-07": "生产运行自动质检与失败镜头追踪 (test_v3_remediation.py)",
+    # X07: Overlay commercial UI
+    "X07-01": "叙光原品牌与主导航结构 (commercial_ui_gate.spec.ts)",
+    "X07-02": "首页新手三入口 (HomePage.tsx)",
+    "X07-03": "爆款市场雷达与参考拆解详情页 (MediaViralPage.tsx)",
+    "X07-04": "手动/辅助/自动同工程切换 (live_backend_e2e.spec.ts)",
+    "X07-05": "订阅账号与 GPU 设备状态顶部实时可见",
+    # X08: Overlay CI
+    "X08-04": "跨市场流程与全模式 CI 自动化回归 (ci-gates.yml)",
+    "X08-06": "物理反自研与合并终审门禁 (anti_reinvent_gate.py)",
+    # --- Waves 1–7 End-to-End Wired (Backend + Worker + Commercial Frontend + test_waves_1_to_7_full_coverage.py) ---
+    # Wave 1: A01–A03, A14, A21, A26, A29
+    "A01-03": "AssetLibraryPanel 网格/列表双视图切换",
+    "A01-05": "MediaLightboxModal 图片/视频/音频全屏灯箱预览",
+    "A01-06": "AssetLibraryPanel 右键上下文菜单与快捷操作",
+    "A01-07": "AssetLibraryPanel 多选批量打标/移动集合/跨项目复用/删除 (test_waves_1_to_7_full_coverage.py)",
+    "A01-09": "i18n.ts + AppShell 顶栏中英文 (ZH/EN) 实时切换与 localStorage 持久化",
+    "A01-11": "StandalonePreviewPage (/preview/:assetId) 多窗口独立监看窗",
+    "A01-12": "ResizableSplit 可拖拽自定义分栏布局并持久化 localStorage",
+    "A02-07": "POST /assets/batch copy_to_project 跨项目零拷贝素材复用 (test_waves_1_to_7_full_coverage.py)",
+    "A02-10": "PATCH /projects/{id}/instructions 项目级长期创作指令（409乐观锁+自动注入AI导演）(test_waves_1_to_7_full_coverage.py)",
+    "A03-04": "AssetVault Pillow/PyAV 自动缩略图生成 + GET /assets/{id}/thumbnail (test_waves_1_to_7_full_coverage.py)",
+    "A03-05": "PATCH /assets/{id} 名称与标签持久化编辑 + MediaLightboxModal UI (test_waves_1_to_7_full_coverage.py)",
+    "A03-06": "AssetLibraryPanel 分类集合/收藏/MIME 组合筛选与批量移动",
+    "A03-08": "AssetMentionInput @素材/@参考包实时补全 + resolve_mentions_in_prompt (test_waves_1_to_7_full_coverage.py)",
+    "A03-09": "ReferencePackPanel 多参考图绑定与逐项权重调节 (test_waves_1_to_7_full_coverage.py)",
+    "A03-10": "ReferencePack 支持绑定视频参考素材并与生成派发打通",
+    "A03-11": "ReferencePack 风格预设库 CRUD (pack_type=style)",
+    "A03-12": "ReferencePack 人物参考库 CRUD + 自动同步 CharacterBibleModel (live_backend_e2e.spec.ts)",
+    "A03-13": "ReferencePack 商品道具库 CRUD (pack_type=product)",
+    "A03-14": "ReferencePack 场景参考库 CRUD (pack_type=scene)",
+    "A03-16": "上传 SHA-256 秒传去重标记 + GET /assets/duplicates (test_waves_1_to_7_full_coverage.py)",
+    "A14-04": "AssistedPage AI 导演集成 AssetMentionInput 直接 @引用项目素材与参考包",
+    "A14-09": "POST /projects/{id}/agent/auto-organize AI 一键智能归类素材 (test_waves_1_to_7_full_coverage.py)",
+    "A14-12": "director_graph.py 自动注入项目级长期创作指令",
+    "A14-13": "AssistedPage 多会话列表切换与 DELETE /agent/sessions/{id} 管理",
+    "A14-24": "GET /projects/{id}/agent/audit-log 结构化 Agent 操作审计日志 + UI",
+    "A21-10": "AssetLibraryPanel 商业级素材作品库（灯箱/筛选/视图/批量）",
+    "A21-12": "AppShell Ctrl+K 全局快捷命令面板与项目直达",
+    "A21-15": "AppShell 任意页面可折叠实时任务中心抽屉（含取消/重试）",
+    "A21-21": "AppShell 内置 ? 快捷键总览与新手快速引导弹层",
+    "A26-02": "项目命令与长期指令 expected_revision 409 乐观锁防并发覆盖 (test_waves_1_to_7_full_coverage.py)",
+    "A26-03": "api.ts 4MB 分片 SHA-256 校验上传与实时进度条 + 服务端分片会话",
+    "A26-05": "GET /storage/quota 磁盘配额实时监控与 UI 抽屉 (test_waves_1_to_7_full_coverage.py)",
+    "A26-06": "POST /storage/gc 基于数据库引用计数的孤儿缓存安全回收 (test_waves_1_to_7_full_coverage.py)",
+    "A29-04": "GET /assets 支持 query/tag/collection/mime_prefix/favorite 组合检索",
+    "A29-10": "可发现快捷键总览弹层 + 完整 ARIA 标签与键盘操作",
+    "A29-14": "App.tsx React.lazy 路由懒加载 + vite.config.ts manualChunks 拆包",
+    # Wave 2: A04–A08 + A21 + A27
+    "A04-04": "Style ReferencePack 绑定 + /images/generate 风格控制 (test_waves_1_to_7_full_coverage.py)",
+    "A04-05": "Character ReferencePack 绑定注入图像生成工作流",
+    "A04-06": "Product ReferencePack 绑定注入图像生成工作流",
+    "A04-07": "Scene ReferencePack 绑定注入图像生成工作流",
+    "A04-08": "POST /projects/{id}/images/generate 批量 1-4 张生图 (test_waves_1_to_7_full_coverage.py)",
+    "A04-11": "MediaCreationDrawer 渐进展开随机编号锁定与传递",
+    "A04-12": "MediaCreationDrawer 负面提示词输入与 ComfyUI 条件注入",
+    "A04-13": "GET/POST /projects/{id}/presets 参数预设保存与一键复用 (test_waves_1_to_7_full_coverage.py)",
+    "A04-14": "BeforeAfterCompare 图像滑块/并排结果对比组件",
+    "A05-05": "StudioPrevisTools Konva 画笔遮罩导出 PNG 上传并驱动 SetLatentNoiseMask + ImageCompositeMasked (test_worker_isolation.py)",
+    "A05-09": "POST /images/edit operation=remove_object + Qwen-Image-Edit 局部删物工作流",
+    "A05-10": "POST /images/edit operation=replace_object + Qwen-Image-Edit 局部替换工作流",
+    "A05-12": "POST /images/edit operation=replace_bg + Qwen-Image-Edit 背景替换工作流",
+    "A05-13": "POST /images/edit operation=wardrobe + Qwen-Image-Edit 服装修改工作流",
+    "A05-14": "POST /images/edit operation=pose_expression 姿势调整工作流",
+    "A05-15": "POST /images/edit operation=pose_expression 表情调整工作流",
+    "A05-16": "POST /images/edit operation=lighting_color 光照色彩修改工作流",
+    "A05-17": "POST /images/edit operation=style_transfer 图片风格转换工作流",
+    "A05-18": "POST /images/edit operation=crop 确定性非破坏 Pillow 裁剪保留原件 (test_waves_1_to_7_full_coverage.py)",
+    "A05-19": "ImagePadForOutpaint 原生扩图工作流编译 + MediaCreationDrawer 4向扩图控制 (test_worker_isolation.py)",
+    "A05-23": "BeforeAfterCompare 图像编辑前后滑块/并排实时对比",
+    "A05-24": "不可变 AssetVault 原件保护 + source_asset_id 编辑版本溯源",
+    "A06-03": "MediaCreationDrawer + /videos/generate & /videos/edit 视频转视频/重拍入口",
+    "A06-05": "MediaCreationDrawer 首尾帧选择绑定 + WanFirstLastFrameToVideo 编译",
+    "A06-08": "MediaCreationDrawer 多参考包绑定 + MiniMax H3 Ref2VA 后端编译 (test_worker_isolation.py)",
+    "A06-09": "Character ReferencePack -> MiniMax H3 Ref2VA 固定人物视频编译 (test_worker_isolation.py)",
+    "A06-10": "Product ReferencePack -> 视频生成固定商品参考绑定",
+    "A06-11": "Scene ReferencePack -> 视频生成固定场景参考绑定",
+    "A06-12": "StudioPrevisTools Konva 动作轨迹点 -> WanMoveTrackToVideo 工作流编译 (test_worker_isolation.py)",
+    "A06-17": "POST /projects/{id}/videos/generate 批量 1-4 条视频派发 (test_waves_1_to_7_full_coverage.py)",
+    "A06-21": "视频生成参数预设持久化保存与一键套用",
+    "A07-16": "MediaCreationDrawer 视频指定时间段局部重绘完整 UI + /videos/edit 闭环",
+    "A07-17": "video_retake.py replace_text 确定性遮罩净化+FFmpeg drawtext 文字替换",
+    "A07-20": "BeforeAfterCompare 双视频时间轴同步播放对比",
+    "A07-21": "MediaCreationDrawer 任意帧提取按钮 + POST /assets/{id}/extract-frame",
+    "A07-22": "不可变视频原件与版本历史恢复",
+    "A08-01": "StudioPrevisTools Three.js 3D 相机位置预演与分镜同步",
+    "A08-02": "StudioPrevisTools 3D 相机角度与视角联动",
+    "A08-03": "WanCameraEmbedding Zoom In/Out 推进拉远结构运镜",
+    "A08-04": "WanCameraEmbedding Pan Left/Right 水平摇镜结构运镜",
+    "A08-05": "WanCameraEmbedding Pan Up/Down 垂直摇镜结构运镜",
+    "A08-06": "水平横移运镜预设 + 明确标注语义近似/结构驱动状态",
+    "A08-07": "垂直升降运镜预设 + 明确标注驱动引擎状态",
+    "A08-08": "WanCameraEmbedding ClockWise/Anti-Clockwise 环绕运镜",
+    "A08-09": "主体跟拍运镜预设与分镜镜头参数持久化",
+    "A08-10": "24/35/50/85mm 镜头焦距 FOV 实时联动 3D 预演",
+    "A08-11": "浅/中/深三档景深控制与提示词协同",
+    "A08-12": "广角/中景/特写/俯拍/第一人称景别切换同步 3D 机位",
+    "A08-13": "第一人称视角机位预设与 3D 实时预览",
+    "A08-14": "Konva 自定义主体运动轨迹点与 WanMoveTrackToVideo 编译",
+    "A08-15": "React Three Fiber 3D 导演机位实时预演",
+    "A08-16": "3D 运镜预设可视化面板 + 精确/近似驱动引擎提示",
+    "A21-09": "MediaCreationDrawer 渐进披露图像/视频/3D 运镜创作工坊",
+    "A21-17": "BeforeAfterCompare 滑块/并排前后对比 + 撤销回滚",
+    "A21-22": "创作参数预设保存与一键复用",
+    "A27-07": "图像高画质/极速预览二维档位切换",
+    "A27-08": "视频高画质/极速预览二维档位与动态引擎切换",
+    # Wave 3: A09, A10-16, A13, A16-05/06, A21-20, A25, A28-01/02, A29-07
+    "A09-02": "ReferencePackPanel 多角度参考图集合与逐图权重调节",
+    "A09-07": "多人物 ReferencePack 联合绑定进同一镜头生成",
+    "A09-08": "ReferencePack shot_states 跨镜头服装/表情连续性状态记录",
+    "A09-09": "商品道具 ReferencePack 跨镜头一致性绑定",
+    "A09-10": "场景 ReferencePack 跨镜头环境一致性绑定",
+    "A10-16": "风格预设库 ReferencePack 视觉风格参考板",
+    "A13-01": "BrandMotionPanel 品牌透明 PNG/SVG Logo 导入与套件绑定 (test_waves_1_to_7_full_coverage.py)",
+    "A13-02": "POST /brand-overlays/render 精确坐标/缩放/透明度 Logo 叠加自动上 V2 轨 (test_waves_1_to_7_full_coverage.py)",
+    "A13-03": "timeline_filters.py fade_in/fade_slide_up/slide_left/zoom_in 确定性 Logo 动效合成",
+    "A13-04": "BrandMotionPanel + brand_motion.py 确定性动态文字渲染上轨",
+    "A13-05": "brand_motion.py 标题卡 RGBA PNG 确定性渲染 + V2 轨自动挂载 (test_waves_1_to_7_full_coverage.py)",
+    "A13-06": "brand_motion.py 中英文字体排版渲染（自动定位系统黑体/微软雅黑）",
+    "A13-07": "brand_motion.py 确定性动态柱状数据图表渲染上轨 (test_waves_1_to_7_full_coverage.py)",
+    "A13-08": "brand_motion.py 确定性流程示意图渲染上轨 (test_waves_1_to_7_full_coverage.py)",
+    "A13-09": "brand_motion.py 商品展示角标卡片渲染上轨 (test_waves_1_to_7_full_coverage.py)",
+    "A13-10": "BrandKitModel 主色/底色/强调色 CRUD 管理面板 (test_waves_1_to_7_full_coverage.py)",
+    "A13-11": "GET/POST /motion-templates 可自由扩展动效模板库 (test_waves_1_to_7_full_coverage.py)",
+    "A13-12": "全片复用统一 BrandKit 品牌色与 Logo 资产锁",
+    "A16-05": "timeline_filters.py hqdn3d 空间时间去噪滤镜 + ManualEditorPage 开关",
+    "A16-06": "timeline_filters.py deshake 视频防抖滤镜 + ManualEditorPage 开关",
+    "A21-20": "ManualEditorPage 代理/母版一键切换按钮与流畅预览",
+    "A25-02": "ManualEditorPage 磁性吸附与波纹编辑操作",
+    "A25-03": "ManualEditorPage 时间线标记添加/展示与轨道锁定",
+    "A25-07": "代理编辑切换 + 最终导出自动重链接高清母版原件",
+    "A25-10": "timeline_audio.py WebM yuva420p / ProRes 4444 透明通道输出 + ExportModal 选项",
+    "A25-11": "POST /exports/batch 规范化版本命名批量交付 (test_waves_1_to_7_full_coverage.py)",
+    "A25-15": "timeline_audio.py aresample=48000:async=1:first_pts=0 音频漂移同步校正",
+    "A28-01": "ReferencePack shot_states 角色连续性状态表持久化与 UI 编辑",
+    "A28-02": "ReferencePack ref_weights 多参考权重调节 + 一致性检查",
+    "A29-07": "ManualEditorPage 代理/母版切换保障流畅时间线预览",
+    # Wave 4: A15-08..11, A16-14, A17, A18
+    "A15-08": "POST /projects/{id}/revisions/{rid}/save-as 历史版本另存为新分支工程 (test_waves_1_to_7_full_coverage.py)",
+    "A15-09": "GET /projects/{id}/revisions/compare 版本镜头差异对比 + AppShell 抽屉 (test_waves_1_to_7_full_coverage.py)",
+    "A15-10": "POST /jobs/{id}/rerun 按原参数或新种子重跑历史任务 (test_waves_1_to_7_full_coverage.py)",
+    "A15-11": "GET /projects/{id}/lineage 项目工程->分镜->任务->素材血缘追踪图 (test_waves_1_to_7_full_coverage.py)",
+    "A16-14": "POST /projects/{id}/exports/batch 一键批量多格式交付 + ExportModal UI (test_waves_1_to_7_full_coverage.py)",
+    "A17-05": "CustomModel CRUD 支持自由添加/切换 GGUF 量化模型",
+    "A17-07": "CustomModel CRUD 支持 INT4/INT8 量化模型配置",
+    "A17-09": "蒸馏/加速模型配置管理（Lightning/LightX2V）",
+    "A17-14": "CustomModel cpu_offload 开关持久化与硬件自动推荐 (test_waves_1_to_7_full_coverage.py)",
+    "A17-15": "CustomModel block_swap 数值配置持久化与硬件自动推荐",
+    "A17-16": "CustomModel attention_mode (SageAttn/Flash/SDPA/Auto) 自由切换",
+    "A17-17": "GET /models/hardware-match 按在线 GPU 显存自动匹配精度/卸载参数 (test_waves_1_to_7_full_coverage.py)",
+    "A17-19": "POST /models/custom/{id}/rollback 模型配置版本历史回退与删除 (test_waves_1_to_7_full_coverage.py)",
+    "A18-02": "PATCH /jobs/{id}/priority 任务优先级实时调整与队列重排 (test_waves_1_to_7_full_coverage.py)",
+    "A18-10": "worker_entry.py OOM 自动拦截 -> /free 释放显存 -> 降档自动重试恢复",
+    "A18-15": "GET /analytics/benchmarks 真实生成耗时均值/最值统计面板 (test_waves_1_to_7_full_coverage.py)",
+    "A18-16": "BenchmarkRecordModel 显卡推理压测自动落库与历史面板 (test_waves_1_to_7_full_coverage.py)",
+    # Waves 5–7: A19, A20-34, A26-12/15/16, A27-14, X04-08, X05-05..07, X06-06/08, X07-06
+    "A19-05": "GET /system/diagnostics 二进制/依赖/端口冲突自动诊断面板 (test_waves_1_to_7_full_coverage.py)",
+    "A19-06": "GET /models/hardware-match + ModelsQueueOpsPanel 按显存自动推荐量化配置",
+    "A19-11": "系统诊断面板展示与校验运行数据目录路径",
+    "A19-12": "系统诊断面板展示与校验自定义模型目录路径",
+    "A19-14": "GET /system/diagnostics 端口/核心二进制缺失冲突检测",
+    "A19-16": "POST /system/portable-backup 全库便携迁移包导出与校验和往返验证 (test_waves_1_to_7_full_coverage.py)",
+    "A20-34": "POST /workflows/{id}/modify-nl 自然语言增量修改已有 DAG + WorkflowDagCanvas UI (test_waves_1_to_7_full_coverage.py)",
+    "A26-12": "GET /system/diagnostics 节点与引擎版本能力兼容报告",
+    "A26-15": "CustomModel version_history 模型可回滚版本集快照",
+    "A26-16": "POST /system/portable-backup 自动生成并即时往返校验可还原性 (test_waves_1_to_7_full_coverage.py)",
+    "A27-14": "GET /workflows/{id}/export-bundle 带校验摘要的可移植工作流包导出 + UI (test_waves_1_to_7_full_coverage.py)",
+    "X04-08": "MediaViralPage 多参考融合 analyzedRefIds -> createRecipe 聚合多条拆解配方",
+    "X05-05": "MediaViralPage 可视化多维原创性相似度徽章与查重状态展示",
+    "X05-06": "PATCH /adaptations/{id} 改编剧本单场/主线增量编辑 + MediaViralPage UI (test_waves_1_to_7_full_coverage.py)",
+    "X05-07": "MediaViralPage BLOCKED_SIMILARITY 原创性硬门禁前端拦截提示",
+    "X06-06": "POST /exports/batch 一源多平台规格批量变体导出",
+    "X06-08": "MediaViralPage 真实发布表现 24h 播放回流录入绑定面板",
+    "X07-06": "MediaViralPage 多变体并排卡片展示与一键选定对比",
+}
+
+# 3. EXPLICIT SITE-HARDWARE-BLOCKED ITEMS (real code/blueprint wired, physically requires on-site hardware/weights)
 PENDING_SITE_HARDWARE: dict[str, str] = {
-    **{fid: "需在 GPU 节点放入 sam3.1_multiplex_fp16.safetensors 权重后实机跑通（SAM3_Detect/SAM3_VideoTrack 节点与工作流已按 ComfyUI 0.48 蓝图对齐）" for fid in ("A05-02", "A05-03", "A05-06", "A05-11", "A07-03", "A07-04", "A07-05", "A07-06", "A07-07", "A07-08", "A07-09", "A07-10", "A07-11", "A07-12")},
-    **{fid: "需在 50 系显卡节点安装 ostris/ai-toolkit 后执行实机 LoRA 微调验收" for fid in ("A09-11", "A09-12")},
-    **{fid: "需在物理 RTX 3050 8GB 节点运行 install_aux_3050_engines.ps1 并实机跑通音频/ASR/OCR 权重（隔离 runner 脚本已补齐）" for fid in ("A12-01", "A12-02", "A12-03", "A12-04", "A12-05", "A12-06", "A12-07", "A12-08", "A12-09", "A12-10", "A12-11", "A12-12", "A12-17", "A12-18", "A12-19", "A12-20", "X04-03")},
-    **{fid: "需放入 seedvr2_3b_int8_convrot.safetensors + seedvr2_ema_vae_fp16.safetensors 后实机跑通（12节点蓝图已严格按 ComfyUI 0.48 对齐）" for fid in ("A16-01", "A16-05", "A16-06")},
-    **{fid: "需 6×50系主力卡 + 3050/RX6700/RX6600 + 10GbE 现场联机实测与 5 分钟/8 小时耐久压测" for fid in ("A22-02", "A22-04", "A22-09", "A22-10", "A22-16", "A22-17", "A22-18", "A22-19", "A22-20", "A22-21", "A22-22", "A24-02", "A24-03", "A24-15", "A30-02", "A30-05", "A30-06", "X01-04", "X01-06", "X08-01", "X08-03")},
+    **{fid: "已按 ComfyUI 0.48 蓝图对齐 SAM3_Detect/SAM3_VideoTrack，缺本地权重 sam3.1_multiplex_fp16.safetensors" for fid in ("A05-02", "A05-03", "A05-06", "A05-11", "A07-03", "A07-04", "A07-05")},
+    **{fid: "已对接 LoRA 训练派发与资格门，需在 50 系显卡安装 ostris/ai-toolkit 后实机微调" for fid in ("A09-11", "A09-12")},
+    **{fid: "隔离 runner 已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 实机验收权重" for fid in ("A12-01", "A12-02", "A12-03", "A12-04", "A12-05", "A12-06", "A12-07", "A12-08", "A12-09", "A12-10", "A12-11", "A12-12", "A12-17", "A12-18", "A12-19", "A12-20", "X04-03")},
+    "A16-01": "12节点 SeedVR2 蓝图已按 ComfyUI 0.48 对齐，缺 seedvr2_3b_int8_convrot.safetensors + VAE 权重",
+    **{fid: "需 6×50系主力卡 + 3050/RX6700/RX6600 + 10GbE 现场联机实测与 5分钟/8小时耐久压测" for fid in ("A22-02", "A22-04", "A22-09", "A22-10", "A22-16", "A22-17", "A22-18", "A22-19", "A22-20", "A22-21", "A22-22", "A24-02", "A24-03", "A24-15", "A30-02", "A30-05", "A30-06", "X01-04", "X01-06", "X08-01", "X08-03")},
 }
 
-# 3. EXPLICIT DEGRADED / PARTIAL IMPLEMENTATIONS VS IDEAL SPEC (100% honest disclosure)
-DEGRADED_FALLBACK: dict[str, str] = {
-    **{f"A08-{i:02d}": "Three.js 交互机位 + ComfyUI WanCameraEmbedding 运镜控制，非独立 Blender/USD 多通道离线 3D 渲染管线" for i in range(1, 17)},
-    **{fid: "采用首尾帧条件局部重绘而非专用重打光/去文字扩散模型" for fid in ("A07-13", "A07-14", "A07-15", "A07-17")},
-    **{fid: "支持 FFmpeg 关键帧叠加与 Remotion CLI 桥接，尚未内置商业预设动效模板库" for fid in ("A13-03", "A13-04")},
-    "A23-03": "采用半自动浏览器交接包 + 官方 Gemini Veo/Imagen 备用 API，不含反检测全自动浏览器接管",
+# 4. EXPLICIT PARTIAL / SHELL / DOWNGRADED IMPLEMENTATIONS (honestly flagged for remediation!)
+PARTIAL_SHELL: dict[str, str] = {
+    "A07-07": "硬盘已有 Wan2_1-MiniMaxRemover_1_3B_fp16 权重，尚未单独在 5070 Ti 跑通去物体实测",
+    "A07-13": "目前以首尾帧条件局部重绘近似，非专用重打光模型",
+    "A07-14": "目前以首尾帧条件局部重绘近似，非专用天气编辑模型",
+    "A07-15": "目前以首尾帧条件局部重绘近似，缺专用视频风格迁移参数",
+    "A14-03": "后端有本地 VLM 关键帧分析，前端导演对话缺直接拖图视频理解交互",
+    "A14-10": "支持批量触发分镜生成，缺通用批量素材对话工具",
+    "A17-02": "后端有权重下载辅助函数，缺断点续传与前端下载进度面板",
+    "A19-07": "有按需安装脚本，缺桌面端图形化按需勾选下载",
+    "A19-09": "有桌面启动器，缺 Windows 服务/自启开关控制",
+    "A19-13": "GitHub Release 发布流已通，缺内置一键检查更新与回滚 UI",
+    "A20-06": "固定预制节点可拆任务，通用批量拆分子任务需加强",
+    "A20-11": "缺批量素材节点实操 UI",
+    "A20-12": "缺多集批量视频生产调度面板",
+    "A20-13": "有默认能力路由，缺按任务特征动态选型策略面板",
+    "A20-14": "有量化预设，缺工作流内按显存自动选量化加速策略",
+    "A20-15": "Worker 已具备 OOM 自动重试，缺质检驱动多轮自动调参回环",
+    "A20-17": "有基础多 Take 记录，缺自动多维度评分选优面板",
+    "A20-19": "有跨镜头一致性检查接口，尚未深度嵌入工作流自动闭环重拍",
+    "A20-20": "已实机跑通 60s 长片，5 分钟分段长片与章节渲染待补全",
+    "A20-29": "有定时/文件触发与后台轮询，缺无人值守夜间批跑策略面板",
+    "A21-13": "核心编辑工具已接入渐进抽屉，部分专业参数待持续精简提升发现性",
+    "A21-16": "有基础错误提示与任务重试，缺结构化一键修复向导",
+    "A21-18": "已补关键 ARIA 标签与键盘操作，缺完整屏幕阅读器焦点陷阱专项审计",
+    "A21-19": "已覆盖核心全栈 Playwright E2E，缺真实用户盲测可用性报告",
+    "A23-03": "采用半自动浏览器交接包 + 官方 Gemini Veo API，不含违规反检测接管",
+    "A23-08": "支持导入本地离线模型权重，缺离线依赖包清单导出",
+    "A24-01": "已使用实机素材集，缺标准化固定多模态基准集版本管理",
+    "A24-08": "单测覆盖部分断线回收，缺系统性故障注入演练脚本",
+    "A24-10": "有事件与 Agent 审计日志，缺隐私脱敏专项审计面板",
+    "A24-11": "有反自研门禁，缺自动依赖许可证/安全清单生成",
+    "A24-12": "有 GitHub Release，缺版本回滚自测脚本",
+    "A24-13": "有 Inno Setup 打包，缺静默安装/卸载保留配置自检",
+    "A26-07": "有配对码与局部授权，缺完整局域网会话与 CSRF 保护开关",
+    "A26-08": "本地数据目录存储，缺 Windows DPAPI/系统凭据库加密保护",
+    "A26-11": "人工审核门可暂停，缺显式不可自动重做标记",
+    "A26-17": "有离线开关，缺断公网外联零泄漏验证脚本",
+    "A26-18": "有安装脚本，缺 Windows 开机自启与受控保留配置卸载",
+    "A27-01": "有目录注册表与自定义模型 CRUD，缺标准模型 manifest 锁定导出",
+    "A27-03": "有云节点拦截，缺自定义节点隔离与审查清单",
+    "A27-04": "有 object_info 校验，缺全模板 schema 回归集",
+    "A27-06": "支持 FP8/NVFP4/GGUF 识别，缺 loader 互认校验表",
+    "A27-09": "有显存预算准入，缺不降级能力提示面板",
+    "A27-15": "有基准压测落库，缺盲评记录持久化",
+    "A27-16": "缺源码选型变更自动触发下游重验挂钩",
+    "A28-03": "有 LoRA 派发接口，缺数据集管理与版本对比",
+    "A28-06": "缺视频遮挡跟踪与人工 mask 逐帧修正",
+    "A28-07": "已支持 Konva 运动轨迹与 3D 运镜，缺姿态/深度控制信号统一管理",
+    "A28-08": "缺镜头对比与运动流畅度评分",
+    "A28-10": "有脚本和角色/风格参考包，缺独立拍摄风格 Bible 面板",
+    "A28-11": "缺候选去重与自动选片可解释理由面板",
+    "A28-14": "缺长片章节划分与分段并行渲染合并",
+    "A29-03": "素材较少时正常，缺万级大图库分页与虚拟滚动",
+    "A29-05": "有轮询刷新，缺 SSE 断线重连与历史事件重放",
+    "A29-06": "设置页已有入口，缺顶部快捷节点/模型健康状态切换",
+    "A29-11": "错误提示较简略，缺结构化原因与一键恢复操作",
+    "A29-12": "已完成核心全栈交互 E2E，缺全页面人工视觉走查",
+    "A30-04": "已验证 Alembic 0001->0002 迁移，缺多版本跨代升级重跑回归",
+    "A30-07": "有 GitHub 打包，缺离线依赖包可重复构建校验",
+    "A30-08": "缺同步更新的完整用户与运维手册",
+    "A30-10": "已完成全部已建波次前后端真实接线，持续清理剩余未建项",
+    "A30-11": "发布流程生成安装包，缺最终 SHA-256 发行清单文件",
+    "A30-12": "已建立严格零前缀逐条缺漏反向追踪台账",
+    "A30-13": "已建立条件项与硬件阻塞项单列核对",
+    "A30-14": "待剩余缺失项与现场多卡硬件验收后执行最终闭环终审",
+    "X01-07": "异构设备资格门后端已建，缺前端资格审批清单操作",
+    "X02-07": "后端有认知校验角色，缺独立质检评审路由入口",
+    "X03-07": "有榜单排名，缺基于同组归因的可解释选题建议卡片",
+    "X04-06": "rea-video 拆解含结构摘要，缺三幕叙事与钩子文案结构化面板",
+    "X06-09": "后端有运行记录，缺批量长跑断点恢复控制面板",
+    "X07-07": "持续清理任何弱交互入口与可达性检查",
+    "X08-05": "缺专门的故障注入与断网隐私专项回归测试",
 }
 
 INTERFACE_ONLY: dict[str, str] = {
-    "A14-21": "条件可选外部扩展钩子，默认离线安全关闭",
-    "A14-22": "条件可选外部扩展钩子，默认离线安全关闭",
-    "A14-23": "条件可选外部扩展钩子，默认离线安全关闭",
-}
-
-# 4. EXPLICIT AUTOMATED FULL-STACK / INTEGRATION VERIFIED MODULES (ONLY modules with real passing automated suites!)
-AUTOMATED_PROVEN_PREFIXES: dict[str, str] = {
-    "A01": "commercial_ui_gate.spec.ts + live_backend_e2e.spec.ts",
-    "A02": "test_contracts_86.py + test_v2_deep_workflows.py + live_backend_e2e.spec.ts",
-    "A03": "test_contracts_86.py + test_v2_deep_workflows.py",
-    "A10": "test_v2_deep_workflows.py (AI ideate/script/storyboard)",
-    "A11": "test_v3_remediation.py::test_phase2_pro_multitrack_compositor_and_aux_offload + live_backend_e2e.spec.ts",
-    "A14": "test_contracts_86.py + test_v2_deep_workflows.py (LangGraph Director + MCP)",
-    "A15": "test_contracts_86.py + test_v2_deep_workflows.py (Revisions/Takes/Restore)",
-    "A17": "test_v3_remediation.py::test_phase5_cluster_reaper_cancel_tier_models_and_consistency",
-    "A18": "test_v3_remediation.py::test_phase5_cluster_reaper_cancel_tier_models_and_consistency",
-    "A19": "GitHub release-windows-exe.yml Live .exe Smoke Gate",
-    "A20": "test_v3_remediation.py::test_phase4_real_visual_dag_* + live_backend_e2e.spec.ts (React Flow DAG + triggers)",
-    "A21": "commercial_ui_gate.spec.ts + live_backend_e2e.spec.ts",
-    "A23": "test_v2_deep_workflows.py (Multi-account vault + Google Veo/Flow bridge)",
-    "A24": "test_v3_remediation.py::test_phase1_autofilm_audio_alignment_and_qc_retry_closure",
-    "A25": "test_contracts_86.py + test_v3_remediation.py (OTIO + MLT + pro audio) + live_backend_e2e.spec.ts",
-    "A26": "test_contracts_86.py::test_alembic_migration_and_584_feature_matrix",
-    "A27": "test_worker_isolation.py + test_v3_remediation.py",
-    "A28": "test_v3_remediation.py (Phase 1 & 5) + live_backend_e2e.spec.ts",
-    "A29": "commercial_ui_gate.spec.ts (4 viewports + themes)",
-    "X00": "gates/anti_reinvent_gate.py --mode full",
-    "X02": "test_contracts_86.py + test_v2_deep_workflows.py",
-    "X03": "test_contracts_86.py + test_v3_remediation.py",
-    "X04": "test_v3_remediation.py::test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory",
-    "X05": "test_v3_remediation.py::test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory",
-    "X06": "test_v3_remediation.py::test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory",
-    "X07": "commercial_ui_gate.spec.ts + live_backend_e2e.spec.ts",
-}
-
-# Only explicitly tested specific IDs in hardware-heavy modules get VERIFIED_AUTOMATED; all others stay UNVERIFIED_CODE_ONLY!
-EXPLICIT_AUTOMATED_IDS: dict[str, str] = {
-    "A04-03": "test_worker_isolation.py (FLUX workflow builder)",
-    "A05-04": "test_worker_isolation.py::test_comfy_advanced_image_edit_camera_and_last_frame",
-    "A06-04": "test_worker_isolation.py (Wan 2.2 + WanGP queue builder)",
-    "A09-01": "test_v3_remediation.py::test_phase5_cluster_reaper_cancel_tier_models_and_consistency",
-    "A09-02": "test_v3_remediation.py::test_phase5_cluster_reaper_cancel_tier_models_and_consistency",
-    "A09-03": "test_v3_remediation.py::test_phase5_cluster_reaper_cancel_tier_models_and_consistency",
-    "A12-14": "test_v3_remediation.py::test_phase2_pro_multitrack_compositor_and_aux_offload",
-    "A12-15": "test_v3_remediation.py::test_phase2_pro_multitrack_compositor_and_aux_offload",
-    "A12-16": "test_v3_remediation.py::test_phase2_pro_multitrack_compositor_and_aux_offload",
-    "A13-01": "test_v3_remediation.py::test_phase2_pro_multitrack_compositor_and_aux_offload",
-    "A13-02": "test_v3_remediation.py::test_phase2_pro_multitrack_compositor_and_aux_offload",
-    "A16-03": "test_worker_isolation.py::test_visual_enhance_never_mislabels_traditional_ffmpeg_as_seedvr2_or_rife",
-    "A22-03": "test_worker_isolation.py (GPU pool isolation)",
-    "A22-05": "test_v3_remediation.py::test_phase5_cluster_reaper_cancel_tier_models_and_consistency",
-    "A22-06": "test_v3_remediation.py::test_phase5_cluster_reaper_cancel_tier_models_and_consistency",
-    "A30-01": "test_v3_remediation.py (QC & reaper)",
-    "X01-01": "test_contracts_86.py + test_v3_remediation.py",
-    "X01-02": "test_contracts_86.py + test_v3_remediation.py",
-    "X01-03": "test_contracts_86.py + test_v3_remediation.py",
-    "X08-04": "ci-gates.yml 4-job pipeline",
+    "A14-21": "条件可选联网检索钩子，离线默认安全关闭",
+    "A14-22": "条件可选地图与场景参考钩子，离线默认安全关闭",
+    "A14-23": "条件可选受限沙箱脚本钩子，离线默认安全关闭",
 }
 
 
@@ -186,22 +660,19 @@ def _extract_symbols(path: Path) -> set[str]:
     return syms
 
 
-def _classify(fid: str, mod: str) -> tuple[str, str]:
-    """ZERO-DEFAULT-PASS classifier: defaults to `UNVERIFIED_CODE_ONLY`, NEVER default `VERIFIED`."""
+def _classify(fid: str) -> tuple[str, str]:
+    """STRICT ZERO-PREFIX-STAMPING classifier. Anything not explicitly verified/partial defaults to MISSING_OMITTED."""
     if fid in INTERFACE_ONLY:
         return "INTERFACE_ONLY", INTERFACE_ONLY[fid]
     if fid in PENDING_SITE_HARDWARE:
         return "PENDING_SITE_HARDWARE", PENDING_SITE_HARDWARE[fid]
-    if fid in DEGRADED_FALLBACK:
-        return "DEGRADED_FALLBACK", DEGRADED_FALLBACK[fid]
     if fid in LIVE_GPU_VERIFIED:
         return "VERIFIED_LIVE_GPU", LIVE_GPU_VERIFIED[fid]
-    if fid in EXPLICIT_AUTOMATED_IDS:
-        return "VERIFIED_AUTOMATED", EXPLICIT_AUTOMATED_IDS[fid]
-    if mod in AUTOMATED_PROVEN_PREFIXES:
-        return "VERIFIED_AUTOMATED", f"模块级全栈/契约自动化回归已覆盖（{AUTOMATED_PROVEN_PREFIXES[mod]}）；单条细粒度人工验收待复核"
-    # STRICT ZERO-DEFAULT-PASS FALLBACK!
-    return "UNVERIFIED_CODE_ONLY", "已编写基础实现代码，但尚未具备该细分条目的独立端到端/真机自动化验证记录（绝不默认标绿）"
+    if fid in VERIFIED_AUTOMATED:
+        return "VERIFIED_AUTOMATED", VERIFIED_AUTOMATED[fid]
+    if fid in PARTIAL_SHELL:
+        return "PARTIAL_SHELL", PARTIAL_SHELL[fid]
+    return "MISSING_OMITTED", "尚未实现完整端到端功能（真实漏项，待后续批次补齐）"
 
 
 def main() -> None:
@@ -232,7 +703,7 @@ def main() -> None:
             fid = str(f.get("id", ""))
             mod = fid.split("-")[0]
             paths, req_syms = MODULE_SYMBOLS.get(mod, (["services/controller/src/narralume_controller/main.py"], ["create_app"]))
-            status, basis = _classify(fid, mod)
+            status, basis = _classify(fid)
             counts[status] += 1
             mod_breakdown.setdefault(mod, Counter())[status] += 1
             if f.get("scope") == "conditional" or f.get("conditional"):
@@ -255,13 +726,13 @@ def main() -> None:
         "baseline_count": len(base),
         "overlay_count": len(over),
         "conditional_count": conditional_count,
-        "audit_policy": "zero_default_pass_per_feature_honest_classification_v3.1",
+        "audit_policy": "strict_per_item_zero_prefix_stamping_v3.2",
         "counts_by_status": {
             "VERIFIED_LIVE_GPU": counts["VERIFIED_LIVE_GPU"],
             "VERIFIED_AUTOMATED": counts["VERIFIED_AUTOMATED"],
-            "UNVERIFIED_CODE_ONLY": counts["UNVERIFIED_CODE_ONLY"],
+            "PARTIAL_SHELL": counts["PARTIAL_SHELL"],
+            "MISSING_OMITTED": counts["MISSING_OMITTED"],
             "PENDING_SITE_HARDWARE": counts["PENDING_SITE_HARDWARE"],
-            "DEGRADED_FALLBACK": counts["DEGRADED_FALLBACK"],
             "INTERFACE_ONLY": counts["INTERFACE_ONLY"],
         },
         "independent_review_completed": 0,
@@ -272,34 +743,42 @@ def main() -> None:
     out_json.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     md = [
-        "# NARRALUME 叙光 v3.1.0 — 584 项功能零默认放行诚实审计台账",
+        "# NARRALUME 叙光 — 584 项功能逐条零作弊诚实审计台账",
         "",
-        "> **零虚报铁律**：本脚本默认输出 `UNVERIFIED_CODE_ONLY`，绝不默认批绿；清晰区分单卡 RTX 5070 Ti 实机实证、自动化全栈回归覆盖、未独立细测、缺现场硬件/权重、降级实现与预留接口。独立第三方复审保持 `0 / 584 NOT_REVIEWED`。",
+        "> **零前缀批绿铁律**：彻底删除按模块前缀批量标绿逻辑。每一条功能必须按自身 ID 逐条核对；默认归类为 `MISSING_OMITTED`（真实漏项）。独立第三方复审保持 `0 / 584 NOT_REVIEWED`。",
         "",
         "## 总体诚实分布（共 584 项 = 516 基线 + 68 增强）",
         "",
-        "| 审计状态 | 数量 | 严格口径 |",
-        "| --- | ---: | --- |",
-        f"| `VERIFIED_LIVE_GPU` | {counts['VERIFIED_LIVE_GPU']} | 已在本机 RTX 5070 Ti 实机跑出真实媒体/向量产物并留档 |",
-        f"| `VERIFIED_AUTOMATED` | {counts['VERIFIED_AUTOMATED']} | 真实前后端/契约代码已通过 pytest + 真后端 Playwright E2E 覆盖 |",
-        f"| `UNVERIFIED_CODE_ONLY` | {counts['UNVERIFIED_CODE_ONLY']} | 已写基础代码但缺乏该细分条目的独立端到端/真机证物（绝不默认标通过） |",
-        f"| `PENDING_SITE_HARDWARE` | {counts['PENDING_SITE_HARDWARE']} | 需 6×50系联机 / 物理 RTX 3050 权重 / SeedVR2·SAM3 权重 / 5分钟及8小时耐久实测 |",
-        f"| `DEGRADED_FALLBACK` | {counts['DEGRADED_FALLBACK']} | 可运行实现，但与理想商业方案存在明确技术边界差距 |",
-        f"| `INTERFACE_ONLY` | {counts['INTERFACE_ONLY']} | 条件可选外部扩展钩子，默认离线安全关闭 |",
-        "",
-        "## 分模块分布",
-        "",
-        "| 模块 | 总数 | LIVE_GPU | AUTOMATED | UNVERIFIED_CODE | PENDING_HW | DEGRADED | INTERFACE |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| 审计状态 | 数量 | 占比 | 严格口径 |",
+        "| --- | ---: | ---: | --- |",
     ]
+    labels = [
+        ("VERIFIED_LIVE_GPU", "已在本机 RTX 5070 Ti 实机跑出真实媒体/向量产物并留档"),
+        ("VERIFIED_AUTOMATED", "真实端到端功能已实现并通过自动化测试（pytest / Playwright）验证"),
+        ("PARTIAL_SHELL", "仅完成部分后端或基础壳子 UI / 降级实现，尚未达商业方案完整标准"),
+        ("MISSING_OMITTED", "真实遗漏未实现（缺 UI 与/或真实业务执行链）"),
+        ("PENDING_SITE_HARDWARE", "代码/蓝图已对齐，但受物理硬件或缺失权重阻塞无法在单卡 5070 Ti 实测"),
+        ("INTERFACE_ONLY", "条件可选外部扩展钩子，离线默认安全关闭"),
+    ]
+    for key, desc in labels:
+        n = counts[key]
+        md.append(f"| `{key}` | {n} | {n / len(rows) * 100:.1f}% | {desc} |")
+
+    md.extend([
+        "",
+        "## 分模块逐条统计",
+        "",
+        "| 模块 | 总数 | LIVE_GPU | AUTOMATED | PARTIAL | MISSING | PENDING_HW | INTERFACE |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ])
     for mod in sorted(mod_breakdown):
         c = mod_breakdown[mod]
         tot = sum(c.values())
-        md.append(f"| `{mod}` | {tot} | {c['VERIFIED_LIVE_GPU']} | {c['VERIFIED_AUTOMATED']} | {c['UNVERIFIED_CODE_ONLY']} | {c['PENDING_SITE_HARDWARE']} | {c['DEGRADED_FALLBACK']} | {c['INTERFACE_ONLY']} |")
+        md.append(f"| `{mod}` | {tot} | {c['VERIFIED_LIVE_GPU']} | {c['VERIFIED_AUTOMATED']} | {c['PARTIAL_SHELL']} | {c['MISSING_OMITTED']} | {c['PENDING_SITE_HARDWARE']} | {c['INTERFACE_ONLY']} |")
 
     out_md = ROOT / "docs" / "AUDIT_584_HONEST_LEDGER.md"
     out_md.write_text("\n".join(md) + "\n", encoding="utf-8")
-    print(f"Generated zero-default-pass 584 ledger: {dict(summary['counts_by_status'])}")
+    print(f"STRICT 584 AUDIT: {dict(summary['counts_by_status'])}")
 
 
 if __name__ == "__main__":

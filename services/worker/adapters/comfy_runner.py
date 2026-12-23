@@ -72,6 +72,11 @@ def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
                 sam3_ckpt = next((c for c in checkpoints if "sam3" in c.lower()), None)
                 vload_node = next((k for k in ("LoadVideo", "VHS_LoadVideo") if k in obj_info), None)
 
+                has_minimax_h3 = "MiniMaxH3ImageToVideo" in obj_info
+                has_minimax_h3_ref = "MiniMaxH3ReferenceToVideo" in obj_info
+                has_separate_av = "LTXVSeparateAVLatent" in obj_info
+                has_minimax_remover = any("remover" in u.lower() for u in unets)
+                camera_poses = _extract_combo_list(obj_info, "WanCameraEmbedding", "camera_pose")
                 return {
                     "reachable": True,
                     "url": url,
@@ -96,10 +101,17 @@ def discover_comfyui(preferred_url: str | None = None) -> dict[str, Any]:
                     "has_wan_i2v": "WanImageToVideo" in obj_info,
                     "has_wan_fl2v": "WanFirstLastFrameToVideo" in obj_info,
                     "has_wan_camera": "WanCameraEmbedding" in obj_info and "WanCameraImageToVideo" in obj_info,
+                    "camera_poses": camera_poses,
                     "has_wan_vace": "WanVaceToVideo" in obj_info,
+                    "has_wan_move_track": "WanMoveTrackToVideo" in obj_info and "WanMoveTracksFromCoords" in obj_info,
+                    "has_wan_animate": "WanAnimateToVideo" in obj_info or "WanAnimate2ToVideo" in obj_info,
+                    "has_outpaint": "ImagePadForOutpaint" in obj_info,
+                    "has_composite_masked": "ImageCompositeMasked" in obj_info,
                     "has_qwen_edit": "TextEncodeQwenImageEditPlus" in obj_info,
-                    "has_minimax_h3": "MiniMaxH3ImageToVideo" in obj_info,
-                    "has_minimax_h3_ref": "MiniMaxH3ReferenceToVideo" in obj_info,
+                    "has_minimax_h3": has_minimax_h3,
+                    "has_minimax_h3_ref": has_minimax_h3_ref,
+                    "has_separate_av": has_separate_av,
+                    "has_minimax_remover": has_minimax_remover,
                     "has_save_video": "SaveVideo" in obj_info,
                     "has_create_video": "CreateVideo" in obj_info,
                     "checkpoints": checkpoints,
@@ -142,12 +154,15 @@ def build_live_image_workflow(
     height: int = 576,
     seed: int = 42,
     negative_prompt: str = "blurry, distorted, low quality, watermark, text",
+    model_override: str | None = None,
 ) -> tuple[dict[str, Any], str]:
-    """Build an executable ComfyUI image workflow matching actual installed checkpoints/UNETs."""
+    """Build an executable ComfyUI image workflow matching actual installed checkpoints/UNETs (freely switchable via model_override)."""
     w = max(256, (int(width) // 16) * 16)
     h = max(256, (int(height) // 16) * 16)
-    ckpt = _pick(catalog.get("checkpoints", []), ("flux1-schnell", "flux", "sdxl", "sd")) or (
-        catalog["checkpoints"][0] if catalog.get("checkpoints") else None
+    checkpoints = catalog.get("checkpoints", [])
+    unets = catalog.get("unets", [])
+    ckpt = (model_override if model_override and model_override in checkpoints else None) or (
+        None if (model_override and model_override in unets) else (_pick(checkpoints, ("flux1-schnell", "flux", "sdxl", "sd")) or (checkpoints[0] if checkpoints else None))
     )
     if ckpt:
         is_schnell = "schnell" in ckpt.lower()
@@ -292,8 +307,15 @@ def build_minimax_h3_video_workflow(
     wf["9"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}}
     wf["12"] = {"class_type": "BasicScheduler", "inputs": {"model": model_ref, "scheduler": "simple", "steps": steps, "denoise": 1.0}}
     wf["13"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["8", 0], "guider": ["7", 0], "sampler": ["9", 0], "sigmas": ["12", 0], "latent_image": ["6", 1]}}
-    wf["14"] = {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}}
-    wf["15"] = {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["13", 0], "vae": ["4", 0]}}
+    if catalog.get("has_separate_av", True):
+        wf["18"] = {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": ["13", 0]}}
+        v_lat_ref: list[Any] = ["18", 0]
+        a_lat_ref: list[Any] = ["18", 1]
+    else:
+        v_lat_ref = ["13", 0]
+        a_lat_ref = ["13", 0]
+    wf["14"] = {"class_type": "VAEDecode", "inputs": {"samples": v_lat_ref, "vae": ["3", 0]}}
+    wf["15"] = {"class_type": "VAEDecodeAudio", "inputs": {"samples": a_lat_ref, "vae": ["4", 0]}}
     wf["16"] = {"class_type": "CreateVideo", "inputs": {"images": ["14", 0], "audio": ["15", 0], "fps": 24.0}}
     wf["17"] = {"class_type": "SaveVideo", "inputs": {"video": ["16", 0], "filename_prefix": "video/narralume_minimax_h3", "format": "auto", "codec": "auto"}}
     return wf, f"{unet}:{'ref2va' if use_ref else 'fl2va'}"
