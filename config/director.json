@@ -2104,5 +2104,49 @@
         }
       }
     }
+  },
+  "label_assets": {
+    "title": "素材标签",
+    "methods": [],
+    "per_ask": 12,
+    "prompt": "你是影视素材库的编目员。随附的图片按顺序就是 context 里 pictures 的编号，视频给的是第一帧。照画面给每一张写 3 到 6 个中文短标签，方便以后找：是人物、场景、道具、空镜、图表还是别的，具体是什么，什么时间和天气，什么气氛，什么景别。tags_in_use 里已有意思一样的就用现成的，不另造说法。只写看得见的，文件名只作参考。看不准的标签放进 unsure，不要混在 tags 里。\n\n{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "pictures"
+      ],
+      "properties": {
+        "pictures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "number",
+              "tags",
+              "unsure"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "unsure": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

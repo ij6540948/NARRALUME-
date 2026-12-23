@@ -535,6 +535,24 @@ def restore_project(project_id: str, req: RestoreReq, db: Session = Depends(get_
     return {"id": rev.id, "project_id": proj.id, "parent_id": rev.parent_id, "command": rev.command, "digest": rev.digest}
 
 
+def asset_row(a: AssetModel) -> dict[str, Any]:
+    return {
+        "id": a.id,
+        "project_id": a.project_id,
+        "sha256": a.sha256,
+        "size": a.size,
+        "mime": a.mime,
+        "media_info": a.media_info,
+        "tags": (a.source or {}).get("tags", []),
+        "starred": bool((a.source or {}).get("starred")),
+        "source": a.source,
+        "immutable": a.immutable,
+        "proxy_ids": a.proxy_ids,
+        "original_name": a.original_name,
+        "created_at": a.created_at.isoformat(),
+    }
+
+
 # 9. GET /api/v1/assets
 @router.get("/assets")
 def list_assets(
@@ -556,21 +574,7 @@ def list_assets(
         rows = [r for r in rows if ql in r.original_name.lower() or ql in r.mime.lower()]
     return {
         "items": [
-            {
-                "id": a.id,
-                "project_id": a.project_id,
-                "sha256": a.sha256,
-                "size": a.size,
-                "mime": a.mime,
-                "media_info": a.media_info,
-                "tags": (a.source or {}).get("tags", []),
-                "starred": bool((a.source or {}).get("starred")),
-                "source": a.source,
-                "immutable": a.immutable,
-                "proxy_ids": a.proxy_ids,
-                "original_name": a.original_name,
-                "created_at": a.created_at.isoformat(),
-            }
+            asset_row(a)
             for a in rows
         ],
         "next_cursor": None,

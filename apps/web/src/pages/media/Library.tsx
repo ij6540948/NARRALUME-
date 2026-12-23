@@ -1,6 +1,6 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Check, Download as DownloadIcon, FilePlus2, FolderInput, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
@@ -20,20 +20,20 @@ import 'yet-another-react-lightbox/plugins/thumbnails.css';
 import { MoreButton, RightClick, type Action } from '@/components/Actions';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
-import type { AssetRecord } from '@/lib/types';
+import type { AssetRecord, LibraryFind } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
+import { Finders, PutInCollection, Shelves, SuggestTags } from './Shelves';
 import { clock, HoverVideo, PILL, PRIMARY, Spin } from './ui';
 
 const KINDS = [
   ['', '全部'],
-  ['video/', '视频'],
-  ['image/', '图片'],
-  ['audio/', '声音'],
+  ['video', '视频'],
+  ['image', '图片'],
+  ['audio', '声音'],
 ] as const;
 const content = (a: AssetRecord) => `/api/v1/assets/${a.id}/content`;
 const isKind = (a: AssetRecord, kind: string) => a.mime.startsWith(kind);
 const GAP = 16;
-const STAR = '收藏的';
 const VIEW_KEY = 'narralume-asset-view';
 
 /** 一段声音：真波形，点一下就听。 */
@@ -68,25 +68,33 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
   const cache = useQueryClient();
   const navigate = useNavigate();
   const [bin, setBin] = useState(false);
-  const { data, error, isLoading } = useQuery({ queryKey: ['assets', bin ? 'trash' : 'all'], queryFn: () => (bin ? narralumeApi.listAssetTrash() : narralumeApi.listAssets()) });
-  const [tag, setTag] = useState('');
+  const [filter, setFilter] = useState<LibraryFind>({});
   const [grid, setGrid] = useState(() => window.localStorage.getItem(VIEW_KEY) !== 'list');
   const [naming, setNaming] = useState('');
   const [tagging, setTagging] = useState(false);
   const [kind, setKind] = useState('');
   const [query, setQuery] = useState(find);
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [picked, setPicked] = useState<AssetRecord[]>([]);
+  const chosen = picked.map((a) => a.id);
   const [viewing, setViewing] = useState(-1);
   const [at, setAt] = useState(0);
   const [sending, setSending] = useState<{ done: number; all: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const all = useMemo(() => (data?.items ?? []).filter((a) => !/^(library$|cast-)/.test(a.project_id ?? '') && /^(video|image|audio)\//.test(a.mime)), [data]);
-  const shown = useMemo(() => all.filter((a) => isKind(a, kind) && (!tag || (tag === STAR ? a.starred : a.tags.includes(tag))) && `${a.original_name}\n${a.tags.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase())), [all, kind, query, tag]);
-  const tags = useMemo(() => [...new Set(all.flatMap((a) => a.tags))].sort((a, b) => a.localeCompare(b, 'zh-CN')), [all]);
+  const now = useDeferredValue(query.trim());
+  const wanted: LibraryFind = { ...filter, kind, query: now, trashed: bin };
+  const { data, error, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useInfiniteQuery({
+    queryKey: ['assets', 'wall', wanted],
+    queryFn: ({ pageParam }) => narralumeApi.findAssets(wanted, pageParam),
+    initialPageParam: '',
+    getNextPageParam: (last) => last.next_cursor,
+    placeholderData: keepPreviousData,
+  });
+  const shown = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
+  const head = data?.pages[0];
+  const count = (id: string) => (id ? (head?.counts[id] ?? 0) : Object.values(head?.counts ?? {}).reduce((a, b) => a + b, 0));
   const pictures = useMemo(() => shown.filter((a) => !isKind(a, 'audio/')), [shown]);
-  const picked = all.filter((a) => chosen.includes(a.id));
-  const toggle = (id: string) => setChosen((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
+  const toggle = (a: AssetRecord) => setPicked((had) => (had.some((x) => x.id === a.id) ? had.filter((x) => x.id !== a.id) : [...had, a]));
 
   const attempt = async (what: string, action: () => Promise<void>) => {
     setBusy(true);
@@ -137,6 +145,10 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
     },
   });
   useLayoutEffect(() => virtual.measure(), [virtual, lanes, width, grid]);
+  const end = virtual.getVirtualItems().at(-1)?.index ?? 0;
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && end >= shown.length - lanes * 3) void fetchNextPage();
+  }, [end, lanes, shown.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const study = (a: AssetRecord) =>
     attempt('拆解', async () => {
@@ -148,7 +160,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
     attempt('放进项目', async () => {
       await narralumeApi.linkAssets(projectId, chosen);
       setToast(`${chosen.length} 个素材放进了《${title}》`);
-      setChosen([]);
+      setPicked([]);
     });
   /** 拿到画布上改：同一部片子里的就回那部片子，别的放进专门修素材的项目。 */
   const retouch = (assets: AssetRecord[]) =>
@@ -171,14 +183,14 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
       await narralumeApi.arrangeAssets(ids, change);
       await cache.invalidateQueries({ queryKey: ['assets'] });
       if (done) toast(done, { id: 'undo', duration: 8000, action: { label: '撤回', onClick: () => void arrange(ids, { trashed: !change.trashed }) } });
-      setChosen([]);
+      setPicked([]);
     });
   const purge = (ids: string[]) =>
     attempt('彻底删掉', async () => {
       if (!window.confirm(`彻底删掉这 ${ids.length} 个文件？删了找不回来。片子里正在用的会自动留下。`)) return;
       const { deleted, kept } = await narralumeApi.purgeAssets(ids);
       await cache.invalidateQueries({ queryKey: ['assets'] });
-      setChosen([]);
+      setPicked([]);
       setToast(kept.length ? `删掉了 ${deleted} 个；${kept.map((k) => `“${k.name}”${k.used_in}正在用`).join('，')}，留着了` : `删掉了 ${deleted} 个`);
     });
   const touch = (assets: AssetRecord[]) => setTouching({ title: assets[0].original_name, assets });
@@ -227,10 +239,10 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           {KINDS.map(([id, label]) => (
             <button key={label} type="button" aria-pressed={kind === id} onClick={() => setKind(id)} className={PILL}>
               {label}
-              <span className="text-[var(--muted)]">{all.filter((a) => isKind(a, id)).length}</span>
+              <span className="text-[var(--muted)]">{count(id)}</span>
             </button>
           ))}
-          <button type="button" data-testid="asset-bin" aria-pressed={bin} onClick={() => (setBin(!bin), setChosen([]), setTag(''))} className={PILL}>
+          <button type="button" data-testid="asset-bin" aria-pressed={bin} onClick={() => (setBin(!bin), setPicked([]), setFilter({}))} className={PILL}>
             回收站
           </button>
         </div>
@@ -251,15 +263,11 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
         </button>
       </div>
 
-      {!bin && (tags.length > 0 || all.some((a) => a.starred)) && (
-        <div role="group" aria-label="标签" className="flex flex-wrap gap-2">
-          {[STAR, ...tags].map((x) => (
-            <button key={x} type="button" aria-pressed={tag === x} onClick={() => setTag(tag === x ? '' : x)} className={PILL}>
-              {x === STAR && <Star className="h-3 w-3" />}
-              {x}
-            </button>
-          ))}
-        </div>
+      {!bin && head?.any && (
+        <>
+          <Finders find={filter} origins={head.origins} people={head.people} onChange={(next) => setFilter({ ...filter, ...next })} />
+          <Shelves find={filter} tags={head.tags} onChange={(next) => setFilter({ ...filter, ...next })} />
+        </>
       )}
       {error && <p role="alert">{(error as Error).message}</p>}
       <ul ref={wall} data-testid="asset-wall" className="relative" style={{ height: virtual.getTotalSize() }}>
@@ -272,7 +280,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
             return (
               <RightClick key={v.key} actions={actionsOf(a)}>
                 <li ref={virtual.measureElement} data-index={v.index} className={`group absolute left-0 top-0 flex h-[60px] w-full items-center gap-4 border-b border-[var(--border-subtle)] px-2 ${on ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface)]'}`} style={{ transform: `translateY(${v.start - box.top}px)` }}>
-                  <input type="checkbox" checked={on} aria-label={`选中 ${a.original_name}`} onChange={() => toggle(a.id)} className="h-4 w-4 accent-[var(--accent)]" />
+                  <input type="checkbox" checked={on} aria-label={`选中 ${a.original_name}`} onChange={() => toggle(a)} className="h-4 w-4 accent-[var(--accent)]" />
                   <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => !isKind(a, 'audio/') && setViewing(pictures.indexOf(a))} className="h-11 w-[78px] shrink-0 overflow-hidden rounded-lg bg-[var(--surface-raised)]">
                     {isKind(a, 'audio/') ? <Music className="mx-auto h-4 w-4 text-[var(--muted)]" /> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />}
                   </button>
@@ -292,7 +300,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
                 {isKind(a, 'audio/') ? (
                   <Sound asset={a} />
                 ) : (
-                  <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => (chosen.length ? toggle(a.id) : setViewing(pictures.indexOf(a)))} className="block w-full">
+                  <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => (chosen.length ? toggle(a) : setViewing(pictures.indexOf(a)))} className="block w-full">
                     {size ? (
                       <div style={{ aspectRatio: `${size.width} / ${size.height}` }}>
                         <HoverVideo assetId={a.id} className="h-full w-full" />
@@ -303,7 +311,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
                     {size && <span className="timecode absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 text-[11.5px] text-white">{clock(a.media_info.duration_s)}</span>}
                   </button>
                 )}
-                <button type="button" role="checkbox" aria-checked={on} aria-label={`选中 ${a.original_name}`} onClick={() => toggle(a.id)} className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border text-white ${on ? 'border-transparent bg-[var(--accent)]' : 'border-white/70 bg-black/45 opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>
+                <button type="button" role="checkbox" aria-checked={on} aria-label={`选中 ${a.original_name}`} onClick={() => toggle(a)} className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border text-white ${on ? 'border-transparent bg-[var(--accent)]' : 'border-white/70 bg-black/45 opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>
                   {on && <Check className="h-4 w-4" />}
                 </button>
                 {!isKind(a, 'audio/') && <MoreButton label={`${a.original_name} 的操作`} actions={actionsOf(a)} className="absolute right-2 top-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
@@ -318,8 +326,8 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
       </ul>
       {data && shown.length === 0 && (
         <div className="flex flex-col items-center gap-4 py-16 text-center">
-          <p className="text-[15px] text-[var(--text)]">{all.length ? '没有找到这样的素材' : '把视频、图片、声音拖到这里'}</p>
-          {all.length === 0 && (
+          <p className="text-[15px] text-[var(--text)]">{bin ? '回收站是空的' : head?.any ? '没有找到这样的素材' : '把视频、图片、声音拖到这里'}</p>
+          {!bin && !head?.any && (
             <button type="button" onClick={drop.open} className={PRIMARY}>
               从电脑里选
             </button>
@@ -400,13 +408,15 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
                   标签
                 </button>
               )}
-              <datalist id="asset-tags">{tags.map((x) => <option key={x} value={x} />)}</datalist>
+              <datalist id="asset-tags">{head?.tags.map((x) => <option key={x} value={x} />)}</datalist>
+              <SuggestTags picked={picked} onDone={() => setPicked([])} />
+              <PutInCollection chosen={chosen} current={filter.collection_id} onDone={(say) => (setPicked([]), setToast(say))} />
               <button type="button" data-testid="asset-trash" disabled={busy} aria-label="删除" title="删除" onClick={() => void arrange(chosen, { trashed: true }, `${chosen.length} 个进了回收站`)} className={PILL}>
                 <Trash2 className="h-4 w-4" />
               </button>
             </>
           )}
-          <button type="button" aria-label="都不选了" onClick={() => setChosen([])} className="p-2 text-[var(--muted)] hover:text-[var(--text)]">
+          <button type="button" aria-label="都不选了" onClick={() => setPicked([])} className="p-2 text-[var(--muted)] hover:text-[var(--text)]">
             <X className="h-4 w-4" />
           </button>
         </div>

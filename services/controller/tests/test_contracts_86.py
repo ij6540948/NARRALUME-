@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1006,7 +1007,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
-    assert len(stages) == 38 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
+    assert len(stages) == 39 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
 
     # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
     tip = client.get(f"{box}/stages/tip").json()
@@ -1673,6 +1674,59 @@ def test_rough_words_become_a_real_description(client: TestClient, monkeypatch):
 
     monkeypatch.setattr(Director, "_ask", down)
     assert client.post(url, json={"kind": "image", "text": "猫"}).status_code == 503
+
+
+def test_wall_finds_things_among_many(client: TestClient, monkeypatch):
+    """素材墙：一页一页翻不重不漏；几个条件一起找；同一个素材进两个集合；AI 只建议标签，人点了才贴。"""
+    from datetime import datetime, timedelta, timezone
+
+    from adapters.ai_director import Director
+    from narralume_controller import db
+    from narralume_controller.models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel
+
+    now = datetime.now(timezone.utc)
+    with db.SessionLocal() as s:
+        s.add(ProjectModel(id="many", title="一万个"))
+        s.flush()
+        s.add_all(AssetModel(id=f"many-{i:05d}", project_id="many", sha256=f"{i:064d}", mime="image/png" if i % 2 else "video/mp4", original_name=f"成片素材{i}.png", source={"origin": "local_upload" if i % 5 else "touchup", "tags": ["夜景"] if i % 100 == 0 else []}, created_at=now - timedelta(days=i % 40)) for i in range(10000))
+        s.add_all([AssetModel(id="many-small", project_id="many", sha256="s", mime="video/mp4", original_name="预览小片"), AssetModel(id="many-long", project_id="many", sha256="l", mime="video/mp4", original_name="原片", proxy_ids=["many-small"])])
+        s.add(JobModel(id="many-job", project_id="many", kind="video.generate", idempotency_key="many"))
+        s.add(ShotModel(id="many-shot", project_id="many", title="进门", camera={"references": ["沈知微"]}))
+        s.flush()
+        s.add(TakeModel(id="many-take", shot_id="many-shot", job_id="many-job", output_asset_ids=["many-00007"]))
+        s.commit()
+    look = lambda **q: client.get("/api/v1/library", params={"project_id": "many", **q}).json()  # noqa: E731
+    seen, cursor, began = [], "", time.monotonic()
+    first = look(limit=500)
+    assert time.monotonic() - began < 2, "一万个素材，第一页要在两秒内出来"
+    while cursor is not None:
+        page = look(limit=500, cursor=cursor)
+        seen += [a["id"] for a in page["items"]]
+        cursor = page["next_cursor"]
+    assert len(seen) == len(set(seen)) == 10001 and "many-small" not in seen
+    assert first["counts"] == {"video": 5001, "image": 5000} and "夜景" in first["tags"]
+    assert len(look(tag="夜景", limit=500)["items"]) == 100
+    both = look(kind="video", origin="touched", tag="夜景", days=10, query="成片 素材", limit=500)["items"]
+    assert both and all(a["mime"] == "video/mp4" and a["tags"] == ["夜景"] and a["source"]["origin"] == "touchup" for a in both)
+    assert first["people"] == ["沈知微"]
+    assert [a["id"] for a in look(who="沈知微")["items"]] == ["many-00007"]
+
+    url = "/api/v1/library/collections"
+    a, b = (client.post(url, json={"title": x}).json()["id"] for x in ("开场备选", "夜戏"))
+    for c in (a, a, b):
+        client.post(f"{url}/{c}/items", json={"asset_ids": ["many-00001", "many-00002"]})
+    client.post(f"{url}/{b}/items/remove", json={"asset_ids": ["many-00002"]})
+    assert {c["title"]: c["count"] for c in client.get(url).json()["items"]} == {"开场备选": 2, "夜戏": 1}
+    client.put(f"{url}/{b}", json={"title": "雨夜"})
+    client.delete(f"{url}/{a}")
+    assert [c["title"] for c in client.get(url).json()["items"]] == ["雨夜"] and look(query="成片素材2.png")["items"], "拆掉集合，素材还在"
+    assert [x["id"] for x in look(collection_id=b)["items"]] == ["many-00001"]
+
+    monkeypatch.setattr("narralume_controller.routers.shelf.asset_thumbnail", lambda *_: SimpleNamespace(path="x.jpg"))
+    monkeypatch.setattr(Director, "_ask", lambda *_: json.dumps({"pictures": [{"number": 1, "tags": ["空镜", "夜景"], "unsure": ["江南"]}, {"number": 9, "tags": ["不存在的"], "unsure": []}]}, ensure_ascii=False))
+    said = client.post("/api/v1/library/suggest", json={"asset_ids": ["many-00001"]}).json()["items"]
+    assert said == [{"asset_id": "many-00001", "name": "成片素材1.png", "tags": ["空镜", "夜景"], "unsure": ["江南"]}]
+    assert look(query="成片素材1.png")["items"][0]["tags"] == [], "没点头就不贴"
 
 
 def test_backup_brings_everything_back(client: TestClient, tmp_path: Path):

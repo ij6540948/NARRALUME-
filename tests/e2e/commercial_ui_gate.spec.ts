@@ -40,6 +40,7 @@ test.beforeEach(async ({ page }) => {
 
 /** 方法库自带的样例《渡口》：十个镜头，前两个配上真视频。 */
 test.beforeAll(async ({ request }) => {
+  await expect.poll(async () => (await (await request.get('/api/v1/health')).json()).orchestrator.connected, { timeout: 40_000 }).toBe(true); // 调度连上了再开始
   const skills = path.join(ROOT, 'vendor/shuohao-skills/skills');
   const up = path.join(skills, 'novel-storyboard/references/test-fixtures/upstream');
   const read = (p: string) => readFileSync(p, 'utf-8');
@@ -225,6 +226,39 @@ test('素材库：贴标签、收藏、改名、列表，删掉能撤回', async
   await page.getByRole('button', { name: '撤回' }).click();
   await expect(page.getByRole('button', { name: '打开 清晨码头.mp4' })).toBeVisible();
   await page.getByRole('button', { name: '网格' }).click();
+});
+
+test('素材多了也好找：AI 建议标签点头才贴，放进集合，几个条件一起找', async ({ page }) => {
+  await page.goto('/media?at=library');
+  await page.getByTestId('assets-upload').setInputFiles(clip('渡口外景.mp4', '260'));
+  await page.getByRole('checkbox', { name: '选中 渡口外景.mp4' }).click();
+  await page.getByTestId('asset-suggest').click();
+  const box = page.getByTestId('suggested');
+  await expect(box.getByRole('button', { name: /江南/ })).toHaveAttribute('aria-pressed', 'false');
+  await box.getByRole('button', { name: '空镜' }).click();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '46-AI贴标签.png') });
+  await box.getByRole('button', { name: '贴上' }).click();
+  const tags = page.getByRole('group', { name: '标签' });
+  await expect(tags.getByRole('button', { name: '码头' })).toBeVisible();
+  await expect(tags.getByRole('button', { name: '江南' })).toHaveCount(0);
+
+  await page.getByRole('checkbox', { name: '选中 渡口外景.mp4' }).click();
+  await page.getByTestId('asset-collect').click();
+  await page.getByLabel('新集合的名字').fill('开场备选');
+  await page.keyboard.press('Enter');
+  const shelf = page.getByRole('group', { name: '集合' });
+  await shelf.getByRole('button', { name: /开场备选/ }).click();
+  await expect(page.getByTestId('asset-card')).toHaveCount(1);
+  await page.getByRole('button', { name: /^来源/ }).click();
+  await page.getByRole('button', { name: '处理过的' }).click();
+  await expect(page.getByText('没有找到这样的素材')).toBeVisible();
+  await page.getByRole('button', { name: '清掉条件' }).click();
+  await expect(page.getByTestId('asset-card')).toHaveCount(1);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '46-素材集合.png') });
+  await shelf.getByRole('button', { name: /开场备选/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '拆掉集合' }).click();
+  await expect(shelf).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '打开 渡口外景.mp4' })).toBeVisible();
 });
 
 test('处理素材：挑一种、只填它要的、排上队，结果就在旁边', async ({ page }) => {

@@ -51,7 +51,7 @@ class LocalDatabase:
 
     def stop(self) -> None:
         if self.running():
-            self._pg("pg_ctl", "stop", "-w", "-m", "fast", "-D", str(self.data))
+            self._pg("pg_ctl", "stop", "-w", "-t", "180", "-m", "fast", "-D", str(self.data))
 
     def tables(self) -> None:
         env = {"SQL_PLUGIN": "postgres12", "SQL_HOST": "127.0.0.1", "SQL_PORT": str(self.port), "SQL_USER": USER, "SQL_PASSWORD": self.key_file.read_text(encoding="ascii")}

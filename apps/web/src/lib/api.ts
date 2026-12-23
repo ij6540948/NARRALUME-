@@ -1,4 +1,4 @@
-import type { BackupState, ScriptStudy, SoundDeskData, AssetRecord, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
+import type { BackupState, ScriptStudy, SoundDeskData, AssetRecord, LibraryFind, LibraryPage, BlindTest, LoraFound, CastCard, CastItem, CastOptions, ProjectActivity, RunOverview, Batch, BatchCost, Eyes, Floor, FlowCard, FlowDraft, ClusterWorker, DirectorTalk, DirectorScript, DirectorTip, Delivery, Handoff, HighlightClip, JobRecord, KitChoice, KitItem, KitStage, KitStageDetail, MakeKind, Mentioned, PlatformOptions, Preferences, ProjectRecord, PublishAccount, PublishPlatform, PublishPost, ReferenceAnalysis, ReferenceVideo, SearchHits, SeriesRecord, ShotTake, StageExport, TouchupResult, TouchupTool, TimelineState, TrendCandidate, Variant, ViralOptions, WordLine, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -344,7 +344,14 @@ export const narralumeApi = {
   publishCover: (asset_id: string, at: number) => apiFetch<{ asset_id: string }>('/api/v1/publish/cover', { method: 'POST', body: JSON.stringify({ asset_id, at }) }),
   publish: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/publish', { method: 'POST', body: JSON.stringify(body) }),
   touchupResults: (assetId: string) => apiFetch<{ items: TouchupResult[] }>(`/api/v1/touchup/results?asset_id=${assetId}`),
-  listAssetTrash: () => apiFetch<{ items: AssetRecord[] }>('/api/v1/assets?filters=trash'),
+  findAssets: (find: LibraryFind, cursor = '') => apiFetch<LibraryPage>(`/api/v1/library?${new URLSearchParams(Object.entries({ ...find, cursor }).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])))}`),
+  listCollections: () => apiFetch<{ items: Array<{ id: string; title: string; count: number }> }>('/api/v1/library/collections'),
+  addCollection: (title: string) => apiFetch<{ id: string }>('/api/v1/library/collections', { method: 'POST', body: JSON.stringify({ title }) }),
+  renameCollection: (id: string, title: string) => apiFetch<unknown>(`/api/v1/library/collections/${id}`, { method: 'PUT', body: JSON.stringify({ title }) }),
+  dropCollection: (id: string) => apiFetch<unknown>(`/api/v1/library/collections/${id}`, { method: 'DELETE' }),
+  putInCollection: (id: string, asset_ids: string[]) => apiFetch<unknown>(`/api/v1/library/collections/${id}/items`, { method: 'POST', body: JSON.stringify({ asset_ids }) }),
+  takeOutOfCollection: (id: string, asset_ids: string[]) => apiFetch<unknown>(`/api/v1/library/collections/${id}/items/remove`, { method: 'POST', body: JSON.stringify({ asset_ids }) }),
+  suggestTags: (asset_ids: string[]) => apiFetch<{ items: Array<{ asset_id: string; name: string; tags: string[]; unsure: string[] }> }>('/api/v1/library/suggest', { method: 'POST', body: JSON.stringify({ asset_ids }) }),
   arrangeAssets: (asset_ids: string[], change: { name?: string; add_tags?: string[]; remove_tags?: string[]; starred?: boolean; trashed?: boolean }) => apiFetch<unknown>('/api/v1/assets/arrange', { method: 'POST', body: JSON.stringify({ asset_ids, ...change }) }),
   purgeAssets: (asset_ids: string[]) => apiFetch<{ deleted: number; kept: Array<{ name: string; used_in: string }> }>('/api/v1/assets/purge', { method: 'POST', body: JSON.stringify({ asset_ids }) }),
 };

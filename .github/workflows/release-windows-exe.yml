@@ -161,6 +161,7 @@ jobs:
           uv run pyinstaller --noconfirm --clean ../../packaging/narralume-worker.spec
 
       - name: MANDATORY LIVE .EXE ACCEPTANCE SMOKE GATE (Before Any Packaging/Release)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -171,8 +172,10 @@ jobs:
           $env:NARRALUME_POSTGRES_BIN = (Resolve-Path "runtime/postgres/pgsql/bin").Path
           $env:NARRALUME_TEMPORAL_SQL_TOOL = (Resolve-Path "runtime/temporal/temporal-sql-tool.exe").Path
           $env:NARRALUME_DATABASE_KEY = Join-Path $env:TEMP "postgres/key"
-          $base = Start-Process -FilePath $ctrlExe -ArgumentList "--database up" -PassThru -Wait
-          if ($base.ExitCode -ne 0) { Get-Content "$env:TEMP/postgres/setup.log" -Tail 40; throw "数据库没有准备好" }
+          # -Wait 会连它启动的数据库一起等，永远等不到头；只等这条命令自己
+          $base = Start-Process -FilePath $ctrlExe -ArgumentList "--database up" -PassThru
+          $null = $base.Handle
+          if (-not $base.WaitForExit(300000) -or $base.ExitCode -ne 0) { Get-Content "$env:TEMP/postgres/setup.log" -Tail 40; throw "数据库没有准备好" }
           Start-Process -FilePath (Resolve-Path "runtime/temporal/temporal-server.exe").Path -ArgumentList "--config-file config/temporal-server.yaml start --service history --service matching --service frontend --service internal-frontend --service worker" -RedirectStandardOutput temporal.log -RedirectStandardError temporal.err.log
           # 主控是无窗口程序，& 不会等它结束，必须 -Wait 才能拿到真实退出码
           $smoke = Start-Process -FilePath $ctrlExe -ArgumentList "--smoke-check" -PassThru -Wait
@@ -219,7 +222,10 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           Get-Process temporal-server, NarralumeController -ErrorAction SilentlyContinue | Stop-Process -Force
-          Start-Process -FilePath $ctrlExe -ArgumentList "--database down" -Wait
+          $env:NARRALUME_DATA_DIR = Join-Path $env:TEMP "narralume_smoke_data"
+          $env:NARRALUME_POSTGRES_BIN = (Resolve-Path "runtime/postgres/pgsql/bin").Path
+          Start-Process -FilePath (Resolve-Path "services/controller/dist/NarralumeController/NarralumeController.exe").Path -ArgumentList "--database down" -Wait
+          Remove-Item Env:NARRALUME_DATA_DIR, Env:NARRALUME_POSTGRES_BIN
           $setup = (Get-Item Releases/Narralume-Controller-Setup-*.exe).FullName
           # -Wait 会连安装时启动的主控一起等，永远等不到头；只等安装程序自己
           $p = Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=install.log" -PassThru

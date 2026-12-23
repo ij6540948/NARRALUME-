@@ -164,7 +164,22 @@ class AssetModel(Base):
     immutable: Mapped[bool] = mapped_column(Boolean, default=True)
     proxy_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     original_name: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class CollectionModel(Base):
+    """素材集合：同一个素材可以放进好几个集合。"""
+
+    __tablename__ = "collections"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    title: Mapped[str] = mapped_column(String, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class CollectionItemModel(Base):
+    __tablename__ = "collection_items"
+    collection_id: Mapped[str] = mapped_column(String, ForeignKey("collections.id", ondelete="CASCADE"), primary_key=True)
+    asset_id: Mapped[str] = mapped_column(String, ForeignKey("assets.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class UploadSessionModel(Base):

@@ -9,6 +9,7 @@ const say = (value) => {
   process.exit(0);
 };
 for await (const chunk of process.stdin) asked += chunk;
+if (asked.includes('你是影视素材库的编目员')) say({ pictures: [{ number: 1, tags: ['码头', '清晨', '空镜'], unsure: ['江南'] }] });
 if (asked.includes('照上面的方法把它写成专业的描述')) {
   const colder = asked.includes('更冷清一点');
   say({ text: colder ? '雨夜老街空无一人，低机位，一个撑黑伞的背影慢慢走远，冷蓝色路灯在积水里晃。' : '雨夜的老街，低机位中景，一个撑伞的背影沿湿亮的石板路往前走，暖黄路灯在积水里拉出倒影，雨丝斜着落下，镜头缓缓跟在身后。', why: colder ? '街上的人都拿掉了，灯光换成了冷蓝色。' : '你说的背影没动，补了灯光、地面反光和镜头怎么跟。' });

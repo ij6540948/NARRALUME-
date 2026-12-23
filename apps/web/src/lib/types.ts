@@ -282,6 +282,29 @@ export interface AssetRecord {
   created_at: string;
 }
 
+/** 素材墙一起用的查找条件。 */
+export interface LibraryFind {
+  kind?: string;
+  origin?: string;
+  tag?: string;
+  collection_id?: string;
+  project_id?: string;
+  who?: string;
+  query?: string;
+  days?: number;
+  starred?: boolean;
+  trashed?: boolean;
+}
+export interface LibraryPage {
+  items: AssetRecord[];
+  next_cursor: string | null;
+  counts: Record<string, number>;
+  tags: string[];
+  people: string[];
+  origins: Array<{ id: string; name: string }>;
+  any: boolean;
+}
+
 export interface ViralOptions {
   sources: Array<{ id: string; name: string; hint: string; needs_keyword: boolean; windows: Array<{ id: string; name: string }>; region: string }>;
   markets: Array<{ id: string; name: string; language: string }>;

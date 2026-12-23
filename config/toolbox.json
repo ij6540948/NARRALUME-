@@ -220,6 +220,11 @@
           "id": "flow_write",
           "name": "写工作流",
           "path": "flow_write"
+        },
+        {
+          "id": "label_assets",
+          "name": "认素材贴标签",
+          "path": "label_assets"
         }
       ]
     }

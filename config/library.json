@@ -1,0 +1,32 @@
+{
+  "说明": "素材库：hidden_projects 是不在素材墙上列出来的内部项目；page_max 一次最多给多少个；origins 是按来源找时的分类。",
+  "hidden_projects": "^(library$|cast-)",
+  "page_max": 500,
+  "origins": [
+    {
+      "id": "upload",
+      "name": "自己传的",
+      "origins": [
+        "local_upload"
+      ]
+    },
+    {
+      "id": "made",
+      "name": "做出来的",
+      "origins": [
+        "",
+        "sound",
+        "cast"
+      ]
+    },
+    {
+      "id": "touched",
+      "name": "处理过的",
+      "origins": [
+        "touchup",
+        "canvas",
+        "previz"
+      ]
+    }
+  ]
+}
