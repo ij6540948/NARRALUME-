@@ -1415,6 +1415,182 @@
       }
     }
   },
+  "continuity": {
+    "title": "连续性检查",
+    "skill": "novel-storyboard",
+    "methods": [
+      "../../../drama-skills/skills/short-drama-assets/references/continuity-and-locks.md"
+    ],
+    "prompt": "你是场记，按《跨场连戏与连戏锁指南》给整部片子记连续性。shots 按播放顺序排，number 是镜头编号，sheets 是已有的设定图名字。\n\n一、每个镜头写 states：这个镜头里出现的每个人、每件关键道具，会影响前后接戏的状态各写一条。who 用设定里的名字；kind 从格式里选；now 写镜头开始时看得见的样子；since 是从第几个镜头起变成这样的；why 写剧情里为什么变，一直没变就写“一开始就是这样”。只写剧本和描述里有依据的，没依据又影响接戏的，放进 conflicts 让用户定，不要自己编。mine 是 true 的是用户亲手定的，当事实用，原样抄回来，别的跟着它走。\n\n二、locks 只挑几样一旦画偏观众一眼看穿的外观，name 用设定里的名字，phrase 是照指南写的锁定词，用英文；shots 写这条要原字带进哪几个镜头的编号：这个外观在镜头里看得见的才写，references 里已经挂了它的参考图的照指南豁免，不写。\n\n三、conflicts 写前后接不上、又没有剧情理由的地方：number 是要改的镜头，what 用平常话说清哪里和哪个镜头对不上，prompt 是改好的这个镜头的完整描述，原来好的地方原样留着。回忆、梦境、蒙太奇这些有意为之的不算。没有就给空数组。\n\n{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "shots",
+        "locks",
+        "conflicts"
+      ],
+      "properties": {
+        "shots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "number",
+              "states"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "who",
+                    "kind",
+                    "now",
+                    "since",
+                    "why"
+                  ],
+                  "properties": {
+                    "who": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "enum": [
+                        "服装",
+                        "发型",
+                        "伤",
+                        "道具",
+                        "姿势",
+                        "位置",
+                        "环境"
+                      ]
+                    },
+                    "now": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "since": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "why": {
+                      "type": "string"
+                    },
+                    "mine": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "phrase",
+              "shots"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "phrase": {
+                "type": "string",
+                "minLength": 1
+              },
+              "shots": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "number",
+              "what",
+              "prompt"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "what": {
+                "type": "string",
+                "minLength": 1
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "fit_length": {
+    "title": "对齐总时长",
+    "skill": "novel-storyboard",
+    "methods": [
+      "references/storyboard-pass.md"
+    ],
+    "prompt": "你是剪辑指导。这部片子要正好 {target} 格，每秒 {fps} 格。shots 是现在每个镜头的格数，locked 是 true 的不许动。按《storyboard-pass》的节奏要求重新分配：台词要说得完，重要的动作留够，能短的短，长短相间，不要平均摊。每个镜头都要给 frames，全部加起来必须正好等于 {target}；why 用平常话说为什么这样改，没改的留空。靠改时长实在对不齐，就在 say 里说清该删哪个镜头或加什么。\n\n{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "say",
+        "shots"
+      ],
+      "properties": {
+        "say": {
+          "type": "string"
+        },
+        "shots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "number",
+              "frames",
+              "why"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "translate_lines": {
     "title": "翻译台词",
     "methods": [],
@@ -1607,7 +1783,7 @@
       "references/shot-writing.md",
       "references/h3-ref2va-prompt.md"
     ],
-    "prompt": "你是独立看片的审稿人，按《成片看片与返工分流指南》看每个镜头。附的图按顺序对应 shots 里的 picture，一张图从左到右、从上到下是这个镜头按时间排的几个时刻。对照 content 和设定，看人物是不是那个人、脸和手脚有没有变形、动作有没有做到、和前后镜头接不接得上。只评看得见的；声音听不到，heard 里有听写结果才评台词。每个镜头给一个 handling：看不出毛病写“没问题”，有毛病按指南的分流判定标准选。why 用平常话说清在哪、什么毛病、影响什么，“没问题”就留空。found_by_tools 是工具量到的事实，不等于毛病：剧情需要的黑场、定格、突然切换都不算，画面真的坏了、卡住了才算，由你判断。earlier 是这个镜头以前几版被指出的毛病：同样的毛病又出现，就换挂图、改动作或拆短，不要只加形容词。handling 是“建议重抽”或“必须重新生成”时，prompt 写改好的完整出片提示词，按方法里的参考图写法，一次把看清的毛病都改掉，原来好的地方原样留着；references 从 sheets 里挑用到的名字，顺序和提示词里 Picture 1、Picture 2 一致。其他情况 prompt 留空，references 留空数组。overall 用两三句平常话说整条片子现在怎么样、最该改什么。{message}\n\n{context}",
+    "prompt": "你是独立看片的审稿人，按《成片看片与返工分流指南》看每个镜头。附的图按顺序对应 shots 里的 picture，一张图从左到右、从上到下是这个镜头按时间排的几个时刻。对照 content 和设定，看人物是不是那个人、脸和手脚有没有变形、动作有没有做到。前后接不接得上以 must_match 为准：那是场记已经定好的、这个镜头开始时每个人和道具该有的样子，逐条对着画面看，对不上就是毛病，why 里写清是哪一条，不要另定标准；must_match 是空的，才自己看和前后镜头接不接得上。只评看得见的；声音听不到，heard 里有听写结果才评台词。每个镜头给一个 handling：看不出毛病写“没问题”，有毛病按指南的分流判定标准选。why 用平常话说清在哪、什么毛病、影响什么，“没问题”就留空。found_by_tools 是工具量到的事实，不等于毛病：剧情需要的黑场、定格、突然切换都不算，画面真的坏了、卡住了才算，由你判断。earlier 是这个镜头以前几版被指出的毛病：同样的毛病又出现，就换挂图、改动作或拆短，不要只加形容词。handling 是“建议重抽”或“必须重新生成”时，prompt 写改好的完整出片提示词，按方法里的参考图写法，一次把看清的毛病都改掉，原来好的地方原样留着；references 从 sheets 里挑用到的名字，顺序和提示词里 Picture 1、Picture 2 一致。其他情况 prompt 留空，references 留空数组。overall 用两三句平常话说整条片子现在怎么样、最该改什么。{message}\n\n{context}",
     "schema": {
       "type": "object",
       "required": [

@@ -1,47 +1,43 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { ImgComparisonSlider } from '@img-comparison-slider/react';
 import { useQuery } from '@tanstack/react-query';
 
 import { narralumeApi } from '@/lib/api';
-
-const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40';
+import { usePlatformOptions } from '@/lib/usePlatformOptions';
 
 export interface Side {
+  asset: string;
   url: string;
   video: boolean;
   label: string;
 }
 
-/** 滑杆两边各放一版：图片直接比，视频两边同时放、对着同一刻。 */
+/** 两段视频并排合成的一段，用浏览器自带的播放条。 */
+export const Beside: React.FC<{ left: string; right: string }> = ({ left, right }) => {
+  const [broken, setBroken] = useState('');
+  const { data } = usePlatformOptions();
+  const url = narralumeApi.besideUrl(left, right);
+  if (!data) return null;
+  if (broken === url) return <p role="alert" className="text-[12.5px]">这两段合不到一起，有一段可能打不开。</p>;
+  return <video key={url} src={url} controls muted loop playsInline aria-label="两段并排着放" onError={() => setBroken(url)} style={{ aspectRatio: data.beside_shape.join(' / ') }} className="block w-full rounded-xl bg-black object-contain" />;
+};
+
+/** 两版放一起比：两段视频左右并排，有图片的用滑杆。 */
 export const Compare: React.FC<{ left: Side; right: Side; className?: string; children?: React.ReactNode }> = ({ left, right, className = 'max-w-[calc((100vh-470px)*16/9)]', children }) => {
-  const first = useRef<HTMLVideoElement>(null);
-  const second = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const sync = () => {
-    if (first.current && second.current && Math.abs(first.current.currentTime - second.current.currentTime) > 0.08) second.current.currentTime = first.current.currentTime;
-  };
-  const toggle = () => {
-    for (const v of [first.current, second.current]) if (v) void (playing ? v.pause() : v.play());
-    setPlaying(!playing);
-  };
-  const side = (s: Side, slot: string, ref: React.RefObject<HTMLVideoElement | null>) =>
-    s.video ? <video ref={ref} slot={slot} src={s.url} muted loop playsInline onTimeUpdate={sync} className="block aspect-video w-full bg-black object-contain" /> : <img slot={slot} src={s.url} alt="" className="block aspect-video w-full bg-black object-contain" />;
+  const side = (s: Side, slot: string) => (s.video ? <video slot={slot} src={s.url} controls muted loop playsInline className="block aspect-video w-full bg-black object-contain" /> : <img slot={slot} src={s.url} alt="" className="block aspect-video w-full bg-black object-contain" />);
   return (
     <div data-testid="compare" className="space-y-2">
-      <ImgComparisonSlider className={`mx-auto block w-full overflow-hidden rounded-xl outline-none ${className}`}>
-        {side(left, 'first', first)}
-        {side(right, 'second', second)}
-      </ImgComparisonSlider>
+      {left.video && right.video ? (
+        <Beside left={left.asset} right={right.asset} />
+      ) : (
+        <ImgComparisonSlider className={`mx-auto block w-full overflow-hidden rounded-xl outline-none ${className}`}>
+          {side(left, 'first')}
+          {side(right, 'second')}
+        </ImgComparisonSlider>
+      )}
       <div className="flex items-center justify-between text-[12px] text-[var(--muted)]">
         <span>左边：{left.label}</span>
-        <span className="flex gap-2">
-          {(left.video || right.video) && (
-            <button type="button" onClick={toggle} className={PILL}>
-              {playing ? '停' : '两边一起放'}
-            </button>
-          )}
-          {children}
-        </span>
+        <span className="flex gap-2">{children}</span>
         <span>右边：{right.label}</span>
       </div>
     </div>

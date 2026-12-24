@@ -26,7 +26,7 @@ def _words(project: ProjectModel, shot: ShotModel, looks: dict[str, str]) -> str
     refs = shot.camera.get("references", [])
     said = re.sub(r"<?Picture (\d+)>?", lambda m: refs[int(m[1]) - 1] if int(m[1]) <= len(refs) else "", shot.prompt)
     who = [f"{n}: {looks[n]}." for n in dict.fromkeys([*refs, *production.named_in(project, said)]) if looks.get(n)]
-    return " ".join(" ".join([*who, said]).split())  # 空行是分段的意思，一个镜头里不能有
+    return " ".join(" ".join([*who, said, production.continuity_words(project, shot)]).split())  # 空行是分段的意思，一个镜头里不能有
 
 
 def _seen_before(db: Session, project: ProjectModel, first: ShotModel) -> AssetModel | None:

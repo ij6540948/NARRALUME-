@@ -10,7 +10,7 @@ import { useStudioStore } from '@/store/useStudioStore';
 
 const PILL = 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
 const isVideo = (j: JobRecord) => j.kind.startsWith('video.');
-const sideOf = (j: JobRecord, label: string): Side => ({ url: `/api/v1/assets/${j.outputs![0]}/content`, video: isVideo(j), label });
+const sideOf = (j: JobRecord, label: string): Side => ({ asset: j.outputs![0], url: `/api/v1/assets/${j.outputs![0]}/content`, video: isVideo(j), label });
 
 /** 工作台里做好的一份：怎么做的、照着再来、和另一份比。 */
 export const HowMade: React.FC<{ job: JobRecord; others: JobRecord[]; onClose: () => void; onUse: (asked: MakeAsk) => void; onChange: () => void }> = ({ job, others, onClose, onUse, onChange }) => {

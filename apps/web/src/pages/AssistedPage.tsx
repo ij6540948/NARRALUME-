@@ -1,12 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, AudioLines, BookOpen, History, Images, Layers2, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
+import { ArrowRight, AudioLines, BookOpen, History, Images, Layers2, ListChecks, Loader2, Lock, Pencil, Play, Plus, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, User, WandSparkles } from 'lucide-react';
 
 import { Better } from '@/components/Better';
 import { AppShell } from '@/components/AppShell';
 import { Blind } from '@/components/Blind';
 import { Compare, Differences, type Side } from '@/components/Compare';
+import { Continuity } from '@/components/Continuity';
 import { Director } from '@/components/Director';
 import { NeedsYou, ShotLive } from '@/components/LiveStage';
 import { Frame } from '@/components/Frame';
@@ -84,7 +85,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
   );
 };
 
-const side = (t: ShotTake, label: string): Side => ({ url: t.preview_url!, video: Boolean(t.mime?.startsWith('video/')), label });
+const side = (t: ShotTake, label: string): Side => ({ asset: t.asset_id!, url: t.preview_url!, video: Boolean(t.mime?.startsWith('video/')), label });
 
 /** 这个镜头出过的每一版：点一版就和在用的并着看，满意了再换。 */
 const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ project, shot }) => {
@@ -174,6 +175,7 @@ const Characters: React.FC<{ project: ProjectRecord }> = ({ project }) => {
 const TABS = [
   { id: 'chat', label: 'AI 导演', icon: Sparkles },
   { id: 'people', label: '角色', icon: BookOpen },
+  { id: 'match', label: '前后', icon: ListChecks },
   { id: 'assets', label: '素材', icon: Images },
   { id: 'history', label: '版本', icon: History },
 ] as const;
@@ -305,6 +307,7 @@ export const AssistedPage: React.FC = () => {
             </div>
             {tab === 'chat' && <Director project={project} shot={shot} fps={fps} writing={activity?.writing ?? null} />}
             {tab === 'people' && <Characters project={project} />}
+            {tab === 'match' && <Continuity project={project} />}
             {tab === 'assets' && (
               <>
                 <p className="mb-3 text-[12.5px] text-[var(--muted)]">拖到中间的画面上，这个镜头就用它。</p>

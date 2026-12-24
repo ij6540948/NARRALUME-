@@ -21,6 +21,31 @@ export interface ShotItem {
   status: string;
 }
 
+/** 镜头开始时谁是什么样子；mine 是用户亲手定的。 */
+export interface ShotState {
+  who: string;
+  kind: string;
+  now: string;
+  since: number;
+  why: string;
+  mine?: boolean;
+}
+
+export interface ContinuityRecord {
+  asked: boolean;
+  kinds: string[];
+  locks: Array<{ name: string; phrase: string; shot_ids: string[] }>;
+  conflicts: Array<{ shot_id: string; number: number; what: string; prompt: string; locked: boolean }>;
+  shots: Array<{ id: string; number: number; title: string; states: ShotState[] }>;
+}
+
+/** 重新分好的长短，只给看；用户点了才改。 */
+export interface LengthPlan {
+  say: string;
+  target: number;
+  shots: Array<{ id: string; number: number; title: string; was: number; frames: number; why: string }>;
+}
+
 export interface TimelineClip {
   id: string;
   shot_id?: string;
@@ -226,6 +251,7 @@ export interface QualityCheck {
 export interface ShotTake {
   id: string;
   job_id: string;
+  asset_id: string | null;
   preview_url: string | null;
   mime: string | null;
   own_media: boolean;
@@ -238,7 +264,7 @@ export interface ShotTake {
 
 /** 盲比：两版并排，不说是哪个模型拍的。 */
 export interface BlindTest {
-  sides: Array<{ side: 'left' | 'right'; state: string; preview_url: string | null }>;
+  sides: Array<{ side: 'left' | 'right'; state: string; asset_id: string | null; preview_url: string | null }>;
   models: Array<{ id: string; name: string }>;
   score: Array<{ model: string; name: string; won: number; same: number; seen: number }>;
   favourite: string | null;
@@ -263,6 +289,10 @@ export interface PlatformOptions {
   shot_sizes: Array<{ id: string; name: string }>;
   /** 单个镜头没自己选、照全片时显示的那一项。 */
   shot_size_unset: { id: string; name: string };
+  /** 一个镜头最多挂几张参考图；没有上限是 null。 */
+  most_pictures: number | null;
+  /** 两段视频并排合成一段后的宽高比。 */
+  beside_shape: [number, number];
   subtitle: SubtitleLook;
   defaults: Record<string, unknown>;
 }

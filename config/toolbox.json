@@ -227,6 +227,16 @@
       "name": "翻译、发布和工具",
       "stages": [
         {
+          "id": "continuity",
+          "name": "查前后接不接得上",
+          "path": "continuity"
+        },
+        {
+          "id": "fit_length",
+          "name": "对齐总时长",
+          "path": "fit_length"
+        },
+        {
           "id": "translate_lines",
           "name": "翻译台词",
           "path": "translate_lines"

@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 import uvicorn
+from fastapi import HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
@@ -799,6 +800,86 @@ def test_publish_only_when_asked_and_only_once(client, tmp_path):
     assert next(a for a in client.get(url).json()["accounts"] if a["platform"] == "douyin")["state"] == "expired"
     client.delete(f"{url}/accounts/{accounts['douyin']['id']}")
     assert last("forget").params["account"] == accounts["douyin"]["id"] and len(client.get(url).json()["accounts"]) == 1
+
+
+def test_continuity_goes_with_every_take(client, monkeypatch):
+    """场记：AI 记下的状态跟着每次出片走；用户定的不被覆盖；改过会提醒重拍；参考图超量先说；时长对不齐不收。"""
+    from narralume_controller import production
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel
+    from narralume_controller.routers import continuity
+
+    pid = client.post("/api/v1/projects", json={"title": "渡口", "settings": {"duration_seconds": 10}}).json()["id"]
+    url, asked, answers = f"/api/v1/projects/{pid}", [], {}
+    monkeypatch.setattr(continuity, "ask_ai", lambda name, context, *a, **k: asked.append(context) or answers[name])
+    assert client.post(f"{url}/continuity", json={}).json()["detail"]["code"] == "no_shots"
+    for title in ("靠岸", "离岸"):
+        client.post(f"{url}/commands", json={"command": "add_shot", "payload": {"title": title, "prompt": f"船夫{title}"}})
+
+    def state(now, **more):
+        return {"who": "船夫", "kind": "服装", "now": now, "since": 1, "why": "", **more}
+
+    answers["continuity"] = {
+        "shots": [{"number": n, "states": [state("灰蓑衣")]} for n in (1, 2)],
+        "locks": [{"name": "船夫", "phrase": "grey straw rain cape", "shots": [1]}],
+        "conflicts": [{"number": 2, "what": "蓑衣没了", "prompt": "船夫穿着蓑衣离岸"}],
+    }
+    now = client.post(f"{url}/continuity", json={}).json()
+    first, second = now["shots"]
+    assert [c["shot_id"] for c in now["conflicts"]] == [second["id"]] and second["states"] == [state("灰蓑衣")]
+
+    def spec(shot_id):
+        with SessionLocal() as db:
+            return production.shot_job(db.get(ProjectModel, pid), db.get(ShotModel, shot_id))["params"]
+
+    sent = spec(first["id"])
+    assert "灰蓑衣" in sent["prompt"] and "grey straw rain cape" in sent["prompt"] and sent["made_from"]["states"] == [{"who": "船夫", "kind": "服装", "now": "灰蓑衣"}]
+    assert "grey straw rain cape" not in spec(second["id"])["prompt"]  # 哪条用在哪个镜头照 AI 说的来
+    with SessionLocal() as db:  # 当它照这份拍过一版
+        job = JobModel(project_id=pid, kind="video.generate", params=sent, state="succeeded", idempotency_key=f"seen:{first['id']}")
+        db.add(job)
+        db.flush()
+        take = TakeModel(shot_id=first["id"], job_id=job.id)
+        db.add(take)
+        db.flush()
+        db.get(ShotModel, first["id"]).selected_take_id = take.id
+        db.commit()
+    assert client.get(f"{url}/out-of-date").json()["items"] == []
+
+    states = f"{url}/shots/{first['id']}/states"
+    assert client.put(states, json={"states": [state("蓑衣", kind="没有这类")]}).status_code == 422
+    client.put(states, json={"states": [state("黑斗篷")]})
+    assert client.get(f"{url}/out-of-date").json()["items"][0]["why"] == ["前后要接上的状态改过"]
+    again = client.post(f"{url}/continuity", json={}).json()
+    assert asked[-1]["shots"][0]["states"][0]["mine"] and again["shots"][0]["states"] == [state("黑斗篷", mine=True)]
+    client.post(f"{url}/commands", json={"command": "update_shot", "payload": {"shot_id": second["id"], "prompt": "船夫穿着蓑衣离岸"}})
+    assert client.get(f"{url}/continuity").json()["conflicts"] == []
+
+    # 参考图放多了先说清，不悄悄丢
+    model = production.load_config("platform.json")["video_models"]["with_references"]
+    most = client.get("/api/v1/platform/options").json()["most_pictures"]
+    assert most == production.most_pictures(model)
+    with SessionLocal() as db:
+        pictures = [AssetModel(sha256=f"{i:064d}", mime="image/png") for i in range(most + 1)]
+        db.add_all(pictures)
+        db.flush()
+        shot = db.get(ShotModel, second["id"])
+        shot.camera = {**shot.camera, "references": [p.id for p in pictures]}
+        db.commit()
+    with pytest.raises(HTTPException) as refused:
+        spec(second["id"])
+    assert refused.value.detail["code"] == "too_many_references"
+
+    # 时长：总数正好才收，锁着的不许动
+    with SessionLocal() as db:
+        target = 10 * production.project_fps(db.get(ProjectModel, pid))
+    answers["fit_length"] = {"say": "太短了", "shots": [{"number": 1, "frames": 1, "why": ""}, {"number": 2, "frames": 1, "why": ""}]}
+    assert client.post(f"{url}/fit", json={}).json()["detail"]["message"] == "太短了"
+    answers["fit_length"]["shots"][1]["frames"] = int(target) - 1
+    plan = client.post(f"{url}/fit", json={}).json()
+    assert plan["target"] == target == sum(s["frames"] for s in plan["shots"])
+    client.post(f"{url}/commands", json={"command": "update_shot", "payload": {"shot_id": first["id"], "locked": True}})
+    assert client.post(f"{url}/fit", json={}).status_code == 409
 
 
 def test_film_goes_out_in_other_languages_and_shapes(client, tmp_path, monkeypatch):

@@ -715,6 +715,24 @@ def asset_thumbnail(asset_id: str, db: Session = Depends(get_db)):
     return FileResponse(dst, media_type="image/jpeg")
 
 
+@router.get("/assets/{asset_id}/beside/{other_id}")
+def assets_beside(asset_id: str, other_id: str, db: Session = Depends(get_db)):
+    """两段视频左右并排，由 FFmpeg 的 hstack 合成一段来看，和封面一样生成一次后留存。"""
+    films, how = [db.get(AssetModel, i) for i in (asset_id, other_id)], production.load_config("platform.json")["beside"]
+    if not all(f and f.mime.startswith("video/") for f in films):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "要两段视频才能并排看"})
+    dst = _vault().proxies_dir / f"{canonical_sha256([how, *(f.sha256 for f in films)])}_beside.mp4"
+    if not dst.is_file():
+        with tempfile.TemporaryDirectory(dir=_vault().proxies_dir) as tmp:
+            out = Path(tmp) / "beside.mp4"
+            sources = [a for f in films for a in ("-i", str(_vault().object_path(f.sha256)))]
+            res = subprocess.run([find_ffmpeg_binary(), "-v", "error", "-y", *sources, "-filter_complex", how["filter"], "-map", "[out]", *how["encode"], str(out)], capture_output=True, timeout=how["timeout_s"])
+            if res.returncode != 0:
+                raise HTTPException(status_code=422, detail={"code": "unreadable_media", "message": "这两段合不到一起，有一段可能打不开"})
+            out.replace(dst)
+    return FileResponse(dst, media_type="video/mp4")
+
+
 @router.get("/assets/{asset_id}/content")
 def get_asset_content(
     asset_id: str,
@@ -1447,6 +1465,7 @@ def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)
             {
                 "id": t.id,
                 "job_id": t.job_id,
+                "asset_id": t.output_asset_ids[0] if t.output_asset_ids else None,
                 "preview_url": f"/api/v1/assets/{t.output_asset_ids[0]}/content" if t.output_asset_ids else None,
                 "mime": db.get(AssetModel, t.output_asset_ids[0]).mime if t.output_asset_ids else None,
                 "own_media": (t.params or {}).get("source") == "own_media",
@@ -1773,6 +1792,8 @@ def platform_options():
         "refresh_ms": cfg["refresh_ms"],
         "shot_sizes": [{"id": s["id"], "name": s["name"]} for s in cfg["shot_sizes"]],
         "shot_size_unset": cfg["shot_size_unset"],
+        "beside_shape": cfg["beside"]["shape"],
+        "most_pictures": production.most_pictures(cfg["video_models"]["with_references"]),
     }
 
 

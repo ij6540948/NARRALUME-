@@ -60,7 +60,7 @@ def current(project_id: str, shot_id: str, db: Session = Depends(get_db)):
     sides = []
     for t in _open(db, shot_id):
         job = production.job_of(db, t)
-        sides.append({"side": t.params["blind"]["side"], "state": job.state if job else "failed", "preview_url": f"/api/v1/assets/{t.output_asset_ids[0]}/content" if t.output_asset_ids else None})
+        sides.append({"side": t.params["blind"]["side"], "state": job.state if job else "failed", "asset_id": t.output_asset_ids[0] if t.output_asset_ids else None, "preview_url": f"/api/v1/assets/{t.output_asset_ids[0]}/content" if t.output_asset_ids else None})
     return {"sides": sides, "models": [{"id": m, "name": toolbox.made_with(m)} for m in load_config("platform.json")["blind"]["models"][way]], "score": score(db, way), "favourite": favourite(db, way)}
 
 

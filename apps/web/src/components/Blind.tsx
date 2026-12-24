@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EyeOff, Loader2, Play, Square } from 'lucide-react';
+import { EyeOff, Loader2 } from 'lucide-react';
 
+import { Beside } from '@/components/Compare';
 import { narralumeApi } from '@/lib/api';
 import type { ProjectRecord, ShotItem } from '@/lib/types';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
@@ -16,8 +17,6 @@ export const Blind: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [told, setTold] = useState<Record<string, string> | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const films = useRef<Record<string, HTMLVideoElement | null>>({});
   const { data } = useQuery({ queryKey, queryFn: () => narralumeApi.blind(project.id, shot.id), refetchInterval: (q) => (q.state.data?.sides.some((s) => !JOB_ENDED.includes(s.state)) ? 3000 : false) });
   const start = useMutation({
     mutationFn: () => narralumeApi.startBlind(project.id, shot.id, models),
@@ -36,28 +35,17 @@ export const Blind: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
   const models = picked.length === 2 ? picked : data.models.slice(0, 2).map((m) => m.id);
   const ready = data.sides.length === 2 && data.sides.every((s) => s.preview_url);
   const broken = data.sides.some((s) => s.state === 'failed');
-  const toggle = () => {
-    for (const v of Object.values(films.current)) if (v) void (playing ? v.pause() : v.play());
-    setPlaying(!playing);
-  };
   if (data.sides.length === 2)
     return (
       <section data-testid="blind" className="space-y-3 rounded-xl border border-[var(--border)] p-3.5">
         <div className="flex items-center justify-between gap-3 text-[13px]">
           <span className="font-medium text-[var(--text)]">{ready ? '哪一版更好？选完再告诉你是谁拍的' : broken ? '有一版没拍出来，这次不算' : '两个模型都在拍，拍好了一起给你看'}</span>
-          {ready && (
-            <button type="button" onClick={toggle} className={PILL}>
-              {playing ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {playing ? '停' : '两边一起放'}
-            </button>
-          )}
         </div>
+        {ready && <Beside left={data.sides[0].asset_id!} right={data.sides[1].asset_id!} />}
         <div className="grid grid-cols-2 gap-3">
           {data.sides.map((s) => (
             <div key={s.side} className="space-y-2">
-              {ready ? (
-                <video ref={(v) => void (films.current[s.side] = v)} src={s.preview_url!} loop playsInline muted className="aspect-video w-full rounded-lg bg-black object-contain" />
-              ) : (
+              {!ready && (
                 <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-[var(--bg)] text-[12.5px] text-[var(--muted)]">
                   {JOB_ENDED.includes(s.state) ? (s.preview_url ? '拍好了' : '没拍出来') : <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />}
                 </div>

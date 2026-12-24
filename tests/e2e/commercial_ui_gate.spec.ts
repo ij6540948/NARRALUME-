@@ -247,6 +247,30 @@ test('镜头按多清楚生成：设置里定默认，每部片子能选，单�
   await expect.poll(async () => (await film()).shots[0].camera.size).toBeUndefined();
 });
 
+test('前后接得上：请 AI 查一遍，照着改，自己定的留住，总时长对齐', async ({ page, request }) => {
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '场记', settings: { duration_seconds: 20 } } })).json()).id;
+  for (const title of ['靠岸', '离岸']) await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title, prompt: `船夫${title}` } } });
+  const film = async () => (await request.get(`/api/v1/projects/${id}`)).json();
+  await page.goto(`/projects/${id}/assisted`);
+  await page.getByTestId('ai-right-tab-match').click();
+  const panel = page.getByTestId('continuity');
+  await panel.getByTestId('continuity-ask').click();
+  await expect(panel.getByTestId('conflict')).toContainText('第 2 个镜头', { timeout: 20_000 });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '67-前后接不接得上.png') });
+  await panel.getByTestId('conflict').getByRole('button', { name: '照这个改' }).click();
+  await expect(panel.getByTestId('conflict')).toHaveCount(0);
+  expect((await film()).shots[1].prompt).toContain('灰蓑衣');
+  const first = panel.getByTestId('shot-states').first();
+  await first.locator('summary').click();
+  await first.getByLabel('什么样子').fill('黑斗篷');
+  await first.getByRole('button', { name: '存下来' }).click();
+  await expect(first).toContainText('你定的');
+  await panel.getByRole('button', { name: '对齐时长' }).click();
+  await panel.getByRole('button', { name: '照这个改' }).click();
+  await expect(panel.getByTestId('fit-length')).toContainText('镜头加起来 00:20，定好的是 00:20', { timeout: 20_000 });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '68-时长对齐.png') });
+});
+
 test('AI 辅助：选镜头、看角色、看版本', async ({ page }) => {
   await page.goto(`/projects/${projectId}/assisted`);
   await expect(page.getByTestId('shot-video')).toBeVisible();
@@ -631,14 +655,23 @@ test('跟导演对话：点名镜头，改动先看差别，逐条采用、不�
   await expect(items).toHaveCount(2);
 });
 
-test('前后对比：两版放在滑杆两边，看好了再换', async ({ page, request }) => {
+/** 合好的那一段真的能放：画面在走，宽高比和配置里写的一样。 */
+const playsBeside = async (page: Page, where: string) => {
+  const film = page.getByTestId(where).getByLabel('两段并排着放');
+  const read = (name: 'currentTime' | 'videoWidth' | 'videoHeight') => film.evaluate((v, key) => (v as HTMLVideoElement)[key], name);
+  await film.evaluate((v) => (v as HTMLVideoElement).play());
+  await expect.poll(() => read('currentTime')).toBeGreaterThan(0);
+  const [wide, high] = JSON.parse(readFileSync(path.join(ROOT, 'config/platform.json'), 'utf-8')).beside.shape;
+  expect((await read('videoWidth')) * high).toBe((await read('videoHeight')) * wide);
+};
+
+test('前后对比：两版左右并排着放，看好了再换', async ({ page, request }) => {
   const { shots } = await (await request.get(`/api/v1/projects/${projectId}`)).json();
   const asset = await upload(request, clip('第二版.mp4', '240'), 'video/mp4', projectId);
   await request.post(`/api/v1/projects/${projectId}/shots/${shots[1].id}/media`, { data: { asset_id: asset } });
   await page.goto(`/projects/${projectId}/assisted?shot=${shots[1].id}`);
   await page.getByTestId('ai-takes-compare-btn').click();
-  await expect(page.getByTestId('compare').locator('video')).toHaveCount(2);
-  await page.waitForTimeout(800);
+  await playsBeside(page, 'compare');
   await page.screenshot({ path: path.join(SHOTS_DIR, '18-前后对比.png') });
   await page.getByTestId('use-take').click();
   await expect.poll(async () => (await (await request.get(`/api/v1/projects/${projectId}`)).json()).shots[1].preview_url).not.toContain(asset);
@@ -1060,12 +1093,11 @@ test('盲比：挑两个模型各拍一版，选之前不露名字，选完揭�
   // 这里没有显卡出不了片，用两段现成的片子顶上，看并排放、选、揭晓这一段
   await page.route('**/blind', async (route) => {
     const real = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...real, sides: real.sides.map((s: object, i: number) => ({ ...s, state: 'succeeded', preview_url: [shot, second][i].preview_url })) } });
+    await route.fulfill({ json: { ...real, sides: real.sides.map((s: object, i: number) => ({ ...s, state: 'succeeded', asset_id: [shot, second][i].preview_url.split('/').at(-2), preview_url: [shot, second][i].preview_url })) } });
   });
   await expect(page.getByTestId('blind')).toContainText('哪一版更好', { timeout: 10_000 });
   for (const name of names) await expect(page.getByTestId('blind')).not.toContainText(name);
-  await page.getByRole('button', { name: '两边一起放' }).click();
-  await page.waitForTimeout(600);
+  await playsBeside(page, 'blind');
   await page.screenshot({ path: path.join(SHOTS_DIR, '36-盲比.png') });
   await page.route('**/blind/vote', (route) => route.fulfill({ json: { names: { left: names[0], right: names[1] }, score: [] } }));
   await page.unroute('**/blind');

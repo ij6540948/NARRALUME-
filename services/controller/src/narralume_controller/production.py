@@ -533,13 +533,34 @@ def sheet_job(project: ProjectModel, name: str) -> dict[str, Any]:
     return {"kind": "image.edit", "params": {**params, "prompt": platform["film_look"]["sheet"].format(prompt=prompt)}, "asset_ids": [look]}
 
 
+def continuity(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
+    """这个镜头要接上的状态，和要原字带上的锁定词。哪条用在哪个镜头是外接 AI 定的，这里照着取。"""
+    locks = (project.settings.get("continuity") or {}).get("locks", [])
+    return {
+        "states": [{k: s[k] for k in ("who", "kind", "now")} for s in shot.character_states or []],
+        "locks": [x["phrase"] for x in locks if shot.id in x["shot_ids"]],
+    }
+
+
+def continuity_words(project: ProjectModel, shot: ShotModel) -> str:
+    note, now = load_config("platform.json")["continuity_note"], continuity(project, shot)
+    said = {"states": "; ".join(note["state"].format(**s) for s in now["states"]), "locks": "; ".join(now["locks"])}
+    return " ".join(note[k].format(**{k: words}) for k, words in said.items() if words)
+
+
+def most_pictures(model: str) -> int | None:
+    """这个模型一次最多吃几张参考图，写在做法登记里；没登记的不限。"""
+    known = [e["more_inputs"]["image"]["max"] for e in toolbox.flows("video.generate") if e["model"] == model and "image" in e.get("more_inputs", {})]
+    return min(known, default=None)
+
+
 def basis(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     """这个镜头现在照什么拍：用到的参考图、描述和全片气质。出片时记一份，以后对照。"""
     sheets = (project.script_data or {}).get("sheets", {})
     db = object_session(project)
     # 参考可以是设定图的名字，也可以是用户点名的素材
     known = {n: sheets[n].get("asset_id") if n in sheets else db.get(AssetModel, n) and n for n in shot.camera.get("references", [])}
-    return {"references": known, "prompt": shot.prompt, "look": film_look(project)}
+    return {"references": known, "prompt": shot.prompt, "look": film_look(project), **continuity(project, shot)}
 
 
 def out_of_date(db: Session, project: ProjectModel) -> list[dict[str, Any]]:
@@ -553,7 +574,8 @@ def out_of_date(db: Session, project: ProjectModel) -> list[dict[str, Any]]:
         was, now = job.params["made_from"], basis(project, shot)
         why = [f"“{n}”换了样子" if n in was["references"] else f"加了“{n if n in sheets else '一张参考图'}”" for n, asset in now["references"].items() if was["references"].get(n) != asset]
         why += [f"去掉了“{n if n in sheets else '一张参考图'}”" for n in was["references"] if n not in now["references"]]
-        why += [text for key, text in (("prompt", "画面描述改过"), ("look", "全片气质换了")) if was[key] != now[key]]
+        changed = (("prompt", "画面描述改过"), ("look", "全片气质换了"), ("states", "前后要接上的状态改过"), ("locks", "锁定的外观改过"))
+        why += [text for key, text in changed if key in was and was[key] != now[key]]  # 以前拍的没记状态，不算改过
         if why:
             out.append({"shot_id": shot.id, "number": shot.order_index, "title": shot.title, "locked": shot.locked, "why": why})
     return out
@@ -585,6 +607,9 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
         voices, note = sound.voices_for(db, project, shot, len(refs))
         refs, prompt = [*refs, *voices], f"{prompt}\n\n{note}".strip()
     pictures = [r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/")]
+    most = most_pictures(models[0].partition("@")[0])
+    if most is not None and len(pictures) > most:
+        raise HTTPException(status_code=409, detail={"code": "too_many_references", "message": f"“{shot.title}”挂了 {len(pictures)} 张参考图，这个模型一次最多 {most} 张，去掉几张再出"})
     names, notes = {asset: name for name, asset in known.items()}, []
     for n, r in enumerate(pictures, 1):  # 描述里没写明是谁的图，这里补一句
         if r == look:
@@ -593,6 +618,7 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
             notes.append(platform["picture_note"].format(n=n, name=names[r]))
     if notes and models != [platform["video_models"]["plain"]]:
         prompt = "\n\n".join(filter(None, (prompt, " ".join(notes))))
+    prompt = "\n\n".join(filter(None, (prompt, continuity_words(project, shot))))
     params = {"made_from": made_from, "shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **shot_frame(project, shot.camera)}
     return {"params": params, "asset_ids": refs, "model_ids": models}
 

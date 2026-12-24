@@ -1,5 +1,5 @@
 {
-  "说明": "新项目的默认值，用户在项目里可以随时改。画幅对应成片尺寸，成片规格不写尺寸时按项目画幅出。 shot_sizes 是镜头生成时能选的清晰度，project_defaults 的 shot_size 是默认哪一档，shot_size_unset 是单个镜头没自己选时界面显示的那一项；导出多大由成片规格定，和它无关。",
+  "说明": "新项目的默认值，用户在项目里可以随时改。画幅对应成片尺寸，成片规格不写尺寸时按项目画幅出。 shot_sizes 是镜头生成时能选的清晰度，project_defaults 的 shot_size 是默认哪一档，shot_size_unset 是单个镜头没自己选时界面显示的那一项；beside 是两段片子并排着看时交给 FFmpeg 的参数，shape 是合出来的宽高比；导出多大由成片规格定，和它无关。",
   "project_defaults": {
     "production_type": "auto",
     "fps": {
@@ -72,6 +72,12 @@
     "image": 1.6,
     "video": 0.92
   },
+  "beside": {
+    "filter": "[0:v]scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:-1:-1,setsar=1[left];[1:v]scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:-1:-1,setsar=1[right];[left][right]hstack[out]",
+    "encode": ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+    "timeout_s": 300,
+    "shape": [32, 9]
+  },
   "shot_size_unset": {
     "id": "film",
     "name": "清晰度照全片"
@@ -101,6 +107,11 @@
   "voice_reference": {
     "max": 3,
     "note": "<Audio {n}> is the voice reference of (S{speaker}): keep exactly this voice for every line (S{speaker}) speaks."
+  },
+  "continuity_note": {
+    "states": "Continuity at the start of this shot: {states}.",
+    "state": "{who} ({kind}): {now}",
+    "locks": "Keep exactly: {locks}."
   },
   "picture_note": "<Picture {n}> is the reference of {name}: keep the same face, hair, clothes, shape and markings.",
   "film_look": {

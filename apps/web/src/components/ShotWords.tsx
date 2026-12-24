@@ -7,6 +7,7 @@ import { small } from '@/components/Frame';
 import { MentionField } from '@/components/MentionBox';
 import { narralumeApi } from '@/lib/api';
 import type { Mentioned, ProjectRecord } from '@/lib/types';
+import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40';
@@ -66,6 +67,7 @@ export const ShotWords: React.FC<{ project: ProjectRecord; prompt: string; refer
   const now = useRef(given); // 点名时文字和参考图在同一下里先后变，都从最新的往下改
   now.current = given;
   const { prompt, references } = given;
+  const most = usePlatformOptions().data?.most_pictures;
   const sheets = project.script_data?.sheets ?? {};
   const assets = useQuery({ queryKey: ['assets', project.id], queryFn: () => narralumeApi.listAssets(project.id) }).data?.items ?? [];
   const names = Object.keys(sheets).sort((a, b) => b.length - a.length);
@@ -109,6 +111,11 @@ export const ShotWords: React.FC<{ project: ProjectRecord; prompt: string; refer
           );
         })}
         <PickPicture projectId={project.id} label="加参考图" onPick={add} />
+        {most && references.length > 0 && (
+          <span role={references.length > most ? 'alert' : undefined} className="text-[12px] text-[var(--muted)]">
+            {references.length > most ? `最多 ${most} 张，现在 ${references.length} 张，去掉几张才能出片` : `${references.length} 张，最多 ${most} 张`}
+          </span>
+        )}
       </div>
     </div>
   );

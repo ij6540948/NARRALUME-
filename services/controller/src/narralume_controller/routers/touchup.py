@@ -205,8 +205,9 @@ def words(asset_id: str, db: Session = Depends(get_db)):
     return {"lines": lines, "job": _serialize_job(job) if job and not lines else None, "duration_s": (asset.media_info or {}).get("duration_s"), "ask": load_config("touchup.json")["highlights"], "languages": [x["name"] for x in _tools()["transcribe"]["choices"][0]["items"]]}
 
 
-def ask_ai(name: str, context: Any, want: str, **fields: str) -> dict[str, Any]:
-    d = production.director("toolbox")
+def ask_ai(name: str, context: Any, want: str, project_id: str = "", **fields: str) -> dict[str, Any]:
+    """project_id：用这部片子自己选好的方法和模型。"""
+    d = production.director("toolbox", project_id)
     with tempfile.TemporaryDirectory() as tmp:
         try:
             return d.consult(name, d.question(name, context, want, **fields), Path(tmp))

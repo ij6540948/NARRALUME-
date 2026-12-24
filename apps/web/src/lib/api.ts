@@ -10,6 +10,7 @@ import type {
   CastItem,
   CastOptions,
   ClusterWorker,
+  ContinuityRecord,
   Delivery,
   DirectorScript,
   DirectorTalk,
@@ -26,6 +27,7 @@ import type {
   KitItem,
   KitStage,
   KitStageDetail,
+  LengthPlan,
   LibraryFind,
   LibraryModel,
   LibraryPage,
@@ -51,6 +53,7 @@ import type {
   ScriptStudy,
   SearchHits,
   SeriesRecord,
+  ShotState,
   ShotTake,
   SoundDeskData,
   StageExport,
@@ -225,6 +228,12 @@ export const narralumeApi = {
   filmScene: (projectId: string, sceneId: string) => apiFetch<{ job: JobRecord }>(`/api/v1/projects/${projectId}/scenes/${encodeURIComponent(sceneId)}/film`, { method: 'POST' }),
   /** 改过人物、气质或描述以后，还是旧样子的镜头。 */
   outOfDate: (projectId: string) => apiFetch<{ items: { shot_id: string; number: number; title: string; locked: boolean; why: string[] }[] }>(`/api/v1/projects/${projectId}/out-of-date`),
+  /** 两段视频左右并排合成的一段。 */
+  besideUrl: (left: string, right: string) => `${API_BASE}/api/v1/assets/${left}/beside/${right}`,
+  continuity: (projectId: string) => apiFetch<ContinuityRecord>(`/api/v1/projects/${projectId}/continuity`),
+  checkContinuity: (projectId: string, want: string) => apiFetch<ContinuityRecord>(`/api/v1/projects/${projectId}/continuity`, { method: 'POST', body: JSON.stringify({ want }) }),
+  setStates: (projectId: string, shotId: string, states: ShotState[]) => apiFetch<ContinuityRecord>(`/api/v1/projects/${projectId}/shots/${shotId}/states`, { method: 'PUT', body: JSON.stringify({ states }) }),
+  fitLength: (projectId: string, want: string) => apiFetch<LengthPlan>(`/api/v1/projects/${projectId}/fit`, { method: 'POST', body: JSON.stringify({ want }) }),
   /** 用户看过成片，说可以交付。 */
   filmSeen: (projectId: string) => apiFetch<Delivery>(`/api/v1/projects/${projectId}/film/seen`, { method: 'POST' }),
   /** 请 AI 看一遍做好的镜头，只提意见。 */
