@@ -280,6 +280,29 @@ test('处理素材：挑一种、只填它要的、排上队，结果就在旁�
   await page.screenshot({ path: path.join(SHOTS_DIR, '22-处理素材-排队.png') });
 });
 
+test('素材剪成片子：选剪法，剪辑台自带的 AI 剪辑真把素材放上时间线，刷新不重剪', async ({ page, request }) => {
+  await page.goto('/media?at=library');
+  await page.getByTestId('assets-upload').setInputFiles(clip('要剪的.mp4', '300'));
+  await page.getByRole('checkbox', { name: '选中 要剪的.mp4' }).click();
+  await page.getByTestId('asset-rough').click();
+  const box = page.getByTestId('rough-cut');
+  await box.getByRole('button', { name: /混剪/ }).click();
+  await box.getByLabel('想剪成什么样').fill('留三秒就行');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '60-剪成片子.png') });
+  await box.getByTestId('rough-go').click();
+  await expect(page).toHaveURL(/\/manual\?cut=1/);
+  const made = page.url().match(/projects\/([^/]+)/)![1];
+  const editor = page.frameLocator('[data-testid=editor-frame]');
+  await expect(editor.locator('[data-timeline-clip]')).toHaveCount(1, { timeout: 45_000 }); // 只认时间线上真有的片段，不认 AI 说了什么
+  await page.screenshot({ path: path.join(SHOTS_DIR, '61-剪辑台剪好.png') });
+  const kept = async () => (await (await request.get(`/api/v1/projects/${made}/timeline`)).json()).tracks.flatMap((t: Track) => t.clips).length;
+  await expect.poll(kept, { timeout: 15_000 }).toBeGreaterThan(0); // 存回了主控
+  const count = await kept();
+  await page.reload();
+  await expect(editor.locator('[data-timeline-clip]')).toHaveCount(1, { timeout: 30_000 });
+  expect(await kept()).toBe(count);
+});
+
 test('发布到平台：没账号先扫码，没选好发不出去，发之前再确认一次', async ({ page, request }) => {
   const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
   const id = 'publisher';

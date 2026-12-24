@@ -272,7 +272,7 @@ class NarralumeWorkerAgent:
         emit("running", None, f"{self.worker_id} 开始执行 {kind}")
         try:
             with tempfile.TemporaryDirectory(prefix="nrlm_job_", ignore_cleanup_errors=True) as tmp:
-                work_dir, extra = Path(tmp), {}
+                work_dir, extra = Path(tmp), {"model_used": model}
                 inputs = self._download_inputs(lease.get("download_refs") or [], work_dir)
                 if kind == "render.final":
                     engine = "mlt"
@@ -302,6 +302,8 @@ class NarralumeWorkerAgent:
                         media.setdefault(comfy.media_kind(f), []).append(f)
                     entry = lease.get("workflow") or comfy.choose(self.catalog, kind, model, media, self._ready_now(), params.get("not_models"))
                     engine = f"{entry.get('engine', 'comfyui')}:{entry['template']}"
+                    if "graph" not in entry:  # 自己的工作流里有什么模型看不出来，只报任务要的那个
+                        extra["model_used"] = f"{entry['model']}@{engine.partition(':')[0]}"
                     if "engine" in entry:
                         self._unload()
                         outputs = self.second.run(entry, params, media, work_dir, lease["attempt_id"], lambda p, line: emit("running", p, line), stop)

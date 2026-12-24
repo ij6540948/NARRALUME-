@@ -2,7 +2,9 @@ import type {
   AssetRecord,
   BackupState,
   Batch,
+  BatchArtifact,
   BatchCost,
+  BatchShot,
   BlindTest,
   CastCard,
   CastItem,
@@ -377,8 +379,20 @@ export const narralumeApi = {
   writeFlow: (want: string, flowId = '') => apiFetch<FlowDraft>('/api/v1/flows', { method: 'POST', body: JSON.stringify({ want, flow_id: flowId }) }),
   saveFlow: (body: { template?: string; flow?: FlowDraft['flow']; flow_id?: string }) => apiFetch<FlowCard>('/api/v1/flows', { method: 'POST', body: JSON.stringify(body) }),
   listBatches: () => apiFetch<{ items: Batch[] }>('/api/v3/production/runs'),
-  batchCommand: (runId: string, command: 'pause' | 'resume' | 'cancel' | 'retry') =>
-    apiFetch<Batch>(`/api/v3/production/runs/${runId}/commands`, { method: 'POST', body: JSON.stringify({ command }) }),
+  batchCommand: (runId: string, command: 'pause' | 'resume' | 'cancel' | 'retry' | 'lock-shot' | 'unlock-shot', shotId?: string) =>
+    apiFetch<Batch>(`/api/v3/production/runs/${runId}/commands`, { method: 'POST', body: JSON.stringify({ command, shot_id: shotId }) }),
+  batchShots: (runId: string) => apiFetch<{ shots: BatchShot[] }>(`/api/v3/production/runs/${runId}/quality`),
+  batchFilms: (runId: string) => apiFetch<{ artifacts: BatchArtifact[] }>(`/api/v3/production/runs/${runId}/artifacts`),
+  /** 用户自己看过一个镜头，说行还是不行。 */
+  reviewShot: (runId: string, shot: BatchShot, fine: boolean, words: string) =>
+    apiFetch<{ recorded: boolean }>(`/api/v3/production/runs/${runId}/review`, {
+      method: 'POST',
+      body: JSON.stringify({
+        approval_scope: 'shot',
+        finding: { finding_id: crypto.randomUUID(), revision_id: shot.revision_id, artifact_sha256: shot.asset!.sha256, shot_id: shot.shot_id, check: '用户看片', status: fine ? 'PASS' : 'FAIL', detail: words, evidence_ids: [shot.asset!.id], reviewer_kind: 'human', engine_lock: null },
+      }),
+    }),
+  stateRights: (id: string, permission: string) => apiFetch<ReferenceVideo>(`/api/v3/references/${id}/rights`, { method: 'POST', body: JSON.stringify({ permission }) }),
   postFeedback: (runId: string, payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, { method: 'POST', body: JSON.stringify(payload) }),
   sound: (projectId: string) => apiFetch<SoundDeskData>(`/api/v1/projects/${projectId}/sound`),
@@ -431,6 +445,10 @@ export const narralumeApi = {
   duplicateProject: (id: string) => apiFetch<ProjectRecord>(`/api/v1/projects/${id}/duplicate`, { method: 'POST', body: '{}' }),
   arrangeProjects: (project_ids: string[], change: { series_id?: string; cover_asset_id?: string }) => apiFetch<unknown>('/api/v1/projects/arrange', { method: 'POST', body: JSON.stringify({ project_ids, ...change }) }),
   deleteSeries: (id: string) => apiFetch<unknown>(`/api/v1/series/${id}`, { method: 'DELETE' }),
+  /** 剪辑台自带的 AI 剪辑：能选的剪法、开项目、问哪里。 */
+  roughOptions: () => apiFetch<{ start: string; ratio: string; listen: string; styles: Array<{ id: string; what: string }> }>('/api/v1/rough/options'),
+  startRough: (body: { asset_ids: string[]; style: string; ratio: string; want: string }) => apiFetch<{ project_id: string }>('/api/v1/rough', { method: 'POST', body: JSON.stringify(body) }),
+  cutConnection: (projectId: string) => apiFetch<{ provider: string; path: string; model: string; say: string | null }>(`/api/v1/rough/${projectId}/connection`),
   touchupOptions: () => apiFetch<{ groups: Array<{ name: string; items: TouchupTool[] }> }>('/api/v1/touchup/options'),
   touchUp: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup', { method: 'POST', body: JSON.stringify(body) }),
   words: (assetId: string) => apiFetch<{ lines: WordLine[]; job: JobRecord | null; duration_s: number | null; ask: { count: number[]; seconds: number[] }; languages: string[] }>(`/api/v1/touchup/words?asset_id=${assetId}`),

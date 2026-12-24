@@ -1,5 +1,5 @@
 {
-  "说明": "爆款雷达的来源、市场、可变化的地方和原创底线。加来源、加市场只改这里。{keyword}、{window} 由界面填。 start 是做同款时一开始替用户选好的画幅、时长、几个版本，lengths 是能点选的时长，都能改。 reads 是这个来源的结果按哪种格式读，asks_ai 为 true 就先让外接 AI 想好怎么搜。 platform_names 是热度检索工具里的平台名对应的中文名，place_states 是它说的取数情况翻成人话。 watch 是每天几点自动再看一遍、留心哪些题材，超过 timeout_minutes 分钟算没成，隔 retry_minutes 分钟再试，一共试 attempts 次。 periods、view_steps、clip_lengths 是雷达里的筛选。show_most 是讨论里一次最多显示多少条。write_batch 是一次让 AI 写几个版本、审几个版本，多的分批。drafts_kept 是界面上列几份旧稿，draft_notes 是旧稿旁边写的说明。few_samples 是少于几条就提醒样本太少，只提醒，不替人下结论。suggest.samples 是一次给 AI 看多少条热点，suggest.history 是界面上留几份以前的建议。 import_max_chars 是导入的表最大多少字，imported 是表里没写题材时归到哪一类、界面上叫什么。 metric_names 是各平台的数字叫什么，没写在这里的不显示；rank_by 是排行能比哪几样，第一个是默认。 import_columns 是各平台后台导出的表里，每一栏可能叫什么名字；import_numbers 是其中算数字的几栏。",
+  "说明": "爆款雷达的来源、市场、可变化的地方和原创底线。加来源、加市场只改这里。{keyword}、{window} 由界面填。 start 是做同款时一开始替用户选好的画幅、时长、几个版本，lengths 是能点选的时长，都能改。 reads 是这个来源的结果按哪种格式读，asks_ai 为 true 就先让外接 AI 想好怎么搜。 platform_names 是热度检索工具里的平台名对应的中文名，place_states 是它说的取数情况翻成人话。 watch 是每天几点自动再看一遍、留心哪些题材，超过 timeout_minutes 分钟算没成，隔 retry_minutes 分钟再试，一共试 attempts 次。 periods、view_steps、clip_lengths 是雷达里的筛选。show_most 是讨论里一次最多显示多少条。swaps 是拆解页里保留动作和镜头、只换一样东西的做法，tool 是修图台里的哪一项，text 是替用户先写好的话。rights 是用户能说明的使用权，没说明的参考片不给换。write_batch 是一次让 AI 写几个版本、审几个版本，多的分批。drafts_kept 是界面上列几份旧稿，draft_notes 是旧稿旁边写的说明。few_samples 是少于几条就提醒样本太少，只提醒，不替人下结论。suggest.samples 是一次给 AI 看多少条热点，suggest.history 是界面上留几份以前的建议。 import_max_chars 是导入的表最大多少字，imported 是表里没写题材时归到哪一类、界面上叫什么。 metric_names 是各平台的数字叫什么，没写在这里的不显示；rank_by 是排行能比哪几样，第一个是默认。 import_columns 是各平台后台导出的表里，每一栏可能叫什么名字；import_numbers 是其中算数字的几栏。",
   "sources": [
     {
       "id": "video_search",
@@ -124,6 +124,36 @@
       "id": "long",
       "name": "5 分钟以上",
       "from": 300
+    }
+  ],
+  "swaps": [
+    {
+      "id": "person",
+      "name": "只换人",
+      "tool": "swap_person_video",
+      "text": ""
+    },
+    {
+      "id": "product",
+      "name": "只换商品",
+      "tool": "say_edit_ref",
+      "text": "把画面里的商品换成图里这件，拿法、动作、镜头和其余的都不变"
+    },
+    {
+      "id": "place",
+      "name": "只换场景",
+      "tool": "say_edit_ref",
+      "text": "把背景换成图里的场景，人物、动作和镜头都不变"
+    }
+  ],
+  "rights": [
+    {
+      "id": "owned",
+      "name": "这是我自己拍的"
+    },
+    {
+      "id": "licensed",
+      "name": "我拿到了授权"
     }
   ],
   "write_batch": 5,

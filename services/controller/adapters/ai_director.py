@@ -11,7 +11,6 @@ import json
 import re
 import shutil
 import subprocess
-import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,8 +33,6 @@ class Director(DirectorOutput):
     def __init__(self, config: dict[str, Any], skills: Path, styles: Path, montage: Path, watch: Callable[[str, str | None], None]) -> None:
         self.cfg, self.skills, self.style_dir, self.montage = config, skills, styles, montage
         self.watch = watch
-        if str(montage) not in sys.path:  # 直接用 OpenMontage 自带的流程读取、格式校验和提示词生成
-            sys.path.append(str(montage))
         self.client = config["clients"][config["active"]]
 
     def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", model: str = "", pictures: list[Path] | None = None) -> str:
@@ -215,15 +212,21 @@ class Director(DirectorOutput):
         return self.read_answer(name, self._ask(prompt, cwd, stop, self.cfg[name]["title"], self.cfg[name].get("model", ""), pictures))
 
 
+def pictures_in(content: list[dict[str, Any]], home: Path) -> list[Path]:
+    """通用问法里带的 data 图片，存成文件交给订阅客户端看。"""
+    pictures: list[Path] = []
+    for part in content:
+        if part["type"] == "image_url":
+            head, data = part["image_url"]["url"].split(",", 1)
+            pictures.append(home / f"{len(pictures) + 1:02d}{mimetypes.guess_extension(head[5:].split(';')[0]) or '.jpg'}")
+            pictures[-1].write_bytes(base64.b64decode(data))
+    return pictures
+
+
 def look(director: Director, content: list[dict[str, Any]], title: str) -> str:
     """按通用的看图问法（文字和 data 图片）问当前登录的订阅客户端。"""
     with tempfile.TemporaryDirectory(prefix="narralume-eyes-") as tmp:
-        pictures = []
-        for part in content:
-            if part["type"] == "image_url":
-                head, data = part["image_url"]["url"].split(",", 1)
-                pictures.append(Path(tmp) / f"{len(pictures) + 1:02d}{mimetypes.guess_extension(head[5:].split(';')[0]) or '.jpg'}")
-                pictures[-1].write_bytes(base64.b64decode(data))
+        pictures = pictures_in(content, Path(tmp))
         return director._ask("\n".join(p["text"] for p in content if p["type"] == "text"), Path(tmp), title=title, pictures=pictures)
 
 

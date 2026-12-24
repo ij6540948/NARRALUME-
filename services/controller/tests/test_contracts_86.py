@@ -5,21 +5,23 @@ import hashlib
 import io
 import json
 import os
+import socket
 import subprocess
 import threading
 import time
 import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import uvicorn
+from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+NAMES = json.loads((REPO_ROOT / "config/tests.json").read_text(encoding="utf-8"))["names"]
 
 
 @pytest.fixture(scope="module")
@@ -39,11 +41,12 @@ def client(tmp_path_factory, request):
     keys = data_dir / "keys/api/v1/auth/jwks.json"
     keys.parent.mkdir(parents=True)
     keys.write_text(json.dumps(main.production.orchestrator.tokens.jwks()), encoding="utf-8")
-    site = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(data_dir / "keys")))
-    threading.Thread(target=site.serve_forever, daemon=True).start()
+    door = socket.create_server(("127.0.0.1", 0))
+    site = uvicorn.Server(uvicorn.Config(StaticFiles(directory=data_dir / "keys"), lifespan="off", log_level="warning"))
+    threading.Thread(target=site.run, kwargs={"sockets": [door]}, daemon=True).start()
     temporal = subprocess.Popen(
         [os.environ["TEMPORAL_SERVER_EXE"], "--config-file", str(REPO_ROOT / "config/temporal-server.yaml"), "start", "--service", "history", "--service", "matching", "--service", "frontend", "--service", "internal-frontend", "--service", "worker"],
-        env={**os.environ, "TEMPORAL_DYNAMIC_FILE": (REPO_ROOT / "config/temporal-dynamic.yaml").as_posix(), "NARRALUME_DATABASE_KEY": str(database.key_file), "NARRALUME_PORT": str(site.server_port)},
+        env={**os.environ, "TEMPORAL_DYNAMIC_FILE": (REPO_ROOT / "config/temporal-dynamic.yaml").as_posix(), "NARRALUME_DATABASE_KEY": str(database.key_file), "NARRALUME_PORT": str(door.getsockname()[1])},
         stdout=subprocess.DEVNULL,
     )
     try:
@@ -63,7 +66,7 @@ def test_other_computers_need_pairing(client: TestClient):
     """局域网里没配对的电脑用不了接口；配对后才行。"""
     from fastapi.testclient import TestClient as Remote
 
-    far = Remote(client.app, client=("192.168.1.77", 50000))
+    far = Remote(client.app, client=(NAMES["far_away"], 50000))
     assert far.get("/api/v1/projects").status_code == 401
     assert far.get("/api/v1/health").status_code == 200
     assert far.get("/api/v1/pairing/code").status_code in {401, 403}
@@ -212,25 +215,25 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
     # Register 3050 aux worker & 5080 video worker
     client.post(
         "/api/v1/workers/register",
-        json={"worker_id": "w-3050", "hardware": {"pool": "aux_cuda", "gpu_uuid": "GPU-3050-TEST", "gpu_name": "RTX 3050 8GB", "vram_bytes": 8 * 1024**3}},
+        json={"worker_id": "w-3050", "hardware": {"pool": "aux_cuda", "gpu_uuid": NAMES["gpu_small"], "gpu_name": "RTX 3050 8GB", "vram_bytes": 8 * 1024**3}},
         headers=h3050,
     )
     client.post(
         "/api/v1/workers/register",
-        json={"worker_id": "w-5080", "hardware": {"pool": "video", "gpu_uuid": "GPU-5080-TEST", "gpu_name": "RTX 5080 16GB", "vram_bytes": 16 * 1024**3}},
+        json={"worker_id": "w-5080", "hardware": {"pool": "video", "gpu_uuid": NAMES["gpu_big"], "gpu_name": "RTX 5080 16GB", "vram_bytes": 16 * 1024**3}},
         headers=h5080,
     )
     # Trying to qualify 3050 for video.generate MUST be blocked (422)
     bad_q = client.post(
         "/api/v3/cluster/qualifications",
-        json={"device_uuid": "GPU-3050-TEST", "pool": "aux_cuda", "task_type": "video.generate", "model_lock": "wan-2.2-14b-nvfp4-lightx2v", "evidence_hash": "a" * 64},
+        json={"device_uuid": NAMES["gpu_small"], "pool": "aux_cuda", "task_type": "video.generate", "model_lock": NAMES["wan_fast"], "evidence_hash": "a" * 64},
         headers=h3050,
     )
     assert bad_q.status_code == 422
     # Trying to qualify 5080 for asr.transcribe MUST be blocked (422)
     bad_q2 = client.post(
         "/api/v3/cluster/qualifications",
-        json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "asr.transcribe", "model_lock": "faster-whisper", "evidence_hash": "b" * 64},
+        json={"device_uuid": NAMES["gpu_big"], "pool": "video", "task_type": "asr.transcribe", "model_lock": "faster-whisper", "evidence_hash": "b" * 64},
         headers=h5080,
     )
     assert bad_q2.status_code == 422
@@ -238,7 +241,7 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
     # Valid qualification on 5080 -> lease admitted
     ok_q = client.post(
         "/api/v3/cluster/qualifications",
-        json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "c" * 64},
+        json={"device_uuid": NAMES["gpu_big"], "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "c" * 64},
         headers=h5080,
     )
     assert ok_q.status_code == 200
@@ -250,7 +253,7 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
     lease = client.post("/api/v1/workers/w-5080/lease", json={"job_id": job["id"]}, headers=h5080).json()
     assert lease is not None and lease["job_id"] == job["id"]
     # 出片显卡不接改图这类杂活，但能给自己下模型，不能替别的机器下
-    assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "image.edit", "model_lock": "default", "evidence_hash": "d" * 64}, headers=h5080).status_code == 422
+    assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": NAMES["gpu_big"], "pool": "video", "task_type": "image.edit", "model_lock": "default", "evidence_hash": "d" * 64}, headers=h5080).status_code == 422
     for target, status in (("w-5080", 200), ("w-3050", 403)):
         fetch = client.post("/api/v1/jobs", json={"project_id": "p-gpu", "capability": "model.download", "params": {"worker_id": target}}).json()
         assert client.post("/api/v1/workers/w-5080/lease", json={"job_id": fetch["id"]}, headers=h5080).status_code == status
@@ -407,7 +410,7 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     assert client.post(f"/api/v1/projects/{mine}/assets", json={"asset_ids": [state["asset_id"]]}).status_code == 200
     assert state["asset_id"] in [a["id"] for a in client.get(f"/api/v1/assets?project_id={mine}").json()["items"]]
     made = client.get(f"/api/v1/projects/{batch['items'][0]['project_id']}").json()
-    assert made["prompt"] == "故事甲" and made["settings"]["reference_ids"] == [ref] and made["settings"]["aspect"] == "9:16"
+    assert made["prompt"] == "故事甲" and made["settings"]["reference_ids"] == [ref] and made["settings"]["aspect"] == NAMES["tall"]
     assert client.post(f"/api/v3/production/runs/{run}/commands", json={"command": "cancel"}).json()["state"] in {"CANCELED", "FAILED", "FINISHED"}
 
     # 回流：只认真成片，并带进下一次改编
@@ -422,12 +425,12 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
 def test_preferences_and_handing_a_stage_to_any_ai(client: TestClient):
     prefs = client.get("/api/v1/platform/preferences").json()
     assert {c["id"] for c in prefs["ai"]} == {"claude", "gemini", "codex"}
-    saved = client.put("/api/v1/platform/preferences", json={"ai": "gemini", "ai_model": "gemini-x", "defaults": {"aspect": "9:16"}}).json()
+    saved = client.put("/api/v1/platform/preferences", json={"ai": "gemini", "ai_model": "gemini-x", "defaults": {"aspect": NAMES["tall"]}}).json()
     assert next(c for c in saved["ai"] if c["active"])["model"] == "gemini-x"
     assert client.put("/api/v1/platform/preferences", json={"defaults": {"乱写": 1}}).status_code == 422
     proj = client.post("/api/v1/projects", json={"title": "转交", "prompt": "灯塔下的告别", "settings": {"production_type": "drama"}}).json()
-    assert proj["settings"]["aspect"] == "9:16"
-    client.put("/api/v1/platform/preferences", json={"ai": "claude", "defaults": {"aspect": "16:9"}})
+    assert proj["settings"]["aspect"] == NAMES["tall"]
+    client.put("/api/v1/platform/preferences", json={"ai": "claude", "defaults": {"aspect": NAMES["wide"]}})
     url = f"/api/v1/projects/{proj['id']}/director/handoff"
     step = client.get(url).json()
     assert step["stage"] == "style" and "灯塔下的告别" in step["prompt"]
@@ -462,7 +465,7 @@ def test_tables_can_go_up_and_back(client: TestClient):
 
 def test_project_format_is_not_fixed(client):
     """竖屏、30 帧、非短剧类型都按项目设置走，不套固定规格。"""
-    settings = {"aspect": "9:16", "fps": {"num": 30, "den": 1}, "production_type": "documentary"}
+    settings = {"aspect": NAMES["tall"], "fps": {"num": 30, "den": 1}, "production_type": "documentary"}
     p = client.post("/api/v1/projects", json={"title": "竖屏纪录片", "settings": settings}).json()
     assert (p["settings"]["width"], p["settings"]["height"]) == (1080, 1920)
     assert p["timeline_data"]["fps"] == {"num": 30, "den": 1}
@@ -621,8 +624,8 @@ def test_canvas_round_trip(client, tmp_path):
     assert after["prompt"] == "雾散了，船靠岸" and names["新画面.png"] in after["preview_url"] and "机位.png" in names
     assert client.post(f"/api/v1/projects/{p['id']}/canvas/collect").json() == {"added": 0, "changed": 0}
 
-    job = client.post("/api/v1/canvas/jobs", json={"project_id": p["id"], "model": "image.generate/qwen-image", "prompt": "渡口", "ratio": "16:9", "size": "1K"}).json()
-    assert job["kind"] == "image.generate" and job["model_ids"] == ["qwen-image"] and (job["params"]["width"], job["params"]["height"]) == (1360, 768)
+    job = client.post("/api/v1/canvas/jobs", json={"project_id": p["id"], "model": "image.generate/qwen-image", "prompt": "渡口", "ratio": NAMES["wide"], "size": "1K"}).json()
+    assert job["kind"] == "image.generate" and job["model_ids"] == [NAMES["qwen_image"]] and (job["params"]["width"], job["params"]["height"]) == (1360, 768)
 
 
 def test_previz_goes_to_shots(client, tmp_path):
@@ -761,7 +764,8 @@ def test_publish_only_when_asked_and_only_once(client, tmp_path):
     post = {"asset_id": film, "posts": [{"account_id": accounts["douyin"]["id"], "title": "渡口", "tags": ["#悬疑", "短剧"]}]}
     assert client.post(url, json=post).json()["detail"]["code"] == "not_logged_in"
     login = last("login")
-    assert login.params["platform"] == "weibo" and login.budget == {"retries": 1}
+    assert login.params["platform"] == "weibo" and login.params["login"] == "headless" and login.budget == {"retries": 1}
+    assert client.post(f"{url}/accounts", json={"platform": "youtube", "name": "叙光"}).json()["detail"]["code"] == "no_window"  # 没指定用哪台电脑开窗口，不拿别的顶上
     end(login.id, "running", picture="data:image/png;base64,AA==")
     assert next(a for a in client.get(url).json()["accounts"] if a["platform"] == "weibo")["code"] == "data:image/png;base64,AA=="
     with SessionLocal() as db:
@@ -1103,7 +1107,7 @@ def test_project_wall_and_search(client: TestClient):
 def test_make_things_without_a_project(client: TestClient):
     """工作台直接做：给了参考图就走改图，一次几份随机数各不相同，画幅换算成宽高。"""
     assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "keys", "talk", "voice", "music", "sfx", "cover"]
-    jobs = client.post("/api/v1/make", json={"kind": "image", "text": "雨夜老街", "ratio": "9:16", "size": "高清", "count": 3, "negative": "文字"}).json()["items"]
+    jobs = client.post("/api/v1/make", json={"kind": "image", "text": "雨夜老街", "ratio": NAMES["tall"], "size": "高清", "count": 3, "negative": "文字"}).json()["items"]
     assert len({j["params"]["seed"] for j in jobs}) == 3 and jobs[0]["kind"] == "image.generate" and jobs[0]["params"]["height"] > jobs[0]["params"]["width"]
     assert client.post("/api/v1/make", json={"kind": "voice", "text": "你好", "say": "低沉"}).json()["items"][0]["params"]["control"] == "低沉"
     assert client.post("/api/v1/make", json={"kind": "video", "text": "跑", "count": 101}).status_code == 422
@@ -1125,19 +1129,20 @@ def test_made_things_can_be_traced_repeated_and_kept(client: TestClient, tmp_pat
     make = lambda **q: client.post("/api/v1/make", json=q)  # noqa: E731
 
     # 多图连片：每两张之间一段；少了多了都不收
-    keys = make(kind="keys", text="往前推", ratio="16:9", size="480p", seconds=6, asset_ids=pics).json()["items"][0]
+    keys = make(kind="keys", text="往前推", ratio=NAMES["wide"], size="480p", length="短", asset_ids=pics).json()["items"][0]
+    assert make(kind="keys", text="推", asset_ids=pics).json()["detail"]["message"] == "没有这一档长短"
     assert keys["model_ids"] == ["wan-keyframes"] and keys["params"]["length"] == 49 and keys["input_assets"] == pics
     assert make(kind="keys", text="推", asset_ids=pics[:1]).json()["detail"]["code"] == "need_more_files" and make(kind="keys", text="推", asset_ids=[*pics, *pics]).status_code == 422
 
     # 画风写进描述，原话另外留着；怎么做的都查得到，包括电脑报回来的校验值
     looks = client.get("/api/v1/make/options").json()["looks"]
     assert make(kind="image", text="灯塔", look="没有").status_code == 422
-    client.put("/api/v1/toolbox/stages/image.generate/choice", json={"model": "qwen-image"})
+    client.put("/api/v1/toolbox/stages/image.generate/choice", json={"model": NAMES["qwen_image"]})
     job = make(kind="image", text="灯塔", look=looks[-1]["id"], size="高清").json()["items"][0]
-    assert job["params"]["original_prompt"] == "灯塔" and job["params"]["prompt"].startswith("灯塔\n\n") and job["model_ids"] == ["qwen-image"]
+    assert job["params"]["original_prompt"] == "灯塔" and job["params"]["prompt"].startswith("灯塔\n\n") and job["model_ids"] == [NAMES["qwen_image"]]
     with db.SessionLocal() as s:
         row = s.get(JobModel, job["id"])
-        row.state, row.events = "succeeded", [*row.events, {"state": "succeeded", "metrics": {"engine": "comfyui:image_qwen_image", "worker_id": "w-1", "workflow_sha": "ab12", "models": {"q.safetensors": "cd34"}}}]
+        row.state, row.events = "succeeded", [*row.events, {"state": "succeeded", "metrics": {"engine": "comfyui:image_qwen_image", "model_used": NAMES["qwen_image_comfyui"], "worker_id": "w-1", "workflow_sha": "ab12", "models": {"q.safetensors": "cd34"}}}]
         s.commit()
     how = client.get(f"/api/v1/make/{job['id']}/how").json()
     rows = {r["name"]: r["value"] for r in how["rows"]}
@@ -1146,11 +1151,11 @@ def test_made_things_can_be_traced_repeated_and_kept(client: TestClient, tmp_pat
 
     # 换了默认模型，原样再做和常用做法还是用当时那个
     kept = client.post("/api/v1/make/presets", json={"name": "我的灯塔", "asked": how["asked"]}).json()
-    client.put("/api/v1/toolbox/stages/image.generate/choice", json={"model": "z-image-turbo"})
+    client.put("/api/v1/toolbox/stages/image.generate/choice", json={"model": NAMES["z_image"]})
     again = client.post(f"/api/v1/make/{job['id']}/again").json()
-    assert again["id"] != job["id"] and again["model_ids"][0].startswith("qwen-image") and again["params"]["seed"] == job["params"]["seed"]
+    assert again["id"] != job["id"] and again["model_ids"][0].startswith(NAMES["qwen_image"]) and again["params"]["seed"] == job["params"]["seed"]
     asked = next(p for p in client.get("/api/v1/make/presets").json()["items"] if p["id"] == kept["id"])["asked"]
-    assert make(**asked).json()["items"][0]["model_ids"] == ["qwen-image"] and make(kind="image", text="灯塔").json()["items"][0]["model_ids"] == ["z-image-turbo"]
+    assert make(**asked).json()["items"][0]["model_ids"] == [NAMES["qwen_image"]] and make(kind="image", text="灯塔").json()["items"][0]["model_ids"] == [NAMES["z_image"]]
 
     # 当时的模型停用了、素材没了，直接说
     client.put("/api/v1/models/qwen-image", json={"on": False})
@@ -1160,7 +1165,15 @@ def test_made_things_can_be_traced_repeated_and_kept(client: TestClient, tmp_pat
     with db.SessionLocal() as s:
         s.delete(s.get(AssetModel, pics[0]))
         s.commit()
+    assert "参考素材" in make(**keys["params"]["asked"]).json()["detail"]["message"]
+    assert client.post(f"/api/v1/make/{keys['id']}/again").json()["detail"]["code"] == "model_unrecorded"  # 电脑没报用了什么模型，不去猜
+    with db.SessionLocal() as s:
+        row = s.get(JobModel, keys["id"])
+        row.params = {**row.params, "asked": {k: v for k, v in row.params["asked"].items() if k != "length"}}  # 以前做的没记每段长短
+        row.state, row.events = "succeeded", [*row.events, {"state": "succeeded", "metrics": {"model_used": "wan-keyframes@comfyui"}}]
+        s.commit()
     assert "参考素材" in client.post(f"/api/v1/make/{keys['id']}/again").json()["detail"]["message"]
+    assert client.get(f"/api/v1/make/{keys['id']}/how").status_code == 200
     assert client.delete(f"/api/v1/toolbox/items/{kept['id']}").status_code == 200
 
 
@@ -1180,7 +1193,7 @@ def test_photo_talks_and_hum_becomes_a_song(client: TestClient, tmp_path):
     photo = media("脸.png", "-i", "testsrc=s=90x160", "-frames:v", "1")
     voice = client.post("/api/v1/make", json={"kind": "talk", "text": "大家好", "say": "亲切", "asset_ids": [photo]}).json()["items"][0]
     assert voice["kind"] == "audio.tts" and not voice["input_assets"]
-    for seconds, model in ((3, "ltx-talk"), (20, "longcat-avatar")):
+    for seconds, model in ((3, NAMES["talk"]), (20, "longcat-avatar")):
         said = media(f"{seconds}.wav", "-i", f"sine=duration={seconds}")
         with SessionLocal() as db:
             job = db.get(JobModel, voice["id"])
@@ -1304,7 +1317,7 @@ def test_touch_up_any_asset(client: TestClient, tmp_path: Path):
     assert do("tighten", choices={"margin": 2}).json()["items"][0]["params"]["margin"] == 0.08
     longer = do("continue", text="她回头", seconds=8).json()["items"][0]
     frame = client.get("/api/v1/assets").json()["items"]
-    assert next(a for a in frame if a["id"] == longer["input_assets"][0])["mime"] == "image/png" and longer["params"]["aspect_ratio"] == "9:16" and longer["params"]["duration_s"] == 8
+    assert next(a for a in frame if a["id"] == longer["input_assets"][0])["mime"] == "image/png" and longer["params"]["aspect_ratio"] == NAMES["tall"] and longer["params"]["duration_s"] == 8
 
     pid = client.post("/api/v1/projects", json={"title": "镜头处理"}).json()["id"]
     shot = client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一"}}).json()["project"]["shots"][0]["id"]
@@ -1325,17 +1338,17 @@ def test_two_local_video_engines(client: TestClient, tmp_path: Path):
     stage = client.get("/api/v1/toolbox/stages/video.generate").json()
     assert [e["id"] for e in stage["engines"]] == ["comfyui", "wangp"] and all(e["good_for"] for e in stage["engines"])
     assert all("gen_video" not in w["template"] for w in stage["builtin"]["workflows"])
-    client.put("/api/v1/toolbox/stages/video.generate/choice", json={"project_id": pid, "engine": "wangp", "model": "minimax-h3"})
-    assert models(6) == ["minimax-h3@wangp"]
+    client.put("/api/v1/toolbox/stages/video.generate/choice", json={"project_id": pid, "engine": "wangp", "model": NAMES["h3"]})
+    assert models(6) == [NAMES["h3_wangp"]]
     client.put("/api/v1/toolbox/stages/video.generate/choice", json={"project_id": pid, "engine": "comfyui"})
     assert models(6) == ["default@comfyui"] and models(20) == ["default@wangp"]
 
     head = _pair(client, "gpu-second")
-    manifest = {"pool": "video", "live_engines": {"comfyui": {"installed": True, "ready": [["video.generate", "minimax-h3"]]}, "wangp": {"installed": False, "ready": []}}}
+    manifest = {"pool": "video", "live_engines": {"comfyui": {"installed": True, "ready": [["video.generate", NAMES["h3"]]]}, "wangp": {"installed": False, "ready": []}}}
     client.post("/api/v1/workers/register", headers=head, json={"worker_id": "gpu-second", "capability_manifest": manifest, "hardware": {"pool": "video", "gpu_name": "RTX 5080"}})
     machine = next(w for w in client.get("/api/v1/cluster").json()["workers"] if w["id"] == "gpu-second")
     assert [(e["id"], e["installed"]) for e in machine["engines"]] == [("comfyui", True), ("wangp", False)]
-    assert [m["id"] for m in machine["models"]] == ["minimax-h3"]
+    assert [m["id"] for m in machine["models"]] == [NAMES["h3"]]
     job = client.post("/api/v1/workers/gpu-second/engines/wangp/install").json()
     assert job["kind"] == "engine.install" and job["params"]["worker_id"] == "gpu-second"
     assert client.post("/api/v1/workers/gpu-second/engines/wangp/install").json()["id"] == job["id"]  # 正在装就不重复排
@@ -1356,11 +1369,11 @@ def test_models_can_be_added_switched_renewed_and_removed(client: TestClient, mo
     head = _pair(client, "gpu-shelf")
     shared, own, mine = ({"folder": "vae", "filename": n} for n in ("shared.safetensors", "own.safetensors", "mine.safetensors"))
     flows = model_library.load_config("generation_workflows.json")["capabilities"]["video.generate"]
-    h3, wan = (next(e["template"] for e in flows if e["model"] == m and "engine" not in e) for m in ("minimax-h3", "wan-2.2"))
-    live = {"comfyui": {"installed": True, "ready": [["video.generate", "minimax-h3"], ["video.generate", "wan-2.2"]], "files": {h3: [shared], wan: [shared, own, mine]}}}
+    h3, wan = (next(e["template"] for e in flows if e["model"] == m and "engine" not in e) for m in (NAMES["h3"], NAMES["wan"]))
+    live = {"comfyui": {"installed": True, "ready": [["video.generate", NAMES["h3"]], ["video.generate", NAMES["wan"]]], "files": {h3: [shared], wan: [shared, own, mine]}}}
     client.post("/api/v1/workers/register", headers=head, json={"worker_id": "gpu-shelf", "capability_manifest": {"pool": "video", "live_engines": live}, "hardware": {"pool": "video", "gpu_name": "RTX 5080", "gpu_uuid": "GPU-SHELF", "vram_bytes": 16 << 30}})
     machine = next(w for w in client.get("/api/v1/cluster").json()["workers"] if w["id"] == "gpu-shelf")
-    assert {m["id"]: m["files"] for m in machine["models"]} == {"minimax-h3": 1, "wan-2.2": 3}
+    assert {m["id"]: m["files"] for m in machine["models"]} == {NAMES["h3"]: 1, NAMES["wan"]: 3}
 
     item = client.post(f"{box}/stages/video.generate/library", json={"template": "new_flf"}).json()
     assert item["official"] and look()[0]["added"] == item["id"]
@@ -1383,9 +1396,9 @@ def test_models_can_be_added_switched_renewed_and_removed(client: TestClient, mo
         assert s.get(ToolboxItemModel, item["id"]).versions[0]["models"] == [linked]
 
     # 自己加的也在用 mine，共用的 shared 也留下，只删 own
-    job = client.post("/api/v1/models/remove", json={"worker_id": "gpu-shelf", "model": "wan-2.2"}).json()
+    job = client.post("/api/v1/models/remove", json={"worker_id": "gpu-shelf", "model": NAMES["wan"]}).json()
     assert job["kind"] == "model.remove" and job["params"]["files"] == [own]
-    assert client.post("/api/v1/models/remove", json={"worker_id": "gpu-shelf", "model": "minimax-h3"}).json()["detail"]["code"] == "nothing_to_remove"
+    assert client.post("/api/v1/models/remove", json={"worker_id": "gpu-shelf", "model": NAMES["h3"]}).json()["detail"]["code"] == "nothing_to_remove"
     assert client.post("/api/v1/models/remove", json={"item": item["id"]}).json()["detail"]["code"] == "nothing_to_remove"
 
     # 它的文件没别人用时能删，删完显示缺、能再下，下完又齐
@@ -1410,8 +1423,8 @@ def test_models_can_be_added_switched_renewed_and_removed(client: TestClient, mo
     # 关掉：自动挑选不再用它，环节里也选不到；打开就恢复
     pid = client.post("/api/v1/projects", json={"title": "换模型"}).json()["id"]
     ask = lambda: client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"prompt": "河边"}}).json()["params"].get("not_models")  # noqa: E731
-    assert client.put("/api/v1/models/minimax-h3", json={"on": False}).json()["off"] == ["minimax-h3"] and ask() == ["minimax-h3"]
-    assert "minimax-h3" not in {m["id"] for m in client.get(f"{box}/stages/video.generate").json()["models"]}
+    assert client.put("/api/v1/models/minimax-h3", json={"on": False}).json()["off"] == [NAMES["h3"]] and ask() == [NAMES["h3"]]
+    assert NAMES["h3"] not in {m["id"] for m in client.get(f"{box}/stages/video.generate").json()["models"]}
     assert client.put("/api/v1/models/minimax-h3", json={"on": True}).json()["off"] == [] and ask() is None
     assert client.put("/api/v1/models/nope", json={"on": False}).status_code == 404
 
@@ -1470,7 +1483,7 @@ def test_names_bring_their_pictures_and_changes_are_pointed_out(client: TestClie
         return r.json()["job"]
 
     job = film()
-    assert job["input_assets"] == [rain, mood] and job["model_ids"] == ["minimax-h3-ref"]
+    assert job["input_assets"] == [rain, mood] and job["model_ids"] == [NAMES["h3_ref"]]
     assert "<Picture 1> is the reference of 小雨" in job["params"]["prompt"] and "texture of <Picture 2>" in job["params"]["prompt"]
     from narralume_controller import db as dbm
     from narralume_controller.models import ShotModel, TakeModel
@@ -1612,12 +1625,12 @@ def test_own_style_model_travels_with_the_shot(client: TestClient, monkeypatch: 
     look = lambda link: client.post("/api/v1/models/look", json={"link": link})  # noqa: E731
     page = "https://huggingface.co/me/gongbi"
     found = look(page).json()
-    assert (found["family"], found["words"], [f["filename"] for f in found["files"]]) == ("qwen-image", "gongbi", ["gongbi.safetensors"])  # 能夹带程序的格式不列
+    assert (found["family"], found["words"], [f["filename"] for f in found["files"]]) == (NAMES["qwen_image"], "gongbi", ["gongbi.safetensors"])  # 能夹带程序的格式不列
     assert found["files"][0]["url"] == "https://huggingface.co/me/gongbi/resolve/abc/v1/gongbi.safetensors"
-    assert look("https://civitai.com/models/5?modelVersionId=7").json()["family"] == "wan-2.2" and asked[-1].endswith("/model-versions/7")
+    assert look("https://civitai.com/models/5?modelVersionId=7").json()["family"] == NAMES["wan"] and asked[-1].endswith("/model-versions/7")
     assert [look(x).status_code for x in ("http://huggingface.co/a/b", "https://127.0.0.1/a/b", "https://huggingface.co.evil.com/a/b", "https://huggingface.co/../x")] == [422, 422, 422, 404]
 
-    body = {"stage": "image.generate", "family": "qwen-image", "name": "工笔", "words": "gongbi", "link": page, "sha256": "1" * 64}
+    body = {"stage": "image.generate", "family": NAMES["qwen_image"], "name": "工笔", "words": "gongbi", "link": page, "sha256": "1" * 64}
     assert client.post("/api/v1/models/import", json={**body, "family": "没有"}).status_code == 422
     item = client.post("/api/v1/models/import", json=body).json()["id"]
     assert item in {i["id"] for i in client.get("/api/v1/toolbox/stages/image.edit").json()["items"]}  # 同一个底子模型的别的环节也用得上
@@ -1626,9 +1639,9 @@ def test_own_style_model_travels_with_the_shot(client: TestClient, monkeypatch: 
     assert client.put("/api/v1/toolbox/stages/image.generate/choice", json={"project_id": pid, "loras": [item]}).status_code == 200
     draw = lambda **more: client.post("/api/v1/jobs", json={"project_id": pid, "capability": "image.generate", "params": {"prompt": "桃花"}, **more}).json()  # noqa: E731
     job = draw()
-    assert job["model_ids"] == ["qwen-image"] and job["params"]["prompt"] == "桃花\ngongbi"
+    assert job["model_ids"] == [NAMES["qwen_image"]] and job["params"]["prompt"] == "桃花\ngongbi"
     assert job["params"]["loras"] == [{"filename": "gongbi.safetensors", "url": found["files"][0]["url"], "sha256": "1" * 64, "strength": 0.8}]
-    assert "loras" not in draw(model_selection=["z-image-turbo"])["params"]
+    assert "loras" not in draw(model_selection=[NAMES["z_image"]])["params"]
     tuned = client.put(f"/api/v1/toolbox/items/{item}", json={"strength": 0.5}).json()
     assert tuned["lora"]["strength"] == 0.5 and len(tuned["history"]) == 2
 

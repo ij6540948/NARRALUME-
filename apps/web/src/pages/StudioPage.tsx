@@ -39,6 +39,8 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   const sizes = Object.keys(kind.sizes ?? {});
   const level = sizes.includes(size) ? size : sizes[0];
   const long = kind.seconds?.includes(seconds) ? seconds : (kind.seconds?.[2] ?? 0);
+  const [length, setLength] = useState(filled?.length ?? '');
+  const part = kind.lengths ? length || kind.length! : '';
   const many = Math.min(count, kind.max_count);
   const attempt = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -72,7 +74,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   const start = () =>
     attempt(async () => {
       const extra = kind.say ? { say: more } : kind.lyrics ? { lyrics: more } : { negative: more };
-      await narralumeApi.make({ kind: kind.id, text, ratio, size: level, seconds: kind.seconds ? long : null, count: many, asset_ids: files, look: kind.looks ? look : '', choice, ...extra });
+      await narralumeApi.make({ kind: kind.id, text, ratio, size: level, seconds: kind.seconds ? long : null, length: part, count: many, asset_ids: files, look: kind.looks ? look : '', choice, ...extra });
       onMade();
     });
   const side = kind.say ?? kind.lyrics ?? (kind.negative ? '不想出现什么？可以不写' : '');
@@ -136,6 +138,11 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
         {kind.seconds && (
           <Choice label="多长" value={`${long} 秒`}>
             {(close) => kind.seconds!.map((s) => <Option key={s} on={s === long} onClick={() => (setSeconds(s), close())}>{s} 秒</Option>)}
+          </Choice>
+        )}
+        {kind.lengths && (
+          <Choice label="每段" value={part}>
+            {(close) => Object.keys(kind.lengths!).map((l) => <Option key={l} on={l === part} onClick={() => (setLength(l), close())}>{l}</Option>)}
           </Choice>
         )}
         <Amount label="做几份" unit="份" value={many} max={kind.max_count} onPick={setCount} />

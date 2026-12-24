@@ -107,6 +107,11 @@
           "path": "review"
         },
         {
+          "id": "cut",
+          "name": "剪辑台里的 AI 剪辑",
+          "path": "cut"
+        },
+        {
           "id": "highlights",
           "name": "长片里找精彩段落",
           "path": "highlights"

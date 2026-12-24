@@ -101,6 +101,8 @@ export interface ProjectRecord {
     /** 不用画面自带的说话声，全部重新配音再对口型。 */
     auto_dub?: boolean;
     film?: { asset_id: string; seconds?: number; check?: QualityCheck[] };
+    /** 从素材库点“剪成片子”开的项目：选了哪种剪法、要剪辑台做什么。 */
+    cut?: { style: string; say: string };
     [k: string]: unknown;
   };
   script_data?: {
@@ -255,6 +257,8 @@ export interface PlatformOptions {
   aspects: Array<{ id: string; width: number; height: number }>;
   render_presets: Array<{ id: string; name: string; description: string; kind: 'film' | 'sound' | 'picture'; ext: string; faster: boolean }>;
   loudness_targets: Array<{ id: string; name: string }>;
+  /** 各页面隔多久看一次新进度，毫秒。 */
+  refresh_ms: { batch_shots: number; batch_films: number };
   subtitle: SubtitleLook;
   defaults: Record<string, unknown>;
 }
@@ -322,6 +326,9 @@ export interface ViralOptions {
   import_columns: string[];
   markets: Array<{ id: string; name: string; language: string }>;
   modes: Array<{ id: string; name: string; hint: string; needs?: number }>;
+  /** 保留动作和镜头，只换一样东西；说明有权用才给换。 */
+  swaps: Array<{ id: string; name: string; tool: string; text: string }>;
+  rights: Array<{ id: string; name: string }>;
   vary: Array<{ id: string; name: string }>;
   max_variants: number;
   domestic_platforms: string[];
@@ -392,6 +399,8 @@ export interface ReferenceVideo {
   title: string;
   url: string | null;
   asset_id: string | null;
+  mime: string | null;
+  permission: string;
   ready: boolean;
   /** 贴进来的剧本或小说，没有画面。 */
   text: boolean;
@@ -821,6 +830,9 @@ export interface MakeKind {
   hint: string;
   sizes?: Record<string, number>;
   seconds?: number[];
+  /** 多图连片每一段的长短：几档名字，length 是默认哪档。 */
+  lengths?: Record<string, number>;
+  length?: string;
   negative?: boolean;
   say?: string;
   lyrics?: string;
@@ -842,6 +854,7 @@ export interface MakeAsk {
   ratio: string;
   size: string;
   seconds: number | null;
+  length: string;
   asset_ids: string[];
   look: string;
   choice: Record<string, unknown> | null;
@@ -893,6 +906,30 @@ export interface Touching {
   assets: Array<{ id: string; mime: string }>;
   projectId?: string;
   shotId?: string;
+  /** 直接打开哪一项，先替用户写好的话。 */
+  tool?: string;
+  text?: string;
+}
+
+/** 一批里的一个镜头：在用的那一版、查出来的毛病、用户看过怎么说。 */
+export interface BatchShot {
+  project_id: string;
+  shot_id: string;
+  number: number;
+  title: string;
+  locked: boolean;
+  revision_id: string | null;
+  asset: { id: string; sha256: string; mime: string } | null;
+  checks: Array<{ id: string; name: string; ok: boolean; soft?: boolean; detail: string }>;
+  /** AI 审片自己的结论；没看过就是空的。 */
+  ai: { ok: boolean; soft: boolean; detail: string } | null;
+  said: { status: string; detail: string } | null;
+}
+
+export interface BatchArtifact {
+  project_id: string;
+  asset_id: string;
+  quality: { state: string; reasons: string[] } | null;
 }
 
 /** 预演台导出的一包小样，一镜一段。 */
@@ -922,8 +959,10 @@ export interface HighlightClip {
 export interface PublishPlatform {
   id: string;
   name: string;
-  app: string;
-  title: number;
+  login: 'headless' | 'headed';
+  app?: string;
+  title: number | null;
+  cover: boolean;
   schedule: boolean;
 }
 export interface PublishAccount {

@@ -1,6 +1,7 @@
 """把成片发到用户自己的平台账号。扫码登录、上传、定时都由 social-auto-upload 在本机完成；每次发布都由用户在界面上点了才发，自动成片不会自己发。"""
 from __future__ import annotations
 
+import json
 import socket
 from datetime import datetime, timedelta
 from typing import Any
@@ -72,17 +73,22 @@ class AccountReq(BaseModel):
 
 @router.post("/accounts")
 async def add_account(req: AccountReq, db: Session = Depends(get_db)):
-    if req.platform not in _platforms():
+    platform = _platforms().get(req.platform)
+    if platform is None:
         raise HTTPException(status_code=422, detail={"code": "unknown_platform", "message": "还不能发到这个平台"})
     able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == KIND, QualificationModel.enabled.is_(True))
     online = [w for w in db.scalars(select(WorkerModel).where(WorkerModel.gpu_uuid.in_(able))) if production.is_online(w)]
     if not online:
         raise HTTPException(status_code=409, detail={"code": "no_machine", "message": "负责发布的后台服务没有在运行"})
     here = min(online, key=lambda w: not (w.id == "local" or socket.gethostname() in w.id))  # 登录状态尽量留在主控这台电脑上
+    if platform["login"] == "headed":  # 要弹出平台自己的登录窗口，只能在配置里指定的那台有桌面的电脑上
+        here = next((w for w in online if w.id == load_config("publish.json")["window_worker_id"]), None)
+        if here is None:
+            raise HTTPException(status_code=409, detail={"code": "no_window", "message": f"{platform['name']}要在电脑上弹出窗口登录，还没有指定用哪台电脑，或者那台没有开着"})
     account = PublishAccountModel(platform=req.platform, name=req.name.strip(), worker_id=here.id)
     db.add(account)
     db.flush()
-    await _start(db, account, {"mode": "login"})
+    await _start(db, account, {"mode": "login", "login": platform["login"]})
     return _show(db, account)
 
 
@@ -97,7 +103,7 @@ def _account(db: Session, account_id: str) -> PublishAccountModel:
 async def login_again(account_id: str, db: Session = Depends(get_db)):
     account = _account(db, account_id)
     if _show(db, account)["state"] != "waiting":
-        await _start(db, account, {"mode": "login"})
+        await _start(db, account, {"mode": "login", "login": _platforms()[account.platform]["login"]})
     return _show(db, account)
 
 
@@ -126,9 +132,9 @@ def write_copy(req: CopyReq, db: Session = Depends(get_db)):
     if project is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     platforms = _platforms()
-    limit = min([platforms[_account(db, a).platform]["title"] for a in req.account_ids] or [p["title"] for p in platforms.values()])
+    chosen = [platforms[_account(db, a).platform] for a in req.account_ids]
     context = {"片名": project.title, "剧本": {k: v for k, v in (project.script_data or {}).items() if k != "sheets"}}
-    answer = ask_ai("publish_copy", context, req.want, limit=str(limit))
+    answer = ask_ai("publish_copy", context, req.want, limit=json.dumps({p["name"]: p["title"] for p in chosen}, ensure_ascii=False))
     return {**answer, "tags": [t.lstrip("#").strip() for t in answer["tags"]]}
 
 
@@ -185,13 +191,12 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
         p = platforms[account.platform]
         if _show(db, account)["state"] != "ready":
             raise HTTPException(status_code=409, detail={"code": "not_logged_in", "message": f"{p['name']}“{account.name}”还没登录"})
-        if len(post.title.strip()) > p["title"]:
+        if p["title"] is not None and len(post.title.strip()) > p["title"]:  # null 是配置里写明没有上限的平台
             raise HTTPException(status_code=422, detail={"code": "title_too_long", "message": f"{p['name']}的标题最多 {p['title']} 个字"})
         if when and not p["schedule"]:
             raise HTTPException(status_code=422, detail={"code": "no_schedule", "message": f"{p['name']}不能定时，去掉它或者改成现在发"})
         sent = [j for j in _jobs(db, account=account.id, mode="post") if j.input_assets[0] == film.id and j.state not in {"failed", "cancelled"}]
         if sent and not req.again:
             raise HTTPException(status_code=409, detail={"code": "already_sent", "message": f"这条片子已经发过{p['name']}“{account.name}”了"})
-        todo.append((account, {"mode": "post", "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else ""}))
-    files = [film.id, *([req.cover_id] if req.cover_id else [])]
-    return {"items": [_serialize_job(await _start(db, account, params, project_id=req.project_id or "desk", asset_ids=files)) for account, params in todo]}
+        todo.append((account, {"mode": "post", "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else ""}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
+    return {"items": [_serialize_job(await _start(db, account, params, project_id=req.project_id or "desk", asset_ids=files)) for account, params, files in todo]}

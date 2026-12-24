@@ -1,5 +1,5 @@
 {
-  "说明": "对一件素材或一个镜头能直接做的处理。takes 是能处理哪种素材；text 是要用户写的话，say 是替用户补全的说法；with 是还要再给的素材；seconds 为 true 就按原片时长做；seconds_of_with 为 true 就按配合用的那段声音的时长做；aspect 为 true 就按原来的画幅做。能力和模型名同 generation_workflows.json、tools.json。 choices 里某一项写了 model，就换成那个模型做。 part 是只做其中一段，写明最短最长几秒。",
+  "说明": "对一件素材或一个镜头能直接做的处理。takes 是能处理哪种素材；text 是要用户写的话，say 是替用户补全的说法；with 是还要再给的素材；seconds 为 true 就按原片时长做；seconds_of_with 为 true 就按配合用的那段声音的时长做；aspect 为 true 就按原来的画幅做。能力和模型名同 generation_workflows.json、tools.json。 choices 里某一项写了 model，就换成那个模型做。 part 是只做其中一段，写明最短最长几秒。 rights 为 true 的，参考片没写明有权用就不给做。",
   "groups": [
     {
       "name": "修清楚",
@@ -352,6 +352,7 @@
         },
         {
           "id": "swap_person_video",
+          "rights": true,
           "name": "换个人来演",
           "what": "动作和场景不变，换成你给的人",
           "takes": [
@@ -527,6 +528,7 @@
         },
         {
           "id": "say_edit",
+          "rights": true,
           "name": "说一句话改视频",
           "what": "换衣服、去掉东西、改天气和场景",
           "takes": [
@@ -543,6 +545,7 @@
         },
         {
           "id": "say_edit_ref",
+          "rights": true,
           "name": "照一张图改视频",
           "what": "把图里的衣服、东西或样子换到视频里",
           "takes": [

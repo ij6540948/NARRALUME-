@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Slider from '@radix-ui/react-slider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -141,7 +141,7 @@ const PartPicker: React.FC<{ long: number; rule: { least: number; most: number }
 const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => void; onSeek: (from: number, to: number) => void; onBack: () => void; onStarted: () => void }> = ({ tool, long, onLook, onSeek, onBack, onStarted }) => {
   const { touching, setToast, watchRun } = useStudioStore();
   const aspects = usePlatformOptions().data?.aspects ?? [];
-  const [text, setText] = useState('');
+  const [text, setText] = useState(touching?.tool === tool.id ? (touching.text ?? '') : '');
   const [more, setMore] = useState('');
   const [other, setOther] = useState('');
   const [choices, setChoices] = useState<Record<string, number>>({});
@@ -222,6 +222,9 @@ export const Touchup: React.FC = () => {
   const [tool, setTool] = useState<TouchupTool | null>(null);
   const groups = useQuery({ queryKey: ['touchup'], queryFn: narralumeApi.touchupOptions, enabled: Boolean(touching) }).data?.groups ?? [];
   const first = touching?.assets[0];
+  useEffect(() => {
+    if (touching?.tool) setTool(groups.flatMap((g) => g.items).find((t) => t.id === touching.tool) ?? null);
+  }, [touching, groups.length]);
   const kinds = [...new Set(touching?.assets.map((a) => kindOf(a.mime)))];
   const results = useQuery({
     queryKey: ['touchup-results', first?.id],

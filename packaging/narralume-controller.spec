@@ -87,6 +87,9 @@ for sub in ("pipeline_defs", "skills", "schemas", "lib"):  # OpenMontage 只带�
     vp = VENDOR_DIR / "openmontage" / sub
     if vp.is_dir():
         datas.append((str(vp), f"vendor/openmontage/{sub}"))
+        if sub in ("pipeline_defs", "schemas"):  # 它的程序打进安装包以后，在自己旁边找这两样
+            datas.append((str(vp), sub))
+hiddenimports += ["lib.pipeline_loader", "lib.shot_prompt_builder"]
 datas.append((str(ROOT / "apps" / "canvas" / "provider.ts"), "apps/canvas"))
 datas += [(str(ROOT / "runtime" / n), f"runtime/{n}") for n in ("voice", "voice_pause")]  # 口述用的听写模型
 datas.append((str(ROOT / "services" / "controller" / "adapters" / "character_refs.mjs"), "services/controller/adapters"))
@@ -126,7 +129,7 @@ for pkg in ("uvicorn.protocols", "uvicorn.loops", "sqlalchemy.dialects"):
 
 a = Analysis(
     [str(ROOT / "services" / "controller" / "src" / "narralume_controller" / "desktop_entry.py")],
-    pathex=[str(ROOT / "services" / "controller" / "src"), str(ROOT / "services" / "controller")],
+    pathex=[str(ROOT / "services" / "controller" / "src"), str(ROOT / "services" / "controller"), str(VENDOR_DIR / "openmontage")],
     binaries=binaries,
     datas=datas,
     hiddenimports=sorted(set(hiddenimports)),

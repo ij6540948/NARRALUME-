@@ -10,6 +10,13 @@ const say = (value) => {
 };
 for await (const chunk of process.stdin) asked += chunk;
 if (asked.includes('你是影视素材库的编目员')) say({ pictures: [{ number: 1, tags: ['码头', '清晨', '空镜'], unsure: ['江南'] }] });
+if (asked.includes('你是剪辑师，正在用剪辑台剪片')) {
+  // 只查剪辑台和主控接没接通：把整段素材原样放上去，不挑不裁。编号从剪辑台回的结果里取
+  const found = (name) => asked.match(new RegExp(`"${name}\\\\+":\\s*\\\\+"([^"\\\\]+)`))?.[1]; // 结果是放在字符串里的，引号前带反斜杠；不带的是对话自己的编号
+  const did = (name) => asked.includes(`"name": "${name}", "arguments": "`);
+  const next = !did('list_media') ? ['list_media', {}] : !did('add_track') ? ['add_track', { trackType: 'video' }] : !did('add_clip') ? ['add_clip', { trackId: found('trackId'), mediaId: found('mediaId') ?? found('id'), startTime: 0 }] : null;
+  say({ text: next ? '测试替身：做下一步' : '测试替身：素材已原样放上时间线', calls: next ? [{ name: next[0], arguments: next[1] }] : [] });
+}
 if (asked.includes('照上面的方法把它写成专业的描述')) {
   const colder = asked.includes('更冷清一点');
   say({ text: colder ? '雨夜老街空无一人，低机位，一个撑黑伞的背影慢慢走远，冷蓝色路灯在积水里晃。' : '雨夜的老街，低机位中景，一个撑伞的背影沿湿亮的石板路往前走，暖黄路灯在积水里拉出倒影，雨丝斜着落下，镜头缓缓跟在身后。', why: colder ? '街上的人都拿掉了，灯光换成了冷蓝色。' : '你说的背影没动，补了灯光、地面反光和镜头怎么跟。' });

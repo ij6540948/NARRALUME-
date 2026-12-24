@@ -2,7 +2,7 @@ import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, u
 import * as Popover from '@radix-ui/react-popover';
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Check, Download as DownloadIcon, FilePlus2, FolderInput, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
+import { Check, Download as DownloadIcon, FilePlus2, FolderInput, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -22,6 +22,7 @@ import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import type { AssetRecord, LibraryFind } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
+import { RoughCut } from './RoughCut';
 import { Finders, PutInCollection, Shelves, SuggestTags } from './Shelves';
 import { clock, HoverVideo, PILL, PRIMARY, Spin } from './ui';
 
@@ -193,6 +194,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
       setPicked([]);
       setToast(kept.length ? `删掉了 ${deleted} 个；${kept.map((k) => `“${k.name}”${k.used_in}正在用`).join('，')}，留着了` : `删掉了 ${deleted} 个`);
     });
+  const [cutting, setCutting] = useState<AssetRecord[]>([]);
   const touch = (assets: AssetRecord[]) => setTouching({ title: assets[0].original_name, assets });
   const actionsOf = (a: AssetRecord): Action[] =>
     bin
@@ -340,6 +342,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
         </div>
       )}
 
+      {cutting.length > 0 && <RoughCut assets={cutting} onClose={() => setCutting([])} />}
       {picked.length > 0 && (
         <div data-testid="asset-bar" className="fixed bottom-6 left-1/2 z-40 flex w-max max-w-[96vw] -translate-x-1/2 whitespace-nowrap items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] p-2 pl-5 text-[13px] text-[var(--text)] shadow-2xl">
           <span className="mr-2">选了 {picked.length} 个</span>
@@ -358,6 +361,10 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
               <button type="button" data-testid="asset-touchup" disabled={busy} onClick={() => touch(picked)} className={PILL}>
                 <SlidersHorizontal className="h-4 w-4" />
                 处理
+              </button>
+              <button type="button" data-testid="asset-rough" disabled={busy} onClick={() => setCutting(picked)} className={PILL}>
+                <Scissors className="h-4 w-4" />
+                剪成片子
               </button>
           {picked.length === 1 && isKind(picked[0], 'video/') && (
             <button type="button" disabled={busy} onClick={() => void study(picked[0])} className={PILL}>

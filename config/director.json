@@ -83,12 +83,15 @@
   "stages": {
     "story": {
       "title": "完整故事",
+      "skill": "novel-outline",
       "output": "story.txt",
       "format": "text",
       "inputs": [
         "request.json"
       ],
-      "methods": [],
+      "methods": [
+        "../../../screenwriting-skills/plugins/screenwriting/skills/sw-story-structure/SKILL.md"
+      ],
       "prompt": "用户的创意在 request.json 的 idea，可能只有一句话，也可能是一整段素材。把它写成一篇完整的短故事：有起因、冲突、反转和结局，人物少而鲜明，场景集中，体量配得上总时长。只输出故事正文。",
       "style_roles": [
         "script"
@@ -193,7 +196,9 @@
       "methods": [
         "SKILL.md",
         "references/schema.md",
-        "references/script-pass.md"
+        "references/script-pass.md",
+        "../../../screenwriting-skills/plugins/screenwriting/skills/sw-dialogue/SKILL.md",
+        "../../../screenwriting-skills/plugins/screenwriting/skills/sw-scene-craft/SKILL.md"
       ],
       "prompt": "按方法把底稿补全成 script.json。",
       "validate": [
@@ -229,7 +234,8 @@
         "references/schema.md",
         "references/storyboard-pass.md",
         "references/shot-writing.md",
-        "references/h3-ref2va-prompt.md"
+        "references/h3-ref2va-prompt.md",
+        "../../../drama-skills/skills/short-drama-storyboard/references/blocking-playbooks.md"
       ],
       "prompt": "按方法把底稿切成 storyboard.json，画幅用 request.json 的 aspect_ratio，每段写 H3 全能参考格式的 h3Prompt，写完删掉 seedScenes。",
       "validate": [
@@ -1324,6 +1330,91 @@
       }
     }
   },
+  "cut": {
+    "title": "剪辑",
+    "说明": "剪辑台自带的 AI 剪辑问的就是这个岗位。styles 是剪法，id 会显示在剪辑台里，methods 是这种剪法用的开源方法。start 是没选剪法时用哪种。mode 是素材库里点“剪成片子”开出来的项目用哪种做法。kinds 是收哪几种素材。path 是剪辑台来问 AI 的地址。listen 是修图台里听台词的那一项。opening 是替用户发给剪辑台的第一句话。",
+    "live": "cut",
+    "provider": "compatible",
+    "path": "/api/v1/rough/{project_id}",
+    "listen": "transcribe",
+    "mode": "manual",
+    "start": "口播",
+    "kinds": [
+      "video",
+      "image",
+      "audio"
+    ],
+    "opening": "把素材库里的素材剪成一条片子，放上时间线。{how}\n{want}",
+    "skill": "novel-outline",
+    "methods": [],
+    "styles": [
+      {
+        "id": "口播",
+        "what": "一个人对着镜头讲。去掉停顿和说错的，配上字幕和画面",
+        "methods": [
+          "../../../openmontage/skills/pipelines/talking-head/edit-director.md"
+        ],
+        "how": "这是口播：说话的人是主线，按他讲的顺序走。停顿、重说、口误都剪掉，同一句说了几遍只留最好的一遍。有能对上内容的画面就盖在上面，人的声音不断。"
+      },
+      {
+        "id": "混剪",
+        "what": "几条素材混在一起，有主线、有节奏",
+        "methods": [
+          "../../../openmontage/skills/pipelines/hybrid/edit-director.md"
+        ],
+        "how": "这是混剪：先定一条不靠装饰也看得懂的主线，再往上加画面。镜头长短要有变化，相邻两段的人物、景别和方向别重样。"
+      },
+      {
+        "id": "解说",
+        "what": "有解说的声音，画面跟着解说走",
+        "methods": [
+          "../../../openmontage/skills/pipelines/documentary-montage/edit-director.md"
+        ],
+        "how": "这是解说：有解说录音就让画面跟着它讲的内容走，画面原来的声音关掉；没有解说录音就靠画面和原声把事情讲清楚，并说明缺解说。"
+      },
+      {
+        "id": "广告",
+        "what": "开头就抓人，卖点说清，结尾让人行动",
+        "methods": [
+          "../../../openmontage/skills/pipelines/clip-factory/edit-director.md"
+        ],
+        "how": "这是广告：要能单独看懂，开头就给结果、冲突或痛点，结尾说清让人做什么。"
+      }
+    ],
+    "prompt": "你是剪辑师，正在用剪辑台剪片。你不能直接动文件，只能让剪辑台替你操作：把要做的操作写进 calls，剪辑台做完会把结果告诉你，你再决定下一步。\nrules 是剪辑台自己的规定，必须照做。tools 是能用的操作，name 和 arguments 要照它写的来，一次可以给好几个，会按顺序做。messages 是到现在为止的对话和操作结果。words 是每件素材听出来的台词和起止秒数，键是素材的 mediaId；没有的就是还没听过，拿不准的地方先用看画面的操作看过再定。附的图是剪辑台刚给你看的画面，按先后排。\n切口落在一句话说完的地方，不能切在字中间。素材撑不起要的长度就剪短，不要重复凑数。只用素材库里有的。\n还要继续操作就给 calls，text 用一句平常话说你在做什么。都做完了 calls 就给空的，text 用平常话说剪成了什么样、哪里还缺素材。全部用中文说。\n\n{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "text",
+        "calls"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "calls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "arguments"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "arguments": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "translate_lines": {
     "title": "翻译台词",
     "methods": [],
@@ -1361,7 +1452,7 @@
   "publish_copy": {
     "title": "发布文案",
     "methods": [],
-    "prompt": "用户的片子要发到短视频平台，写发布用的文案。title 不超过 {limit} 个字，第一眼就让人想点开，不剧透结局，不用感叹号堆砌，不夸大、不编造片子里没有的内容；desc 是正文，两三句，像真人账号说话，结尾留一个能引人评论的话头；tags 是 3 到 6 个话题，不带井号，既有大话题也有贴着内容的小话题。\n\n片子的情况：\n{context}\n\n用户的要求：{message}",
+    "prompt": "用户的片子要发到短视频平台，写发布用的文案。title 的字数上限按平台列在这里：{limit}（同一个标题要发到所有平台，照最小的那个写；null 是没有上限，一个平台都没列就是还没选发到哪里），第一眼就让人想点开，不剧透结局，不用感叹号堆砌，不夸大、不编造片子里没有的内容；desc 是正文，两三句，像真人账号说话，结尾留一个能引人评论的话头；tags 是 3 到 6 个话题，不带井号，既有大话题也有贴着内容的小话题。\n\n片子的情况：\n{context}\n\n用户的要求：{message}",
     "schema": {
       "type": "object",
       "required": [
@@ -1391,7 +1482,10 @@
   },
   "music_brief": {
     "title": "配乐方向",
-    "methods": [],
+    "skill": "novel-storyboard",
+    "methods": [
+      "../../../openmontage/skills/creative/sound-design.md"
+    ],
     "prompt": "给这部片子想一段贯穿全片的配乐。照故事的情绪走向来，不抢对白；tags 用英文逗号隔开的标签写，依次写清曲风、情绪、主要乐器、速度（带 bpm）和起伏，最后写 instrumental，不要歌手名和歌名。\n\n片子的情况：\n{context}\n\n用户的要求：{message}",
     "schema": {
       "type": "object",

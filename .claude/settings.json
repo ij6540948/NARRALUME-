@@ -79,6 +79,28 @@
   "hooks": {
     "PreToolUse": [
       {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "agent",
+            "prompt": "你是叙光的独立审查员，和施工的人不是同一个。施工的人正要写入文件，还没写进去：$ARGUMENTS\n先看 file_path。不在 G:/FilmForge/NARRALUME- 的 services、apps、config、tests 四个文件夹里的，直接返回 ok=true，不用查别的。\n在这四个文件夹里的，只审这一次要写进去的内容。文件里原来就有、这次没碰的旧问题不算；这次写入是在删掉或换掉违规代码、又没有带进新的违规，就放行。\n用 Read 看 spec/施工总则.md 的最高施工规则，再逐条查，有一条不符就返回 ok=false，用中文写清哪一段、违反哪条、该换成哪个开源的哪项现成功能：\n1. 先有清单。这次加的功能，仓库根目录的施工清单（*施工清单.md）里必须已经写明用哪个开源、调用它的哪项现成功能、改哪些文件。用 Grep 查，查不到就返回 ok=false。纯粹删除违规代码的不用查这条。\n2. 零自研，没有例外，能跑、测试通过也不行。自己实现的算法、时间或位置计算、排布、缓存、重试、等待、调度、兜底、降级、重算、画面或声音处理、评分、自己定的格式，一律不收。只许有调用上游、传参数、数据映射、权限、状态、产物回写和界面。\n3. 上游或已装组件自带的，不许再写一遍。先看 vendor、config/tools.json、依赖里有没有，有就说出是哪个。\n4. 不许写死。提示词、模型名、画幅、时长、数量上限、合格线、平台规则、路径、端口、机器名都要在 config，也不许在代码里用默认值顶上。\n5. 不许用代码代替 AI 判断好坏、合格、选哪一版、要不要重做。\n6. 不许改 vendor、node_modules、.venv 里的上游源码，不许在运行时替换上游的函数或类。\n7. 不许加忽略标记。\n拿不准就返回 ok=false。不要跑测试，不要改文件。",
+            "timeout": 240,
+            "statusMessage": "写入前审查：有没有自研、写死"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "判断下面这条命令会不会改动叙光仓库 G:/FilmForge/NARRALUME- 里 services、apps、config、tests、vendor 这几个文件夹下的文件：$ARGUMENTS\n会改动的，返回 ok=false，理由写：代码只能用编辑工具改，那条路会当场审查，不许用命令或脚本改。包括用 python、node、sed -i、重定向、heredoc、cp、mv、rm、git apply、git restore、git checkout 改这些文件，也包括运行一个脚本而看不出脚本里写了什么、名字或位置像是拿来改代码的。\n不会改动的，返回 ok=true。包括只读查看、搜索、git status、git diff、git log、git add、git commit、语法和类型检查、跑测试、打包到 dist、启动和停止服务、只写仓库外面的文件，以及更新 spec/施工清单.csv 的 mark.py。",
+            "timeout": 60,
+            "statusMessage": "查命令有没有绕过写入审查"
+          }
+        ]
+      },
+      {
         "matcher": "Bash",
         "hooks": [
           {
@@ -99,6 +121,31 @@
             "prompt": "你是叙光的独立审查员，和施工的人不是同一个。施工的人正要提交代码：$ARGUMENTS\n先看改动：单独运行 git status，再单独运行 git diff HEAD，不要加 cd，不要和别的命令连写，新文件用 Read 打开。看不到改动就返回 ok=false。\n再用 Read 完整读 spec/施工总则.md，它是最高标准，违反它的任何一条都返回 ok=false。下面每条也要查，有一条不符就返回 ok=false，用中文写清哪个文件、哪一段、违反哪条、该换成什么：\n1. 零自研。不许有自己实现的功能：算法、缓存、重试、调度、兜底、降级、重算、画面或声音处理、评分，以及对上游源码的修改或补丁。只许有调用上游、传参数、数据映射、权限、状态、产物回写和界面。\n2. 上游或已装组件自带的功能，不许再写一遍。拿不准就看 config、locks 和依赖里已经装了什么。\n3. 不许写死。提示词、模型名、画幅、时长、合格线、题材风格、平台规则、路径、端口、机器名都要在 config，也不许在代码里用默认值顶上。\n4. 不许用代码代替 AI 判断。好坏、合格、选哪一版、要不要重做，不能由分数、排名、关键词或相似度决定。\n5. 不许同一件事做两套。新增的函数、表、登记、页面，先用 Grep 查仓库里是不是已经有了。\n6. 不许空壳。新增的功能要查得到有人调用，从界面或接口走得到；没人调用的不收。\n7. 不许虚报。施工清单里改成已接入或已做的，要能在代码里找到真入口和真上游调用。\n8. 不许针对某一部片、某一个镜头、某一台电脑特判。\n9. 不许放松 .pre-commit-config.yaml、sgconfig.yml、gates、.claude/settings.json，不许加忽略标记。\n只改文档的提交，只查第 7 条和第 9 条。不要跑测试，不要改文件。",
             "timeout": 240,
             "statusMessage": "独立审查：对照施工总则逐条查"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uvx -q ruff@0.17.8 check services --select E9,F821,F823 --exclude .venv >&2 || { echo '后端现在是坏的：有语法错误，或者用了没定义的名字。先修好再往下做。' >&2; exit 2; }",
+            "timeout": 60,
+            "statusMessage": "改完自查：后端"
+          },
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uvx -q --from pre-commit-hooks==6.0.0 check-json config/*.json >&2 || { echo '有配置文件读不了，先修好再往下做。' >&2; exit 2; }",
+            "timeout": 60,
+            "statusMessage": "改完自查：配置"
+          },
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { ! grep -qE '\"file_path\": ?\"[^\"]*\\.tsx?\"' || npx --prefix apps/web tsc --noEmit -p apps/web >&2; } || { echo '界面类型对不上。如果是一组改动还没改完，改完这一组必须变好；不许留着往下做。' >&2; exit 2; }",
+            "timeout": 120,
+            "statusMessage": "改完自查：界面"
           }
         ]
       }

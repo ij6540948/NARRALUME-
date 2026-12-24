@@ -1770,6 +1770,7 @@ def platform_options():
         "loudness_targets": render["loudness_targets"],
         "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")},
         "defaults": cfg["project_defaults"],
+        "refresh_ms": cfg["refresh_ms"],
     }
 
 

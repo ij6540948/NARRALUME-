@@ -38,12 +38,12 @@ const Account: React.FC<{ account: PublishAccount; platform: PublishPlatform; on
         ) : account.state === 'waiting' ? (
           <span className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)]">
             <Spin className="h-3.5 w-3.5" />
-            {account.code ? STATE.waiting : '正在取二维码'}
+            {platform.login === 'headed' ? '在电脑弹出的窗口里登录' : account.code ? STATE.waiting : '正在取二维码'}
           </span>
         ) : (
           <button type="button" disabled={login.isPending} onClick={() => login.mutate()} className={PILL}>
             <QrCode className="h-3.5 w-3.5" />
-            {account.state === 'expired' ? '重新登录' : '扫码登录'}
+            {account.state === 'expired' ? '重新登录' : platform.login === 'headed' ? '打开窗口登录' : '扫码登录'}
           </button>
         )}
         <button type="button" aria-label={`移除${platform.name}账号 ${account.name}`} title="移除账号，登录状态一起删掉" disabled={remove.isPending} onClick={() => remove.mutate()} className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
@@ -85,7 +85,7 @@ export const PublishModal: React.FC = () => {
 
   const platformOf = (id: string) => data!.platforms.find((p) => p.id === id)!;
   const chosen = (data?.accounts ?? []).filter((a) => picked.includes(a.id) && a.state === 'ready');
-  const limit = Math.min(...chosen.map((a) => platformOf(a.platform).title), 100);
+  const limit = Math.min(...chosen.map((a) => platformOf(a.platform).title).filter((n): n is number => n !== null)); // null 是配置里写明没有上限的平台
   const untimed = when ? chosen.filter((a) => !platformOf(a.platform).schedule) : [];
   const wrong = !title.trim() ? '还没有标题' : !chosen.length ? '还没有选发到哪里' : title.trim().length > limit ? `标题最多 ${limit} 个字，现在 ${title.trim().length} 个` : untimed.length ? `${untimed.map((a) => platformOf(a.platform).name).join('、')}不能定时` : '';
 
@@ -208,7 +208,7 @@ export const PublishModal: React.FC = () => {
                     <input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label="账号叫什么" placeholder={`这个${adding.name}账号叫什么，自己认得就行`} className={FIELD} />
                     <button type="submit" disabled={add.isPending} className={`${PILL} py-2.5`}>
                       {add.isPending ? <Spin className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                      去扫码
+                      {adding.login === 'headed' ? '打开窗口登录' : '去扫码'}
                     </button>
                     <button type="button" aria-label="不加了" onClick={() => setAdding(null)} className="rounded-full p-1.5 text-[var(--muted)] hover:text-[var(--text)]">
                       <X className="h-4 w-4" />
@@ -224,7 +224,7 @@ export const PublishModal: React.FC = () => {
                     ))}
                   </ul>
                 ) : (
-                  !adding && <p className="mt-3 text-[13.5px] text-[var(--muted)]">还没有账号。点“加账号”，用手机扫码登录一次，以后就不用再登。</p>
+                  !adding && <p className="mt-3 text-[13.5px] text-[var(--muted)]">还没有账号。点“加账号”登录一次，以后就不用再登。</p>
                 )}
               </section>
               <section className="space-y-3">
@@ -233,10 +233,12 @@ export const PublishModal: React.FC = () => {
                   <button type="button" aria-pressed={!when} onClick={() => setWhen('')} className={PILL}>
                     现在就发
                   </button>
-                  <label className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
-                    定时
-                    <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[13px] text-[var(--text)]" />
-                  </label>
+                  {(when || chosen.every((a) => platformOf(a.platform).schedule)) && (
+                    <label className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
+                      定时
+                      <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[13px] text-[var(--text)]" />
+                    </label>
+                  )}
                 </div>
               </section>
             </div>

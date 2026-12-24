@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Pause, Play, RotateCcw, Square, TrendingUp, X } from 'lucide-react';
+import { ArrowRight, Clapperboard, Pause, Play, RotateCcw, Square, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
@@ -9,6 +9,7 @@ import { Frame } from '@/components/Frame';
 import { narralumeApi } from '@/lib/api';
 import type { Batch, RunGlance, RunOverview } from '@/lib/types';
 import { RUN_ENDED, useStudioStore } from '@/store/useStudioStore';
+import { BatchShots } from './BatchShots';
 import { compact, HoverVideo, PILL, PRIMARY, Ring, Spin } from './ui';
 
 const FIELD = 'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
@@ -210,6 +211,7 @@ const Versions: React.FC<{ batch: Batch }> = ({ batch }) => {
   const cache = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [looking, setLooking] = useState('');
   const has = (...states: string[]) => batch.items.some((i) => states.includes(i.state));
   const alive = batch.items.some((i) => !RUN_ENDED.includes(i.state));
   const done = batch.items.filter((i) => i.outputs[0]);
@@ -264,10 +266,15 @@ const Versions: React.FC<{ batch: Batch }> = ({ batch }) => {
       </div>
       <div className="grid grid-cols-2 gap-x-5 gap-y-6 lg:grid-cols-3 2xl:grid-cols-4">
         {batch.items.map((i) => (
-          <Film key={i.flow_id} run={i} />
+          <Film key={i.flow_id} run={i}>
+            <button type="button" data-testid="batch-shots" title="看每个镜头" aria-label={`看《${i.title}》的每个镜头`} onClick={() => setLooking(i.project_id)} className={ICON}>
+              <Clapperboard className="h-4 w-4" />
+            </button>
+          </Film>
         ))}
       </div>
       {done.length > 0 && <Results batch={batch} />}
+      {looking && <BatchShots batch={batch} projectId={looking} onPick={setLooking} onClose={() => setLooking('')} />}
       {comparing && <Compare batch={batch} onClose={() => setComparing(false)} />}
     </section>
   );

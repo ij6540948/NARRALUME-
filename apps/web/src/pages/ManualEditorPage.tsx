@@ -88,7 +88,7 @@ export const ManualEditorPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace onExport={() => send({ type: 'export' })} actions={<SoundMaker projectId={project.id} working={mine.some((j) => j.kind.startsWith('audio.') && !JOB_ENDED.includes(j.state))} />}>
-      <iframe ref={editor} data-testid="editor-frame" title="剪辑" src={`/editor/?project=${project.id}&shot=${params.get('shot') ?? ''}`} allow="fullscreen; microphone; camera; display-capture; clipboard-write" className="block h-full w-full border-0 bg-[var(--bg)]" />
+      <iframe ref={editor} data-testid="editor-frame" title="剪辑" src={`/editor/?project=${project.id}&shot=${params.get('shot') ?? ''}&cut=${params.get('cut') ?? ''}`} allow="fullscreen; microphone; camera; display-capture; clipboard-write" className="block h-full w-full border-0 bg-[var(--bg)]" />
     </AppShell>
   );
 };

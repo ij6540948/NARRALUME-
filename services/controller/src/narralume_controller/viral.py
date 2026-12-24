@@ -164,6 +164,8 @@ def _note(ref: ReferenceModel, shot_id: str, words: dict[str, str]) -> None:
 
 
 def _proxy(db: Session, job: JobModel) -> None:
+    if "mode" in job.params:  # 剪出来、接起来的是新片子，不是预览小片
+        return
     asset = db.get(AssetModel, job.input_assets[0])
     asset.proxy_ids = job.outputs
 

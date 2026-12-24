@@ -1,0 +1,19 @@
+{
+  "说明": "只给主控测试用：测试点名要用已登记的哪一项，以及假电脑叫什么。模型在 generation_workflows.json 登记、画幅在 platform.json 登记，这里只写选哪个，和 quick.json 里写 model 一样，不另外定义。假电脑和假地址不对应任何真机器。",
+  "names": {
+    "wide": "16:9",
+    "tall": "9:16",
+    "talk": "ltx-talk",
+    "h3": "minimax-h3",
+    "h3_ref": "minimax-h3-ref",
+    "h3_wangp": "minimax-h3@wangp",
+    "qwen_image": "qwen-image",
+    "qwen_image_comfyui": "qwen-image@comfyui",
+    "z_image": "z-image-turbo",
+    "wan": "wan-2.2",
+    "wan_fast": "wan-2.2-14b-nvfp4-lightx2v",
+    "far_away": "192.168.1.77",
+    "gpu_small": "GPU-3050-TEST",
+    "gpu_big": "GPU-5080-TEST"
+  }
+}

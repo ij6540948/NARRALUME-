@@ -24,7 +24,7 @@ from .. import part as parts
 from .. import production
 from ..db import get_db
 from ..helpers import load_config
-from ..models import AssetModel, JobModel, ProjectModel, QualificationModel, ShotModel, TakeModel
+from ..models import AssetModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel
 from .core_v1 import _serialize_job, _vault
 from .desk import DESK
 
@@ -41,7 +41,7 @@ def touchup_options(db: Session = Depends(get_db)):
     """能做哪些，以及现在有没有电脑做得了。"""
     able = {(q.task_type, q.model_lock) for q in db.scalars(select(QualificationModel).where(QualificationModel.enabled.is_(True)))}
     names = load_config("generation_workflows.json")["model_names"]
-    return {"groups": [{"name": g["name"], "items": [{**t, "model_name": names.get(t.get("model", "")), "ready": (t["capability"], t.get("model", "default")) in able} for t in g["items"]]} for g in load_config("touchup.json")["groups"]]}
+    return {"groups": [{"name": g["name"], "items": [{**t, "model_name": names.get(t.get("model", "")), "ready": (t["capability"], t.get("model", "default")) in able} for t in g["items"] if not t.get("hidden")]} for g in load_config("touchup.json")["groups"]]}
 
 
 class TouchupReq(BaseModel):
@@ -68,6 +68,13 @@ def _asset(db: Session, asset_id: str, kinds: list[str]) -> AssetModel:
     if asset.mime.split("/")[0] not in kinds:
         raise HTTPException(status_code=422, detail={"code": "wrong_kind", "message": f"“{asset.original_name}”不是这一项能处理的素材"})
     return asset
+
+
+def may_use(db: Session, assets: list[AssetModel]) -> None:
+    """别人的公开片子只能学手法；用户说明有权用了，才能拿它的画面和声音做新片。"""
+    allowed = [r["id"] for r in load_config("viral.json")["rights"]]
+    if name := next((a.original_name for a in assets if db.scalar(select(ReferenceModel.id).where(ReferenceModel.source_asset_id == a.id, ReferenceModel.permission.not_in(allowed)).limit(1))), None):
+        raise HTTPException(status_code=403, detail={"code": "no_rights", "message": f"“{name}”是别人的公开片子，只能学手法，不能直接改。你有权用的话，先在拆解页说明"})
 
 
 def take_frame(db: Session, asset: AssetModel, at: float | None = None) -> AssetModel:
@@ -144,8 +151,11 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
         if not req.with_id:
             raise HTTPException(status_code=422, detail={"code": "need_more", "message": f"还要选一个：{tool['with']['name']}"})
         extra = [_asset(db, req.with_id, [tool["with"]["kind"]])]
+    given_assets = [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]
+    if tool.get("rights"):
+        may_use(db, given_assets)
     jobs = []
-    for asset in [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]:
+    for asset in given_assets:
         start = take_frame(db, asset) if tool.get("last_frame") else asset
         params = _params(tool, req, asset) | {"touchup": tool["id"], "source_asset": asset.id}
         model = next((p["model"] for c in tool.get("choices", []) if "model" in (p := _picked(c, req))), tool.get("model", "default"))

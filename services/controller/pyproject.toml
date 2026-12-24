@@ -60,6 +60,9 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build]
+dev-mode-dirs = ["src", ".", "../../vendor/openmontage"]  # OpenMontage 自带的流程读取和提示词生成，按包正常导入
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/narralume_controller", "adapters"]
 

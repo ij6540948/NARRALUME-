@@ -867,7 +867,7 @@
           "login",
           "--account",
           "{account}",
-          "--headless"
+          "--{login}"
         ],
         "picture": "cookies/{platform}_{account}_login_qrcode_*.png",
         "quiet": true

@@ -14,7 +14,7 @@ from . import production, viral
 from .config import settings
 from .db import init_db
 from .helpers import load_config
-from .routers import assist, backup, blind, canvas, cast, core_v1, desk, flows, library, publish, shelf, sound, toolbox, touchup, v3_cluster_cognition, v3_viral_factory, voice
+from .routers import assist, backup, blind, canvas, cast, core_v1, desk, flows, library, publish, rough, shelf, sound, toolbox, touchup, v3_cluster_cognition, v3_viral_factory, voice
 from .worker_auth import lan_guard
 
 
@@ -42,6 +42,7 @@ def create_app() -> FastAPI:
     app.include_router(backup.router)
     app.include_router(assist.router)
     app.include_router(touchup.router)
+    app.include_router(rough.router)
     app.include_router(blind.router)
     app.include_router(publish.router)
     app.include_router(sound.router)

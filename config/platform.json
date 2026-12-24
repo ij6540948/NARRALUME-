@@ -22,6 +22,10 @@
     "auto_music": true,
     "auto_dub": false
   },
+  "refresh_ms": {
+    "batch_shots": 4000,
+    "batch_films": 8000
+  },
   "aspects": {
     "16:9": [
       1920,

@@ -18,7 +18,7 @@ from ..config import settings
 from ..db import get_db
 from ..helpers import load_config, record_revision
 from ..models import AssetModel, Base, CastModel, CharacterBibleModel, JobModel, ProjectModel, SeriesModel, ShotModel, TakeModel, ToolboxItemModel, WorkflowRunModel
-from .core_v1 import _serialize_job, _serialize_project, _stop_run, job_made_with, reported
+from .core_v1 import _serialize_job, _serialize_project, _stop_run, reported
 
 router = APIRouter(prefix="/api/v1", tags=["desk"])
 
@@ -44,6 +44,7 @@ class MakeReq(BaseModel):
     ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")  # 不写就用设置里的默认画幅
     size: str = ""
     seconds: float | None = Field(default=None, gt=0, le=36000)
+    length: str = ""  # 多图连片每一段的长短，选的是哪一档
     count: int = Field(default=1, ge=1, le=500)
     asset_ids: list[str] = Field(default_factory=list, max_length=500)
     look: str = ""  # 画风
@@ -99,8 +100,10 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
     params |= {k: v for k, v in extra.items() if v}
     if look:
         params |= {"original_prompt": req.text, "prompt": f"{req.text}\n\n{look['scene']}"}
-    if part := kind.get("per_part"):  # 每两张图之间算一段，把总长平分，换成这个模型认的格数
-        params["length"] = max(1, round((req.seconds or kind["seconds"][0]) / (len(req.asset_ids) - 1) * part["fps"] / part["step"])) * part["step"] + 1
+    if "lengths" in kind:
+        if req.length not in kind["lengths"]:
+            raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这一档长短"})
+        params["length"] = kind["lengths"][req.length]
     if "sizes" in kind:
         params |= production.frame(req.ratio or production.load_config("platform.json")["project_defaults"]["aspect"], kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
     capability, files = _used(kind, req.asset_ids), req.asset_ids
@@ -131,11 +134,8 @@ def _job(db: Session, job_id: str) -> JobModel:
 
 
 def _model_used(job: JobModel) -> str:
-    """当时真正用的模型：自动挑的，照电脑报回来的配方对出来。"""
-    name = job.model_ids[0] if job.model_ids else "default"
-    engine, _, template = reported(job).get("engine", "").partition(":")
-    found = next((e for e in load_config("generation_workflows.json")["capabilities"].get(job.kind, []) if e["template"] == template), None)
-    return f"{found['model']}@{engine}" if name.partition("@")[0] == "default" and found else name
+    """当时真正用的模型，只认电脑交活时报的；没报就是空的，不去猜。"""
+    return reported(job).get("model_used", "")
 
 
 @router.get("/make/{job_id}/how")
@@ -148,9 +148,9 @@ def how_it_was_made(job_id: str, db: Session = Depends(get_db)):
     look = next((x["name"] for x in casting.looks() if x["id"] == (p.get("asked") or {}).get("look")), "")
     rows = {
         "描述": said, "实际交给模型的描述": p.get("prompt", "") if p.get("prompt", "") != said else "", "不想出现的": p.get("negative_prompt", ""), "画风": look,
-        "模型": toolbox.made_with(_model_used(job)) or job_made_with(job), "自己的工作流": f"{flow.name}，第 {p['workflow']['version'] + 1} 版" if flow else "",
+        "模型": toolbox.made_with(_model_used(job)), "自己的工作流": f"{flow.name}，第 {p['workflow']['version'] + 1} 版" if flow else "",
         "画风和人物模型": "、".join(x.get("name") or x["filename"] for x in p.get("loras", [])),
-        "尺寸": f"{p['width']}×{p['height']}" if p.get("width") else "", "时长": f"{(p.get('asked') or {}).get('seconds') or p.get('duration_s')} 秒" if p.get("duration_s") or p.get("length") else "",
+        "尺寸": f"{p['width']}×{p['height']}" if p.get("width") else "", "时长": f"{p['duration_s']} 秒" if "duration_s" in p else "", **({"每段长短": p["asked"]["length"]} if "length" in p.get("asked", {}) else {}),
         "随机数": str(p.get("seed", "")), "哪台电脑": back.get("worker_id", ""), "工作流校验值": back.get("workflow_sha", ""),
         **{f"模型文件 {k}": v for k, v in (back.get("models") or {}).items()},
     }
@@ -164,8 +164,11 @@ async def make_again(job_id: str, db: Session = Depends(get_db)):
     if job.project_id != DESK:
         raise HTTPException(status_code=422, detail={"code": "not_here", "message": "片子里的镜头，到那部片子里去重拍"})
     model, bound, p = _model_used(job), (job.params or {}).get("workflow") or {}, job.params or {}
+    if not model:
+        raise HTTPException(status_code=409, detail={"code": "model_unrecorded", "message": "这一份没有记下当时用的模型，没法原样再做"})
     needed = [*(job.input_assets or []), *([p["photo"]] if p.get("photo") else []), *(x["asset_id"] for x in p.get("loras", []) if x.get("asset_id"))]
-    _still_there(db, job.kind, {"model": "" if model.startswith("default") else model.partition("@")[0], "workflow": bound.get("id"), "workflow_version": bound.get("version", 0)}, needed)
+    # 用自己的工作流做的，核对那一版工作流；别的核对模型
+    _still_there(db, job.kind, {"workflow": bound["id"], "workflow_version": bound["version"]} if bound else {"model": model.partition("@")[0]}, needed)
     new = production.add_job(db, DESK, job.kind, dict(p), asset_ids=job.input_assets, model_ids=[model], as_is=True)
     db.commit()
     await production.launch_job(db, new)

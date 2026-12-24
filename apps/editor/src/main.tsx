@@ -19,6 +19,8 @@ import { readBrowserOutput } from '@/services/export-queue/export-queue-storage'
 import { runWithEncoderRetry } from '@/services/export-queue/transient-encoder-error';
 import { loadEngineModules } from '@/services/lazy-engines';
 import { installRawWorker } from '@/services/raw-worker-client';
+import { useAIConnectionStore, type AIProvider } from '@/stores/ai-connection-store';
+import { useChatStore } from '@/stores/chat-store';
 import { useEngineStore } from '@/stores/engine-store';
 import { useProjectStore } from '@/stores/project-store';
 import { useSceneDetectionDialogStore } from '@/stores/scene-detection-dialog-store';
@@ -143,6 +145,9 @@ async function start(): Promise<void> {
   await useEngineStore.getState().initialize();
   await addCaptions(options.subtitle);
   if (window.narralumeOrder) return draw(await window.narralumeOrder());
+  // 剪辑器自带的 AI 剪辑，问的是主控这边当前登录的总导演；连接都由主控从配置读出来
+  const ai = await api.cutConnection(projectId);
+  useAIConnectionStore.getState().configure({ provider: ai.provider as AIProvider, baseUrl: `${location.origin}${ai.path}`, model: ai.model });
   jump(new URLSearchParams(location.search).get('shot'));
   last = useProjectStore.getState().project;
   useProjectStore.subscribe((s) => {
@@ -151,6 +156,10 @@ async function start(): Promise<void> {
     queue();
   });
   await fill();
+  if (ai.say && new URLSearchParams(location.search).get('cut') && timeline.tracks.every((t) => t.clips.length === 0)) {
+    useUIStore.getState().setPanelVisible('agentChat', true);
+    await useChatStore.getState().send(ai.say);
+  }
 }
 
 /** 从分镜板点过来的：播放头停在那个镜头开头，并选中它。 */

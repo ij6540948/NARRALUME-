@@ -1,53 +1,92 @@
 {
-  "说明": "能发到哪些平台。id 是发布工具里的平台名；app 是扫码要用的手机应用；title 是标题最多几个字；schedule 为 true 就能定时发。",
+  "说明": "能发到哪些平台。id 是发布工具里的平台名；login 是怎么登录：headless 取二维码用手机 app 扫，headed 在 window_worker_id 那台电脑上打开平台自己的窗口登录；title 是标题最多几个字，每个平台都要写，null 是没有登记上限、交给发布工具自己处理；cover 为 true 才能带封面；schedule 为 true 就能定时发。window_worker_id 是有桌面、能弹出登录窗口的那台执行机的编号，空着就还不能用 headed 的平台。",
+  "window_worker_id": "",
   "platforms": [
     {
       "id": "douyin",
       "name": "抖音",
+      "login": "headless",
       "app": "抖音",
       "title": 30,
+      "cover": true,
       "schedule": true
     },
     {
       "id": "kuaishou",
       "name": "快手",
+      "login": "headless",
       "app": "快手",
       "title": 30,
+      "cover": true,
       "schedule": true
     },
     {
       "id": "xiaohongshu",
       "name": "小红书",
+      "login": "headless",
       "app": "小红书",
       "title": 20,
+      "cover": true,
       "schedule": true
     },
     {
       "id": "tencent",
       "name": "视频号",
+      "login": "headless",
       "app": "微信",
       "title": 30,
+      "cover": true,
       "schedule": true
     },
     {
       "id": "weibo",
       "name": "微博",
+      "login": "headless",
       "app": "微博",
       "title": 30,
+      "cover": true,
       "schedule": false
     },
     {
       "id": "baijiahao",
       "name": "百家号",
+      "login": "headless",
       "app": "百度",
       "title": 30,
+      "cover": true,
       "schedule": false
     },
     {
       "id": "alipay",
       "name": "支付宝生活号",
+      "login": "headless",
       "app": "支付宝",
       "title": 30,
+      "cover": true,
+      "schedule": false
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "login": "headed",
+      "title": null,
+      "cover": true,
+      "schedule": false
+    },
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "login": "headed",
+      "title": null,
+      "cover": true,
+      "schedule": false
+    },
+    {
+      "id": "facebook",
+      "name": "Facebook 个人主页",
+      "login": "headed",
+      "title": null,
+      "cover": false,
       "schedule": false
     }
   ],

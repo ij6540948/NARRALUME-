@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Combine, Eye, Scissors } from 'lucide-react';
+import { Combine, Eye, Replace, Scissors } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { Waveform } from '@/components/WaveformTrack';
@@ -10,7 +10,7 @@ import { narralumeApi } from '@/lib/api';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { Eyes, ReferenceAnalysis, ReferenceVideo } from '@/lib/types';
 import { Script } from './Script';
-import { PILL, PRIMARY, Spin } from './ui';
+import { Choice, Option, PILL, PRIMARY, Spin } from './ui';
 
 /** 拆解分成哪几块看；文件名是拆解工具自己给的。 */
 const PARTS = [
@@ -129,6 +129,39 @@ const ToCheck: React.FC<{ items: ReferenceAnalysis['to_check']; fps: number; onS
   </details>
 );
 
+/** 动作和镜头都留着，只换人、换商品、换场景。别人的公开片子，说明有权用才给换。 */
+const Swaps: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
+  const { setToast, setTouching } = useStudioStore();
+  const cache = useQueryClient();
+  const { data } = useQuery({ queryKey: ['viral-options'], queryFn: narralumeApi.viralOptions, staleTime: Infinity });
+  const film = item.asset_id && item.mime ? { id: item.asset_id, mime: item.mime } : null;
+  if (!data || !film) return null;
+  const allowed = data.rights.some((r) => r.id === item.permission);
+  const state = async (permission: string) => {
+    try {
+      await narralumeApi.stateRights(item.id, permission);
+      await cache.invalidateQueries({ queryKey: ['references'] });
+    } catch (err) {
+      setToast((err as Error).message);
+    }
+  };
+  return (
+    <div data-testid="swaps" className="flex flex-wrap items-center gap-2">
+      <Replace className="h-4 w-4 text-[var(--muted)]" />
+      {data.swaps.map((s) => (
+        <button key={s.id} type="button" data-testid={`swap-${s.id}`} disabled={!allowed} title={allowed ? '动作和镜头照原片' : '先说明你有权用这条片子'} onClick={() => setTouching({ title: item.title, assets: [film], tool: s.tool, text: s.text })} className={PILL}>
+          {s.name}
+        </button>
+      ))}
+      {!allowed && (
+        <Choice label="别人的公开片子只能学手法" value="我有权用" wide>
+          {(close) => data.rights.map((r) => <Option key={r.id} on={false} onClick={() => (void state(r.id), close())}>{r.name}</Option>)}
+        </Choice>
+      )}
+    </div>
+  );
+};
+
 /** 播放器、按长短画出来的镜头条和各块拆解，三处跟着同一个时间走。 */
 export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
   const setToast = useStudioStore((s) => s.setToast);
@@ -196,6 +229,7 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
           <span className="block h-full w-[2px] bg-white" />
         </span>
       </div>
+      <Swaps item={item} />
       {data.to_check.length > 0 && <ToCheck items={data.to_check} fps={fps} onSeek={seek} onSure={sure} />}
       <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)]">
         {PARTS.filter(([, , f]) => !f || data.assets[f]).map(([id, label]) => (

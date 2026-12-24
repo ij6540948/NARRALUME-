@@ -19,7 +19,7 @@ from adapters.ai_director import DirectorError, look
 from adapters.route_admission import allowed_pools_for_task
 from adapters.viral_breakdown import LOOK, compute_cohort_ranking, read_table
 
-from .. import activity, live, production, viral
+from .. import activity, live, production, quality, viral
 from .. import variants as variants_kit
 from ..config import settings
 from ..db import get_db
@@ -35,6 +35,7 @@ from ..models import (
     ReferenceModel,
     RevisionModel,
     ShotModel,
+    TakeModel,
     TrendAdviceModel,
     TrendCandidateModel,
     TrendImportModel,
@@ -65,7 +66,7 @@ def viral_options():
     cfg = load_config("viral.json")
     return {
         "sources": [{k: s[k] for k in ("id", "name", "hint", "needs_keyword", "asks_ai", "windows", "region")} for s in cfg["sources"]],
-        **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality", "start", "place_states", "periods", "view_steps", "clip_lengths", "few_samples", "show_most", "write_batch", "metric_names", "rank_by", "imported")},
+        **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality", "start", "place_states", "periods", "view_steps", "clip_lengths", "few_samples", "show_most", "write_batch", "swaps", "rights", "metric_names", "rank_by", "imported")},
         "import_columns": [names[-1] for names in cfg["import_columns"].values()],
     }
 
@@ -442,11 +443,14 @@ class ReferenceCreateReq(BaseModel):
 def _reference(ref: ReferenceModel, db: Session) -> dict[str, Any]:
     data = ref.analysis_data or {}
     job = db.get(JobModel, data["job_id"]) if data.get("job_id") else None
+    film = db.get(AssetModel, ref.source_asset_id) if ref.source_asset_id else None
     return {
         "id": ref.id,
         "title": data.get("title"),
         "url": data.get("url"),
         "asset_id": ref.source_asset_id,
+        "mime": film.mime if film else None,
+        "permission": ref.permission,
         "ready": bool(ref.video_md),
         "text": bool(data.get("text")),
         "studied": bool(data.get("study")),
@@ -537,6 +541,21 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
     db.add(ref)
     db.commit()
     return {"reference_id": ref.id, "immutable_source_hash": ref.immutable_source_hash}
+
+
+class ReferenceRightsReq(BaseModel):
+    permission: str
+
+
+@router.post("/references/{reference_id}/rights")
+def state_rights(reference_id: str, req: ReferenceRightsReq, db: Session = Depends(get_db)):
+    """用户自己说明有权用这条片子，说明以后才能直接改它的画面。"""
+    if req.permission not in [r["id"] for r in load_config("viral.json")["rights"]]:
+        raise HTTPException(status_code=422, detail={"code": "forbidden", "message": "先说明这条参考片可以怎么用"})
+    ref = _get(db, ReferenceModel, reference_id, "参考片")
+    ref.permission = req.permission
+    db.commit()
+    return _reference(ref, db)
 
 
 # 69. POST /api/v3/references/{reference_id}/analyze
@@ -1154,9 +1173,34 @@ def list_production_runs(db: Session = Depends(get_db)):
     return {"items": [_batch(db, r) for r in db.scalars(select(ProductionRunModel).order_by(desc(ProductionRunModel.created_at)).limit(1000))]}
 
 
+def _shot_in(db: Session, run: ProductionRunModel, shot_id: str | None) -> ShotModel:
+    shot = _get(db, ShotModel, shot_id or "", "镜头")
+    if shot.project_id not in {f.project_id for f in _flows(db, run)}:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "这一批里没有这个镜头"})
+    return shot
+
+
+def _shots_in(db: Session, run: ProductionRunModel) -> list[dict[str, Any]]:
+    """这一批每部片子的每个镜头：在用的那一版、查出来的毛病、AI 审片怎么说、人看过怎么说。行不行只听 AI 和人的，soft 是 AI 说不用重做。"""
+    said = {f["shot_id"]: f for f in run.quality_findings or [] if f["reviewer_kind"] == "human" and f["shot_id"]}
+    out = []
+    for flow in _flows(db, run):
+        proj = db.get(ProjectModel, flow.project_id)
+        for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == flow.project_id).order_by(ShotModel.order_index)):
+            take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
+            film = db.get(AssetModel, take.output_asset_ids[0]) if take and take.output_asset_ids else None
+            mine = said.get(shot.id)
+            out.append({
+                "project_id": flow.project_id, "shot_id": shot.id, "number": shot.order_index, "title": shot.title, "locked": shot.locked, "status": shot.status, "revision_id": proj.current_revision if proj else None,
+                "asset": {"id": film.id, "sha256": film.sha256, "mime": film.mime} if film else None, "checks": take.scores or [] if take else [], "ai": quality.verdict(take),
+                "said": {"status": mine["status"], "detail": mine["detail"]} if mine and film and mine["artifact_sha256"] == film.sha256 else None,
+            })
+    return out
+
+
 # 81. POST /api/v3/production/runs/{run_id}/commands
 class ProdRunCmdReq(BaseModel):
-    command: str  # pause | resume | cancel | retry | lock-shot
+    command: str  # pause | resume | cancel | retry | lock-shot | unlock-shot
     expected_revision: int | None = None
     shot_id: str | None = None
 
@@ -1166,10 +1210,10 @@ async def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session =
     run = _get(db, ProductionRunModel, run_id, "批次")
     if req.expected_revision is not None and req.expected_revision != run.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "批次版本冲突"})
-    if req.command == "lock-shot":
-        shot = _get(db, ShotModel, req.shot_id or "", "镜头")
-        shot.locked = True
-        run.locked_shots = sorted({*(run.locked_shots or []), shot.id})
+    if req.command in {"lock-shot", "unlock-shot"}:
+        shot = _shot_in(db, run, req.shot_id)
+        shot.locked = req.command == "lock-shot"
+        run.locked_shots = sorted({*(run.locked_shots or []), shot.id} if shot.locked else {*(run.locked_shots or [])} - {shot.id})
     elif req.command in {"pause", "resume", "cancel", "retry"}:
         for flow in _flows(db, run):
             if req.command == "pause" and flow.state not in {"SUCCEEDED", "FAILED", "CANCELED", "PAUSED"}:
@@ -1188,20 +1232,27 @@ async def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session =
 # 82. GET /api/v3/production/runs/{run_id}/artifacts
 @router.get("/production/runs/{run_id}/artifacts")
 def get_production_artifacts(run_id: str, db: Session = Depends(get_db)):
-    batch = _batch(db, _get(db, ProductionRunModel, run_id, "批次"))
-    return {**batch, "artifacts": [{"variant_id": i["variant_id"], "project_id": i["project_id"], "asset_id": a} for i in batch["items"] for a in i["outputs"]]}
+    batch, out = _batch(db, _get(db, ProductionRunModel, run_id, "批次")), []
+    for i in batch["items"]:
+        proj = db.get(ProjectModel, i["project_id"])
+        for a in filter(None, (db.get(AssetModel, x) for x in i["outputs"])):
+            out.append({"variant_id": i["variant_id"], "project_id": i["project_id"], "asset_id": a.id, "sha256": a.sha256, "specs": a.media_info, "quality": quality.delivery(db, proj) if proj else None, "timeline_id": proj.timeline_data.get("revision_id") if proj and proj.timeline_data else None})
+    return {**batch, "artifacts": out}
 
 
 # 83. GET /api/v3/production/runs/{run_id}/quality
 @router.get("/production/runs/{run_id}/quality")
 def get_production_quality(run_id: str, db: Session = Depends(get_db)):
     run = _get(db, ProductionRunModel, run_id, "批次")
-    findings = run.quality_findings or []
+    shots = _shots_in(db, run)
+    checks = [{"shot_id": s["shot_id"], **c} for s in shots for c in s["checks"]]
     outputs = [a for flow in _flows(db, run) for a in flow.outputs or []]
     return {
-        "technical_checks": [f for f in findings if f["reviewer_kind"] == "technical"],
-        "semantic_checks": [f for f in findings if f["reviewer_kind"] != "technical"],
-        "failed_shots": [f["shot_id"] for f in findings if f["status"] == "FAIL"],
+        "technical_checks": [c for c in checks if c["id"] != "director"],
+        "semantic_checks": [c for c in checks if c["id"] == "director"],
+        "human_checks": run.quality_findings or [],
+        "failed_shots": [s["shot_id"] for s in shots if (s["said"]["status"] == "FAIL" if s["said"] else s["ai"] and not s["ai"]["soft"])],
+        "shots": shots,
         "artifacts": outputs,
         "unreadable_reason": None if outputs else "成片还没有做完",
     }
@@ -1222,6 +1273,14 @@ def post_production_review(run_id: str, req: ProdReviewReq, db: Session = Depend
     errs = validate_domain_def("QualityFinding", req.finding)
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
+    if req.finding["shot_id"]:
+        shot = _shot_in(db, run, req.finding["shot_id"])
+        take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
+        film = db.get(AssetModel, take.output_asset_ids[0]) if take and take.output_asset_ids else None
+        if film is None or film.sha256 != req.finding["artifact_sha256"]:
+            raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "这个镜头刚换了新的一版，看过新的再说"})
+        if req.finding["reviewer_kind"] == "human":
+            take.approved = req.finding["status"] == "PASS"  # 用户点过头的，后面不再自动重拍
     run.quality_findings = [*(run.quality_findings or []), {**req.finding, "reviewer": req.reviewer, "approval_scope": req.approval_scope}]
     db.commit()
     return {"run_id": run.id, "recorded": True, "finding_count": len(run.quality_findings)}
