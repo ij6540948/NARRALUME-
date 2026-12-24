@@ -327,6 +327,13 @@ test('发布到平台：没账号先扫码，没选好发不出去，发之前�
   await expect(box.getByTestId('publish-go')).toBeDisabled();
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOTS_DIR, '25-发布到平台.png') });
+  // 要开窗口登录的平台：还没指定用哪台电脑，说清楚，不拿别的顶上
+  await box.getByRole('button', { name: /加账号/ }).click();
+  await page.getByRole('button', { name: 'YouTube' }).click();
+  await box.getByLabel('账号叫什么').fill('叙光海外');
+  await box.getByRole('button', { name: '打开窗口登录' }).click();
+  await expect(page.locator('body')).toContainText('还没有指定用哪台电脑');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '62-海外平台登录.png') });
 });
 
 test('声音：改对白、给人物定声音要说清来源、配音排上队、音乐换成自己的', async ({ page, request }) => {
@@ -598,6 +605,9 @@ test('工作台：几张图按先后连成片，选画风，查怎么做的，�
   const before = await order();
   await page.getByRole('button', { name: '第 3 张往前挪' }).click();
   expect(await order()).toEqual([before[0], before[2], before[1]]);
+  await page.getByRole('button', { name: /^每段/ }).click();
+  await page.getByRole('button', { name: '很长', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^每段/ })).toContainText('很长');
   await page.screenshot({ path: path.join(SHOTS_DIR, '53-多图连片.png') });
   await page.getByTestId('make-go').click();
   await expect(page.getByTestId('made').first()).toContainText('镜头一路往前推');
@@ -613,7 +623,9 @@ test('工作台：几张图按先后连成片，选画风，查怎么做的，�
     const job = (await (await sent).json()).items[0].id;
     const lease = await (await request.post(`/api/v1/workers/${id}/lease`, { headers, data: { job_id: job } })).json();
     const asset = await upload(request, still(`灯塔${i}.png`, i ? 'gray' : 'maroon'), 'image/png');
-    const done = await request.post(`/api/v1/workers/${id}/jobs/${job}/commit`, { headers, data: { attempt_id: lease.attempt_id, fence: lease.fence, output_asset_ids: [asset], metrics: { engine: 'comfyui:image_minimax_h3_t2i', worker_id: id, workflow_sha: `ab${i}` } } });
+    // 和真执行机一样，报这次用的是配置里哪一条做法
+    const used = JSON.parse(readFileSync(path.join(ROOT, 'config/generation_workflows.json'), 'utf-8')).capabilities['image.generate'][0];
+    const done = await request.post(`/api/v1/workers/${id}/jobs/${job}/commit`, { headers, data: { attempt_id: lease.attempt_id, fence: lease.fence, output_asset_ids: [asset], metrics: { engine: `comfyui:${used.template}`, model_used: `${used.model}@comfyui`, worker_id: id, workflow_sha: `ab${i}` } } });
     expect(done.ok(), await done.text()).toBe(true);
   }
   await page.reload();
@@ -727,6 +739,19 @@ test('爆款变体：写好几个版本，开做前先告诉要做多少、哪�
   await expect(page.getByTestId('make-studio')).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId('film').filter({ hasText: '八千公里' }).first()).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS_DIR, '28-变体在做.png') });
+  // 看这一批每个镜头，锁一个，再放开
+  await page.getByTestId('batch-shots').first().click();
+  await expect(page.getByRole('dialog', { name: '每个镜头' })).toContainText('还没有分好镜头');
+  const film = (await page.getByRole('link', { name: '进剪辑' }).getAttribute('href'))!.split('/')[2];
+  const added = await page.request.post(`/api/v1/projects/${film}/commands`, { data: { command: 'add_shot', payload: { title: '店里排队的人', prompt: '清晨的咖啡店' } } });
+  expect(added.ok(), await added.text()).toBe(true); // 加完不刷新页面，它自己要出来
+  const shot = page.getByTestId('batch-shot').first();
+  await expect(shot).toContainText('第 1 个镜头', { timeout: 20_000 });
+  await shot.getByTestId('lock-shot').click();
+  await expect(shot.getByTestId('lock-shot')).toContainText('锁住了');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '63-批量镜头.png') });
+  await shot.getByTestId('lock-shot').click();
+  await expect(shot.getByTestId('lock-shot')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('深拆剧本：贴一段剧本就能拆，看得到正在写、能停，拆完有情绪曲线、为什么火、能学什么', async ({ page }) => {
