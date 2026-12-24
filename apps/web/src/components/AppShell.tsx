@@ -349,7 +349,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Unified Single-Logo Top Header Bar matching reference 01_创作首页.png */}
       <header role="banner" aria-label="叙光顶栏导航" className="flex h-[56px] shrink-0 items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <button type="button" onClick={() => navigate('/')} className="shrink-0 cursor-pointer text-left">
+          <button type="button" data-testid="brand-home-btn" onClick={() => navigate('/')} className="shrink-0 cursor-pointer text-left">
             <BrandLogo />
           </button>
           {isStudioRoute && currentProject && (

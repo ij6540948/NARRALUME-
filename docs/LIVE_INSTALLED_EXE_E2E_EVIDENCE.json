@@ -1,7 +1,16 @@
 {
-  "verified_at_utc": "2026-12-24T00:54:05Z",
+  "verified_at_utc": "2026-12-24T02:01:40Z",
   "installed_controller_exe": "%LOCALAPPDATA%\\Narralume\\Controller\\NarralumeController.exe",
   "installer_setup_exe": "Releases/inno/Narralume-Controller-Setup-3.0.0.exe",
+  "self_contained_runtime": {
+    "bundled_node_exe": true,
+    "bundled_temporal_cli": true,
+    "narralume_node_bin_env_unset": true,
+    "zero_python_nle_fallback": true,
+    "crash_recoverable_stateless_temporal": true,
+    "multilingual_tts_localization_gate_enforced": true,
+    "hypit_native_artifact_reuse_ledger": true
+  },
   "frozen_smoke_check": {
     "exit_code": 0,
     "frozen": true,
@@ -24,32 +33,33 @@
     },
     "frozen_temporal_native": {
       "engine": "temporal_native",
-      "temporal_workflow_id": "narralume-ab82e875-efb0-4b-c1-a3d3465d",
-      "temporal_run_id": "01a2a589-8de2-75dd-bd8b-61f04065f8b7",
+      "temporal_workflow_id": "narralume-05520c95-2878-48-c1-1fc86357",
+      "temporal_run_id": "01a2a5c7-6712-7dfe-9e8d-a99727e99d0d",
       "task_queue": "narralume-cpu-control",
+      "crash_recoverable_stateless": true,
       "attempts": 1
     },
     "bundled_openreel_core_backend_edit": {
       "nle_edit_engine": "@openreel/core",
-      "clips_after_split": 2
+      "clips_after_split": 2,
+      "node_runtime_source": "bundled _internal/bin/node.exe"
     },
     "flux_keyframe_job": {
-      "job_id": "fc3ecb8c-dba6-4d79-84ff-478f4733a324",
+      "job_id": "76906da5-930e-452e-9419-dcf3edd41628",
       "state": "succeeded",
-      "asset_id": "83d35961-8cea-4a3d-bc0b-67711150cc3d"
+      "asset_id": "c5c7897f-15f5-4f6c-83c4-cf1690092326"
     },
     "wan22_video_job": {
-      "job_id": "b7d8f3e8-8f38-4e3a-96ed-ba34701b2fd8",
+      "job_id": "e6ee3e87-fce0-4edc-9006-85b877324397",
       "state": "succeeded",
-      "asset_id": "9c7cc978-12c0-420c-afc4-bc0db13a19f8"
+      "asset_id": "5c894f9d-9f95-448c-b8d9-0f8b443ebcb8"
     },
     "mlt_melt_nvenc_export": {
-      "job_id": "97693aa2-2e35-4c36-b6f1-8ec1184533d3",
       "state": "succeeded",
       "engine": "mlt-melt",
       "encoder": "mlt:h264_nvenc",
-      "output_asset_id": "1fec596f-814f-48cf-91ff-fc5c852185ce",
-      "bytes": 671663,
+      "output_asset_id": "f7134d3c-5d72-468f-a1e3-51a10cbbd9cd",
+      "bytes": 678810,
       "video": {
         "codec": "h264",
         "width": 1920,

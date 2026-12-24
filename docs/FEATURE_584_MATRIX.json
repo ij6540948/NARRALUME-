@@ -9,7 +9,7 @@
       "docs/test_evidence/junit_controller.xml",
       "docs/test_evidence/junit_worker.xml"
     ],
-    "passed_test_cases": 75,
+    "passed_test_cases": 76,
     "failed_test_cases": 0
   },
   "live_gpu_evidence_files": [
@@ -17,7 +17,8 @@
     "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
     "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
     "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-    "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+    "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+    "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
   ],
   "counts_by_status": {
     "VERIFIED_LIVE_GPU": 58,
@@ -1220,7 +1221,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机 OpenCV YuNet 人脸识别 + 色彩/分辨率/构图视觉自动打标分类 (evidence_v32.json: 人物参考, faces=1)",
@@ -1290,7 +1292,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 FLUX.1-schnell T2I (e2e_live_acceptance.py + evidence_v32.json)",
@@ -1320,7 +1323,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 FLUX.1-schnell 批量分镜首帧 (e2e_60s_live_gpu.py)",
@@ -1350,7 +1354,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Qwen-Image-Edit-2511 多参考图生图/改图 (02_qwen_masked_multiref_edit.png, 39.2s)",
@@ -1673,7 +1678,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Qwen-Image-Edit-2511 4-step Lightning 自然语言改图 (live_qwen_edit_2511.png, 32.7s)",
@@ -1748,7 +1754,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机矩形遮罩局部重绘 + ImageCompositeMasked 保护未编辑区 (outside_MAE=3.85 vs inside_MAE=45.14)",
@@ -1829,7 +1836,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Qwen-Image-Edit-2511 遮罩局部重绘 (02_qwen_masked_multiref_edit.png)",
@@ -1858,7 +1866,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机遮罩内添加物体（琥珀提灯与金黄围巾精准融合，外部背景完好保留）",
@@ -2137,7 +2146,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 ImagePadForOutpaint 原生画幅外扩 (01_live_outpaint.png, 1024x576->1280x576, 8.4s)",
@@ -2166,7 +2176,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 RealESRGAN_x2plus 2x 神经超分放大 (live_gpu_upscale_2x.mp4)",
@@ -2300,7 +2311,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Wan 2.2 14B 12镜 61.0s 成片生成 (LIVE_60S_GPU_EVIDENCE.json)",
@@ -2333,7 +2345,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Wan 2.2 I2V 首帧条件生成 (LIVE_60S_GPU_EVIDENCE.json)",
@@ -2395,7 +2408,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Wan 2.2 首帧驱动视频生成",
@@ -2457,7 +2471,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 WanFirstLastFrameToVideo 首尾帧过渡 (live_fl2v_localized_retake.mp4, 19.3s)",
@@ -2523,7 +2538,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 MiniMax H3 Ref2VA V3 Autogrow 多参考音画同步视频 (02_live_minimax_h3_ref2va.mp4, 73帧+32kHz立体声, 50.5s)",
@@ -2556,7 +2572,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 MiniMax H3 Ref2VA 固定人物音视频同步生成 (02_live_minimax_h3_ref2va.mp4, rms=0.0080)",
@@ -2835,7 +2852,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 MiniMax H3 FL2VA 原生音视频同步生成 (03_minimax_h3_native_av.mp4, 73帧 + 32kHz立体声AAC rms=0.0087, 51.8s)",
@@ -2868,7 +2886,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 2段 video.extend 97f=81+17 (Shot 01 6.0s)",
@@ -2963,7 +2982,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机区间局部重拍 (live_fl2v_localized_retake.mp4, 0.5s-2.0s)",
@@ -2991,7 +3011,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机羽化框指定时间段编辑 (live_fl2v_localized_retake.mp4)",
@@ -3113,7 +3134,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Wan 2.2 FL2V 羽化遮罩视频物体删除 + 原音轨无损保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 10.31s, QC全过)",
@@ -3265,7 +3287,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Wan 2.2 FL2V 视频重打光 + 光影调色均衡 + 原音轨保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 9.43s, QC全过)",
@@ -3293,7 +3316,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Wan 2.2 FL2V 视频天气氛围转换 + 原音轨保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 9.31s, QC全过)",
@@ -3321,7 +3345,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 Wan 2.2 FL2V 视频风格转换 + 动作保持 + 原音轨保留 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 9.23s, QC全过)",
@@ -3566,7 +3591,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 WanCameraEmbedding 结构推进运镜 (03_live_wan_camera_zoomin.mp4, 25帧, 18.4s)",
@@ -4191,7 +4217,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机 OpenCV YuNet + SFace 128-D 神经人脸向量一致性检测 (self=1.0 vs diff=0.0004)",
@@ -4918,7 +4945,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 60s 11处 xfade 转场 + 1080p NVENC 多轨合成 (narralume_v31_commercial_full_master.mp4)",
@@ -5011,7 +5039,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 V2 真实画面画中画叠加合成 (narralume_v31_commercial_full_master.mp4)",
@@ -5042,7 +5071,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 4段关键帧缩放/透明度动画合成 (narralume_v31_commercial_full_master.mp4)",
@@ -5135,7 +5165,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 1920x1080@24fps h264_nvenc 73.37MB 商业母版导出",
@@ -5222,7 +5253,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机真实语音合成 WAV 48kHz 入轨 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: Marcus/Maya/Huihui)",
@@ -5248,7 +5280,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机中英跨语种语音合成与本地化输出 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: David/Zira + Huihui)",
@@ -5274,7 +5307,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机多人物独立声线顺序 A1 对白合流 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: Marcus@0f + Maya@38f)",
@@ -5460,7 +5494,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机中文旁白合成与 -14 LUFS 商业母版混音 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json)",
@@ -5486,7 +5521,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 A1中文旁白对白闪避(sidechaincompress) + 广播EQ + -14 LUFS 合成",
@@ -5603,7 +5639,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机 FFmpeg afftdn + librosa 音频降噪 RMS 实测验证 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: 0.0200->0.0137)",
@@ -6980,7 +7017,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 RealESRGAN_x2plus 2x 神经超分视频放大 640x384->1280x768 (LIVE_MULTICHAR_AV_V33_EVIDENCE.json: 21.37s)",
@@ -7013,7 +7051,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 1080p NVENC 母版 + RealESRGAN_x2plus 2x 神经超分 (6.3s)",
@@ -7075,7 +7114,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 RIFE v4.26 AI 补帧 16fps->32fps (47f, 2.3s)",
@@ -7195,7 +7235,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机横屏 16:9 转竖屏 9:16 1080x1920 (05_smart_reframe_9x16.mp4, 73帧+同步立体声)",
@@ -7228,7 +7269,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 OpenCV YuNet 人脸追踪智能构图重构 (cx=0.609 精准锁定右侧人物)",
@@ -7319,7 +7361,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机独立音频母版无损提取 (06_extracted_master_audio.wav, 584KB 非静音真实音频)",
@@ -7412,7 +7455,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 h264_nvenc GPU 硬编码实测通过",
@@ -9397,7 +9441,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机多章节分段渲染无损合流成片 (05_chapters_merged_lut3d_master.mp4, 146帧+48kHz立体声)",
@@ -9738,11 +9783,12 @@
       "junit_verified": true,
       "executed_evidence_refs": [
         "test_p1_15_dag_rejects_unknown_unimplemented_node_kind",
+        "test_temporal_crash_recoverable_stateless_handlers_and_native_retry_policy",
         "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution",
         "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "真实子进程/Webhook 插件节点执行（拒绝空壳插件）(test_v3_remediation.py) [JUnit实跑通过: test_p1_15_dag_rejects_unknown_unimplemented_node_kind, test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution, test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers]",
+      "verification_basis": "真实子进程/Webhook 插件节点执行（拒绝空壳插件）(test_v3_remediation.py) [JUnit实跑通过: test_p1_15_dag_rejects_unknown_unimplemented_node_kind, test_temporal_crash_recoverable_stateless_handlers_and_native_retry_policy, test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution, test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers]",
       "implementation_paths": [
         "services/controller/adapters/dag_engine.py",
         "services/controller/adapters/dag_graph.py",
@@ -10410,7 +10456,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 NVML 显存/温度/功耗遥测采集",
@@ -10481,7 +10528,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 本地 NVMe 模型缓存冷热加载加速实测 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: FLUX 7.19s->3.16s)",
@@ -11163,7 +11211,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 FLUX.1-schnell + Wan 2.2 14B 速度/显存基准压测并持久化入库 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json)",
@@ -11438,7 +11487,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机完整 60 秒商业多轨成片 + 36项单镜与母版质检验收",
@@ -11584,11 +11634,12 @@
       "junit_verified": true,
       "executed_evidence_refs": [
         "test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml",
+        "test_mlt_native_ab_luma_dissolve_transition_zero_drift_and_pixel_blend",
         "test_p1_13_v1_track_gap_and_lossless_otio_roundtrip",
         "test_phase2_pro_multitrack_compositor_and_aux_offload"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "源素材入出点与时间基正规化 (test_v3_remediation.py) [JUnit实跑通过: test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml, test_p1_13_v1_track_gap_and_lossless_otio_roundtrip, test_phase2_pro_multitrack_compositor_and_aux_offload]",
+      "verification_basis": "源素材入出点与时间基正规化 (test_v3_remediation.py) [JUnit实跑通过: test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml, test_mlt_native_ab_luma_dissolve_transition_zero_drift_and_pixel_blend, test_p1_13_v1_track_gap_and_lossless_otio_roundtrip, test_phase2_pro_multitrack_compositor_and_aux_offload]",
       "implementation_paths": [
         "services/controller/adapters/timeline_exchange.py",
         "services/controller/adapters/mlt_exporter.py",
@@ -11695,7 +11746,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机标准 Adobe .cube 3D LUT (FFmpeg lut3d) 专业调色渲染验证 (evidence_closure_v32.json)",
@@ -12841,7 +12893,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机 ImageCompositeMasked 未编辑像素保护区强制合成验证 (outside_MAE=3.85)",
@@ -12947,7 +13000,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机 OpenCV Farneback 稠密光流运动流畅度评分与抖动对比 (smoothness=0.896, jitter=0.365)",
@@ -13076,7 +13130,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机跨画幅人脸安全构图重构 (opencv_yunet+sface_128d_face_centered, cx=0.609)",
@@ -13104,7 +13159,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机长片章节划分 + 分段独立 FFmpeg 渲染 + 无损合流母版验证",
@@ -13525,7 +13581,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机多进程 Worker 强制 kill 断联 -> 租约回收 -> 存活节点无缝接管实测 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json)",
@@ -13936,7 +13993,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 显存模型常驻批处理实测 2.28x 提速 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: cold 7.19s vs warm 3.16s)",
@@ -14436,7 +14494,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "实机运行上游 vendor/rea-video decompose（生成 3240B VIDEO.md + 9镜头摄影取证）",
@@ -14677,10 +14736,11 @@
       "status": "VERIFIED_EXECUTED_PYTEST",
       "junit_verified": true,
       "executed_evidence_refs": [
-        "test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml"
+        "test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml",
+        "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "目标市场与多语言剧本适配 [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml]",
+      "verification_basis": "目标市场与多语言剧本适配 [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation]",
       "implementation_paths": [
         "services/controller/adapters/viral_adapt_svml.py",
         "services/controller/adapters/originality_audit.py"
@@ -14812,11 +14872,13 @@
       "junit_verified": true,
       "executed_evidence_refs": [
         "test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml",
+        "test_vendor_hypit_real_check_and_plan_graph_compilation",
+        "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation",
         "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution",
         "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "SVML 变体展开与可执行 DAG 派发 (test_v3_remediation.py) [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution, test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory]",
+      "verification_basis": "SVML 变体展开与可执行 DAG 派发 (test_v3_remediation.py) [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_vendor_hypit_real_check_and_plan_graph_compilation, test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation, test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution, test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
         "services/controller/adapters/viral_master_compiler.py",
@@ -14837,10 +14899,11 @@
       "status": "VERIFIED_EXECUTED_PYTEST",
       "junit_verified": true,
       "executed_evidence_refs": [
-        "test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml"
+        "test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml",
+        "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "多因子变体矩阵与成本预估 [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml]",
+      "verification_basis": "多因子变体矩阵与成本预估 [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
         "services/controller/adapters/viral_master_compiler.py",
@@ -14862,10 +14925,11 @@
       "junit_verified": true,
       "executed_evidence_refs": [
         "test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml",
+        "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation",
         "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "镜头级内容哈希缓存与真实计算复用率统计 (test_v3_remediation.py) [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory]",
+      "verification_basis": "镜头级内容哈希缓存与真实计算复用率统计 (test_v3_remediation.py) [JUnit实跑通过: test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml, test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation, test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory]",
       "implementation_paths": [
         "services/controller/adapters/viral_factory_exec.py",
         "services/controller/adapters/viral_master_compiler.py",
@@ -15215,7 +15279,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "RTX 5070 Ti 实机吞吐基准实测 (LIVE_V36_FULL_CLOSURE_EVIDENCE.json: Wan 2.2 33f=19.18s, 1.721 fps)",
@@ -15241,7 +15306,8 @@
         "docs/LIVE_WAVES_V32_GPU_EVIDENCE.json",
         "docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
         "docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
-        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json"
+        "docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+        "docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json"
       ],
       "independent_review_status": "NOT_REVIEWED",
       "verification_basis": "GitHub Windows 云端发布流水线冻结 .exe 启动冒烟实测 (frozen=true, ok=true)",

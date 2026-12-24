@@ -224,21 +224,32 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
         max_retries = max(1, int(node.get("max_retries", cfg.get("max_retries", 2))))
         cap_tag = str(cfg.get("capability") or f"dag.{kind}")
         prior_attempts = int(node_attempts.get(nid, 0))
+        # Commit current run snapshot so Temporal's stateless crash-recoverable Activity reads fresh DB state!
+        outs.update({"dag_mode": True, "orchestrator": "temporal_unified", "node_states": node_states, "node_outputs": node_outputs, "node_attempts": node_attempts, "node_job_ids": node_job_ids})
+        run.outputs = dict(outs)
+        db.commit()
         try:
-            (n_state, n_out), orch_meta = execute_step_via_temporal(
+            act_out, orch_meta = execute_step_via_temporal(
                 workflow_id=run.id,
                 step_name=nid,
                 capability=cap_tag,
-                payload={"workflow_run_id": run.id, "node_id": nid, "kind": kind},
-                executor=lambda att: _run_node_action(db, proj, wf_def, run, vault, node, ctx, node_outputs, node_job_ids, prior_attempts + att),
+                payload={"workflow_run_id": run.id, "project_id": proj.id, "node_id": nid, "kind": kind, "prior_attempts": prior_attempts},
+                handler_name="dag.run_node",
                 max_retries=max_retries,
             )
+            db.expire_all()
+            run = db.get(WorkflowRunModel, run.id) or run
+            proj = db.get(ProjectModel, proj.id) or proj
+            n_state, n_out = str(act_out["node_state"]), dict(act_out["node_output"] or {})
+            if act_out.get("node_job_ids"):
+                node_job_ids[nid] = list(act_out["node_job_ids"])
             node_attempts[nid] = prior_attempts + int(orch_meta.get("attempts") or 1)
             n_out["orchestrator"] = {
                 "engine": orch_meta.get("orchestrator_mode") or "temporal_native",
                 "temporal_workflow_id": orch_meta.get("temporal_workflow_id"),
                 "temporal_run_id": orch_meta.get("temporal_run_id"),
                 "task_queue": orch_meta.get("task_queue"),
+                "crash_recoverable_stateless": True,
                 "attempts": node_attempts[nid],
             }
             node_states[nid], node_outputs[nid] = n_state, n_out
@@ -251,7 +262,7 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
 
     all_dispatched = sorted({jid for jlist in node_job_ids.values() for jid in jlist})
     outs.update({"dag_mode": True, "orchestrator": "temporal_unified", "node_states": node_states, "node_outputs": node_outputs, "node_attempts": node_attempts, "node_job_ids": node_job_ids, "dispatched_job_ids": all_dispatched})
-    run.outputs, run.logs = outs, logs
+    run.outputs, run.logs = dict(outs), list(logs)
     _sync_run_steps_from_dag(run, order, node_states, node_outputs)
     vals = set(node_states.values())
     run.state = "FAILED" if "FAILED" in vals else ("WAITING_APPROVAL" if "WAITING_APPROVAL" in vals else ("RUNNING" if "RUNNING" in vals else ("WAITING_DEVICE" if "WAITING_DEVICE" in vals else ("SUCCEEDED" if all(s in {"SUCCEEDED", "SKIPPED_BY_CONDITION"} for s in vals) else "PARTIAL_COMPLETED"))))

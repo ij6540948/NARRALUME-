@@ -377,6 +377,7 @@ export const HomePage: React.FC = () => {
                   <div
                     key={proj.id}
                     role="button"
+                    data-testid="recent-project-card"
                     tabIndex={0}
                     onClick={() => handleOpenProject(proj.id, proj.active_mode || 'guided')}
                     onKeyDown={(e) => {

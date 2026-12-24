@@ -121,24 +121,33 @@ def dispatch_batch_factory_jobs(
         raise ValueError(f"BUDGET_EXCEEDED: 预计消耗 {cost_check['estimated_gpu_seconds']} GPU秒 超过硬预算上限 {max_budget_s} GPU秒（共 {cost_check['unique_video_slots']} 个独立镜头）")
 
     slot_job_map: dict[str, str] = {}
-    all_job_ids, variant_manifest = [], []
-    unique_video_jobs, cache_hit_jobs, total_scene_slots, accumulated_gpu_s = 0, 0, 0, 0.0
+    all_job_ids, variant_manifest, artifact_reuse_ledger = [], [], []
+    unique_video_jobs, cache_hit_jobs, total_scene_slots, blocked_tts_handoff_slots, accumulated_gpu_s = 0, 0, 0, 0, 0.0
 
     for v in plan.variants or []:
         vid, assigns = str(v.get("variant_id")), (v.get("assignments") or {})
         target_lang = str(v.get("target_language") or assigns.get("language") or "zh-CN")
+        v_graph = v.get("hypit_plan_graph") or (v.get("hypit_validation") or {}).get("hypit_plan_graph")
+        needs_by_output = {str(n.get("output") or ""): n for n in ((v_graph or {}).get("needs") or []) if isinstance(n, dict)}
         bindings = v.get("slot_bindings") or [{"scene_id": "sc-01", "slot_key": f"override:{vid}:sc-01", "shared": False, "purpose": base_logline or "短剧原创变体", "dialogue": "", "estimated_seconds": 4.0, "language": target_lang}]
         v_slots, cursor_frame = [], 0
 
         for b in bindings:
             total_scene_slots += 1
             slot_key = str(b["slot_key"])
+            hypit_out = str(b.get("hypit_target_output") or "")
+            hypit_need = needs_by_output.get(hypit_out) or {}
             dur_s = max(1.0, float(b.get("estimated_seconds") or 4.0))
             dur_frames = max(24, int(round(dur_s * 24.0)))
             fplan = plan_video_generation_frames(dur_frames)
 
+            slot_seed = int(int(canonical_sha256({"plan": plan.id, "slot": slot_key})[:8], 16) % 2_000_000_000)
+            digest = canonical_sha256({"project_id": plan.project_id, "slot_key": slot_key, "model_ids": model_ids, "source_asset_hashes": char_ref_hashes, "resolution_mode": res_mode, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
+            cached_assets: list[str] = []
+            reused_from_job_id: str | None = None
+
             if slot_key in slot_job_map:
-                v_job_id, reused_flag = slot_job_map[slot_key], True
+                v_job_id, reused_flag, reuse_status, reused_from_job_id = slot_job_map[slot_key], True, "REUSED_IN_BATCH", slot_job_map[slot_key]
             else:
                 reused_flag = False
                 prompt_text = (
@@ -146,17 +155,17 @@ def dispatch_batch_factory_jobs(
                     + (f" | 变体因子：{', '.join(f'{k}={val}' for k, val in assigns.items() if k not in {'language', 'market'})}" if not b.get("shared") else " | 多变体共享中段场景")
                     + (f" | 角色一致：{char_ctx}" if char_ctx else "")
                 )
-                slot_seed = int(int(canonical_sha256({"plan": plan.id, "slot": slot_key})[:8], 16) % 2_000_000_000)
-                digest = canonical_sha256({"plan_id": plan.id, "slot_key": slot_key, "model_ids": model_ids, "workflow_sha": workflow_sha, "source_asset_hashes": char_ref_hashes, "seed": slot_seed, "resolution_mode": res_mode, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
                 prev = db.scalar(select(JobModel).where(JobModel.project_id == plan.project_id, JobModel.input_digest == digest, JobModel.state == "succeeded"))
                 if prev and prev.outputs:
-                    v_job_id, reused_flag, cache_hit_jobs = prev.id, True, cache_hit_jobs + 1
+                    v_job_id, reused_flag, reuse_status, reused_from_job_id, cached_assets = prev.id, True, "CACHE_HIT_PRIOR_RUN", prev.id, list(prev.outputs or [])
+                    cache_hit_jobs += 1
                 else:
+                    reuse_status = "GENERATED"
                     slot_gpu_s = estimate_slot_gpu_seconds(db, target_frames=fplan["target_frames"], width=w, height=h, model_id=model_ids[0])
                     accumulated_gpu_s = round(accumulated_gpu_s + slot_gpu_s, 2)
                     vj = JobModel(
                         project_id=plan.project_id, kind="video.generate", input_digest=digest, input_assets=list(char_refs), seed=slot_seed,
-                        params={**(vid_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "slot_key": slot_key, "scene_id": b["scene_id"], "hypit_target_output": b.get("hypit_target_output"), "shared_across_variants": bool(b.get("shared")), "variant_id": "SHARED" if b.get("shared") else vid, "prompt": prompt_text, "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": res_mode == "fast_draft_then_upscale", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "estimated_gpu_seconds": slot_gpu_s, "workflow_sha": workflow_sha, "approval_id": approval_id, "engine_spec": vid_res["engine_spec"]},
+                        params={**(vid_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "slot_key": slot_key, "scene_id": b["scene_id"], "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared_across_variants": bool(b.get("shared")), "variant_id": "SHARED" if b.get("shared") else vid, "prompt": prompt_text, "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": res_mode == "fast_draft_then_upscale", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "estimated_gpu_seconds": slot_gpu_s, "workflow_sha": workflow_sha, "approval_id": approval_id, "engine_spec": vid_res["engine_spec"]},
                         model_ids=model_ids, budget=plan.budget, state="queued" if video_workers else "WAITING_DEVICE",
                         wait_reason=None if video_workers else "等待 6×16GB RTX 50 系算力机上线执行共享/变体镜头",
                         idempotency_key=f"prod-{run.id[:8]}-{canonical_sha256(slot_key)[:10]}",
@@ -168,9 +177,24 @@ def dispatch_batch_factory_jobs(
                     unique_video_jobs += 1
                 slot_job_map[slot_key] = v_job_id
 
+            artifact_reuse_ledger.append({
+                "variant_id": vid, "scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None,
+                "hypit_need_id": hypit_need.get("id"), "hypit_operation": hypit_need.get("operation"),
+                "reuse_status": reuse_status, "video_job_id": v_job_id, "reused_from_job_id": reused_from_job_id,
+                "cached_output_asset_ids": cached_assets, "input_digest": digest, "workflow_sha": workflow_sha,
+            })
+
+            # STRICT MULTILINGUAL PRODUCTION GATE: NEVER feed unlocalized source-language dialogue into target-language TTS!
             tts_job_id: str | None = None
+            tts_blocked_reason: str | None = None
+            loc_meta = b.get("localization") if isinstance(b.get("localization"), dict) else {}
+            loc_status = str(loc_meta.get("localization_status") or "")
+            unlocalized_blocked = (loc_status == "NEEDS_LOCALIZATION_HANDOFF") or (bool(loc_meta.get("needs_native_review")) and not bool(loc_meta.get("localized")))
             dlg, lang = str(b.get("dialogue") or "").strip(), str(b.get("language") or target_lang)
-            if dlg and (aux_workers or bool((plan.budget or {}).get("require_aux_audio", False))):
+            if dlg and unlocalized_blocked:
+                tts_blocked_reason = "LOCALIZATION_HANDOFF_REQUIRED"
+                blocked_tts_handoff_slots += 1
+            elif dlg and (aux_workers or bool((plan.budget or {}).get("require_aux_audio", False))):
                 tts_key = f"tts:{slot_key}:{lang}:{canonical_sha256(dlg)[:8]}"
                 if tts_key in slot_job_map:
                     tts_job_id = slot_job_map[tts_key]
@@ -190,10 +214,9 @@ def dispatch_batch_factory_jobs(
                     all_job_ids.append(tts_job_id)
                     slot_job_map[tts_key] = tts_job_id
 
-            v_slots.append({"scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": b.get("hypit_target_output"), "shared": bool(b.get("shared")), "reused_from_dedup": reused_flag, "video_job_id": v_job_id, "tts_job_id": tts_job_id, "timeline_start_frame": cursor_frame, "timeline_duration_frames": dur_frames, "purpose": str(b.get("purpose") or ""), "subtitle_text": dlg or b.get("purpose", ""), "localization": b.get("localization") or {}, "language": lang})
+            v_slots.append({"scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared": bool(b.get("shared")), "reused_from_dedup": reused_flag, "reuse_status": reuse_status, "video_job_id": v_job_id, "tts_job_id": tts_job_id, "tts_blocked_reason": tts_blocked_reason, "timeline_start_frame": cursor_frame, "timeline_duration_frames": dur_frames, "purpose": str(b.get("purpose") or ""), "subtitle_text": dlg or b.get("purpose", ""), "localization": loc_meta, "language": lang})
             cursor_frame += dur_frames
 
-        v_graph = v.get("hypit_plan_graph") or (v.get("hypit_validation") or {}).get("hypit_plan_graph")
         variant_manifest.append({"variant_id": vid, "assignments": assigns, "target_language": target_lang, "aspect": base_aspect, "hypit_plan_graph": v_graph, "slots": v_slots})
 
     reused_slots = max(0, total_scene_slots - unique_video_jobs)
@@ -203,11 +226,11 @@ def dispatch_batch_factory_jobs(
         "estimated_gpu_seconds": accumulated_gpu_s, "budget_cap_seconds": max_budget_s if enforce_budget else None,
         "generation_resolution_mode": res_mode, "generation_dimensions": [w, h], "shared_character_assets": len(char_refs),
         "variant_count": len(variant_manifest), "languages": sorted({vm["target_language"] for vm in variant_manifest}),
-        "hypit_planned_variants": hypit_planned_count,
+        "hypit_planned_variants": hypit_planned_count, "blocked_tts_handoff_slots": blocked_tts_handoff_slots, "tts_localization_gate_enforced": True,
     }
-    plan.cost_estimate = {**(plan.cost_estimate or {}), "measured_dispatch_reuse": metrics, "variant_manifest": variant_manifest}
+    plan.cost_estimate = {**(plan.cost_estimate or {}), "measured_dispatch_reuse": metrics, "variant_manifest": variant_manifest, "artifact_reuse_ledger": artifact_reuse_ledger}
     run.job_ids = all_job_ids
-    return {"job_ids": all_job_ids, "measured_reuse": metrics, "variant_manifest": variant_manifest}
+    return {"job_ids": all_job_ids, "measured_reuse": metrics, "variant_manifest": variant_manifest, "artifact_reuse_ledger": artifact_reuse_ledger}
 
 
 __all__ = ["estimate_slot_gpu_seconds", "estimate_plan_gpu_cost", "dispatch_batch_factory_jobs", "compile_variant_masters_on_complete"]

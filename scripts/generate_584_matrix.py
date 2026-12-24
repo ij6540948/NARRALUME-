@@ -39,6 +39,7 @@ GPU_EVIDENCE_FILES = [
     ROOT / "docs" / "LIVE_CLOSURE_V32_GPU_EVIDENCE.json",
     ROOT / "docs" / "LIVE_MULTICHAR_AV_V33_EVIDENCE.json",
     ROOT / "docs" / "LIVE_V36_FULL_CLOSURE_EVIDENCE.json",
+    ROOT / "docs" / "LIVE_INSTALLED_EXE_E2E_EVIDENCE.json",
 ]
 
 # Map test file references cited in basis strings -> exact executed pytest test file stems
@@ -50,6 +51,8 @@ PYTEST_FILE_STEMS = {
     "test_closure_waves_9_to_12.py": "test_closure_waves_9_to_12",
     "test_audit_p0_remediation.py": "test_audit_p0_remediation",
     "test_full_contract_verification.py": "test_full_contract_verification",
+    "test_external_config_and_zero_reinvention.py": "test_external_config_and_zero_reinvention",
+    "test_upstream_depth_verification.py": "test_upstream_depth_verification",
     "test_worker_isolation.py": "test_worker_isolation",
 }
 
@@ -73,18 +76,18 @@ EXPLICIT_PYTEST_BINDINGS: dict[str, list[str]] = {
     "A10-11": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default", "test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially"],
     "A11-20": ["test_p0_4_multicharacter_voices_sequential_dialogue_and_studio_draft_default", "test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially", "test_phase1_autofilm_audio_alignment_and_qc_retry_closure"],
     "A25-01": ["test_p1_13_v1_track_gap_and_lossless_otio_roundtrip", "test_vector_search_otio_roundtrip_and_mcp_server"],
-    "A25-05": ["test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml", "test_p1_13_v1_track_gap_and_lossless_otio_roundtrip", "test_phase2_pro_multitrack_compositor_and_aux_offload"],
+    "A25-05": ["test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml", "test_mlt_native_ab_luma_dissolve_transition_zero_drift_and_pixel_blend", "test_p1_13_v1_track_gap_and_lossless_otio_roundtrip", "test_phase2_pro_multitrack_compositor_and_aux_offload"],
     "X05-05": ["test_p0_5_originality_audit_never_false_passes_and_samples_multiframe_dhash"],
-    "X05-02": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml"],
-    "X06-01": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
-    "X06-02": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml"],
-    "X06-03": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
+    "X05-02": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation"],
+    "X06-01": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_vendor_hypit_real_check_and_plan_graph_compilation", "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation", "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
+    "X06-02": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation"],
+    "X06-03": ["test_p0_6_multilanguage_localization_hard_budget_full_cache_and_hypit_svml", "test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selective_invalidation", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
     "X06-08": ["test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "X04-02": ["test_p0_8_breakdown_partial_batch_marked_partial_and_binds_by_shot_id", "test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory"],
     "X03-04": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "X03-05": ["test_p0_9_google_trends_separates_search_interest_and_cohorts_compute_velocity_outlier", "test_p1_14_trend_cross_platform_hit_flop_feedback_recipe_learning_and_backtest"],
     "A20-16": ["test_p0_10_dag_qc_audits_all_project_assets_beyond_6_slice", "test_p1_19_autonomous_good_bad_video_triage_upscale_local_retake_and_regenerate", "test_p1_20_contact_sheet_batch_qc_audits_4_shots_in_1_call_and_cli_uses_stdin"],
-    "A20-32": ["test_p1_15_dag_rejects_unknown_unimplemented_node_kind", "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution", "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"],
+    "A20-32": ["test_p1_15_dag_rejects_unknown_unimplemented_node_kind", "test_temporal_crash_recoverable_stateless_handlers_and_native_retry_policy", "test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution", "test_phase4_real_visual_dag_branches_loops_retries_plugins_invalidate_and_triggers"],
     "A20-34": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
     "A30-14": ["test_p1_22_auto_lipsync_chain_and_final_review_downstream_rework_a30_14"],
     "A17-03": ["test_real_chunked_upload_pyav_probe_and_range_stream"],

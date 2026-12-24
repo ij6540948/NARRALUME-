@@ -256,12 +256,16 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     await page.getByTestId('locale-toggle').click();
     await expect(page.getByTestId('locale-toggle')).toContainText('中');
 
-    // Settings: Models & Queue Ops, Diagnostics, Portable Backup, 30-Agent Brain Panel & Pairing
-    await page.goto(`${LIVE_URL}/settings`, { waitUntil: 'networkidle' });
+    // Settings (5 clean category tabs): Models & Queue Ops, 30-Agent Brain Panel, Diagnostics & Portable Backup
+    await page.goto(`${LIVE_URL}/settings?tab=models`, { waitUntil: 'networkidle' });
     await expect(page.getByTestId('models-queue-ops-panel')).toBeVisible();
+
+    await page.goto(`${LIVE_URL}/settings?tab=ai`, { waitUntil: 'networkidle' });
     await expect(page.getByTestId('settings-cloud-accounts-panel')).toBeVisible();
     await page.getByTestId('toggle-brain-role-routing').click();
     await page.waitForTimeout(250);
+
+    await page.goto(`${LIVE_URL}/settings?tab=system`, { waitUntil: 'networkidle' });
     await page.getByTestId('system-diagnostics-btn').click();
     await page.getByTestId('system-portable-backup-btn').click();
     await page.waitForTimeout(400);

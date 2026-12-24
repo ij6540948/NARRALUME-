@@ -201,13 +201,19 @@ if SCRIPTS_DIR.is_dir():
 if AGENTS_SKILLS_DIR.is_dir():
     datas.append((str(AGENTS_SKILLS_DIR), "agents/skills"))
 
-# Bundle official Temporal Server CLI binary when present in local temp cache so frozen .exe boots Temporal offline!
+# Bundle official Temporal Server CLI binary AND portable Node.js binary when available so frozen .exe runs
+# Temporal + pure-ESM @openreel/core + vendor/hypit 100% self-contained without external host dependencies!
+import shutil as _shutil
 import tempfile as _tempfile
 for _tcli in sorted(Path(_tempfile.gettempdir()).glob("temporal-sdk-python-*.exe"), reverse=True):
     if _tcli.is_file():
         binaries.append((str(_tcli), "bin"))
         print(f"[SPEC] bundled Temporal Server binary: {_tcli.name} -> bin/")
         break
+_node_src = _os.getenv("NARRALUME_NODE_BIN", "").strip() or _shutil.which("node.exe") or _shutil.which("node")
+if _node_src and Path(_node_src).is_file():
+    binaries.append((str(_node_src), "bin"))
+    print(f"[SPEC] bundled Node.js runtime: {Path(_node_src).name} -> bin/")
 
 # 6. Collect native binaries, lazy submodules & package metadata/plugins required in frozen builds
 for pkg in (

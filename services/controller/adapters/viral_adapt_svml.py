@@ -9,7 +9,7 @@ Strict anti-fabrication rules (`spec/施工总则.md` R13 & §5.2):
 """
 from __future__ import annotations
 
-import base64, itertools, json, os, re, shutil, subprocess, tempfile, xml.etree.ElementTree as ET
+import base64, itertools, json, os, re, shutil, subprocess, sys, tempfile, xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,11 @@ def _find_hypit_node() -> str | None:
     candidates: list[str] = []
     if env_node := os.getenv("NARRALUME_NODE_BIN", "").strip():
         candidates.append(env_node)
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        mp = Path(str(getattr(sys, "_MEIPASS")))
+        for fn in (mp / "bin" / "node.exe", mp / "node.exe"):
+            if fn.is_file() and str(fn) not in candidates:
+                candidates.append(str(fn))
     for found in (shutil.which("node"), shutil.which("node.exe")):
         if found and found not in candidates:
             candidates.append(found)
