@@ -96,7 +96,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
   return (
     <div
       data-testid="live-execution-dock"
-      className="fixed bottom-4 left-[calc(196px+(100vw-196px)/2)] z-40 w-[min(900px,calc(100vw-228px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)] shadow-[var(--shadow-float)] backdrop-blur-xl transition-all"
+      className="fixed bottom-4 left-[calc(68px+(100vw-68px)/2)] z-40 w-[min(920px,calc(100vw-96px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)] shadow-[var(--shadow-float)] backdrop-blur-xl transition-all"
     >
       {/* Razor-thin architectural progress rail across top edge */}
       <div className="h-[2.5px] w-full bg-[var(--surface-raised)]">
@@ -187,7 +187,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
         {/* Left: Live thumbnail + Status + Progress */}
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="relative h-11 w-18 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#151515]">
-            <MediaPreview src={previewUrl} alt={statusTitle} className="h-full w-full object-cover" />
+            <MediaPreview compact src={previewUrl} alt={statusTitle} className="h-full w-full object-cover" />
             {isRunning && !isPaused && (
               <span className="absolute right-1 top-1 flex h-2.5 w-2.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent)] opacity-75" />

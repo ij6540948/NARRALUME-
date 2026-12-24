@@ -323,7 +323,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                             {String(val?.label || key)}
                           </span>
                           {active && (
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
                               <Check className="h-3 w-3" />
                             </span>
                           )}
@@ -358,7 +358,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                         type="button"
                         onClick={() => setProjectFps(String(opt.val))}
                         className={`rounded-full px-3 py-1 transition ${
-                          fpsNum === opt.val ? 'bg-[var(--accent)] font-medium text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                          fpsNum === opt.val ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
                         }`}
                       >
                         {opt.label}
@@ -375,7 +375,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                         type="button"
                         onClick={() => setDefaultShotFrames(String(sec * fpsNum))}
                         className={`rounded-full px-3 py-1 transition ${
-                          currentShotSeconds === sec ? 'bg-[var(--accent)] font-medium text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                          currentShotSeconds === sec ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
                         }`}
                       >
                         {sec} 秒
@@ -404,7 +404,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                         onClick={() => setLoudnessLufs(String(opt.val))}
                         className={`rounded-full px-3 py-1 transition ${
                           Math.abs(currentLufs - opt.val) < 1.5
-                            ? 'bg-[var(--accent)] font-medium text-white'
+                            ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
                             : 'text-[var(--muted)] hover:text-[var(--text)]'
                         }`}
                       >
@@ -427,7 +427,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                         onClick={() => setCharThreshold(String(opt.val))}
                         className={`rounded-full px-3 py-1 transition ${
                           Math.abs(currentCharScore - opt.val) < 0.08
-                            ? 'bg-[var(--accent)] font-medium text-white'
+                            ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
                             : 'text-[var(--muted)] hover:text-[var(--text)]'
                         }`}
                       >
@@ -458,7 +458,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                       onClick={() => setSubtitleSize(String(opt.size))}
                       className={`rounded-full px-2.5 py-1 transition ${
                         Math.abs(currentSubSize - opt.size) <= 5
-                          ? 'bg-[var(--accent)] font-medium text-white'
+                          ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
                           : 'text-[var(--muted)] hover:text-[var(--text)]'
                       }`}
                     >

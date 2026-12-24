@@ -215,7 +215,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                 >
                   <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold">
                     <span className="truncate">{pr.name}</span>
-                    {active && <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] text-white">当前启用</span>}
+                    {active && <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] text-[var(--on-accent)]">当前启用</span>}
                   </div>
                   <p className="mt-1 line-clamp-2 text-[11px] text-[var(--muted)]">{pr.description}</p>
                 </button>

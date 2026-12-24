@@ -414,7 +414,7 @@ export const AutoProducePage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-6 pb-24 pt-4">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-6 pb-36 pt-4">
         {/* Clean Sub-Tab Bar: 流水线全景 | 批量变体实验 | 质检与数据回流 */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
@@ -433,7 +433,7 @@ export const AutoProducePage: React.FC = () => {
                   data-testid={`auto-subtab-${t.id}`}
                   onClick={() => setSubTab(t.id as 'pipeline' | 'dag' | 'variants' | 'quality')}
                   className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition-all ${
-                    active ? 'btn-iris text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    active ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -740,7 +740,7 @@ export const AutoProducePage: React.FC = () => {
                       <span
                         className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${
                           done
-                            ? 'bg-[var(--accent)] text-white'
+                            ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                             : active
                               ? 'border-2 border-[var(--accent)] text-[var(--accent)]'
                               : 'border border-[var(--border)] text-[var(--muted-dim)]'
@@ -944,7 +944,7 @@ export const AutoProducePage: React.FC = () => {
                           type="button"
                           onClick={() => setEditFrames(frames)}
                           className={`rounded-lg px-2.5 py-1 transition ${
-                            active ? 'bg-[var(--accent)] font-medium text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                            active ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
                           }`}
                         >
                           {sec}秒
@@ -1022,7 +1022,7 @@ export const AutoProducePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setInspectedStageId('storyboard')}
-                  className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
+                  className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
                 >
                   审阅分镜
                 </button>

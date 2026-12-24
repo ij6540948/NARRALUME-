@@ -644,7 +644,7 @@ export const CloudAccountsPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveDept('all')}
-                  className={`rounded-full px-2.5 py-1 text-[11px] ${activeDept === 'all' ? 'bg-[var(--accent)] text-white' : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'}`}
+                  className={`rounded-full px-2.5 py-1 text-[11px] ${activeDept === 'all' ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'}`}
                 >
                   全部 ({agents.length})
                 </button>
@@ -653,7 +653,7 @@ export const CloudAccountsPanel: React.FC = () => {
                     key={dk}
                     type="button"
                     onClick={() => setActiveDept(dk)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] ${activeDept === dk ? 'bg-[var(--accent)] text-white' : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'}`}
+                    className={`rounded-full px-2.5 py-1 text-[11px] ${activeDept === dk ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'}`}
                   >
                     {dl} ({agents.filter((a) => String(a.department) === dk).length})
                   </button>

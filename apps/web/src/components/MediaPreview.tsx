@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Film } from 'lucide-react';
+import { Clapperboard } from 'lucide-react';
 
 interface MediaPreviewProps {
   src?: string | null;
   mime?: string | null;
   alt?: string;
+  compact?: boolean;
   playing?: boolean;
   muted?: boolean;
   controls?: boolean;
@@ -16,12 +17,13 @@ const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|#|$)/i;
 
 /**
  * Unified commercial media previewer supporting real generated videos (<video>) and images (<img>).
- * When no real media URL exists yet, renders an honest neutral studio empty-frame slate (ZERO fake stock images).
+ * When no real media URL exists yet, renders a refined architectural cinema viewfinder slate (ZERO fake stock images).
  */
 export const MediaPreview: React.FC<MediaPreviewProps> = ({
   src,
   mime,
   alt = '待生成媒体',
+  compact = false,
   playing = false,
   muted = true,
   controls = false,
@@ -56,10 +58,21 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
       <div
         style={style}
         aria-label={alt}
-        className={`flex flex-col items-center justify-center gap-1.5 bg-[#1B1D22] text-[#7D8596] ${className}`}
+        className={`relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#191918] via-[#131312] to-[#0D0D0C] text-[#9A978F] ${className}`}
       >
-        <Film className="h-5 w-5 opacity-60" />
-        <span className="max-w-[90%] truncate px-2 text-[11px]">{alt || '待生成 / 待上传媒体'}</span>
+        {/* Subtle Cinema Director Viewfinder Framing Corners */}
+        <span aria-hidden="true" className={`pointer-events-none absolute border-l border-t border-white/18 ${compact ? 'left-1.5 top-1.5 h-2 w-2' : 'left-3 top-3 h-3 w-3'}`} />
+        <span aria-hidden="true" className={`pointer-events-none absolute border-r border-t border-white/18 ${compact ? 'right-1.5 top-1.5 h-2 w-2' : 'right-3 top-3 h-3 w-3'}`} />
+        <span aria-hidden="true" className={`pointer-events-none absolute border-b border-l border-white/18 ${compact ? 'bottom-1.5 left-1.5 h-2 w-2' : 'bottom-3 left-3 h-3 w-3'}`} />
+        <span aria-hidden="true" className={`pointer-events-none absolute border-b border-r border-white/18 ${compact ? 'bottom-1.5 right-1.5 h-2 w-2' : 'bottom-3 right-3 h-3 w-3'}`} />
+        <div className="flex flex-col items-center gap-1.5 px-3 text-center">
+          <Clapperboard className={compact ? 'h-3.5 w-3.5 text-white/40' : 'h-4.5 w-4.5 text-white/35'} />
+          {!compact && (
+            <span className="max-w-[200px] truncate whitespace-nowrap text-[11px] font-medium tracking-wide text-white/55">
+              {alt || '待生成 / 待上传媒体'}
+            </span>
+          )}
+        </div>
       </div>
     );
   }

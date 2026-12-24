@@ -272,7 +272,7 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
             >
               <div
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                  active ? 'bg-[var(--accent)] text-white' : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                  active ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--surface-raised)] text-[var(--muted)]'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -316,7 +316,7 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--text)]">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-semibold text-white">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-semibold text-[var(--on-accent)]">
                 1
               </span>
               <span>点选或上传参考图 / 视频</span>
@@ -353,7 +353,7 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
         {/* Step 2: Name & Friendly Description */}
         <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
           <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--text)]">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-semibold text-white">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-semibold text-[var(--on-accent)]">
               2
             </span>
             <span>命名并填写视觉特征（方便创作时直接 @ 呼叫）</span>
@@ -503,7 +503,7 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
                                     onClick={() => handleUpdateWeight(pack, aid, lvl.value)}
                                     className={`rounded-full px-2.5 py-0.5 transition ${
                                       isNear
-                                        ? 'bg-[var(--accent)] font-medium text-white'
+                                        ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
                                         : 'text-[var(--muted)] hover:text-[var(--text)]'
                                     }`}
                                   >

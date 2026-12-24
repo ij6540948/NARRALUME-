@@ -308,7 +308,7 @@ export const VisualAssetPicker: React.FC<VisualAssetPickerProps> = ({
                 <span
                   className={`pointer-events-none absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full border transition ${
                     active
-                      ? 'border-white/70 bg-[var(--accent)] text-white shadow-md'
+                      ? 'border-white/70 bg-[var(--accent)] text-[var(--on-accent)] shadow-md'
                       : 'border-white/45 bg-black/45 text-transparent group-hover:border-white/80'
                   }`}
                 >

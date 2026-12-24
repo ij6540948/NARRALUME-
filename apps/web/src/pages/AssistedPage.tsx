@@ -105,7 +105,7 @@ export const AssistedPage: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
   const [planningDepth, setPlanningDepth] = useState<'normal' | 'deep'>('normal');
   const [playing, setPlaying] = useState(false);
-  const [playheadFrame, setPlayheadFrame] = useState(144);
+  const [playheadFrame, setPlayheadFrame] = useState(0);
   const [diffOpen, setDiffOpen] = useState(false);
   const [serverPreviewInfo, setServerPreviewInfo] = useState<string | null>(null);
   const [quickEditOpen, setQuickEditOpen] = useState(false);
@@ -494,7 +494,7 @@ export const AssistedPage: React.FC = () => {
                     }}
                     title={shot.locked ? '点击解锁' : '点击锁定防误改'}
                     className={`absolute right-1.5 top-1.5 rounded-full p-1 backdrop-blur-sm ${
-                      shot.locked ? 'bg-[var(--accent)] text-white' : 'bg-black/60 text-white/75 hover:bg-black/80'
+                      shot.locked ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-black/60 text-white/75 hover:bg-black/80'
                     }`}
                   >
                     {shot.locked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
@@ -543,7 +543,7 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     disabled={activeShot.locked}
                     onClick={() => submitShotGenerate(project.id, activeShot.id, 'video.extend')}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] disabled:opacity-40"
+                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
                   >
                     <Sparkles className="h-3 w-3" />
                     <span>末帧续写</span>
@@ -587,7 +587,7 @@ export const AssistedPage: React.FC = () => {
                         setCloudFlowBusy(false);
                       }
                     }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] disabled:opacity-40"
+                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
                   >
                     <Cloud className="h-3 w-3" />
                     <span>{cloudFlowBusy ? '准备订阅通道...' : 'Google 订阅出片'}</span>
@@ -596,7 +596,7 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     data-testid="ai-open-media-studio-btn"
                     onClick={() => setStudioDrawerOpen(true)}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)]"
+                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
                   >
                     <SlidersHorizontal className="h-3 w-3" />
                     <span>图像/视频精修与运镜</span>
@@ -818,7 +818,7 @@ export const AssistedPage: React.FC = () => {
                 data-testid="ai-play-btn"
                 onClick={() => setPlaying(!playing)}
                 aria-label="播放预览"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
               >
                 {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               </button>
@@ -1293,8 +1293,8 @@ export const AssistedPage: React.FC = () => {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {/* Bottom Filmstrip Bar matching 03_AI辅助.png */}
-        <div className="surface-card mb-20 flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+        {/* Bottom Filmstrip Bar matching 03_AI辅助.png with comfortable dock clearance */}
+        <div className="surface-card mb-28 flex flex-wrap items-center justify-between gap-4 px-5 py-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1310,7 +1310,7 @@ export const AssistedPage: React.FC = () => {
               <SkipForward className="h-4 w-4" />
             </button>
             <span className="timecode text-[12.5px] text-[var(--muted)]">
-              {formatShortDuration(playheadFrame)} / {formatShortDuration(totalFrames)}
+              {shots.length === 0 ? '00:00 / 00:00' : `${formatShortDuration(Math.min(playheadFrame, totalFrames))} / ${formatShortDuration(totalFrames)}`}
             </span>
           </div>
 
@@ -1353,7 +1353,9 @@ export const AssistedPage: React.FC = () => {
                 ? `正在生成 ${activeJobsList.length} 个镜头任务`
                 : failedJobsList.length > 0
                   ? `${failedJobsList.length} 项任务需要重试`
-                  : `当前选中：镜头 ${safeIdx + 1}/${shots.length} · ${activeShot?.title || '准备就绪'}`
+                  : shots.length === 0
+                    ? '待创建分镜 · 点击左侧「新增镜头」开始'
+                    : `当前选中：镜头 ${safeIdx + 1}/${shots.length} · ${activeShot?.title || '准备就绪'}`
           }
           statusSubtitle={
             activeJobsList.length > 0

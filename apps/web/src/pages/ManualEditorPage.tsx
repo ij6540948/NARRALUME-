@@ -347,6 +347,19 @@ export const ManualEditorPage: React.FC = () => {
 
   if (!project || !tl) return null;
 
+  const STANDARD_LANES: TimelineTrack[] = [
+    { id: 'V2', name: '叠加轨', kind: 'graphic', order: 0, locked: false, muted: false, clips: [] },
+    { id: 'V1', name: '视频轨', kind: 'video', order: 1, locked: false, muted: false, clips: [] },
+    { id: 'T1', name: '字幕轨', kind: 'subtitle', order: 2, locked: false, muted: false, clips: [] },
+    { id: 'A1', name: '对话轨', kind: 'audio', order: 3, locked: false, muted: false, clips: [] },
+    { id: 'A2', name: '音乐轨', kind: 'audio', order: 4, locked: false, muted: false, clips: [] },
+  ];
+  const existingById = new Map(tl.tracks.map((trk) => [trk.id, trk]));
+  const displayTracks: TimelineTrack[] = [
+    ...STANDARD_LANES.map((std) => existingById.get(std.id) || std),
+    ...tl.tracks.filter((trk) => !STANDARD_LANES.some((s) => s.id === trk.id)),
+  ];
+
   const color = tl.color_config;
   const pxPerFrame = zoomPps / 24;
   const playheadLeftPx = Math.round(playheadFrame * pxPerFrame);
@@ -567,7 +580,7 @@ export const ManualEditorPage: React.FC = () => {
           <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
             <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-[var(--preview)]">
               {previsOpen === 'none' ? (
-                <div className="relative flex aspect-[16/9] max-h-full max-w-full items-center justify-center overflow-hidden">
+                <div className="relative flex aspect-[16/9] h-full max-h-full w-full max-w-full items-center justify-center overflow-hidden">
                   <MediaPreview
                     src={activeVideoClip?.preview_url}
                     alt={activeVideoClip?.label || '主画面预览'}
@@ -636,7 +649,7 @@ export const ManualEditorPage: React.FC = () => {
                     type="button"
                     onClick={() => setPrevisOpen(m.id as 'none' | '2d' | '3d' | 'map')}
                     className={`rounded-full px-2.5 py-0.5 transition-colors ${
-                      previsOpen === m.id ? 'bg-[var(--accent)] text-white' : 'text-[#B7BDC8] hover:text-white'
+                      previsOpen === m.id ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'text-[#B7BDC8] hover:text-white'
                     }`}
                   >
                     {m.label}
@@ -674,7 +687,7 @@ export const ManualEditorPage: React.FC = () => {
                     data-testid="manual-play-btn"
                     onClick={() => setPlaying(!playing)}
                     title="播放 / 暂停 (Space)"
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
                   >
                     {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                   </button>
@@ -1306,7 +1319,7 @@ export const ManualEditorPage: React.FC = () => {
         </div>
 
         {/* Bottom Half: Full-Width Multi-Track NLE Timeline powered by @openreel/core & wavesurfer.js */}
-        <section className="surface-card flex h-[238px] shrink-0 flex-col overflow-hidden">
+        <section className="surface-card flex h-[250px] shrink-0 flex-col overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2 text-[12px]">
             <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" title="撤销 (Ctrl+Z)" onClick={() => undoTimeline(project.id)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
@@ -1403,7 +1416,7 @@ export const ManualEditorPage: React.FC = () => {
           </div>
 
           <div className="relative flex-1 overflow-y-auto overflow-x-auto">
-            <div className="sticky top-0 z-20 flex h-8 items-center border-b border-[var(--border-subtle)] bg-[var(--surface)]">
+            <div className="sticky top-0 z-20 flex h-7 items-center border-b border-[var(--border-subtle)] bg-[var(--surface)]">
               <div className="timecode w-[142px] shrink-0 border-r border-[var(--border-subtle)] px-3 text-[12px] font-semibold text-[var(--accent)]">
                 {formatTimecode(playheadFrame)}
               </div>
@@ -1430,8 +1443,8 @@ export const ManualEditorPage: React.FC = () => {
             </div>
 
             <div className="relative divide-y divide-[var(--border-subtle)]">
-              {tl.tracks.map((track) => (
-                <div key={track.id} className="flex h-[46px] items-center">
+              {displayTracks.map((track) => (
+                <div key={track.id} className="flex h-[36px] items-center">
                   <div className="flex h-full w-[142px] shrink-0 items-center justify-between border-r border-[var(--border-subtle)] bg-[var(--surface)] px-3 text-[12px]">
                     <div className="flex items-center gap-1.5 truncate">
                       <span className="font-semibold text-[var(--text)]">{track.id}</span>

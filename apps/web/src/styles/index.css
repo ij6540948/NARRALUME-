@@ -2,7 +2,7 @@
 
 /*
  * NARRALUME · 叙光 — Flagship Cinema Studio Design System
- * Pure monochrome editorial architecture (Apple Pro / Leica / Runway / Sora aesthetic).
+ * Pure monochrome editorial architecture inspired by Runway / Kling / Dreamina / Luma.
  * Zero purple/indigo/teal SaaS dashboard clutter. Media & cinema frames take center stage.
  * Default: Warm Gallery Alabaster + Matte Obsidian Ink. Darkroom: Matte Carbon + Crisp Ivory.
  */
@@ -27,9 +27,10 @@
   --warning: #B66B1D;
   --error: #C23D3D;
   --info: #141413;
+  --rail-bg: rgba(255, 255, 255, 0.72);
   --shadow-card: 0 1px 2px rgba(20, 20, 19, 0.03), 0 16px 38px -22px rgba(20, 20, 19, 0.13);
-  --shadow-float: 0 12px 40px -12px rgba(20, 20, 19, 0.16), 0 1px 3px rgba(20, 20, 19, 0.05);
-  --glass-bg: rgba(255, 255, 255, 0.84);
+  --shadow-float: 0 18px 50px -14px rgba(20, 20, 19, 0.22), 0 1px 3px rgba(20, 20, 19, 0.06);
+  --glass-bg: rgba(255, 255, 255, 0.86);
   color-scheme: light;
 }
 
@@ -53,9 +54,10 @@
   --warning: #D89448;
   --error: #DF6666;
   --info: #F4F3EF;
+  --rail-bg: rgba(17, 17, 16, 0.82);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 18px 42px -20px rgba(0, 0, 0, 0.62);
-  --shadow-float: 0 16px 48px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(244, 243, 239, 0.08);
-  --glass-bg: rgba(21, 21, 20, 0.84);
+  --shadow-float: 0 20px 54px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(244, 243, 239, 0.08);
+  --glass-bg: rgba(20, 20, 19, 0.86);
   color-scheme: dark;
 }
 
@@ -130,6 +132,11 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+/* Frameless inputs nested inside floating glass composer cards rely on parent focus-within ring */
+.composer-input:focus-visible {
+  outline: none !important;
+}
+
 .surface-card {
   background-color: var(--surface);
   border: 1px solid var(--border-subtle);
@@ -144,13 +151,13 @@ select:focus-visible {
 }
 
 @keyframes cinemaHeroPan {
-  0% { transform: scale(1.01) translate3d(0, 0, 0); }
-  50% { transform: scale(1.065) translate3d(-1.2%, -0.8%, 0); }
-  100% { transform: scale(1.01) translate3d(0, 0, 0); }
+  0% { transform: scale(1.015) translate3d(0, 0, 0); }
+  50% { transform: scale(1.075) translate3d(-1.4%, -0.8%, 0); }
+  100% { transform: scale(1.015) translate3d(0, 0, 0); }
 }
 
 .cinema-hero-pan {
-  animation: cinemaHeroPan 28s ease-in-out infinite;
+  animation: cinemaHeroPan 30s ease-in-out infinite;
   will-change: transform;
 }
 

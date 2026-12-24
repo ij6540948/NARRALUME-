@@ -255,7 +255,7 @@ export const SettingsComputePage: React.FC = () => {
               >
                 <div
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                    active ? 'bg-[var(--accent)] text-white' : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                    active ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--surface-raised)] text-[var(--muted)]'
                   }`}
                 >
                   <Icon className="h-4 w-4" />

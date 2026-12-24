@@ -93,7 +93,7 @@ export const AccountSwitcherPopover: React.FC = () => {
         data-testid="topbar-account-switcher-btn"
         onClick={() => setOpen((v) => !v)}
         title="快速切换 AI 订阅账号与 Google 云端额度"
-        className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]"
+        className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
       >
         <Cloud className="h-3.5 w-3.5 text-[var(--accent)]" />
         <span className="max-w-[112px] truncate">{anyActive ? anyActive.label : '账号切换'}</span>

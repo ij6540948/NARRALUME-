@@ -107,6 +107,7 @@ function hydrateProjectMedia(p: ProjectRecord, _idx = 0): ProjectRecord {
 interface StudioState {
   theme: ThemeMode;
   locale: UiLocale;
+  bootstrapping: boolean;
   backendOnline: boolean;
   hardwareNotice: string;
   videoWorkersOnline: number;
@@ -164,6 +165,7 @@ const initialProjects: ProjectRecord[] = [createEmptyWorkspaceShell()];
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
   locale: loadInitialLocale(),
+  bootstrapping: true,
   backendOnline: false,
   hardwareNotice: '等待算力机上线（尚未连入 6×16GB RTX 50 系显卡节点）',
   videoWorkersOnline: 0,
@@ -201,32 +203,49 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   bootstrap: async () => {
     applyThemeToDom(get().theme);
-    try {
-      const [health, projPage] = await Promise.all([
-        narralumeApi.getHealth(),
-        narralumeApi.listProjects(),
-      ]);
-      const hw = (health.hardware_honesty ?? {}) as Record<string, unknown>;
-      const items = (projPage.items ?? []).map((p, i) => hydrateProjectMedia(p, i));
-      if (items.length > 0) {
-        // Hydrate full first project with shots
-        const full = hydrateProjectMedia(await narralumeApi.getProject(items[0].id), 0);
-        items[0] = full;
-      }
-      set({
-        backendOnline: true,
-        videoWorkersOnline: Number(hw.video_50xx_online ?? 0),
-        hardwareNotice: String(hw.notice ?? '等待算力机上线'),
-        projects: items.length > 0 ? items : get().projects,
-        activeProjectId: items.length > 0 ? items[0].id : get().activeProjectId,
+    const projPromise = narralumeApi
+      .listProjects()
+      .then(async (projPage) => {
+        const items = (projPage.items ?? []).map((p, i) => hydrateProjectMedia(p, i));
+        set({
+          bootstrapping: false,
+          backendOnline: true,
+          projects: items.length > 0 ? items : get().projects,
+          activeProjectId: items.length > 0 ? items[0].id : get().activeProjectId,
+        });
+        if (items.length > 0) {
+          try {
+            const full = hydrateProjectMedia(await narralumeApi.getProject(items[0].id), 0);
+            set((s) => ({
+              projects: s.projects.map((p) => (p.id === full.id ? full : p)),
+            }));
+          } catch {
+            // keep shallow item
+          }
+        }
+      })
+      .catch(() => {
+        set({
+          bootstrapping: false,
+          backendOnline: false,
+          hardwareNotice: '等待算力机上线（主控服务未连接或无显卡节点在线）',
+        });
       });
-    } catch {
-      // Static preview mode (e.g., vite preview in CI without Python backend)
-      set({
-        backendOnline: false,
-        hardwareNotice: '等待算力机上线（主控服务未连接或无显卡节点在线）',
-      });
-    }
+
+    const healthPromise = narralumeApi
+      .getHealth()
+      .then((health) => {
+        const hw = (health.hardware_honesty ?? {}) as Record<string, unknown>;
+        set({
+          bootstrapping: false,
+          backendOnline: true,
+          videoWorkersOnline: Number(hw.video_50xx_online ?? 0),
+          hardwareNotice: String(hw.notice ?? '等待算力机上线'),
+        });
+      })
+      .catch(() => {});
+
+    await Promise.allSettled([projPromise, healthPromise]);
   },
 
   selectProject: async (projectId) => {

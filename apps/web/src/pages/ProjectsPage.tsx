@@ -268,7 +268,7 @@ export const ProjectsPage: React.FC = () => {
                     type="button"
                     onClick={() => setModeFilter(k)}
                     className={`rounded-full px-3 py-1 transition-colors ${
-                      modeFilter === k ? 'btn-iris text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      modeFilter === k ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
                     }`}
                   >
                     {lbl}

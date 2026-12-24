@@ -24,14 +24,9 @@ export const MediaViralPage: React.FC = () => {
   const { projects, backendOnline, setToast } = useStudioStore();
   const validTabs = ['assets', 'packs', 'radar', 'breakdown', 'adapt'] as const;
   const qTab = searchParams.get('tab') as (typeof validTabs)[number] | null;
-  const [tab, setTabState] = useState<'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt'>(
-    qTab && validTabs.includes(qTab) ? qTab : 'assets',
-  );
-  useEffect(() => {
-    if (qTab && validTabs.includes(qTab) && qTab !== tab) setTabState(qTab);
-  }, [qTab]);
+  const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' =
+    qTab && validTabs.includes(qTab) ? qTab : 'assets';
   const setTab = (next: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt') => {
-    setTabState(next);
     setSearchParams({ tab: next }, { replace: true });
   };
   const [uploadedAssets, setUploadedAssets] = useState<Array<Record<string, unknown>>>([]);
@@ -81,7 +76,7 @@ export const MediaViralPage: React.FC = () => {
   const [feedbackCompletion, setFeedbackCompletion] = useState(48);
   const [adaptBusy, setAdaptBusy] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [feedbackViews, setFeedbackViews] = useState('18400');
+  const [feedbackViews, setFeedbackViews] = useState('');
   const [feedbackReceipt, setFeedbackReceipt] = useState<string | null>(null);
 
   const pid = selectedSourceProjectId || projects[0]?.id || 'coast-light';
@@ -431,7 +426,7 @@ export const MediaViralPage: React.FC = () => {
                   type="button"
                   data-testid={`media-tab-${t.id}`}
                   onClick={() => setTab(t.id as 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt')}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium transition-colors ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium ${
                     tab === t.id
                       ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                       : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'

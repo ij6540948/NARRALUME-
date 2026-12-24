@@ -376,7 +376,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     data-testid={`studio-tab-${t.id}`}
                     onClick={() => setStudioTab(t.id as 'image' | 'video' | 'camera')}
                     className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-medium ${
-                      studioTab === t.id ? 'btn-iris text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      studioTab === t.id ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -700,7 +700,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                             type="button"
                             onClick={() => setDurationS(sec)}
                             className={`rounded-full px-2.5 py-0.5 transition ${
-                              durationS === sec ? 'bg-[var(--accent)] font-medium text-white' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                              durationS === sec ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
                             }`}
                           >
                             {sec} 秒
@@ -715,7 +715,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                             type="button"
                             onClick={() => setBatchCount(n)}
                             className={`rounded-full px-2.5 py-0.5 transition ${
-                              batchCount === n ? 'bg-[var(--accent)] font-medium text-white' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                              batchCount === n ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
                             }`}
                           >
                             {n} 条

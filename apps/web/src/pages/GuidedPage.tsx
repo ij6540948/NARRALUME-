@@ -127,7 +127,7 @@ const DraggableShotCard: React.FC<{
               <button
                 type="button"
                 onClick={onOptimizePrompt}
-                className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
               >
                 <Sparkles className="h-3 w-3" />
                 <span>AI 优化提示词</span>
@@ -469,7 +469,7 @@ export const GuidedPage: React.FC = () => {
                   <span
                     className={`flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${
                       current
-                        ? 'bg-[var(--accent)] text-white'
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                         : done
                           ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                           : 'border border-[var(--border)] text-[var(--muted-dim)]'
@@ -572,7 +572,7 @@ export const GuidedPage: React.FC = () => {
                       onClick={() => setMood(m)}
                       className={`rounded-full px-4 py-1.5 text-[13px] ${
                         mood === m
-                          ? 'btn-iris text-white'
+                          ? 'btn-iris'
                           : 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]'
                       }`}
                     >
@@ -584,7 +584,7 @@ export const GuidedPage: React.FC = () => {
                   type="button"
                   disabled={aiBusy}
                   onClick={handleAiIdeate}
-                  className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>{aiBusy ? '构思中…' : 'AI 构思 3 组创意'}</span>
@@ -815,7 +815,7 @@ export const GuidedPage: React.FC = () => {
                 type="button"
                 disabled={aiBusy}
                 onClick={handleAiGenerateStoryboard}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] py-2.5 text-[13px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-40"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] py-2.5 text-[13px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
               >
                 <Sparkles className="h-4 w-4" />
                 <span>{aiBusy ? '拆镜中…' : 'AI 按剧本自动拆解分镜'}</span>
@@ -933,7 +933,7 @@ export const GuidedPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setPreviewPlaying((p) => !p)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-white"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
                 >
                   {previewPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 </button>
