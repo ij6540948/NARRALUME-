@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium, expect, test, type APIRequestContext, type Page } from '@playwright/test';
@@ -174,6 +174,52 @@ test('导出：字幕和工程包真能拿到文件，缺画面时说清楚', as
   await expect(page.getByTestId('export-status')).toContainText('都没导出来');
   await page.screenshot({ path: path.join(SHOTS_DIR, '40-导出.png') });
   await expect(page.locator('body')).toContainText('还没有画面');
+});
+
+test('成片配别的语言：先听出台词，再选几种语言几个画幅，每种一个文件', async ({ page, request }) => {
+  const id = 'film-maker';
+  const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
+  const { worker_token } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code, worker_public_id: id, nonce: '1' } })).json();
+  const headers = { Authorization: `Bearer ${worker_token}` };
+  await request.post('/api/v1/workers/register', { headers, data: { worker_id: id, hardware: { pool: 'cpu', gpu_name: 'cpu', gpu_uuid: id, vram_bytes: 0 } } });
+  for (const task_type of ['render.final', 'asr.transcribe', 'variant.subtitle']) await request.post('/api/v3/cluster/qualifications', { headers, data: { device_uuid: id, pool: 'cpu', task_type, model_lock: 'default', evidence_hash: 'd'.repeat(64) } });
+  const film = (await (await request.post('/api/v1/projects', { data: { title: '两种字幕' } })).json()).id;
+  const handIn = async (kind: string, file: string, mime: string) => {
+    const mine = async () => (await (await request.get(`/api/v1/jobs?project_id=${film}`)).json()).items.find((j: { kind: string }) => j.kind === kind);
+    await expect.poll(mine).toBeTruthy();
+    const job = (await mine()).id;
+    const lease = await (await request.post(`/api/v1/workers/${id}/lease`, { headers, data: { job_id: job } })).json();
+    const done = await request.post(`/api/v1/workers/${id}/jobs/${job}/commit`, { headers, data: { attempt_id: lease.attempt_id, fence: lease.fence, output_asset_ids: [await upload(request, file, mime, film)], metrics: { worker_id: id } } });
+    expect(done.ok(), await done.text()).toBe(true);
+  };
+  const { project } = await (await request.post(`/api/v1/projects/${film}/commands`, { data: { command: 'add_shot', payload: { title: '开场', prompt: '渡口' } } })).json();
+  await request.post(`/api/v1/projects/${film}/shots/${project.shots[0].id}/media`, { data: { asset_id: await upload(request, clip('配字幕的.mp4', '40'), 'video/mp4', film) } });
+  const order = await request.post(`/api/v1/projects/${film}/exports`, { data: { format: 'mp4' } });
+  expect(order.ok(), await order.text()).toBe(true);
+  await handIn('render.final', clip('配字幕的成片.mp4', '80'), 'video/mp4');
+
+  await page.goto(`/projects/${film}/guided`);
+  await page.getByTestId('topbar-export-btn').click();
+  await page.getByRole('button', { name: '先听出台词' }).click();
+  await page.getByTestId('touchup-go').click();
+  const words = path.join(SHOTS_DIR, '台词.json');
+  writeFileSync(words, JSON.stringify({ segments: [{ start: 0, end: 2, text: '船来了' }, { start: 2, end: 4, text: '走吧' }] }));
+  await handIn('asr.transcribe', words, 'application/json');
+
+  await page.goto(`/projects/${film}/guided`);
+  await page.getByTestId('topbar-export-btn').click();
+  await page.getByTestId('export-opt-h264_standard').click(); // 只要字幕版，不再合成一遍
+  const pick = page.getByTestId('export-subtitled');
+  for (const name of ['英语', '日语']) await pick.getByRole('button', { name, exact: true }).click();
+  await page.getByTestId('commercial-export-modal').getByRole('button', { name: '9:16' }).click();
+  await page.getByTestId('export-confirm-btn').click();
+  await expect(page.getByTestId('export-status').locator('li')).toHaveCount(4);
+  await expect(page.getByTestId('export-status')).toContainText('英语字幕 9:16');
+  const waiting = async () => (await (await request.get(`/api/v1/jobs?project_id=${film}`)).json()).items.filter((j: { kind: string; params: { srt?: string } }) => j.kind === 'variant.subtitle' && j.params.srt?.includes('Stand-in line 2')).length;
+  await expect.poll(waiting, { timeout: 30_000 }).toBe(4); // 四个任务都拿到了译文
+  await handIn('variant.subtitle', clip('字幕版.mp4', '200'), 'video/mp4');
+  await expect(page.getByTestId('export-status').getByRole('button', { name: '保存到电脑' })).toHaveCount(1, { timeout: 15_000 });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '64-成片配字幕.png') });
 });
 
 test('AI 辅助：选镜头、看角色、看版本', async ({ page }) => {

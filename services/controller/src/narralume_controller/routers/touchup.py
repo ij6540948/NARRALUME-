@@ -4,10 +4,12 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import random
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +18,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary
 
+from .. import db as dbm
 from .. import part as parts
 from .. import production
 from ..db import get_db
@@ -96,6 +101,12 @@ def _picked(choice: dict[str, Any], req: TouchupReq) -> dict[str, Any]:
     return choice["items"][min(req.choices.get(choice["id"], 0), len(choice["items"]) - 1)]
 
 
+def _srt(lines: list[dict[str, Any]], field: str) -> str:
+    subs = pysubs2.SSAFile()
+    subs.extend(pysubs2.SSAEvent(start=round(x["start"] * 1000), end=round(x["end"] * 1000), text=str(x[field]).strip()) for x in lines)
+    return subs.to_string("srt")
+
+
 def _params(tool: dict[str, Any], req: TouchupReq, asset: AssetModel) -> dict[str, Any]:
     params: dict[str, Any] = {**tool.get("params", {}), "seed": random.randrange(2**31)}
     for c in tool.get("choices", []):
@@ -106,9 +117,7 @@ def _params(tool: dict[str, Any], req: TouchupReq, asset: AssetModel) -> dict[st
         if not req.lines or not all(str(x.get("to", "")).strip() for x in req.lines):
             raise HTTPException(status_code=422, detail={"code": "not_translated", "message": "还有台词没有译文"})
         for key, field in (("srt_from", "text"), ("srt_to", "to")):
-            subs = pysubs2.SSAFile()
-            subs.extend(pysubs2.SSAEvent(start=round(x["start"] * 1000), end=round(x["end"] * 1000), text=str(x[field]).strip()) for x in req.lines)
-            params[key] = subs.to_string("srt")
+            params[key] = _srt(req.lines, field)
     elif tool.get("words"):
         if not req.cuts:
             raise HTTPException(status_code=422, detail={"code": "nothing_cut", "message": "还没有选要剪掉哪里"})
@@ -217,6 +226,64 @@ def translate(req: TranslateReq):
     script = {i: f"限 {x['end'] - x['start']:.1f} 秒：{x['text']}" for i, x in enumerate(req.lines, 1)}
     done = {x["n"]: x["text"] for x in ask_ai("translate_lines", script, req.want, language=req.language)["lines"]}
     return {"lines": [done.get(i, "") for i in script]}
+
+
+class SubtitledReq(BaseModel):
+    project_id: str
+    language: str
+    aspects: list[str] = Field(min_length=1)
+
+
+@router.post("/subtitled")
+async def subtitled(req: SubtitledReq, db: Session = Depends(get_db)):
+    """给成片配一种语言的字幕，每个画幅各出一个文件。先译台词，再由电脑出文件，都在任务里做。"""
+    project = db.get(ProjectModel, req.project_id)
+    if project is None or not project.settings.get("film"):
+        raise HTTPException(status_code=409, detail={"code": "no_film", "message": "还没有成片，先导出一条整片"})
+    film = _asset(db, project.settings["film"]["asset_id"], ["video"])
+    may_use(db, [film])
+    if not _lines(db, film.id)[1]:
+        raise HTTPException(status_code=409, detail={"code": "no_words", "message": "先听出这条成片的台词，才能配字幕"})
+    aspects, render = load_config("platform.json")["aspects"], load_config("render.json")
+    known = {*aspects, *(x["name"] for x in _tools()["transcribe"]["choices"][0]["items"])}
+    if unknown := [x for x in (req.language, *req.aspects) if x not in known]:
+        raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": f"没有登记这种语言或画幅：{'、'.join(unknown)}"})
+    how, jobs = render["subtitle_versions"], []
+    preset = render["presets"][how["preset"]]
+    for aspect in req.aspects:
+        width, height = (n * preset["scale"] for n in aspects[aspect])
+        params = {**preset["consumer"], "width": width, "height": height, "translate": how["translate"], "aspect": aspect, "language": req.language, "title": f"{req.language}字幕 {aspect}", "source_asset": film.id}
+        jobs.append(production.add_job(db, project.id, how["capability"], params, asset_ids=[film.id], as_is=True))
+    db.commit()
+    await production.launch_job(db, *jobs)
+    return {"items": [_serialize_job(j) for j in jobs]}
+
+
+@activity.defn(name="translate_film")
+async def translate_film(job_id: str) -> str:
+    """请外接 AI 把成片台词译好，交回字幕；译文由 Temporal 记着。"""
+    with dbm.SessionLocal() as db:
+        job = db.get(JobModel, job_id)
+        language, lines = job.params["language"], _lines(db, job.params["source_asset"])[1]
+    try:
+        said = (await production._alive(asyncio.to_thread(translate, TranslateReq(language=language, lines=lines)), threading.Event()))["lines"]
+    except HTTPException as exc:
+        raise ApplicationError(exc.detail["message"]) from exc
+    if not all(t.strip() for t in said):
+        raise ApplicationError(f"{language}还有台词没有译文")
+    return _srt([{**x, "to": t} for x, t in zip(lines, said, strict=True)], "to")
+
+
+@activity.defn(name="hand_words")
+def hand_words(job_ids: list[str], srt: str) -> list[str]:
+    """字幕写进这几个画幅的任务；翻译时被用户取消了的不再做。"""
+    with dbm.SessionLocal() as db:
+        going = [j for j in (db.get(JobModel, i) for i in job_ids) if j.state in production.ACTIVE_JOB_STATES]
+        for job in going:
+            job.params = {k: v for k, v in job.params.items() if k != "translate"} | {"srt": srt}
+            production.queue_job(db, job, "台词译好了，等着出文件")
+        db.commit()
+        return [j.id for j in going]
 
 
 class HighlightsReq(BaseModel):

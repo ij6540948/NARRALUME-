@@ -208,7 +208,8 @@
           "render.final",
           "quality.technical",
           "publish.video",
-          "variant.build"
+          "variant.build",
+          "variant.subtitle"
         ],
         "deny_tasks": [
           "video.generate",
@@ -268,6 +269,9 @@
       "aux_cuda"
     ],
     "variant.build": [
+      "cpu"
+    ],
+    "variant.subtitle": [
       "cpu"
     ],
     "publish.video": [

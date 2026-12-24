@@ -453,6 +453,7 @@ export const narralumeApi = {
   touchUp: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup', { method: 'POST', body: JSON.stringify(body) }),
   words: (assetId: string) => apiFetch<{ lines: WordLine[]; job: JobRecord | null; duration_s: number | null; ask: { count: number[]; seconds: number[] }; languages: string[] }>(`/api/v1/touchup/words?asset_id=${assetId}`),
   translate: (body: { language: string; lines: WordLine[]; want: string }) => apiFetch<{ lines: string[] }>('/api/v1/touchup/translate', { method: 'POST', body: JSON.stringify(body) }),
+  subtitled: (body: { project_id: string; language: string; aspects: string[] }) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup/subtitled', { method: 'POST', body: JSON.stringify(body) }),
   highlights: (body: { asset_id: string; count: number; seconds: number; want: string }) => apiFetch<{ clips: HighlightClip[] }>('/api/v1/touchup/highlights', { method: 'POST', body: JSON.stringify(body) }),
   publishOverview: () => apiFetch<{ platforms: PublishPlatform[]; accounts: PublishAccount[]; posts: PublishPost[] }>('/api/v1/publish'),
   addPublishAccount: (body: { platform: string; name: string }) => apiFetch<PublishAccount>('/api/v1/publish/accounts', { method: 'POST', body: JSON.stringify(body) }),

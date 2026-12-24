@@ -19,7 +19,7 @@ from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
 from .temporal_tokens import TemporalTokens
-from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, BackupWorkflow, JobWorkflow, ProductionWorkflow, TrendWatchWorkflow
+from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, BackupWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow
 
 log = logging.getLogger("narralume.temporal")
 BACKUP = "daily-backup"
@@ -81,7 +81,7 @@ class Orchestrator:
                 client = await self.connect()
                 await self.every_day(client, BACKUP, BackupWorkflow.run, backup_hour)
                 await self.every_day(client, TRENDS, TrendWatchWorkflow.run, watch["hour"], {k: watch[k] for k in ("timeout_minutes", "retry_minutes", "attempts")})
-                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, JobWorkflow, ProductionWorkflow, TrendWatchWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
+                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
             except (RPCError, RuntimeError) as exc:
                 log.warning("Temporal 未就绪，3 秒后再连：%s", exc)
                 await asyncio.sleep(3)
@@ -91,6 +91,9 @@ class Orchestrator:
 
     async def start_job(self, spec: dict[str, Any]) -> None:
         await self._start(JobWorkflow.run, [spec], spec["job_id"])
+
+    async def start_subtitled(self, jobs: list[dict[str, Any]], rule: dict[str, Any]) -> None:
+        await self._start(SubtitledWorkflow.run, [jobs, rule], f"subtitled-{jobs[0]['job_id']}")
 
     async def start_production(self, run_id: str, steps: list[dict[str, Any]]) -> None:
         await self._start(ProductionWorkflow.run, [run_id, steps], run_id)

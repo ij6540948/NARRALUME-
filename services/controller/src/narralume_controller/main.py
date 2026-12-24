@@ -22,7 +22,7 @@ from .worker_auth import lan_guard
 async def lifespan(_app: FastAPI):
     init_db()
     settings.current_pairing_code()  # 同一台电脑上的执行服务一启动就要读它
-    temporal = asyncio.create_task(production.orchestrator.serve([*production.ACTIVITIES, viral.watch_trends], load_config("backup.json")["hour"], load_config("viral.json")["watch"]))
+    temporal = asyncio.create_task(production.orchestrator.serve([*production.ACTIVITIES, viral.watch_trends, touchup.translate_film, touchup.hand_words], load_config("backup.json")["hour"], load_config("viral.json")["watch"]))
     yield
     temporal.cancel()
     with suppress(asyncio.CancelledError):

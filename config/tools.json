@@ -1400,6 +1400,51 @@
         ]
       }
     ],
+    "variant.subtitle": [
+      {
+        "name": "FFmpeg",
+        "command": [
+          "ffmpeg",
+          "-i",
+          "{input}",
+          "-f",
+          "srt",
+          "-i",
+          "{out}/subtitles.srt",
+          "-map",
+          "0:V:0",
+          "-map",
+          "0:a?",
+          "-map",
+          "1:s:0",
+          "-vf",
+          "scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2",
+          "-c:v",
+          "{vcodec}",
+          "-crf",
+          "{crf}",
+          "-preset",
+          "{preset}",
+          "-pix_fmt",
+          "{pix_fmt}",
+          "-movflags",
+          "{movflags}",
+          "-c:a",
+          "{acodec}",
+          "-b:a",
+          "{ab}",
+          "-c:s",
+          "mov_text",
+          "{out}/film.mp4"
+        ],
+        "writes": {
+          "subtitles.srt": "srt"
+        },
+        "outputs": [
+          "*.mp4"
+        ]
+      }
+    ],
     "variant.build": [
       {
         "name": "Hypit",

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useQuery } from '@tanstack/react-query';
 import { Check, Download, Loader2, RotateCcw, X } from 'lucide-react';
 
 import { jobText } from '@/components/RunPanel';
@@ -24,6 +25,7 @@ interface Order {
   file: string;
   film: boolean;
   body: Parameters<typeof narralumeApi.exportProject>[1];
+  subtitle?: { language: string; aspect: string }; // 成片配字幕的那几种
   jobId?: string;
   said?: string;
   failed?: boolean;
@@ -39,7 +41,10 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 
 /** 导出：勾几种就出几种，每种各走各的，没成的单独重来。 */
 export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean) => void; project: ProjectRecord }> = ({ open, onOpenChange, project }) => {
-  const { jobs, watchRun, setPublishing } = useStudioStore();
+  const { jobs, watchRun, setPublishing, setTouching } = useStudioStore();
+  const [languages, setLanguages] = useState<string[]>([]);
+  const film = project.settings.film?.asset_id;
+  const words = useQuery({ queryKey: ['words', film], queryFn: () => narralumeApi.words(film!), enabled: open && Boolean(film) });
   const options = usePlatformOptions().data;
   const presets = options?.render_presets ?? [];
   const [picked, setPicked] = useState<string[] | null>(null);
@@ -57,8 +62,21 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
   const sameTrouble = orders.length > 1 && orders.every((o) => o.failed && o.said === orders[0].said); // 都是同一个原因，说一遍就够
   const jobOf = (o: Order) => jobs[project.id]?.find((j) => j.id === o.jobId);
 
+  const change = (key: string, patch: Partial<Order>) => setOrders((all) => all.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  /** 同一种语言的几个画幅一起交，台词只译一遍。 */
+  const sendSubtitled = async (mine: Order[]) => {
+    mine.forEach((o) => change(o.key, { said: '', failed: false, jobId: undefined }));
+    try {
+      const { items } = await narralumeApi.subtitled({ project_id: project.id, language: mine[0].subtitle!.language, aspects: mine.map((o) => o.subtitle!.aspect) });
+      items.forEach((job, i) => change(mine[i].key, { jobId: job.id }));
+      void watchRun(project.id);
+    } catch (err) {
+      mine.forEach((o) => change(o.key, { said: (err as Error).message, failed: true }));
+    }
+  };
   const send = async (o: Order) => {
-    const settle = (patch: Partial<Order>) => setOrders((all) => all.map((x) => (x.key === o.key ? { ...x, ...patch } : x)));
+    if (o.subtitle) return sendSubtitled([o]);
+    const settle = (patch: Partial<Order>) => change(o.key, patch);
     settle({ said: '', failed: false, jobId: undefined });
     try {
       const res = await narralumeApi.exportProject(project.id, o.body);
@@ -87,9 +105,13 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
       ),
       ...FILES.filter((f) => chosen.includes(f.id)).map((f) => ({ key: f.id, label: f.name, file: '', film: false, body: { format: f.id } })),
     ];
+    const subtitled = languages.map((language) =>
+      aspects.map((aspect): Order => ({ key: `${language}${aspect}`, label: `${language}字幕 ${aspect}`, file: `${project.title} ${language}字幕 ${aspect.replace(':', '比')}.mp4`, film: true, body: { format: 'mp4' }, subtitle: { language, aspect } })),
+    );
     setBusy(true);
-    setOrders(made);
+    setOrders([...made, ...subtitled.flat()]);
     for (const o of made) await send(o);
+    for (const mine of subtitled) await sendSubtitled(mine);
     setBusy(false);
   };
 
@@ -128,7 +150,38 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
             {group('单独拿出来', presets.filter((p) => p.kind !== 'film'))}
             {group('给别的软件', FILES)}
 
-            {rendered.length > 0 && options && (
+            {film && words.data && (
+              <fieldset data-testid="export-subtitled" className="text-[13px]">
+                <legend className="pb-1.5 text-[var(--muted)]">给上次导出的成片配别的语言的字幕，每种语言、每个画幅各出一个文件</legend>
+                {words.data.lines.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {words.data.languages.map((name) => (
+                      <button key={name} type="button" aria-pressed={languages.includes(name)} onClick={() => setLanguages(languages.includes(name) ? languages.filter((x) => x !== name) : [...languages, name])} className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--text)]">
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="flex items-center justify-between gap-4">
+                    <span className="text-[var(--muted)]">{words.data.job ? '正在听成片里的台词，听完再来选' : '还没听出成片里的台词'}</span>
+                    {!words.data.job && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenChange(false);
+                          setTouching({ title: project.title, assets: [{ id: film, mime: 'video/mp4' }], projectId: project.id, tool: 'transcribe' });
+                        }}
+                        className={LINK}
+                      >
+                        先听出台词
+                      </button>
+                    )}
+                  </p>
+                )}
+              </fieldset>
+            )}
+
+            {(rendered.length > 0 || languages.length > 0) && options && (
               <div className="space-y-3 text-[13px]">
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-[var(--muted)]">画幅</span>
@@ -210,7 +263,7 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
 
           <footer className="flex shrink-0 items-center justify-between gap-4 border-t border-[var(--border-subtle)] px-6 py-3.5">
             <span className="text-[12.5px] text-[var(--muted)]">{orders.some((o) => o.jobId) ? '关掉窗口也会接着做' : ''}</span>
-            <button type="button" data-testid="export-confirm-btn" disabled={busy || chosen.length === 0} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[13.5px] font-medium disabled:opacity-50">
+            <button type="button" data-testid="export-confirm-btn" disabled={busy || chosen.length + languages.length === 0} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[13.5px] font-medium disabled:opacity-50">
               <Download className="h-4 w-4" />
               {busy ? '正在提交' : '导出'}
             </button>

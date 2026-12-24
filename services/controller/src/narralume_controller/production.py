@@ -175,16 +175,20 @@ def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
         "job_id": job.id,
         "timeout_seconds": int(budget.get("gpu_seconds") or settings.job_timeout_seconds),
         "max_attempts": int(budget.get("retries") or 3),
-        "edited": bool((job.params or {}).get("edited")),
-    }
+        "edited": bool((job.params or {}).get("edited")),    }
 
 
-async def launch_job(db: Session, job: JobModel) -> None:
+async def launch_job(db: Session, job: JobModel, *same: JobModel) -> None:
+    """same：和它用同一份译文的另外几个画幅，一起交。任务里还带着 translate 的，从翻译那一步开始。"""
     try:
-        await orchestrator.start_job(job_spec(db, job))
+        if rule := (job.params or {}).get("translate"):
+            await orchestrator.start_subtitled([job_spec(db, j) for j in (job, *same)], rule)
+        else:
+            await orchestrator.start_job(job_spec(db, job))
     except (OrchestratorUnavailable, RPCError) as exc:
-        _event(job, "failed", f"没有交给调度服务：{exc}")
-        job.wait_reason = str(exc)
+        for j in (job, *same):
+            _event(j, "failed", f"没有交给调度服务：{exc}")
+            j.wait_reason = str(exc)
         db.commit()
         raise unavailable(exc) from exc
 

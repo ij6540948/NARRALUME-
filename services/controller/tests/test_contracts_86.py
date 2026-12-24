@@ -788,6 +788,61 @@ def test_publish_only_when_asked_and_only_once(client, tmp_path):
     assert last("forget").params["account"] == accounts["douyin"]["id"] and len(client.get(url).json()["accounts"]) == 1
 
 
+def test_film_goes_out_in_other_languages_and_shapes(client, tmp_path, monkeypatch):
+    """成片配字幕：没听出台词不做；翻译在任务里做，没译全写明原因、能重来；几个画幅用同一份译文；用登记的命令真出文件。"""
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.helpers import load_config
+    from narralume_controller.models import JobModel, ProjectModel
+    from narralume_controller.routers import touchup
+
+    ffmpeg = str(find_ffmpeg_binary("ffmpeg"))
+    raw = tmp_path / "film.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x180:rate=24", "-f", "lavfi", "-i", "sine=duration=2", str(raw)], check=True)
+    pid = client.post("/api/v1/projects", json={"title": "渡口"}).json()["id"]
+    ask, url = {"project_id": pid, "language": "英语", "aspects": [NAMES["wide"], NAMES["tall"]]}, "/api/v1/touchup/subtitled"
+    assert client.post(url, json=ask).json()["detail"]["code"] == "no_film"
+    film = _upload(client, raw)["id"]
+    with SessionLocal() as db:
+        project = db.get(ProjectModel, pid)
+        project.settings = {**project.settings, "film": {"asset_id": film}}
+        db.commit()
+    assert client.post(url, json=ask).json()["detail"]["code"] == "no_words"
+    monkeypatch.setattr(touchup, "_lines", lambda db, asset_id: (None, [{"start": 0.0, "end": 1.0, "text": "到了", "words": []}]))
+    assert client.post(url, json={**ask, "language": "没有这种"}).json()["detail"]["code"] == "unknown_choice"
+
+    asked, answer = [], {"lines": []}
+    monkeypatch.setattr(touchup, "ask_ai", lambda name, *a, **k: asked.append(k["language"]) or answer)
+
+    def until(ids: list[str], fine) -> list[JobModel]:
+        for _ in range(60):
+            with SessionLocal() as db:
+                rows = [db.get(JobModel, i) for i in ids]
+                if all(fine(r) for r in rows):
+                    return rows
+            time.sleep(0.5)
+        raise AssertionError([(r.state, r.wait_reason) for r in rows])
+
+    ids = [j["id"] for j in client.post(url, json=ask).json()["items"]]
+    assert all("还有台词没有译文" in r.wait_reason for r in until(ids, lambda r: r.state == "failed")) and asked == ["英语"]
+    answer = {"lines": [{"n": 1, "text": "We are here"}]}
+    assert client.post(f"/api/v1/jobs/{ids[0]}/retry", json={}).status_code == 200
+    until(ids[:1], lambda r: "srt" in r.params)
+    asked.clear()
+    ids = [j["id"] for j in client.post(url, json=ask).json()["items"]]
+    rows = until(ids, lambda r: "srt" in r.params)
+    assert asked == ["英语"] and rows[0].params["srt"] == rows[1].params["srt"] and [r.params["aspect"] for r in rows] == ask["aspects"]
+
+    how, params, out = load_config("render.json")["subtitle_versions"], rows[1].params, tmp_path / "out"
+    out.mkdir()
+    (out / "subtitles.srt").write_text(params["srt"], encoding="utf-8")
+    subprocess.run([ffmpeg, *(a.format(**params, input=raw, out=out.as_posix()) for a in load_config("tools.json")["capabilities"][how["capability"]][0]["command"][1:])], check=True)
+    said = subprocess.run([ffmpeg, "-hide_banner", "-i", str(out / "film.mp4")], capture_output=True, text=True, encoding="utf-8").stderr
+    assert f"{params['width']}x{params['height']}" in said and "mov_text" in said and "Audio: aac" in said
+    for i in ids:
+        client.post(f"/api/v1/jobs/{i}/cancel", json={})
+
+
 def test_shots_are_checked_and_better_take_wins(client, tmp_path):
     """出片后自动查黑屏、卡住、突然跳切、太短；坏的一版会被好的一版换下，用户自己定的不换；没过的请用户看。"""
     from adapters.media_engine import find_ffmpeg_binary

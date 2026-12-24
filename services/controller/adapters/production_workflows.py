@@ -53,6 +53,26 @@ class JobWorkflow:
             raise
 
 
+@workflow.defn(name="NarralumeSubtitled")
+class SubtitledWorkflow:
+    """成片配一种语言的字幕：台词译一遍，几个画幅用同一份，各走各的任务。"""
+
+    @workflow.run
+    async def run(self, jobs: list[dict[str, Any]], rule: dict[str, Any]) -> None:
+        ids = [j["job_id"] for j in jobs]
+        try:
+            srt = await workflow.execute_activity(
+                "translate_film", ids[0], start_to_close_timeout=timedelta(seconds=rule["timeout_seconds"]), heartbeat_timeout=timedelta(seconds=rule["silent_seconds"]),
+                retry_policy=RetryPolicy(maximum_attempts=rule["attempts"]),
+            )
+        except ActivityError as exc:
+            for job_id in ids:
+                await workflow.execute_activity("record_job_end", args=[job_id, "failed", str(exc.cause or exc)], **_DB_CALL)
+            raise
+        going = await workflow.execute_activity("hand_words", args=[ids, srt], **_DB_CALL)
+        await asyncio.gather(*[workflow.execute_child_workflow(JobWorkflow.run, j, id=j["job_id"]) for j in jobs if j["job_id"] in going], return_exceptions=True)  # 没做成的，它自己已经记下原因
+
+
 @workflow.defn(name="NarralumeBackup")
 class BackupWorkflow:
     @workflow.run

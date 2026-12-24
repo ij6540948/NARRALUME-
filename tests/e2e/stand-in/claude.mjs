@@ -17,6 +17,8 @@ if (asked.includes('你是剪辑师，正在用剪辑台剪片')) {
   const next = !did('list_media') ? ['list_media', {}] : !did('add_track') ? ['add_track', { trackType: 'video' }] : !did('add_clip') ? ['add_clip', { trackId: found('trackId'), mediaId: found('mediaId') ?? found('id'), startTime: 0 }] : null;
   say({ text: next ? '测试替身：做下一步' : '测试替身：素材已原样放上时间线', calls: next ? [{ name: next[0], arguments: next[1] }] : [] });
 }
+// 只查配字幕的任务接没接通：每个编号回一句写明是替身的话，不翻译
+if (asked.includes('把下面的台词稿译成')) say({ lines: [...asked.matchAll(/"(\d+)": "限 /g)].map((m) => ({ n: Number(m[1]), text: `Stand-in line ${m[1]}` })) });
 if (asked.includes('照上面的方法把它写成专业的描述')) {
   const colder = asked.includes('更冷清一点');
   say({ text: colder ? '雨夜老街空无一人，低机位，一个撑黑伞的背影慢慢走远，冷蓝色路灯在积水里晃。' : '雨夜的老街，低机位中景，一个撑伞的背影沿湿亮的石板路往前走，暖黄路灯在积水里拉出倒影，雨丝斜着落下，镜头缓缓跟在身后。', why: colder ? '街上的人都拿掉了，灯光换成了冷蓝色。' : '你说的背影没动，补了灯光、地面反光和镜头怎么跟。' });
