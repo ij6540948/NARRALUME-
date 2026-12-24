@@ -142,7 +142,25 @@ def dispatch_batch_factory_jobs(
             fplan = plan_video_generation_frames(dur_frames)
 
             slot_seed = int(int(canonical_sha256({"plan": plan.id, "slot": slot_key})[:8], 16) % 2_000_000_000)
-            digest = canonical_sha256({"project_id": plan.project_id, "slot_key": slot_key, "model_ids": model_ids, "source_asset_hashes": char_ref_hashes, "resolution_mode": res_mode, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
+            scene_bound_assets = [str(x) for x in (b.get("bound_ref_asset_ids") or []) if x]
+            merged_ref_assets = list(dict.fromkeys([*scene_bound_assets, *char_refs]))[:6]
+            merged_ref_hashes = sorted(a.sha256 for aid in merged_ref_assets if (a := db.get(AssetModel, aid)) is not None and a.sha256)
+            is_hook_slot = (not b.get("shared")) and (b == bindings[0] or str(b.get("scene_id") or "") == "sc-01")
+            is_end_slot = (not b.get("shared")) and len(bindings) > 1 and (b == bindings[-1])
+            if b.get("shared"):
+                slot_assigns: dict[str, Any] = {}
+            elif is_hook_slot:
+                slot_assigns = {k: val for k, val in assigns.items() if k not in {"language", "market", "ending"}}
+            elif is_end_slot:
+                slot_assigns = {k: val for k, val in assigns.items() if k not in {"language", "market", "hook"}}
+            else:
+                slot_assigns = {k: val for k, val in assigns.items() if k not in {"language", "market"}}
+            prompt_text = (
+                f"{base_logline or '短剧原创变体'} | 场次 {b['scene_id']}: {b.get('visual_prompt') or b.get('purpose', '')}"
+                + (f" | 变体因子：{', '.join(f'{k}={val}' for k, val in sorted(slot_assigns.items()))}" if slot_assigns else " | 多变体共享中段场景")
+                + (f" | 角色一致：{char_ctx}" if char_ctx else "")
+            )
+            digest = canonical_sha256({"project_id": plan.project_id, "slot_key": slot_key, "prompt": prompt_text, "purpose": str(b.get("purpose") or ""), "assigns": slot_assigns, "model_ids": model_ids, "source_asset_hashes": merged_ref_hashes, "resolution_mode": res_mode, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
             cached_assets: list[str] = []
             reused_from_job_id: str | None = None
 
@@ -150,11 +168,6 @@ def dispatch_batch_factory_jobs(
                 v_job_id, reused_flag, reuse_status, reused_from_job_id = slot_job_map[slot_key], True, "REUSED_IN_BATCH", slot_job_map[slot_key]
             else:
                 reused_flag = False
-                prompt_text = (
-                    f"{base_logline or '短剧原创变体'} | 场次 {b['scene_id']}: {b.get('purpose', '')}"
-                    + (f" | 变体因子：{', '.join(f'{k}={val}' for k, val in assigns.items() if k not in {'language', 'market'})}" if not b.get("shared") else " | 多变体共享中段场景")
-                    + (f" | 角色一致：{char_ctx}" if char_ctx else "")
-                )
                 prev = db.scalar(select(JobModel).where(JobModel.project_id == plan.project_id, JobModel.input_digest == digest, JobModel.state == "succeeded"))
                 if prev and prev.outputs:
                     v_job_id, reused_flag, reuse_status, reused_from_job_id, cached_assets = prev.id, True, "CACHE_HIT_PRIOR_RUN", prev.id, list(prev.outputs or [])
@@ -164,10 +177,10 @@ def dispatch_batch_factory_jobs(
                     slot_gpu_s = estimate_slot_gpu_seconds(db, target_frames=fplan["target_frames"], width=w, height=h, model_id=model_ids[0])
                     accumulated_gpu_s = round(accumulated_gpu_s + slot_gpu_s, 2)
                     vj = JobModel(
-                        project_id=plan.project_id, kind="video.generate", input_digest=digest, input_assets=list(char_refs), seed=slot_seed,
+                        project_id=plan.project_id, kind="video.generate", input_digest=digest, input_assets=merged_ref_assets, seed=slot_seed,
                         params={**(vid_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "slot_key": slot_key, "scene_id": b["scene_id"], "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared_across_variants": bool(b.get("shared")), "variant_id": "SHARED" if b.get("shared") else vid, "prompt": prompt_text, "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": res_mode == "fast_draft_then_upscale", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "estimated_gpu_seconds": slot_gpu_s, "workflow_sha": workflow_sha, "approval_id": approval_id, "engine_spec": vid_res["engine_spec"]},
                         model_ids=model_ids, budget=plan.budget, state="queued" if video_workers else "WAITING_DEVICE",
-                        wait_reason=None if video_workers else "等待 6×16GB RTX 50 系算力机上线执行共享/变体镜头",
+                        wait_reason=None if video_workers else f"等待 {video_pool} 视频算力机上线执行共享/变体镜头",
                         idempotency_key=f"prod-{run.id[:8]}-{canonical_sha256(slot_key)[:10]}",
                     )
                     db.add(vj)
@@ -184,7 +197,7 @@ def dispatch_batch_factory_jobs(
                 "cached_output_asset_ids": cached_assets, "input_digest": digest, "workflow_sha": workflow_sha,
             })
 
-            # STRICT MULTILINGUAL PRODUCTION GATE: NEVER feed unlocalized source-language dialogue into target-language TTS!
+            # STRICT MULTILINGUAL PRODUCTION GATE: NEVER feed unlocalized source-language dialogue into target-language TTS or subtitle burn-in!
             tts_job_id: str | None = None
             tts_blocked_reason: str | None = None
             loc_meta = b.get("localization") if isinstance(b.get("localization"), dict) else {}
@@ -203,9 +216,9 @@ def dispatch_batch_factory_jobs(
                         project_id=plan.project_id, kind="audio.tts",
                         input_digest=canonical_sha256({"tts": dlg, "lang": lang, "slot_key": slot_key, "workflow_sha": workflow_sha, "model": tts_res["model_id"]}),
                         model_ids=tts_res["model_ids"],
-                        params={**(tts_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "variant_id": vid, "slot_key": slot_key, "text": dlg, "language": lang, "timeline_start_frame": cursor_frame, "target_duration_frames": dur_frames, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
+                        params={**(tts_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "variant_id": vid, "slot_key": slot_key, "scene_id": b["scene_id"], "text": dlg, "language": lang, "lipsync_required": bool(b.get("lipsync_required", False)), "timeline_start_frame": cursor_frame, "target_duration_frames": dur_frames, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
                         budget={"retries": 2}, state="queued" if aux_workers else "WAITING_DEVICE",
-                        wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行多语种本土化配音",
+                        wait_reason=None if aux_workers else f"等待 {tts_pool} 辅助机执行多语种本土化配音",
                         idempotency_key=f"prod-tts-{run.id[:8]}-{canonical_sha256(tts_key)[:10]}",
                     )
                     db.add(tj)
@@ -214,7 +227,8 @@ def dispatch_batch_factory_jobs(
                     all_job_ids.append(tts_job_id)
                     slot_job_map[tts_key] = tts_job_id
 
-            v_slots.append({"scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared": bool(b.get("shared")), "reused_from_dedup": reused_flag, "reuse_status": reuse_status, "video_job_id": v_job_id, "tts_job_id": tts_job_id, "tts_blocked_reason": tts_blocked_reason, "timeline_start_frame": cursor_frame, "timeline_duration_frames": dur_frames, "purpose": str(b.get("purpose") or ""), "subtitle_text": dlg or b.get("purpose", ""), "localization": loc_meta, "language": lang})
+            safe_subtitle = None if unlocalized_blocked else (dlg or b.get("purpose", ""))
+            v_slots.append({"scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared": bool(b.get("shared")), "reused_from_dedup": reused_flag, "reuse_status": reuse_status, "video_job_id": v_job_id, "tts_job_id": tts_job_id, "tts_blocked_reason": tts_blocked_reason, "timeline_start_frame": cursor_frame, "timeline_duration_frames": dur_frames, "purpose": str(b.get("purpose") or ""), "subtitle_text": safe_subtitle, "localization": loc_meta, "language": lang})
             cursor_frame += dur_frames
 
         variant_manifest.append({"variant_id": vid, "assignments": assigns, "target_language": target_lang, "aspect": base_aspect, "hypit_plan_graph": v_graph, "slots": v_slots})

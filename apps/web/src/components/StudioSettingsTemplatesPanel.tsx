@@ -26,9 +26,9 @@ const TEMPLATE_KIND_LABELS: Record<string, string> = {
 };
 
 const RES_MODE_DESCRIPTIONS: Record<string, string> = {
-  fast_draft_then_upscale: '先快速生成低清预览，确认满意后再后期高清放大，兼顾速度与画质（工作室推荐）',
-  standard_480p: '以标准清晰度直接生成，适合日常预览与中速出片',
-  direct_hd: '每镜直接高清渲染，细节拉满但单镜耗时更长',
+  fast_draft_then_upscale: '先快速生成轻量预览，确认分镜满意后再自动高清放大，兼顾出片速度与最终画质。',
+  standard_480p: '以标准清晰度直接出片，适合日常预览、快速试错与中速批量制作。',
+  direct_hd: '每镜直接按高清规格渲染，细节更丰富，适合关键镜头与特写精修。',
 };
 
 export const StudioSettingsTemplatesPanel: React.FC = () => {
@@ -265,7 +265,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
               <span>默认创作画质与成片偏好</span>
             </div>
             <p className="mt-1 text-[12.5px] text-[var(--muted)]">
-              像商业剪辑软件一样直观选择常用风格即可开拍，所有选项均可随时修改且实时生效。
+              设置新工程的默认清晰度、帧率、音画规格与人物锁脸强度，保存后立即生效。
             </p>
           </div>
           <div className="flex items-center gap-2">

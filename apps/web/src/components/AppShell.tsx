@@ -225,7 +225,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       active: isStudioRoute,
       run: () => navigate(`/projects/${currentProjectId}/${currentModeFromPath}`),
     },
-    { key: 'create-tool', label: '工坊', title: 'AI 绘图 · 视频 · 3D 导演运镜', icon: Wand2, active: studioDrawerOpen, run: () => openStudioTool('image') },
+    { key: 'create-tool', label: tUi(locale, 'nav_tools'), title: 'AI 绘图 · 视频 · 3D 导演运镜', icon: Wand2, active: studioDrawerOpen, run: () => openStudioTool('image') },
     {
       key: 'assets',
       label: tUi(locale, 'nav_media'),
@@ -236,7 +236,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     },
     {
       key: 'packs',
-      label: '参考包',
+      label: tUi(locale, 'nav_packs'),
       title: '人物 / 道具 / 场景 / 风格参考资产包',
       icon: Sparkles,
       active: location.pathname === '/media' && searchTab === 'packs',
@@ -244,7 +244,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     },
     {
       key: 'adapt',
-      label: '出海',
+      label: tUi(locale, 'nav_global'),
       title: '热点雷达 · 逐镜拆解 · 跨市场量产',
       icon: Globe2,
       active: location.pathname === '/media' && ['radar', 'breakdown', 'adapt'].includes(searchTab),
@@ -255,7 +255,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const railBottom = [
     {
       key: 'ai',
-      label: 'AI团队',
+      label: tUi(locale, 'nav_ai_team'),
       title: '30 岗位 AI 专家团队与多账号池',
       icon: Bot,
       active: location.pathname === '/settings' && searchTab === 'ai',
@@ -263,7 +263,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     },
     {
       key: 'models',
-      label: '算力',
+      label: tUi(locale, 'nav_compute'),
       title: '开放模型目录与多 GPU 算力集群',
       icon: Cpu,
       active: location.pathname === '/settings' && (searchTab === 'models' || searchTab === 'cluster'),
@@ -476,7 +476,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               }`}
             >
               <Grip className="h-3.5 w-3.5" />
-              <span className="hidden whitespace-nowrap sm:inline">工坊</span>
+              <span className="hidden whitespace-nowrap sm:inline">{tUi(locale, 'nav_tools')}</span>
             </button>
             {toolsPopoverOpen && (
               <>
@@ -1045,7 +1045,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           {toastMessage && (
             <div
               role="status"
-              className="fixed right-6 top-[66px] z-50 flex items-center gap-2.5 rounded-xl border border-[var(--accent)] bg-[var(--surface-raised)] px-4 py-2.5 text-[13px] text-[var(--text)] shadow-xl"
+              className="fixed bottom-20 right-6 z-[60] flex max-w-[420px] items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12.5px] text-[var(--text)] shadow-2xl"
             >
               <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
               <span>{toastMessage}</span>

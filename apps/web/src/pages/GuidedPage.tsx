@@ -245,7 +245,7 @@ export const GuidedPage: React.FC = () => {
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
-  }, [projectId, selectProject]);
+  }, [projectId, backendOnline, selectProject]);
 
   useEffect(() => {
     if (!project) return;
@@ -266,7 +266,7 @@ export const GuidedPage: React.FC = () => {
         })),
       );
     }
-  }, [project?.id, project?.script_data]);
+  }, [project?.id, project?.prompt, project?.title, project?.script_data]);
 
   const shots = project?.shots ?? [];
   const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
@@ -544,6 +544,7 @@ export const GuidedPage: React.FC = () => {
                       onValueChange={(v) => updateProjectSettings(project.id, { duration_seconds: Number(v) })}
                       className="w-full"
                       options={[
+                        { value: '15', label: '15 秒' },
                         { value: '30', label: '30 秒' },
                         { value: '60', label: '60 秒' },
                         { value: '90', label: '90 秒' },
@@ -876,7 +877,7 @@ export const GuidedPage: React.FC = () => {
               {shots.map((shot, idx) => (
                 <div key={shot.id} className="surface-card flex items-center gap-4 p-3.5">
                   <div className="h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-[#151515]">
-                    <MediaPreview src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
+                    <MediaPreview compact src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -884,7 +885,19 @@ export const GuidedPage: React.FC = () => {
                         {idx + 1}. {shot.title}
                       </span>
                       <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                        {shot.locked ? '已锁定受保护' : shot.status === 'waiting_device' ? '等待算力机上线' : '待生成'}
+                        {shot.locked
+                          ? '已锁定受保护'
+                          : ['generated', 'ready', 'succeeded'].includes(String(shot.status || '').toLowerCase())
+                            ? '已生成'
+                            : ['running', 'generating', 'leased'].includes(String(shot.status || '').toLowerCase())
+                              ? '生成中'
+                              : String(shot.status || '').toLowerCase() === 'queued'
+                                ? '已排队'
+                                : String(shot.status || '').toLowerCase() === 'waiting_device'
+                                  ? '等待算力机上线'
+                                  : String(shot.status || '').toLowerCase() === 'failed'
+                                    ? '生成失败'
+                                    : '待生成'}
                       </span>
                     </div>
                     <p className="line-clamp-1 text-[12px] text-[var(--muted)]">{shot.prompt}</p>
@@ -892,11 +905,11 @@ export const GuidedPage: React.FC = () => {
                       <button
                         type="button"
                         disabled={shot.locked}
-                        onClick={() => submitShotGenerate(project.id, shot.id)}
+                        onClick={() => submitShotGenerate(project.id, shot.id, genCapability)}
                         className="flex items-center gap-1 rounded-lg border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40"
                       >
                         <RotateCcw className="h-3 w-3" />
-                        <span>{shot.status === 'waiting_device' ? '重新入队' : '提交生成'}</span>
+                        <span>{String(shot.status || '').toLowerCase() === 'waiting_device' ? '重新入队' : '提交生成'}</span>
                       </button>
                       <button
                         type="button"
@@ -953,7 +966,7 @@ export const GuidedPage: React.FC = () => {
               <div className="space-y-2">
                 <h2 className="text-[20px] font-semibold text-[var(--text)]">成片预演与多格式商业导出</h2>
                 <p className="text-[13px] leading-relaxed text-[var(--muted)]">
-                  当前工程包含 {shots.length} 个镜头与完整 5 轨时间线（画面、叠加、字幕、对白、配乐），可直接导出 MP4 母版、9:16 竖屏短剧、Premiere/达芬奇 `.otio` 工程包或双语 `.srt` 字幕。
+                  当前工程包含 {shots.length} 个镜头与完整 5 轨时间线（画面、叠加、字幕、对白、配乐），可直接导出 MP4 母版、9:16 竖屏短剧、Premiere/达芬奇 .otio 工程包或双语 .srt 字幕。
                 </p>
               </div>
               <div className="flex flex-col gap-2.5">
@@ -1016,13 +1029,30 @@ export const GuidedPage: React.FC = () => {
               : '可一键提交全部未锁定镜头，随时暂停或切入专业手动时间轴微调'
           }
           previewUrl={shots[0]?.preview_url}
-          isRunning={shots.some((s) => s.status === 'generating' || s.status === 'waiting_device')}
+          isRunning={shots.some((s) => ['generating', 'running', 'queued', 'leased', 'waiting_device'].includes(String(s.status || '').toLowerCase()))}
           stages={STEPS.map((s) => ({
             id: String(s.num),
             label: s.label,
             state: s.num < step ? 'done' : s.num === step ? 'active' : 'pending',
           }))}
           onStartOrResume={() => generateAllShots(project.id, genCapability)}
+          onPause={async () => {
+            if (!backendOnline) {
+              setToast('已暂停当前引导生成队列');
+              return;
+            }
+            try {
+              const res = await narralumeApi.listJobs(project.id);
+              const pending = (res.items || []).filter((j) =>
+                ['queued', 'waiting_device', 'running'].includes(String(j.state || '').toLowerCase()),
+              );
+              await Promise.all(pending.map((j) => narralumeApi.cancelJob(String(j.id), 'guided_paused').catch(() => {})));
+              await selectProject(project.id);
+              setToast(`已暂停并撤回 ${pending.length} 个未完成镜头生成任务`);
+            } catch {
+              setToast('已请求暂停镜头生成队列');
+            }
+          }}
           onTakeover={() => navigate(`/projects/${project.id}/manual`)}
         />
         {step === 4 && <div className="h-20" />}

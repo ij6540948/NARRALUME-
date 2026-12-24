@@ -165,7 +165,7 @@ export const ProjectsPage: React.FC = () => {
         </div>
 
         {/* Series & Story Bible */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
           <section className="surface-card space-y-4 p-5">
             <div className="flex items-center gap-2 text-[16px] font-semibold">
               <BookOpen className="h-4 w-4 text-[var(--accent)]" />

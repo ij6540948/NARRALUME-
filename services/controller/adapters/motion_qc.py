@@ -100,9 +100,14 @@ def analyze_video_motion_smoothness(video_path: Path, max_frames: int = 40) -> d
 
 
 def extract_control_signal_png(media_path: Path, signal_type: str = "canny_edge") -> tuple[bytes, dict[str, Any]]:
-    """Extract deterministic visual control signal map (`canny_edge`, `depth_proxy`, `pose_silhouette`) from image/video frame (A28-07)."""
+    """Extract deterministic visual control signal map (`canny_edge`, `depth_proxy`, `pose_silhouette`) from image/video blob (A28-07)."""
     bgr: np.ndarray | None = None
-    if media_path.suffix.lower() in {".mp4", ".mov", ".webm"}:
+    # AssetVault blobs are extensionless SHA-256 files: probe PIL image first, then PyAV video fallback!
+    try:
+        with Image.open(media_path) as im:
+            rgb = np.asarray(im.convert("RGB"))
+            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    except Exception:
         import av
 
         with av.open(str(media_path)) as c:
@@ -112,12 +117,11 @@ def extract_control_signal_png(media_path: Path, signal_type: str = "canny_edge"
                     bgr = f.to_ndarray(format="bgr24")
                     break
     if bgr is None:
-        with Image.open(media_path) as im:
-            rgb = np.asarray(im.convert("RGB"))
-            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        raise ValueError(f"无法从媒体文件解码控制信号帧: {media_path}")
 
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     kind = signal_type.lower()
+    is_heuristic = False
     if kind in {"depth", "depth_proxy"}:
         # Multi-scale vertical + bilateral gradient depth approximation (honestly labeled proxy)
         smooth = cv2.bilateralFilter(gray, 9, 75, 75).astype(np.float32)
@@ -126,6 +130,7 @@ def extract_control_signal_png(media_path: Path, signal_type: str = "canny_edge"
         depth = np.clip(0.55 * (smooth / 255.0) + 0.45 * v_grad, 0.0, 1.0)
         out_img = cv2.applyColorMap((depth * 255).astype(np.uint8), cv2.COLORMAP_INFERNO)
         engine = "opencv_bilateral_depth_proxy"
+        is_heuristic = True
     elif kind in {"pose", "pose_silhouette"}:
         blur = cv2.GaussianBlur(gray, (5, 5), 0)
         _, thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -133,6 +138,7 @@ def extract_control_signal_png(media_path: Path, signal_type: str = "canny_edge"
         out_img = np.zeros_like(bgr)
         cv2.drawContours(out_img, contours, -1, (91, 107, 255), 2)
         engine = "opencv_contour_silhouette_proxy"
+        is_heuristic = True
     else:
         edges = cv2.Canny(gray, 80, 180)
         out_img = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
@@ -141,4 +147,11 @@ def extract_control_signal_png(media_path: Path, signal_type: str = "canny_edge"
     rgb_out = cv2.cvtColor(out_img, cv2.COLOR_BGR2RGB)
     buf = io.BytesIO()
     Image.fromarray(rgb_out).save(buf, format="PNG")
-    return buf.getvalue(), {"signal_type": kind, "engine": engine, "width": int(bgr.shape[1]), "height": int(bgr.shape[0])}
+    return buf.getvalue(), {
+        "signal_type": kind,
+        "engine": engine,
+        "is_heuristic_proxy": is_heuristic,
+        "onnx_model_used": None,
+        "width": int(bgr.shape[1]),
+        "height": int(bgr.shape[0]),
+    }

@@ -162,10 +162,10 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
           <div>
             <div className="flex items-center gap-2 text-[16px] font-semibold">
               <Cpu className="h-4 w-4 text-[var(--accent)]" />
-              <span>全能力槽位自由组合与引擎切换（零写死 · 热插拔）</span>
+              <span>模型与引擎组合方案</span>
             </div>
             <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-              视频、图像、超分、口型、配音、配乐、音效、ASR、OCR 全部独立解耦，支持一键切换整套组合方案，或接入任意本地命令行 / HTTP / 工作流工具。
+              按创作环节自由切换视频、图像、超分、口型、配音与字幕引擎，支持一键应用推荐组合或接入自定义本地/远程工具。
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -213,8 +213,8 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                       : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--accent)]/60'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold">
-                    <span className="truncate">{pr.name}</span>
+                  <div className="flex items-start justify-between gap-2 text-[12.5px] font-semibold">
+                    <span className="line-clamp-2 leading-snug">{pr.name}</span>
                     {active && <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] text-[var(--on-accent)]">当前启用</span>}
                   </div>
                   <p className="mt-1 line-clamp-2 text-[11px] text-[var(--muted)]">{pr.description}</p>
@@ -227,7 +227,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
         {/* Collapsible Add Custom Engine Form */}
         {showAddEngineForm && (
           <div className="space-y-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg)]/80 p-4 text-[12px]">
-            <div className="font-semibold text-[var(--text)]">新增自定义热插拔工具（零改代码直接生效）</div>
+            <div className="font-semibold text-[var(--text)]">接入自定义本地或远程工具</div>
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-4">
               <select
                 value={newCapSlot}
@@ -357,10 +357,10 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                         </option>
                       ))}
                     </select>
-                    {activeObj && list.length > 1 && (
+                    {activeObj && list.length > 1 && String(activeObj.runner_kind || 'builtin_runner') !== 'builtin_runner' && (
                       <button
                         type="button"
-                        title="删除当前选中引擎"
+                        title="移除此自定义引擎"
                         onClick={async () => {
                           await narralumeApi.deleteCapabilityEngine(cap, activeId);
                           setToast(`已从「${label}」移除 ${activeId}`);
@@ -373,7 +373,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                     )}
                   </div>
                   <div className="text-[10.5px] text-[var(--muted)]">
-                    方式：{RUNNER_LABELS[String(activeObj?.runner_kind || 'builtin_runner')] || '内置引擎'} · 共 {list.length} 个可选方案
+                    {RUNNER_LABELS[String(activeObj?.runner_kind || 'builtin_runner')] || '内置引擎'} · {list.length} 个可用选项
                   </div>
                 </div>
               );

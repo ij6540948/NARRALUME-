@@ -1,11 +1,4 @@
-"""Sole crash-recoverable durable orchestration adapter strictly on Temporal (`temporalio`).
-
-ZERO in-memory function closures & ZERO self-written retry engines:
-- Every Temporal `@workflow.defn` / `@activity.defn` receives ONLY JSON-serializable durable identifiers
-  (`handler_name`, `workflow_run_id`, `project_id`, `node_id`, `payload_json`) persisted in Temporal's event history.
-- Activities execute stateless registered module-level handlers that load fresh SQLite/PostgreSQL state via
-  `SessionLocal()` and commit directly — surviving Controller crashes, restarts, or power loss.
-"""
+"""Crash-recoverable durable orchestration adapter strictly on Temporal (`temporalio`) / optional Prefect 3."""
 from __future__ import annotations
 
 import asyncio, atexit, json, os, sys, tempfile, threading, time, uuid
@@ -30,22 +23,21 @@ _DURABLE_HANDLERS: dict[str, DurableHandler] = {}
 
 
 def register_durable_handler(name: str, fn: DurableHandler) -> None:
-    """Register a stateless, import-time durable Activity handler (NO per-run closures)."""
     _DURABLE_HANDLERS[name] = fn
 
 
-def _handle_noop(payload: dict[str, Any], attempt: int) -> dict[str, Any]:
-    return {"noop": True, "attempt": attempt, "keys": sorted(payload.keys())}
+def _handle_validate_dispatch(payload: dict[str, Any], attempt: int) -> dict[str, Any]:
+    from adapters.route_admission import allowed_pools_for_task
+    cap = str(payload.get("capability") or "video.generate")
+    return {"validated": True, "attempt": attempt, "capability": cap, "allowed_pools": allowed_pools_for_task(cap), "keys": sorted(payload.keys())}
 
 
 def _handle_dag_run_node(payload: dict[str, Any], attempt: int) -> dict[str, Any]:
-    """Stateless crash-recoverable Activity loading fresh DB rows by ID and executing one DAG node."""
     from adapters.asset_vault import AssetVault
     from adapters.dag_engine import _run_node_action
     from narralume_controller.config import settings
     from narralume_controller.db import SessionLocal
     from narralume_controller.models import ProjectModel, WorkflowDefModel, WorkflowRunModel
-
     run_id, nid, prior_attempts = str(payload["workflow_run_id"]), str(payload["node_id"]), int(payload.get("prior_attempts", 0))
     with SessionLocal() as db:
         run = db.get(WorkflowRunModel, run_id)
@@ -59,8 +51,7 @@ def _handle_dag_run_node(payload: dict[str, Any], attempt: int) -> dict[str, Any
         outs = dict(run.outputs or {})
         node_outputs, node_job_ids = dict(outs.get("node_outputs") or {}), dict(outs.get("node_job_ids") or {})
         ctx = {"inputs": run.inputs or {}, "nodes": node_outputs, "project": {"id": proj.id, "title": proj.title, "settings": proj.settings or {}}}
-        vault = AssetVault(settings.resolved_data_dir() / "vault")
-        n_state, n_out = _run_node_action(db, proj, wf_def, run, vault, node, ctx, node_outputs, node_job_ids, prior_attempts + attempt)
+        n_state, n_out = _run_node_action(db, proj, wf_def, run, AssetVault(settings.resolved_data_dir() / "vault"), node, ctx, node_outputs, node_job_ids, prior_attempts + attempt)
         db.commit()
         return {"node_state": n_state, "node_output": n_out, "node_job_ids": list(node_job_ids.get(nid) or [])}
 
@@ -69,7 +60,6 @@ def _handle_autofilm_preproduction(payload: dict[str, Any], attempt: int) -> dic
     from adapters.auto_pipeline import execute_auto_preproduction
     from narralume_controller.db import SessionLocal
     from narralume_controller.models import ProjectModel, WorkflowRunModel
-
     with SessionLocal() as db:
         run = db.get(WorkflowRunModel, str(payload["workflow_run_id"]))
         proj = db.get(ProjectModel, str(payload["project_id"])) if run else None
@@ -85,7 +75,6 @@ def _handle_autofilm_dispatch_jobs(payload: dict[str, Any], attempt: int) -> dic
     from adapters.auto_pipeline import dispatch_auto_generation_jobs
     from narralume_controller.db import SessionLocal
     from narralume_controller.models import ProjectModel, WorkflowRunModel
-
     with SessionLocal() as db:
         run = db.get(WorkflowRunModel, str(payload["workflow_run_id"]))
         proj = db.get(ProjectModel, str(payload["project_id"])) if run else None
@@ -100,7 +89,6 @@ def _handle_dag_frontier(payload: dict[str, Any], attempt: int) -> dict[str, Any
     from adapters.dag_engine import execute_dag_frontier
     from narralume_controller.db import SessionLocal
     from narralume_controller.models import ProjectModel, WorkflowDefModel, WorkflowRunModel
-
     with SessionLocal() as db:
         run = db.get(WorkflowRunModel, str(payload["workflow_run_id"]))
         wf_def = db.get(WorkflowDefModel, str(payload["workflow_id"])) if run else None
@@ -112,11 +100,7 @@ def _handle_dag_frontier(payload: dict[str, Any], attempt: int) -> dict[str, Any
         return res
 
 
-for _hname, _hfn in (
-    ("noop", _handle_noop), ("dag.run_node", _handle_dag_run_node),
-    ("autofilm.preproduction", _handle_autofilm_preproduction),
-    ("autofilm.dispatch_jobs", _handle_autofilm_dispatch_jobs), ("dag.frontier", _handle_dag_frontier),
-):
+for _hname, _hfn in (("noop", _handle_validate_dispatch), ("dag.validate_dispatch", _handle_validate_dispatch), ("dag.run_node", _handle_dag_run_node), ("autofilm.preproduction", _handle_autofilm_preproduction), ("autofilm.dispatch_jobs", _handle_autofilm_dispatch_jobs), ("dag.frontier", _handle_dag_frontier)):
     register_durable_handler(_hname, _hfn)
 
 
@@ -132,7 +116,6 @@ class _StepInput:
 
 @activity.defn(name="narralume_execute_dag_step")
 async def _temporal_execute_step_activity(inp: _StepInput) -> dict[str, Any]:
-    """Stateless crash-recoverable Temporal `@activity.defn` — zero in-memory closures."""
     attempt, handler = int(activity.info().attempt), _DURABLE_HANDLERS.get(inp.handler_name)
     if handler is None:
         raise RuntimeError(f"Unknown durable Temporal handler `{inp.handler_name}`")
@@ -145,10 +128,7 @@ async def _temporal_execute_step_activity(inp: _StepInput) -> dict[str, Any]:
 class NarralumeStepWorkflow:
     @workflow.run
     async def run(self, inp: _StepInput) -> dict[str, Any]:
-        return await workflow.execute_activity(
-            _temporal_execute_step_activity, inp, start_to_close_timeout=timedelta(minutes=20),
-            retry_policy=RetryPolicy(maximum_attempts=max(1, int(inp.max_retries)), initial_interval=timedelta(milliseconds=40), maximum_interval=timedelta(seconds=2), backoff_coefficient=1.5),
-        )
+        return await workflow.execute_activity(_temporal_execute_step_activity, inp, start_to_close_timeout=timedelta(minutes=20), retry_policy=RetryPolicy(maximum_attempts=max(1, int(inp.max_retries)), initial_interval=timedelta(milliseconds=40), maximum_interval=timedelta(seconds=2), backoff_coefficient=1.5))
 
 
 def resolve_task_queue(capability: str) -> str:
@@ -209,10 +189,13 @@ class _TemporalRuntimeManager:
             self._ready.set()
 
     async def _serve_forever(self) -> None:
+        from adapters.studio_config import load_studio_settings
         from narralume_controller import config as ctrl_config
         from temporalio.testing import WorkflowEnvironment
 
-        temporal_addr, namespace = os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233"), os.getenv("TEMPORAL_NAMESPACE", "default")
+        orch_cfg = dict(load_studio_settings().get("orchestrator") or {})
+        temporal_addr = os.getenv("TEMPORAL_ADDRESS") or str(orch_cfg.get("temporal_address") or "127.0.0.1:7233")
+        namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
         env, client = None, None
         try:
             client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.0)
@@ -271,10 +254,16 @@ def build_canonical_autofilm_dag_schema(confirm_before: bool = True, template_id
     return {"schema_version": str(tpl.get("schema_version") or "narralume-dag/v1"), "unified_canonical": True, "template_id": template_id, "nodes": nodes, "edges": edges}
 
 
-def execute_step_via_temporal(workflow_id: str, step_name: str, capability: str, payload: dict[str, Any], handler_name: str = "noop", *, max_retries: int = 1) -> tuple[Any, dict[str, Any]]:
-    """Execute one crash-durable step strictly via Temporal stateless Activity + native `RetryPolicy`."""
+def execute_step_via_temporal(workflow_id: str, step_name: str, capability: str, payload: dict[str, Any], handler_name: str = "dag.validate_dispatch", *, max_retries: int = 1) -> tuple[Any, dict[str, Any]]:
+    """Execute one crash-durable step via Temporal stateless Activity + native `RetryPolicy` (or Prefect 3 if configured)."""
     if handler_name not in _DURABLE_HANDLERS:
         raise RuntimeError(f"Unregistered durable Temporal handler `{handler_name}`")
+    from adapters.studio_config import load_studio_settings
+
+    if str((load_studio_settings().get("orchestrator") or {}).get("backend") or "temporal").lower() == "prefect3":
+        from adapters.prefect_bridge import execute_step_native_prefect3
+
+        return execute_step_native_prefect3(workflow_id, step_name, capability, payload, handler_name, _DURABLE_HANDLERS[handler_name], max_retries=max_retries)
     loop, client, mode, endpoint = _TEMPORAL_RUNTIME.ensure_started()
     queue = resolve_task_queue(capability)
     wf_exec_id = f"narralume-{workflow_id[:16]}-{step_name}-{uuid.uuid4().hex[:8]}"
@@ -293,15 +282,7 @@ def execute_step_via_temporal(workflow_id: str, step_name: str, capability: str,
         raise RuntimeError(str(cur or wf_exc)) from wf_exc
 
     out = json.loads(str(act_meta.get("output_json") or "null"))
-    meta = {
-        "workflow_id": wf_exec_id, "workflow_run_id": str(payload.get("workflow_run_id") or workflow_id),
-        "step_name": step_name, "handler_name": handler_name, "temporal_workflow_id": wf_exec_id,
-        "temporal_run_id": run_id, "capability": capability, "task_queue": queue, "endpoint": endpoint,
-        "payload_keys": sorted(payload.keys()), "unified_state_source": "temporal_and_controller_sqlite",
-        "orchestrator_mode": "temporal_native", "temporal_mode": mode, "temporal_executed": True,
-        "crash_recoverable_stateless": True, "step_executed": bool(act_meta.get("step_executed", True)),
-        "attempts": int(act_meta.get("attempt") or 1), "elapsed_ms": float(act_meta.get("elapsed_ms") or 0.0),
-    }
+    meta = {"workflow_id": wf_exec_id, "workflow_run_id": str(payload.get("workflow_run_id") or workflow_id), "step_name": step_name, "handler_name": handler_name, "temporal_workflow_id": wf_exec_id, "temporal_run_id": run_id, "capability": capability, "task_queue": queue, "endpoint": endpoint, "payload_keys": sorted(payload.keys()), "unified_state_source": "temporal_and_controller_sqlite", "orchestrator_mode": "temporal_native", "temporal_mode": mode, "temporal_executed": True, "crash_recoverable_stateless": True, "step_executed": bool(act_meta.get("step_executed", True)), "attempts": int(act_meta.get("attempt") or 1), "elapsed_ms": float(act_meta.get("elapsed_ms") or 0.0)}
     return out, meta
 
 
@@ -309,18 +290,23 @@ execute_step_via_prefect = execute_step_via_temporal
 
 
 async def probe_orchestrator_health() -> dict[str, Any]:
-    temporal_addr, namespace = os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233"), os.getenv("TEMPORAL_NAMESPACE", "default")
+    from adapters.studio_config import load_studio_settings
+
+    orch_cfg = dict(load_studio_settings().get("orchestrator") or {})
+    backend = str(orch_cfg.get("backend") or "temporal").lower()
+    temporal_addr = os.getenv("TEMPORAL_ADDRESS") or str(orch_cfg.get("temporal_address") or "127.0.0.1:7233")
+    namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
     try:
         client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.0)
-        return {"active_engine": "temporal", "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": True, "service_client": bool(client.service_client), "task_queues": list(_ALL_QUEUES)}
+        return {"active_engine": "temporal", "configured_backend": backend, "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": True, "external_cluster_connected": True, "local_embedded_available": True, "service_client": bool(client.service_client), "task_queues": list(_ALL_QUEUES)}
     except Exception:
-        return {"active_engine": "temporal_local_durable", "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": True, "durable_mode": "temporal_local_sqlite", "task_queues": list(_ALL_QUEUES)}
+        return {"active_engine": "prefect3" if backend == "prefect3" else "temporal_local_durable", "configured_backend": backend, "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": False, "external_cluster_connected": False, "local_embedded_available": True, "durable_mode": "temporal_local_sqlite", "task_queues": list(_ALL_QUEUES)}
 
 
-async def dispatch_durable_workflow(workflow_id: str, capability: str, payload: dict[str, Any]) -> dict[str, Any]:
+async def dispatch_durable_workflow(workflow_id: str, capability: str, payload: dict[str, Any], handler_name: str = "dag.validate_dispatch") -> dict[str, Any]:
     queue = resolve_task_queue(capability)
     try:
-        _, meta = await asyncio.to_thread(execute_step_via_temporal, workflow_id, "dispatch", capability, payload, "noop")
-        return {"engine": "temporal", "temporal_sdk": temporalio.__version__, "workflow_id": meta["temporal_workflow_id"], "run_id": meta["temporal_run_id"], "task_queue": queue, "dispatched": True, "temporal_executed": True, "crash_recoverable_stateless": True, "temporal_result": meta}
+        _, meta = await asyncio.to_thread(execute_step_via_temporal, workflow_id, "dispatch", capability, {**payload, "capability": capability}, handler_name)
+        return {"engine": meta.get("orchestrator_mode") or "temporal", "temporal_sdk": temporalio.__version__, "workflow_id": meta.get("temporal_workflow_id") or meta.get("workflow_id"), "run_id": meta.get("temporal_run_id") or meta.get("workflow_id"), "task_queue": queue, "dispatched": True, "temporal_executed": bool(meta.get("temporal_executed", True)), "crash_recoverable_stateless": True, "temporal_result": meta}
     except Exception as exc:
         return {"engine": "temporal", "workflow_id": workflow_id, "task_queue": queue, "dispatched": False, "error": str(exc)[:240]}

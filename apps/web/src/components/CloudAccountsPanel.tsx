@@ -61,9 +61,9 @@ const AUTH_MODE_OPTIONS = [
 ];
 
 const POLICY_OPTIONS: Array<{ value: 'local_first' | 'cloud_first' | 'hybrid'; label: string }> = [
-  { value: 'local_first', label: '本地 6×RTX 50 系优先（云端作备用/加急）' },
-  { value: 'cloud_first', label: '优先消耗 Google 赠送云端额度（Veo / Colab GPU）' },
-  { value: 'hybrid', label: '本地 50 系 + Google 云端算力混合满血并发' },
+  { value: 'local_first', label: '本地主力显卡优先（云端作备用/加急）' },
+  { value: 'cloud_first', label: '优先使用云端订阅算力（Veo / Colab GPU）' },
+  { value: 'hybrid', label: '本地与云端算力混合并行' },
 ];
 
 export const CloudAccountsPanel: React.FC = () => {
@@ -396,17 +396,17 @@ export const CloudAccountsPanel: React.FC = () => {
 
   return (
     <section data-testid="settings-cloud-accounts-panel" className="surface-card space-y-5 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-[16px] font-semibold">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
             <Users className="h-4 w-4 text-[var(--accent)]" />
-            <span>三家 AI 订阅多账号池 & Google 云端短剧（Veo / Flow）与 GPU 福利接入</span>
+            <span>AI 订阅多账号池</span>
           </div>
           <p className="mt-1 text-[12.5px] text-[var(--muted)]">
-            支持为 Google / Gemini、Claude、OpenAI 各登记任意多个订阅账号，额度用尽时一键秒切或自动故障转移，并直连 Google 赠送的视频与 Colab GPU 福利。
+            统一管理 Google / Gemini、Claude、OpenAI 多组订阅账号，额度用尽时一键切换或自动轮换至下一可用账号。
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <a
             href="https://labs.google/fx/tools/flow"
             target="_blank"
@@ -613,7 +613,7 @@ export const CloudAccountsPanel: React.FC = () => {
         </div>
       ) : (
         <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/45 p-4 text-[12.5px] text-[var(--muted)]">
-          暂未登记多账号。点击右上角「添加订阅账号」可为 Google/Gemini（支持 2 个以上 Pro/Ultra 号轮换）、Claude、OpenAI 建档；支持 HTTP 429 额度耗尽自动故障转移至下一可用账号。
+          暂未添加 AI 订阅账号。点击右上角「添加订阅账号」可为 Google / Gemini、Claude、OpenAI 建档，额度用尽时自动轮换至下一可用账号。
         </div>
       )}
 
@@ -849,12 +849,12 @@ export const CloudAccountsPanel: React.FC = () => {
         )}
       </div>
 
-      {/* Google Cloud GPU Benefit Bridge (Colab A100/L4/T4 + Cloud Shell) */}
+      {/* Cloud GPU Extension Bridge (Google Colab / Cloud GPU) */}
       <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 font-semibold text-[var(--text)]">
             <Cloud className="h-4 w-4 text-[var(--accent)]" />
-            <span>Google Colab / Cloud GPU 福利算力接入桥接（白嫖订阅赠送 GPU 算力）</span>
+            <span>云端扩展算力桥接（Google Colab / Cloud GPU）</span>
           </div>
           <StudioSelect
             value={policy}
@@ -868,7 +868,7 @@ export const CloudAccountsPanel: React.FC = () => {
           <input
             value={publicCtrlUrl}
             onChange={(e) => setPublicCtrlUrl(e.target.value)}
-            placeholder="可选：主控外部 HTTPS 隧道地址（如 https://xxx.trycloudflare.com，留空默认本机地址）"
+            placeholder="可选：填写远程主控访问地址（局域网或本机使用可留空）"
             className="min-w-[280px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
           />
           <button
@@ -878,7 +878,7 @@ export const CloudAccountsPanel: React.FC = () => {
             className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px]"
           >
             <Zap className="h-3.5 w-3.5" />
-            <span>生成 Colab 算力接入令牌</span>
+            <span>生成云端接入码</span>
           </button>
           <a
             href="https://colab.research.google.com/github/ij6540948/NARRALUME-/blob/main/cloud/colab_gpu_verify.ipynb"
@@ -887,7 +887,7 @@ export const CloudAccountsPanel: React.FC = () => {
             className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] hover:border-[var(--accent)]"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            <span>在 Colab 打开算力本</span>
+            <span>打开云端算力工作簿</span>
           </a>
         </div>
 

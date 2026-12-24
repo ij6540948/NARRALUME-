@@ -98,16 +98,26 @@ def _node_intent_planner(state: DirectorState) -> DirectorState:
 
 
 def _node_director_composer(state: DirectorState) -> DirectorState:
-    from adapters.agent_registry import compose_agent_system_prompt
+    from adapters.agent_registry import compose_agent_system_prompt, get_agent_profile
+
+    prof = get_agent_profile("director")
+    if not prof.get("enabled", True):
+        reply, props = build_intent_proposals(state)
+        return {"reply": f"（导演外接 AI 岗位已停用，当前采用本地规则方案）{reply}", "proposals": props, "route_source": "agent_disabled"}
 
     pb_text = "\n\n".join(f"[{p['name']}]\n{p['excerpt']}" for p in (state.get("playbook_excerpts") or []))
     shots_summary = [
         {"id": s.get("id"), "order": s.get("order"), "title": s.get("title"), "locked": bool(s.get("locked")), "duration_frames": s.get("duration_frames"), "prompt": str(s.get("prompt", ""))[:100]}
         for s in (state.get("existing_shots") or [])[:12]
     ]
+    mcp_tool_names = [
+        "narralume_generate_script", "narralume_generate_storyboard", "narralume_apply_plan",
+        "narralume_queue_shot_take", "narralume_start_auto_film", "narralume_collect_trends",
+        "narralume_search_assets", "narralume_export_project",
+    ]
     sys_p, loaded_skills, _ = compose_agent_system_prompt(
         "director",
-        extra_rules=f"本次选中的剧作规则：\n{pb_text}" if pb_text else "",
+        extra_rules=(f"可用 MCP 工作室工具：{', '.join(mcp_tool_names)}\n" + (f"本次选中的剧作规则：\n{pb_text}" if pb_text else "")).strip(),
         max_screenwriting_skills=0,
     )
     user_p = (
@@ -117,7 +127,15 @@ def _node_director_composer(state: DirectorState) -> DirectorState:
         f"参考包：{state.get('reference_packs')}\n引用素材：{state.get('referenced_assets')}\n"
         f"当前分镜：{shots_summary}\n用户指令：{state.get('user_prompt')}"
     )
-    res = invoke_cognition_json(sys_p, user_p, active_provider=state.get("active_provider"), history=state.get("history"), provider_model=state.get("provider_model"))
+    timeout_s = float(prof.get("timeout_s") or 35.0)
+    max_retries = max(1, int(prof.get("max_retries") or 1))
+    res: dict[str, Any] = {"ok": False, "data": None, "route_source": "offline_playbook_synthesis"}
+    for _attempt in range(max_retries):
+        res = invoke_cognition_json(sys_p, user_p, active_provider=state.get("active_provider"), history=state.get("history"), provider_model=state.get("provider_model"), timeout_s=timeout_s)
+        if res.get("ok") and isinstance(res.get("data"), dict) and isinstance(res["data"].get("proposals"), list) and res["data"]["proposals"]:
+            break
+        if res.get("route_source") in {"offline_mode_blocked", "offline_playbook_synthesis"}:
+            break
     if res["ok"] and isinstance(res["data"], dict) and isinstance(res["data"].get("proposals"), list) and res["data"]["proposals"]:
         normalized: list[dict[str, Any]] = []
         for idx, pr in enumerate(res["data"]["proposals"][:3]):

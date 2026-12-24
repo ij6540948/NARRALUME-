@@ -95,7 +95,7 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
     char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
     script_data = proj.script_data if isinstance(proj.script_data, dict) else {}
     if not script_data.get("scenes") or (run.inputs or {}).get("regenerate_script"):
-        script_res = generate_structured_script(proj.title, proj.prompt or proj.title, genre=genre, mood=mood, duration_seconds=duration_s, aspect=aspect, market=market, language=lang, character_bible=char_dicts, active_provider=script_prov)
+        script_res = generate_structured_script(proj.title, proj.prompt or proj.title, genre=genre, mood=mood, duration_seconds=duration_s, aspect=aspect, market=market, language=lang, character_bible=char_dicts, style_bible=s.get("shooting_style_bible"), active_provider=script_prov)
         proj.script_data = script_res
         if not chars:
             for ch in script_res.get("characters") or []:
@@ -109,7 +109,7 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
 
     existing_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
     if not existing_shots or (run.inputs or {}).get("regenerate_storyboard"):
-        sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, active_provider=sb_prov)
+        sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, style_bible=s.get("shooting_style_bible"), active_provider=sb_prov)
         locked_shots, unlocked_shots = [sh for sh in existing_shots if sh.locked], [sh for sh in existing_shots if not sh.locked]
         for sh in unlocked_shots:
             for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == sh.id)).all():
@@ -180,8 +180,13 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
             reused_count += 1
             continue
         fplan = plan_video_generation_frames(dur_f, project_fps=proj_fps, gen_fps=gen_fps, max_single_pass_frames=max_single, explicit_frames=explicit_frames)
+        sb_doc = settings_map.get("shooting_style_bible") if isinstance(settings_map.get("shooting_style_bible"), dict) else {}
+        sb_tags = "；".join(str(sb_doc[k]) for k in ("visual_tone", "lighting_rules", "lens_language") if sb_doc.get(k))
+        sb_neg = ", ".join(str(x) for x in (sb_doc.get("forbidden_elements") or []) if x)
         prompt_text = f"{sh.prompt} | 角色一致：{char_ctx}" if (char_ctx and char_ctx not in sh.prompt) else sh.prompt
-        params = {**(vid_resolved["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "prompt": prompt_text, "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": post_upscale_enabled, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": dur_f, "timeline_start_frame": shot_positions[sh.id][0], "camera": sh.camera or {}, "engine_spec": vid_resolved["engine_spec"], **({"lora_name": lora_lock} if lora_lock else {})}
+        if sb_tags and sb_tags not in prompt_text:
+            prompt_text = f"{prompt_text} | 风格圣经：{sb_tags}"
+        params = {**(vid_resolved["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "prompt": prompt_text, **({"negative_prompt": sb_neg} if sb_neg else {}), "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": post_upscale_enabled, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": dur_f, "timeline_start_frame": shot_positions[sh.id][0], "camera": sh.camera or {}, "engine_spec": vid_resolved["engine_spec"], **({"lora_name": lora_lock} if lora_lock else {})}
         digest = canonical_sha256({"cap": cap, "model": vid_resolved["model_id"], "prompt": prompt_text, "assets": sh.ref_asset_ids or [], "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": gen_fps})
         prev_ok = db.scalar(select(JobModel).where(JobModel.project_id == proj.id, JobModel.input_digest == digest, JobModel.state == "succeeded"))
         if prev_ok and prev_ok.outputs:

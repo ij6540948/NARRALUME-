@@ -18,6 +18,7 @@ from adapters.originality_audit import (
     check_multimodal_originality, check_originality_similarity, compute_image_dhash, compute_video_multiframe_dhashes,
 )
 from adapters.playbook_loader import repo_root
+from adapters.studio_config import load_studio_settings
 
 _PNG_1X1 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
 
@@ -130,7 +131,14 @@ def adapt_recipe_cross_market(
     audience, mode = str(brief.get("audience_description", "short drama audience")), str(brief.get("mode", "localize"))
     from adapters.agent_registry import run_specialist_agent
 
-    trait_summary = "；".join(str(t.get("trait", "")) for t in recipe_traits[:6]) or "3秒强钩子与反转节奏"
+    clean_traits = [
+        str(t.get("trait", "")).strip()
+        for t in recipe_traits[:6]
+        if str(t.get("trait", "")).strip()
+        and "NOT_RUN" not in str(t.get("trait", ""))
+        and "未提供本地可解码" not in str(t.get("trait", ""))
+    ]
+    trait_summary = "；".join(clean_traits) or "3秒强钩子与反转节奏"
     res = run_specialist_agent(
         "adaptation",
         f"目标市场：{market}；语言：{lang}；受众：{audience}；改编模式：{mode}；时长：{seconds}s；抽象配方特征：{trait_summary}",
@@ -175,7 +183,7 @@ def adapt_recipe_cross_market(
     }
 
 
-def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None) -> dict[str, Any]:
+def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None, *, persist_dir: Path | None = None) -> dict[str, Any]:
     """Validate & plan `@hypit/markup@1` SVML/SVRUN via unmodified `vendor/hypit/bin/hypit.mjs` (`check` + `plan --json`)."""
     hypit_bin, node_exe = repo_root() / "vendor" / "hypit" / "bin" / "hypit.mjs", _find_hypit_node()
     has_header, xml_valid, scene_nodes = '<?svml using="@hypit/markup@1"?>' in svml_doc, False, 0
@@ -197,23 +205,29 @@ def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None)
                 ver = subprocess.run([node_exe, str(hypit_bin), "--version"], capture_output=True, text=True, timeout=15, check=False)
             if ver.returncode == 0:
                 cli_version, cli_executed = ver.stdout.strip().splitlines()[0] if ver.stdout.strip() else "0.2.x", True
-                with tempfile.TemporaryDirectory(prefix="narralume_hypit_") as td:
-                    tdp = Path(td)
+                tmp_ctx = None if persist_dir else tempfile.TemporaryDirectory(prefix="narralume_hypit_")
+                tdp = Path(persist_dir) if persist_dir else Path(tmp_ctx.name)  # type: ignore[union-attr]
+                tdp.mkdir(parents=True, exist_ok=True)
+                try:
                     (tdp / "package.json").write_text('{"name":"narralume-batch","version":"0.0.0","private":true,"type":"module","hypit":{"project":true}}\n', encoding="utf-8")
-                    (tdp / "plate.png").write_bytes(_PNG_1X1)
+                    if not (tdp / "plate.png").is_file():
+                        (tdp / "plate.png").write_bytes(_PNG_1X1)
                     (tdp / "variant.svml").write_text(svml_doc, encoding="utf-8")
-                    chk = subprocess.run([node_exe, str(hypit_bin), "check", "variant.svml", "--json"], cwd=td, capture_output=True, text=True, timeout=30, check=False)
+                    chk = subprocess.run([node_exe, str(hypit_bin), "check", "variant.svml", "--json"], cwd=str(tdp), capture_output=True, text=True, timeout=30, check=False)
                     cli_check_executed, cli_check_exit_code = True, int(chk.returncode)
                     cli_check_passed, cli_check_summary = chk.returncode == 0, (chk.stdout or chk.stderr or "").strip()[:300]
                     if svrun_doc:
                         (tdp / "variant.svrun").write_text(svrun_doc, encoding="utf-8")
-                        pln = subprocess.run([node_exe, str(hypit_bin), "plan", "variant.svrun", "--json"], cwd=td, capture_output=True, text=True, timeout=30, check=False)
+                        pln = subprocess.run([node_exe, str(hypit_bin), "plan", "variant.svrun", "--json"], cwd=str(tdp), capture_output=True, text=True, timeout=30, check=False)
                         cli_plan_executed, cli_plan_passed, raw_pln = True, pln.returncode == 0, (pln.stdout or pln.stderr or "").strip()
                         cli_plan_summary = raw_pln[:300]
                         if pln.returncode == 0 and raw_pln.startswith("{"):
                             parsed = json.loads(raw_pln)
                             plan_graph = {"format": parsed.get("format"), "ok": bool(parsed.get("ok")), "target_count": int(parsed.get("targetCount") or 0), "request_count": int(parsed.get("requestCount") or 0), "request_issue_count": int(parsed.get("requestIssueCount") or 0), "needs": [{"id": n.get("id"), "output": n.get("output"), "operation": n.get("operation"), "kind": n.get("kind")} for n in (parsed.get("needs") or [])[:32]]}
                     cli_note = f"vendor/hypit@{cli_version} check={'PASS' if cli_check_passed else f'rc={chk.returncode}'}" + (f" plan={'PASS' if cli_plan_passed else f'rc={pln.returncode}'}" if cli_plan_executed else "")
+                finally:
+                    if tmp_ctx is not None:
+                        tmp_ctx.cleanup()
         except Exception as exc:
             cli_note = f"hypit_cli_error:{exc}"
 
@@ -222,7 +236,7 @@ def validate_svml_with_vendor_hypit(svml_doc: str, svrun_doc: str | None = None)
         "hypit_check_passed": cli_check_passed, "hypit_check_exit_code": cli_check_exit_code, "hypit_check_summary": cli_check_summary,
         "hypit_plan_executed": cli_plan_executed, "hypit_plan_passed": cli_plan_passed, "hypit_plan_summary": cli_plan_summary,
         "hypit_plan_graph": plan_graph, "hypit_version": cli_version, "svml_header_valid": has_header,
-        "svml_structure_valid": xml_valid, "scene_count": scene_nodes, "note": cli_note,
+        "svml_structure_valid": xml_valid, "scene_count": scene_nodes, "workspace_dir": str(persist_dir) if persist_dir else None, "note": cli_note,
     }
 
 
@@ -233,21 +247,31 @@ def expand_svml_variants(
     scenes: list[dict[str, Any]] | None = None,
     *,
     source_language: str = "en-US",
+    aspect: str | None = None,
+    persist_root: Path | None = None,
     active_provider: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], float]:
     """Compile authentic `@hypit/markup@1` SVML + `.svrun` variant manifests validated & planned via `vendor/hypit`."""
+    hyp_cfg = load_studio_settings().get("hypit_svml_defaults") or {}
+    svml_model = str(hyp_cfg.get("video_model") or "mini")
+    svml_res = str(hyp_cfg.get("resolution") or "720p")
+    svml_aspect = str(aspect or hyp_cfg.get("default_aspect") or "9:16")
+    svml_gen_audio = "true" if bool(hyp_cfg.get("generate_audio", False)) else "false"
+    max_cap = int(hyp_cfg.get("max_variants_per_plan") or 100)
+
     scene_list = scenes or [{"scene_id": "sc-01", "purpose": "hook"}, {"scene_id": "sc-02", "purpose": "body"}, {"scene_id": "sc-03", "purpose": "cta"}]
     shared_ids = [s["scene_id"] for s in scene_list[1:-1]] if len(scene_list) >= 3 else []
     override_ids = [s["scene_id"] for s in scene_list if s["scene_id"] not in shared_ids]
     factors = factors or {"hook": ["visual_mystery"], "ending": ["cliffhanger_cta"]}
     keys = sorted(factors.keys())
-    combos = list(itertools.islice(itertools.product(*(factors[k] for k in keys)), max(1, min(max_variants, 100))))
+    combos = list(itertools.islice(itertools.product(*(factors[k] for k in keys)), max(1, min(max_variants, max_cap))))
 
     variants, unique_slot_keys = [], set()
     for idx, values in enumerate(combos, start=1):
         assign = dict(zip(keys, values))
         vid = f"{recipe_id}_v{idx:03d}"
         target_lang = str(assign.get("language") or scene_list[0].get("language") or source_language)
+        v_aspect = str(assign.get("aspect") or svml_aspect)
         slot_bindings, total_dur_s = [], 0.0
         for s_idx, s in enumerate(scene_list):
             sid, is_shared = str(s.get("scene_id") or f"sc-{s_idx + 1:02d}"), (str(s.get("scene_id") or f"sc-{s_idx + 1:02d}") in shared_ids)
@@ -255,9 +279,11 @@ def expand_svml_variants(
                 scope_vals = {k: v for k, v in assign.items() if k not in {"hook", "ending", "cta", "language", "market"}}
                 slot_key = f"shared:{sid}:{sorted(scope_vals.items())}"
             elif s_idx == 0:
-                slot_key = f"override:{sid}:hook={assign.get('hook', 'default')}:style={assign.get('style', 'default')}"
+                scope_vals = {k: v for k, v in assign.items() if k not in {"ending", "cta", "language", "market"}}
+                slot_key = f"override:{sid}:hook:{sorted(scope_vals.items())}"
             else:
-                slot_key = f"override:{sid}:ending={assign.get('ending', assign.get('cta', 'default'))}:style={assign.get('style', 'default')}"
+                scope_vals = {k: v for k, v in assign.items() if k not in {"hook", "language", "market"}}
+                slot_key = f"override:{sid}:ending:{sorted(scope_vals.items())}"
             unique_slot_keys.add(slot_key)
 
             raw_dlg = " ".join(str(x) for x in (s.get("dialogue") or []))
@@ -267,21 +293,24 @@ def expand_svml_variants(
             total_dur_s += est_s
             slot_bindings.append({
                 "scene_id": sid, "slot_key": slot_key, "shared": is_shared, "purpose": str(s.get("purpose") or ""),
-                "source_dialogue": raw_dlg, "dialogue": loc["text"],
+                "visual_prompt": str(s.get("visual_prompt") or ""), "bound_ref_pack_ids": list(s.get("bound_ref_pack_ids") or []),
+                "bound_ref_asset_ids": list(s.get("bound_ref_asset_ids") or []), "locked": bool(s.get("locked", False)),
+                "lipsync_required": bool(s.get("lipsync_required", False)), "source_dialogue": raw_dlg, "dialogue": loc["text"],
                 "localization": {k: v for k, v in loc.items() if k not in {"text", "language"}},
                 "estimated_seconds": est_s, "language": target_lang, "market": str(assign.get("market") or ""),
             })
         scene_blocks, target_lines = [], []
         for s_i, b in enumerate(slot_bindings, start=1):
             dur_s = max(4, min(12, int(round(float(b["estimated_seconds"] or 5.0)))))
-            prompt_body = f'[{b["scene_id"]} | slot={b["slot_key"]} | shared={str(b["shared"]).lower()} | {b["language"]}] {b["purpose"] or b["scene_id"]} | {b["dialogue"] or b["purpose"] or "Scene visual"}'
-            scene_blocks.append(f'  <text:Value id="scene-{s_i:02d}-prompt">{_xml_escape(prompt_body)}</text:Value>\n  <seedance:ReferenceVideo id="scene-{s_i:02d}-video" model="mini" prompt={{scene-{s_i:02d}-prompt}} duration="{dur_s}" resolution="720p" aspect-ratio="9:16" generate-audio="false">\n    <seedance:Reference image={{base-plate}} person-reference="false"/>\n  </seedance:ReferenceVideo>\n')
+            prompt_body = f'[{b["scene_id"]} | slot={b["slot_key"]} | shared={str(b["shared"]).lower()} | {b["language"]}] {b["visual_prompt"] or b["purpose"] or b["scene_id"]} | {b["dialogue"] or b["purpose"] or "Scene visual"}'
+            scene_blocks.append(f'  <text:Value id="scene-{s_i:02d}-prompt">{_xml_escape(prompt_body)}</text:Value>\n  <seedance:ReferenceVideo id="scene-{s_i:02d}-video" model="{_xml_escape(svml_model)}" prompt={{scene-{s_i:02d}-prompt}} duration="{dur_s}" resolution="{_xml_escape(svml_res)}" aspect-ratio="{_xml_escape(v_aspect)}" generate-audio="{svml_gen_audio}">\n    <seedance:Reference image={{base-plate}} person-reference="false"/>\n  </seedance:ReferenceVideo>\n')
             b["hypit_target_output"] = f"scene-{s_i:02d}-video.video"
             target_lines.append(f'  <target output="scene-{s_i:02d}-video.video"/>\n')
-        svml_doc = '<?svml using="@hypit/markup@1"?>\n<svml>\n  <import as="asset" from="@hypit/media@1"/>\n  <import as="text" from="@hypit/text@1"/>\n  <import as="seedance" from="@hypit/seedance@1"/>\n  <asset:Image id="base-plate" src="./plate.png"/>\n' + f'  <text:Value id="variant-meta">variant={_xml_escape(vid)} recipe={_xml_escape(recipe_id)} language={_xml_escape(target_lang)} duration={total_dur_s:.1f}s hook={_xml_escape(str(assign.get("hook", "")))} ending={_xml_escape(str(assign.get("ending", "")))}</text:Value>\n' + "".join(scene_blocks) + "</svml>\n"
+        svml_doc = '<?svml using="@hypit/markup@1"?>\n<svml>\n  <import as="asset" from="@hypit/media@1"/>\n  <import as="text" from="@hypit/text@1"/>\n  <import as="seedance" from="@hypit/seedance@1"/>\n  <asset:Image id="base-plate" src="./plate.png"/>\n' + f'  <text:Value id="variant-meta">variant={_xml_escape(vid)} recipe={_xml_escape(recipe_id)} language={_xml_escape(target_lang)} aspect={_xml_escape(v_aspect)} duration={total_dur_s:.1f}s hook={_xml_escape(str(assign.get("hook", "")))} ending={_xml_escape(str(assign.get("ending", "")))}</text:Value>\n' + "".join(scene_blocks) + "</svml>\n"
         svrun_doc = '<?svml using="@hypit/markup/run@1"?>\n<svrun version="1">\n  <author source="./variant.svml"/>\n' + "".join(target_lines) + "</svrun>\n"
-        hypit_val = validate_svml_with_vendor_hypit(svml_doc, svrun_doc) if idx <= 3 else {"svml_structure_valid": True, "hypit_repo_present": True}
-        variants.append({"variant_id": vid, "assignments": assign, "target_language": target_lang, "shared_scene_ids": shared_ids, "override_scene_ids": override_ids, "slot_bindings": slot_bindings, "svml_template": svml_doc, "svrun_manifest": svrun_doc, "hypit_validation": hypit_val, "hypit_plan_graph": hypit_val.get("hypit_plan_graph")})
+        v_dir = (persist_root / vid) if persist_root else None
+        hypit_val = validate_svml_with_vendor_hypit(svml_doc, svrun_doc, persist_dir=v_dir)
+        variants.append({"variant_id": vid, "assignments": assign, "target_language": target_lang, "aspect": v_aspect, "shared_scene_ids": shared_ids, "override_scene_ids": override_ids, "slot_bindings": slot_bindings, "svml_template": svml_doc, "svrun_manifest": svrun_doc, "hypit_validation": hypit_val, "hypit_plan_graph": hypit_val.get("hypit_plan_graph")})
 
     total_slots = max(1, len(variants) * len(scene_list))
     reuse_ratio = round(max(0.0, 1.0 - len(unique_slot_keys) / total_slots), 4)

@@ -176,7 +176,7 @@ def composite_multitrack_mlt(
             raise RuntimeError(f"Shotcut MLT melt.exe render failed (rc={res.returncode}): {(res.stderr or res.stdout)[-400:]}")
         return {"output_path": str(output_path), "mlt_path": str(mlt_path), "encoder": f"mlt:{encoder_used}", "features_applied": features}
 
-    # Minimal headless CI fallback ONLY when Shotcut melt.exe is unavailable on host (no hand-rolled NLE filtergraph!)
+    # Minimal headless CI fallback ONLY when Shotcut melt.exe is unavailable on host (honestly report degraded features!)
     if not clip_entries:
         clip_entries = [
             (p, max(0.5, float(c.get("timeline_duration_frames", 72)) / fps), p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"})
@@ -190,7 +190,17 @@ def composite_multitrack_mlt(
     r = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(output_path)], capture_output=True, text=True, check=False)
     if r.returncode != 0 or not output_path.is_file():
         raise RuntimeError(f"Headless fallback concat failed: {r.stderr[-300:]}")
-    return {"output_path": str(output_path), "mlt_path": str(mlt_path), "encoder": "ffmpeg-basic-fallback", "features_applied": features}
+    degraded_features = {
+        **features,
+        "degraded_mode": True,
+        "degraded_reason": "melt_exe_absent_v1_concat_only",
+        "v2_overlays": 0,
+        "xfade_transitions": 0,
+        "burn_subtitles": False,
+        "sidechain_ducking": False,
+        "dialogue_eq": False,
+    }
+    return {"output_path": str(output_path), "mlt_path": str(mlt_path), "encoder": "ffmpeg-basic-fallback", "features_applied": degraded_features}
 
 
 # Backwards-compatible alias pointing strictly to native Shotcut MLT melt.exe bridge

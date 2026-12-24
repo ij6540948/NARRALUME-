@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from .aux_engines import _find_binary
-from .comfy_advanced import enrich_prompt_with_camera, validate_workflow_against_object_info
-from .comfy_runner import build_live_video_workflow, submit_and_wait_comfyui, upload_image_to_comfyui
+from .comfy_advanced import build_wan_vace_video_edit_workflow, enrich_prompt_with_camera, validate_workflow_against_object_info
+from .comfy_runner import build_live_video_workflow, submit_and_wait_comfyui, upload_image_to_comfyui, upload_video_to_comfyui
 
 
 def _run_ff(cmd: list[str]) -> None:
@@ -34,13 +34,23 @@ def _build_edit_mode_prompt_and_grade(edit_mode: str, base_prompt: str, params: 
         target = str(params.get("target_object") or "unwanted foreground object").strip()
         p = f"{base_prompt}, cleanly remove {target} and seamlessly reconstruct natural consistent background textures and lighting, zero artifacts"
         return p, ""
-    if mode == "relight":
-        preset = str(params.get("lighting_preset") or params.get("lighting") or "warm golden key light").strip()
-        p = f"{base_prompt}, relight entire scene with {preset}, physically consistent shadows, specular highlights and skin tone bounce light"
-        grade = "colorbalance=rs=0.05:gs=0.02:bs=-0.04,eq=contrast=1.06:brightness=0.02" if "warm" in preset.lower() or "gold" in preset.lower() else (
-            "colorbalance=rs=-0.05:gs=0.01:bs=0.07,eq=contrast=1.08" if "cool" in preset.lower() or "moon" in preset.lower() or "neon" in preset.lower() else "eq=contrast=1.05"
+    if mode in {"relight", "lighting_weather"}:
+        preset = str(params.get("lighting_preset") or params.get("lighting") or params.get("weather_preset") or "warm golden key light").strip()
+        p = f"{base_prompt}, relight and transform atmosphere with {preset}, physically consistent shadows, reflections, specular highlights and skin tone bounce light"
+        grade = "colorbalance=rs=0.05:gs=0.02:bs=-0.04,eq=contrast=1.06:brightness=0.02" if any(k in preset.lower() for k in ("warm", "gold", "sun")) else (
+            "colorbalance=rs=-0.05:gs=0.01:bs=0.07,eq=contrast=1.08" if any(k in preset.lower() for k in ("cool", "moon", "neon", "rain", "night")) else "eq=contrast=1.05"
         )
         return p, grade
+    if mode in {"add_object", "replace_object", "replace_bg", "replace_person", "replace_wardrobe", "motion_transfer"}:
+        mode_desc = {
+            "add_object": "seamlessly insert the requested object with accurate occlusion, contact shadow and matching lighting",
+            "replace_object": "replace the masked target object while preserving surrounding geometry, camera motion and lighting",
+            "replace_bg": "replace the background environment while keeping the foreground subject identity, hair edges and motion intact",
+            "replace_person": "replace the subject with the reference character identity while faithfully preserving body pose, gesture and timing",
+            "replace_wardrobe": "swap the character's outfit and fabric texture naturally following body motion and scene lighting",
+            "motion_transfer": "transfer the exact driving motion trajectory, camera dynamics and rhythm onto the reference subject",
+        }[mode]
+        return f"{base_prompt}, {mode_desc}", ""
     if mode == "weather":
         weather = str(params.get("weather_preset") or params.get("weather") or "cinematic evening rain").strip()
         p = f"{base_prompt}, transform weather atmosphere into {weather}, realistic wet reflections, atmospheric depth and matching overcast illumination"
@@ -110,21 +120,40 @@ def execute_localized_video_retake(
         if anchor_end.is_file():
             end_img_name = upload_image_to_comfyui(comfy["url"], anchor_end.name, anchor_end.read_bytes())
 
-    # 3. Generate replacement edit window via ComfyUI WanFirstLastFrameToVideo (or I2V if tail edit)
+    # 3. Prefer native Wan VACE workflow for structural/person/bg/motion video edits when ComfyUI exposes WanVaceToVideo!
     win_frames = max(17, ((int(round(win_dur * fps)) - 1) // 4) * 4 + 1)
-    wf, model_used = build_live_video_workflow(
-        prompt=enrich_prompt_with_camera(conditioned_prompt, params.get("camera")),
-        catalog=comfy,
-        start_image_name=start_img_name,
-        end_image_name=end_img_name,
-        camera=params.get("camera"),
-        lora_name=params.get("lora_name"),
-        width=w,
-        height=h,
-        frames=win_frames,
-        fps=fps,
-        seed=seed,
-    )
+    ref_img = next((p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and p != mask_img), None)
+    use_vace = bool(comfy.get("has_wan_vace")) and edit_mode in {"remove_object", "replace_object", "replace_bg", "replace_person", "replace_wardrobe", "motion_transfer"}
+    if use_vace:
+        ctrl_vid_name = upload_video_to_comfyui(comfy["url"], orig_window.name, orig_window.read_bytes())
+        ref_img_name = upload_image_to_comfyui(comfy["url"], ref_img.name, ref_img.read_bytes()) if ref_img else start_img_name
+        mask_up_name = upload_image_to_comfyui(comfy["url"], mask_img.name, mask_img.read_bytes()) if mask_img else None
+        wf, model_used = build_wan_vace_video_edit_workflow(
+            prompt=enrich_prompt_with_camera(conditioned_prompt, params.get("camera")),
+            catalog=comfy,
+            control_video_name=ctrl_vid_name,
+            control_mask_name=mask_up_name,
+            reference_image_name=ref_img_name,
+            width=w,
+            height=h,
+            frames=win_frames,
+            fps=fps,
+            seed=seed,
+        )
+    else:
+        wf, model_used = build_live_video_workflow(
+            prompt=enrich_prompt_with_camera(conditioned_prompt, params.get("camera")),
+            catalog=comfy,
+            start_image_name=start_img_name,
+            end_image_name=end_img_name,
+            camera=params.get("camera"),
+            lora_name=params.get("lora_name"),
+            width=w,
+            height=h,
+            frames=win_frames,
+            fps=fps,
+            seed=seed,
+        )
     missing = validate_workflow_against_object_info(comfy["url"], wf)
     if missing:
         raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing)}")
@@ -167,7 +196,9 @@ def execute_localized_video_retake(
         if rep_text:
             safe_txt = rep_text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "")
             fsize = max(18, min(64, int(bh * 0.52)))
-            text_chain = f",drawtext=text='{safe_txt}':x={bx + 8}:y={by + max(4, (bh - fsize) // 2)}:fontsize={fsize}:fontcolor=white:borderw=2:bordercolor=black@0.75"
+            win_font = Path("C:/Windows/Fonts/msyh.ttc")
+            font_arg = f":fontfile='{win_font.as_posix().replace(':', '\\:')}'" if win_font.is_file() else ""
+            text_chain = f",drawtext=text='{safe_txt}'{font_arg}:x={bx + 8}:y={by + max(4, (bh - fsize) // 2)}:fontsize={fsize}:fontcolor=white:borderw=2:bordercolor=black@0.75"
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win),
             "-filter_complex",

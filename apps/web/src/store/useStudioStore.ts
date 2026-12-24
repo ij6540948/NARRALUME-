@@ -20,6 +20,10 @@ import type {
 
 const THEME_KEY = 'narralume-theme-v2';
 
+export function isBackendProjectId(id?: string | null): boolean {
+  return Boolean(id && id !== 'workspace-default' && id !== 'coast-light' && !id.startsWith('proj-'));
+}
+
 function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   const saved = window.localStorage.getItem(THEME_KEY);
@@ -79,24 +83,28 @@ function formatRelativeZh(iso?: string): string {
 }
 
 function hydrateProjectMedia(p: ProjectRecord, _idx = 0): ProjectRecord {
-  const shots = (p.shots ?? []).map((s) => ({
+  const shots = (Array.isArray(p.shots) ? p.shots : []).map((s) => ({
     ...s,
     preview_url: s.preview_url || undefined,
   }));
-  const timeline = p.timeline_data
-    ? {
-        ...p.timeline_data,
-        tracks: p.timeline_data.tracks.map((trk) => ({
-          ...trk,
-          clips: trk.clips.map((c) => ({
-            ...c,
-            preview_url: c.preview_url || undefined,
+  const rawTl = p.timeline_data;
+  const timeline =
+    rawTl && typeof rawTl === 'object'
+      ? {
+          ...rawTl,
+          markers: Array.isArray(rawTl.markers) ? rawTl.markers : [],
+          tracks: (Array.isArray(rawTl.tracks) ? rawTl.tracks : []).map((trk) => ({
+            ...trk,
+            clips: (Array.isArray(trk.clips) ? trk.clips : []).map((c) => ({
+              ...c,
+              preview_url: c.preview_url || undefined,
+            })),
           })),
-        })),
-      }
-    : undefined;
+        }
+      : undefined;
   return {
     ...p,
+    settings: p.settings && typeof p.settings === 'object' ? p.settings : {},
     cover_url: p.cover_url || shots.find((s) => Boolean(s.preview_url))?.preview_url || undefined,
     updated_at: formatRelativeZh(p.updated_at),
     shots,
@@ -129,7 +137,7 @@ interface StudioState {
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
   setActiveMode: (mode: CreationMode) => void;
-  createProjectFromPrompt: (prompt: string, mode: CreationMode) => Promise<ProjectRecord>;
+  createProjectFromPrompt: (prompt: string, mode: CreationMode, opts?: { aspect?: string; duration_seconds?: number }) => Promise<ProjectRecord>;
   updateGuidedStep: (projectId: string, step: number) => Promise<void>;
   addShot: (projectId: string, title?: string, prompt?: string) => Promise<void>;
   updateShot: (projectId: string, shotId: string, patch: Partial<ShotItem>) => Promise<void>;
@@ -153,6 +161,8 @@ interface StudioState {
   updateScriptOutline: (projectId: string, logline: string, outline: Array<{ scene_id: string; title: string; summary: string }>) => Promise<void>;
   undoTimeline: (projectId: string) => void;
   redoTimeline: (projectId: string) => void;
+  addTimelineMarker: (projectId: string, frame: number, label: string) => void;
+  setActiveAgentSession: (projectId: string, sessionId: string, messages?: DirectorMessage[]) => void;
   startAutoRun: (projectId: string) => Promise<void>;
   togglePauseAutoRun: (projectId: string) => Promise<void>;
   approveAutoRunStoryboard: (projectId: string) => Promise<void>;
@@ -207,17 +217,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       .listProjects()
       .then(async (projPage) => {
         const items = (projPage.items ?? []).map((p, i) => hydrateProjectMedia(p, i));
+        const curActive = get().activeProjectId;
+        const targetId = isBackendProjectId(curActive) ? curActive : items.length > 0 ? items[0].id : curActive;
         set({
           bootstrapping: false,
           backendOnline: true,
           projects: items.length > 0 ? items : get().projects,
-          activeProjectId: items.length > 0 ? items[0].id : get().activeProjectId,
+          activeProjectId: targetId,
         });
-        if (items.length > 0) {
+        if (isBackendProjectId(targetId)) {
           try {
-            const full = hydrateProjectMedia(await narralumeApi.getProject(items[0].id), 0);
+            const full = hydrateProjectMedia(await narralumeApi.getProject(targetId), 0);
             set((s) => ({
-              projects: s.projects.map((p) => (p.id === full.id ? full : p)),
+              projects: s.projects.some((p) => p.id === full.id)
+                ? s.projects.map((p) => (p.id === full.id ? full : p))
+                : [full, ...s.projects],
             }));
           } catch {
             // keep shallow item
@@ -251,7 +265,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   selectProject: async (projectId) => {
     set({ activeProjectId: projectId });
     const local = get().projects.find((p) => p.id === projectId);
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         const full = hydrateProjectMedia(await narralumeApi.getProject(projectId));
         set((s) => ({
@@ -269,11 +283,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setActiveMode: (mode) => set({ activeMode: mode }),
 
-  createProjectFromPrompt: async (prompt, mode) => {
+  createProjectFromPrompt: async (prompt, mode, opts) => {
     const cleanPrompt = prompt.trim() || '一位女孩在海岸寻找失落的灯塔';
     const title = cleanPrompt.length > 14 ? `${cleanPrompt.slice(0, 12)}…` : cleanPrompt;
+    const aspect = opts?.aspect || '16:9';
+    const durationSeconds = opts?.duration_seconds || 60;
+    const width = aspect === '9:16' ? 1080 : aspect === '1:1' ? 1080 : 1920;
+    const height = aspect === '9:16' ? 1920 : aspect === '1:1' ? 1080 : 1080;
     try {
-      const created = hydrateProjectMedia(
+      let created = hydrateProjectMedia(
         await narralumeApi.createProject({
           title,
           prompt: cleanPrompt,
@@ -281,6 +299,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           idempotency_key: `ui-create-${Date.now()}`,
         }),
       );
+      if (opts && (opts.aspect || opts.duration_seconds)) {
+        try {
+          const patched = await narralumeApi.projectCommand(created.id, {
+            expected_revision: created.current_revision,
+            command: 'update_meta',
+            payload: { settings: { aspect, width, height, duration_seconds: durationSeconds } },
+          });
+          created = hydrateProjectMedia(patched.project);
+        } catch {
+          created = { ...created, settings: { ...(created.settings || {}), aspect, width, height, duration_seconds: durationSeconds } };
+        }
+      }
       set((s) => ({
         backendOnline: true,
         projects: [created, ...s.projects],
@@ -295,6 +325,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
       const id = `proj-${Date.now().toString(36)}`;
       const localProj: ProjectRecord = createEmptyWorkspaceShell(id, title, cleanPrompt, mode);
+      localProj.settings = { ...(localProj.settings || {}), aspect, width, height, duration_seconds: durationSeconds };
       set((s) => ({
         projects: [localProj, ...s.projects],
         activeProjectId: localProj.id,
@@ -308,7 +339,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set((s) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, guided_step: step } : p)),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       const exec = async (rev?: string) =>
         narralumeApi.projectCommand(projectId, {
           expected_revision: rev,
@@ -343,7 +374,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const nextOrder = (proj.shots?.length ?? 0) + 1;
     const newTitle = title || `新镜头 · 叙事延续 ${nextOrder}`;
     const newPrompt = prompt || '承接上一镜头光影与人物服装，缓慢推进镜头揭示关键细节。';
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         const res = await narralumeApi.projectCommand(projectId, {
           expected_revision: proj.current_revision,
@@ -392,7 +423,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           : p,
       ),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       const exec = async (rev?: string) =>
         narralumeApi.projectCommand(projectId, {
           expected_revision: rev,
@@ -434,7 +465,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set((s) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, shots: reordered } : p)),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         const cur = get().projects.find((p) => p.id === projectId);
         const res = await narralumeApi.projectCommand(projectId, {
@@ -472,7 +503,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set((s) => ({
       directorMessages: { ...s.directorMessages, [projectId]: [...prev, { role: 'user', text: clean }] },
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         let sessId = get().agentSessionIds[projectId];
         if (!sessId) {
@@ -560,7 +591,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       }));
     }
-    if (get().backendOnline && planId && proj) {
+    if (get().backendOnline && isBackendProjectId(projectId) && planId && proj) {
       try {
         await narralumeApi.applyAgentPlan(planId, optionId, proj.current_revision);
         await get().selectProject(projectId);
@@ -590,7 +621,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const history = get().projectHistoryStack[projectId] ?? [];
     const proj = get().projects.find((p) => p.id === projectId);
     const snap = targetRevision ? history.find((h) => h.revision === targetRevision) : history[0];
-    if (get().backendOnline && proj && (targetRevision || snap?.revision)) {
+    if (get().backendOnline && isBackendProjectId(projectId) && proj && (targetRevision || snap?.revision)) {
       try {
         await narralumeApi.restoreProject(projectId, targetRevision || snap!.revision, proj.current_revision);
       } catch {
@@ -637,7 +668,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   submitShotGenerate: async (projectId, shotId, capability = 'video.generate', params = {}) => {
     const proj = get().projects.find((p) => p.id === projectId);
-    if (get().backendOnline && proj) {
+    if (get().backendOnline && isBackendProjectId(projectId) && proj) {
       try {
         const res = await narralumeApi.createShotTake(projectId, shotId, proj.current_revision, capability, params);
         const st = String(res.job.state ?? 'WAITING_DEVICE');
@@ -676,7 +707,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   generateAllShots: async (projectId, capability = 'video.generate', engine = 'auto') => {
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         const res = await narralumeApi.generateAllShots(projectId, { capability, engine });
         await get().selectProject(projectId);
@@ -716,7 +747,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
       toastMessage: '已按播放头位置分割片段',
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       const syncTl = async () => {
         const rev = get().projects.find((p) => p.id === projectId)?.current_revision;
         try {
@@ -748,7 +779,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
       toastMessage: ripple ? '已执行波纹删除并自动收拢间隙' : '已删除选中片段',
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       const syncTl = async () => {
         const rev = get().projects.find((p) => p.id === projectId)?.current_revision;
         try {
@@ -776,7 +807,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set((s) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'update_color', payload: { color_config: patch } })
         .then((res) => {
@@ -800,7 +831,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       timelineRedoStack: [],
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, ...patch } })
         .then((res) => {
@@ -829,7 +860,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           : p,
       ),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'update_audio_config', payload: nextAudio as Record<string, unknown> })
         .catch(() => {});
@@ -850,7 +881,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
       ),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'toggle_track', payload: { track_id: trackId, [flag]: nextVal } })
         .catch(() => {});
@@ -890,7 +921,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
       toastMessage: `已拖入素材「${clipMeta.label}」至 ${trackId} 轨道`,
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'replace_tracks', payload: { tracks: nextTracks } })
         .then((res) => {
@@ -913,7 +944,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } } : p,
       ),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, label: text, text } })
         .catch(() => {});
@@ -925,7 +956,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, script_data: { ...(p.script_data || {}), logline, outline } } : p)),
       toastMessage: '已保存多场次剧本大纲',
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .projectCommand(projectId, { command: 'update_script', payload: { logline, outline } })
         .then((res) => {
@@ -946,6 +977,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: prev } : p)),
       toastMessage: '已撤销上一步时间线操作',
     }));
+    if (get().backendOnline && isBackendProjectId(projectId)) {
+      narralumeApi
+        .timelineCommand(projectId, { command: 'replace_tracks', payload: { tracks: prev.tracks } })
+        .then((res) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+        })
+        .catch(() => {});
+    }
   },
 
   redoTimeline: (projectId) => {
@@ -959,10 +998,44 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: next } : p)),
       toastMessage: '已重做时间线操作',
     }));
+    if (get().backendOnline && isBackendProjectId(projectId)) {
+      narralumeApi
+        .timelineCommand(projectId, { command: 'replace_tracks', payload: { tracks: next.tracks } })
+        .then((res) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+        })
+        .catch(() => {});
+    }
+  },
+
+  addTimelineMarker: (projectId, frame, label) => {
+    const proj = get().projects.find((p) => p.id === projectId);
+    if (!proj?.timeline_data) return;
+    const nextMarkers = [...(proj.timeline_data.markers ?? []), { frame, label }];
+    set((s) => ({
+      projects: s.projects.map((p) =>
+        p.id === projectId && p.timeline_data ? { ...p, timeline_data: { ...p.timeline_data, markers: nextMarkers } } : p,
+      ),
+    }));
+    if (get().backendOnline && isBackendProjectId(projectId)) {
+      narralumeApi
+        .timelineCommand(projectId, { command: 'add_marker', payload: { frame, label } })
+        .then((res) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+        })
+        .catch(() => {});
+    }
+  },
+
+  setActiveAgentSession: (projectId, sessionId, messages) => {
+    set((s) => ({
+      agentSessionIds: { ...s.agentSessionIds, [projectId]: sessionId },
+      ...(messages !== undefined ? { directorMessages: { ...s.directorMessages, [projectId]: messages } } : {}),
+    }));
   },
 
   startAutoRun: async (projectId) => {
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         const run = await narralumeApi.startWorkflowRun(projectId);
         set((s) => ({
@@ -1054,7 +1127,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         p.id === projectId ? { ...p, settings: { ...p.settings, ...patch } } : p,
       ),
     }));
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .projectCommand(projectId, { command: 'update_meta', payload: { settings: patch } })
         .then((res) => {
@@ -1065,7 +1138,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   exportTimelineOtio: async (projectId) => {
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         await narralumeApi.exportProject(projectId, 'otio', '1080p_rec709');
         set({ toastMessage: '已导出标准专业时间线工程文件（可导入剪辑软件继续精剪）' });

@@ -295,6 +295,11 @@ class UnderstandMediaReq(BaseModel):
 
 @router.post("/projects/{project_id}/agent/understand-media")
 def director_understand_media(project_id: str, req: UnderstandMediaReq, db: Session = Depends(get_db)):
+    from adapters.agent_registry import run_specialist_agent
+    from adapters.media_engine import find_ffmpeg_binary
+    from adapters.timeline_compositor import extract_frame_png
+    from ..helpers import resolve_active_cognition_provider
+
     proj = db.get(ProjectModel, project_id)
     asset = db.get(AssetModel, req.asset_id)
     if not proj or not asset:
@@ -303,15 +308,63 @@ def director_understand_media(project_id: str, req: UnderstandMediaReq, db: Sess
     p = vault.object_path(asset.sha256)
     cls_res = auto_tag_asset_media(p if p.is_file() else None, asset.mime, asset.original_name, asset.media_info or {})
     forensics = cls_res.get("forensics") or {}
-    summary = (
-        f"已完成对《{asset.original_name}》的真实画面特征解析："
+
+    vlm_summary: str | None = None
+    vlm_data: dict[str, Any] | None = None
+    vision_mode = "heuristic_opencv_fallback"
+    route_source = "opencv_forensics_fallback"
+    ai_prov = resolve_active_cognition_provider(db, role="director")
+    if ai_prov and p.is_file() and not ctrl_config.settings.offline_mode:
+        import tempfile
+
+        frame_path: Path | None = None
+        cleanup_frame = False
+        try:
+            if asset.mime.startswith("image/"):
+                frame_path = p
+            elif asset.mime.startswith("video/"):
+                ff = find_ffmpeg_binary("ffmpeg")
+                if ff:
+                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                        frame_path = Path(tf.name)
+                    extract_frame_png(ff, p, 0.5, frame_path)
+                    cleanup_frame = True
+            if frame_path and frame_path.is_file():
+                vlm_res = run_specialist_agent(
+                    "director",
+                    f"请基于附带素材画面回答创作者问题。\n项目：《{proj.title}》\n素材：《{asset.original_name}》\n问题：{req.question}\n基础图像取证：{json.dumps(forensics, ensure_ascii=False)}",
+                    db=db,
+                    active_provider=ai_prov,
+                    image_paths=[frame_path],
+                    extra_rules='严格输出 JSON：{"summary":"详细视觉与导演分析","composition":"构图与景别","lighting":"光影与色温","integration_tips":["建议1"]}',
+                    required_keys=["summary"],
+                    timeout_s=25.0,
+                )
+                if vlm_res.get("ok") and isinstance(vlm_res.get("data"), dict):
+                    vlm_data = vlm_res["data"]
+                    vlm_summary = str(vlm_data.get("summary") or "").strip() or None
+                    vision_mode = "live_multimodal_vlm"
+                    route_source = str(vlm_res.get("route_source") or "live_vlm")
+        finally:
+            if cleanup_frame and frame_path:
+                frame_path.unlink(missing_ok=True)
+
+    summary = vlm_summary or (
+        f"已完成对《{asset.original_name}》的本地 OpenCV 画面特征取证（当前未连接外接多模态 VLM）："
         f"类别归属「{cls_res.get('collection')}」，特征标签 {', '.join(cls_res.get('tags') or [])}。"
+        + (f" 检测到 {forensics['faces_detected']} 张清晰人脸，可直接绑定至人物参考包锁定跨镜一致性。" if forensics.get("faces_detected", 0) > 0 else "")
     )
-    if forensics.get("faces_detected", 0) > 0:
-        summary += f" 检测到 {forensics['faces_detected']} 张清晰人脸，可直接绑定至人物参考包锁定跨镜一致性。"
-    emit_event(db, "agent.media_understood", {"asset_id": asset.id, "tags": cls_res.get("tags")}, project_id=project_id)
+    emit_event(db, "agent.media_understood", {"asset_id": asset.id, "tags": cls_res.get("tags"), "vision_mode": vision_mode}, project_id=project_id)
     db.commit()
-    return {"asset_id": asset.id, "question": req.question, "summary": summary, "classification": cls_res}
+    return {
+        "asset_id": asset.id,
+        "question": req.question,
+        "summary": summary,
+        "vision_mode": vision_mode,
+        "route_source": route_source,
+        "vlm_analysis": vlm_data,
+        "classification": cls_res,
+    }
 
 
 class DirectorBatchCreateReq(BaseModel):

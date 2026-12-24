@@ -234,6 +234,7 @@ export const ManualEditorPage: React.FC = () => {
     updateSubtitleClip,
     undoTimeline,
     redoTimeline,
+    addTimelineMarker,
     backendOnline,
     setToast,
   } = useStudioStore();
@@ -250,18 +251,22 @@ export const ManualEditorPage: React.FC = () => {
 
   const [inspectorTab, setInspectorTab] = useState<'video' | 'audio' | 'subtitle' | 'brand'>('video');
   const [useProxyMode, setUseProxyMode] = useState(true);
-  const [timelineMarkers, setTimelineMarkers] = useState<Array<{ frame: number; label: string }>>([]);
   const [tool, setTool] = useState<'select' | 'hand' | 'trim'>('select');
   const [snapOn, setSnapOn] = useState(true);
   const [playheadFrame, setPlayheadFrame] = useState(192);
   const [selectedClipId, setSelectedClipId] = useState<string>('clip-v1-1');
   const [zoomPps, setZoomPps] = useState(32);
   const [playing, setPlaying] = useState(false);
+  const [previewMuted, setPreviewMuted] = useState(false);
   const [previsOpen, setPrevisOpen] = useState<'none' | '2d' | '3d' | 'map'>('none');
+  const previewMonitorRef = useRef<HTMLDivElement | null>(null);
 
   // Real Audio / Subtitle UI state (clip & timeline params read/write directly to project.timeline_data!)
   const [denoiseEnabled, setDenoiseEnabled] = useState(true);
   const [stemSplitEnabled, setStemSplitEnabled] = useState(false);
+  const [audioDialogueText, setAudioDialogueText] = useState('');
+  const [audioMusicPrompt, setAudioMusicPrompt] = useState('电影感暖色调弦乐与钢琴氛围配乐');
+  const [audioSfxPrompt, setAudioSfxPrompt] = useState('自然环境风声与轻缓脚步同步音效');
 
   // Real Subtitle Inspector controls (live on preview!)
   const [subtitleFontSize, setSubtitleFontSize] = useState(15);
@@ -273,7 +278,7 @@ export const ManualEditorPage: React.FC = () => {
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
-  }, [projectId, selectProject]);
+  }, [projectId, backendOnline, selectProject]);
 
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
@@ -408,7 +413,7 @@ export const ManualEditorPage: React.FC = () => {
   // Distinct real content per Media Bin tab (online = ONLY real project vault assets; offline static preview = demo starter items)
   const shotBinItems: BinItem[] = (project.shots ?? []).map((s, idx) => ({
     id: s.id,
-    label: `镜 ${String(idx + 1).padStart(2, '0')} · ${s.title}`,
+    label: s.title.startsWith('镜 ') ? s.title : `镜 ${String(idx + 1).padStart(2, '0')} · ${s.title}`,
     meta: s.locked ? '已锁定满意镜 · 24fps' : '项目分镜 · 24fps',
     tc: formatTimecode(idx * 144),
     dur: formatShortDuration(s.duration_frames),
@@ -476,13 +481,25 @@ export const ManualEditorPage: React.FC = () => {
   };
 
   const handleDispatchAudioJob = async (capability: string, label: string) => {
-    const params = {
+    const resolvedDialogue = audioDialogueText.trim() || activeSubtitle?.text || activeVideoClip?.label || project.prompt || '叙光对白配音';
+    const resolvedPrompt =
+      capability === 'audio.music'
+        ? audioMusicPrompt.trim() || '电影感原创场景配乐'
+        : capability === 'audio.sfx'
+          ? audioSfxPrompt.trim() || '画面同步环境氛围音效'
+          : resolvedDialogue;
+    const params: Record<string, unknown> = {
       gain: audioGain,
       fade_in_sec: fadeInSec,
       fade_out_sec: fadeOutSec,
       loudness_lufs: Number(loudnessTarget),
       denoise: denoiseEnabled,
       stem_split: stemSplitEnabled,
+      shot_id: activeVideoClip?.shot_id,
+      timeline_start_frame: playheadFrame,
+      text: resolvedDialogue,
+      prompt: resolvedPrompt,
+      source_asset_id: activeAudioClip?.asset_id || activeVideoClip?.asset_id,
     };
     if (backendOnline) {
       try {
@@ -494,6 +511,28 @@ export const ManualEditorPage: React.FC = () => {
       }
     }
     setToast(`已登记「${label}」任务（${loudnessTarget} LUFS），等待音频辅助算力节点上线执行`);
+  };
+
+  const timelineMarkers = tl.markers ?? [];
+  const snapFrameIfEnabled = (rawFrame: number): number => {
+    const clamped = Math.max(0, Math.min(totalFrames, Math.round(rawFrame)));
+    if (!snapOn) return clamped;
+    const boundaries: number[] = [0, ...timelineMarkers.map((m) => m.frame)];
+    for (const trk of tl.tracks) {
+      for (const c of trk.clips) {
+        boundaries.push(c.timeline_start_frame, c.timeline_start_frame + c.timeline_duration_frames);
+      }
+    }
+    let best = clamped;
+    let bestDist = 9;
+    for (const b of boundaries) {
+      const d = Math.abs(b - clamped);
+      if (d < bestDist) {
+        bestDist = d;
+        best = b;
+      }
+    }
+    return best;
   };
 
   return (
@@ -578,13 +617,14 @@ export const ManualEditorPage: React.FC = () => {
 
           {/* Center Neutral Preview Monitor (16:9 ratio locked + synced to playheadFrame + live T1 subtitles) */}
           <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
-            <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-[var(--preview)]">
+            <div ref={previewMonitorRef} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-[var(--preview)]">
               {previsOpen === 'none' ? (
                 <div className="relative flex aspect-[16/9] h-full max-h-full w-full max-w-full items-center justify-center overflow-hidden">
                   <MediaPreview
                     src={activeVideoClip?.preview_url}
                     alt={activeVideoClip?.label || '主画面预览'}
                     playing={playing}
+                    muted={previewMuted}
                     style={{
                       filter: previewFilter,
                       transform: `translate(${posX}px, ${posY}px) scale(${scalePct / 100}) rotate(${rotation}deg)`,
@@ -597,12 +637,12 @@ export const ManualEditorPage: React.FC = () => {
                       className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-white/65"
                     >
                       <div className="absolute inset-[6%] border border-dotted border-white/40" />
-                      <span className="absolute bottom-2 right-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
+                      <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
                         字幕安全区 90% / 80%
                       </span>
                     </div>
                   )}
-                  <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
+                  <div className="pointer-events-none absolute left-3 top-3 max-w-[260px] truncate rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
                     {formatFriendlyAssetName({ original_name: activeVideoClip?.label || 'V1 主画面' })}
                   </div>
                   {activeSubtitle?.text && (
@@ -664,7 +704,7 @@ export const ManualEditorPage: React.FC = () => {
                 min={0}
                 max={totalFrames}
                 value={playheadFrame}
-                onChange={(e) => setPlayheadFrame(Number(e.target.value))}
+                onChange={(e) => setPlayheadFrame(snapFrameIfEnabled(Number(e.target.value)))}
                 aria-label="播放头帧位置"
                 className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
               />
@@ -735,8 +775,31 @@ export const ManualEditorPage: React.FC = () => {
                     <Download className="h-3 w-3" />
                     <span>渲染导出</span>
                   </button>
-                  <Volume2 className="h-4 w-4" />
-                  <Maximize2 className="h-4 w-4" />
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMuted((m) => !m)}
+                    title={previewMuted ? '取消静音' : '静音预览'}
+                    aria-label={previewMuted ? '取消静音' : '静音预览'}
+                    className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                  >
+                    {previewMuted ? <VolumeX className="h-4 w-4 text-[var(--accent)]" /> : <Volume2 className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = previewMonitorRef.current;
+                      if (el && el.requestFullscreen) {
+                        el.requestFullscreen().catch(() => {});
+                      } else if (activeVideoClip?.asset_id) {
+                        window.open(`/preview/${activeVideoClip.asset_id}`, '_blank', 'noopener');
+                      }
+                    }}
+                    title="全屏监看预览"
+                    aria-label="全屏监看预览"
+                    className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                  >
+                    <Maximize2 className="h-4 w-4" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -1211,6 +1274,29 @@ export const ManualEditorPage: React.FC = () => {
                 </div>
 
                 <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[var(--muted)]">角色配音台词（留空默认取当前字幕）</span>
+                    <input
+                      type="text"
+                      value={audioDialogueText}
+                      onChange={(e) => setAudioDialogueText(e.target.value)}
+                      placeholder={activeSubtitle?.text || '输入需要生成的角色对白…'}
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[var(--muted)]">场景配乐 / 同步音效描述</span>
+                    <input
+                      type="text"
+                      value={audioMusicPrompt}
+                      onChange={(e) => {
+                        setAudioMusicPrompt(e.target.value);
+                        setAudioSfxPrompt(e.target.value);
+                      }}
+                      placeholder="输入配乐情绪或画面音效描述…"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => handleDispatchAudioJob('audio.mix', '人声伴奏分离与深度降噪')}
@@ -1331,7 +1417,27 @@ export const ManualEditorPage: React.FC = () => {
                 <span>重做</span>
               </button>
               <span className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-              <button type="button" title="在播放头位置分割片段 (C)" onClick={() => splitClip(project.id, selectedClipId, playheadFrame)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
+              <button
+                type="button"
+                title="在播放头位置分割片段 (C)"
+                onClick={() => {
+                  const targetClip =
+                    selectedClip &&
+                    playheadFrame > selectedClip.timeline_start_frame &&
+                    playheadFrame < selectedClip.timeline_start_frame + selectedClip.timeline_duration_frames
+                      ? selectedClip
+                      : v1Track?.clips.find(
+                          (c) => playheadFrame > c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+                        );
+                  if (!targetClip) {
+                    setToast('请先将播放头移动到要分割的片段内部');
+                    return;
+                  }
+                  setSelectedClipId(targetClip.id);
+                  splitClip(project.id, targetClip.id, playheadFrame);
+                }}
+                className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+              >
                 <Scissors className="h-3.5 w-3.5" />
                 <span>分割</span>
               </button>
@@ -1359,8 +1465,8 @@ export const ManualEditorPage: React.FC = () => {
                 data-testid="manual-add-marker-btn"
                 onClick={() => {
                   const lbl = `M${timelineMarkers.length + 1}@${formatTimecode(playheadFrame)}`;
-                  setTimelineMarkers((prev) => [...prev, { frame: playheadFrame, label: lbl }]);
-                  setToast(`已在 ${formatTimecode(playheadFrame)} 添加时间线标记`);
+                  addTimelineMarker(project.id, playheadFrame, lbl);
+                  setToast(`已在 ${formatTimecode(playheadFrame)} 添加并持久化时间线标记`);
                 }}
                 className="flex items-center gap-1 rounded-lg px-2 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                 title="在当前播放头添加时间线标记"
@@ -1371,9 +1477,18 @@ export const ManualEditorPage: React.FC = () => {
               <button
                 type="button"
                 data-testid="manual-proxy-toggle-btn"
-                onClick={() => {
+                onClick={async () => {
                   const next = !useProxyMode;
                   setUseProxyMode(next);
+                  if (next && backendOnline && activeVideoClip?.asset_id && uploadedAssets.some((a) => a.id === activeVideoClip.asset_id)) {
+                    try {
+                      await narralumeApi.createAssetProxy(activeVideoClip.asset_id);
+                      setToast('已生成 720p 流畅编辑代理（导出时自动重链接高清母版）');
+                      return;
+                    } catch {
+                      // non-blocking
+                    }
+                  }
                   setToast(next ? '已切换至代理流畅预览（导出自动重链接高清母版）' : '已切换至高清母版直出预览');
                 }}
                 className={`rounded-lg px-2 py-1 text-[11.5px] ${
@@ -1425,7 +1540,7 @@ export const ManualEditorPage: React.FC = () => {
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const x = Math.max(0, e.clientX - rect.left);
-                  setPlayheadFrame(Math.min(totalFrames, Math.round(x / pxPerFrame)));
+                  setPlayheadFrame(snapFrameIfEnabled(x / pxPerFrame));
                 }}
               >
                 {Array.from({ length: 10 }).map((_, i) => {
@@ -1436,6 +1551,21 @@ export const ManualEditorPage: React.FC = () => {
                     </span>
                   );
                 })}
+                {timelineMarkers.map((mk, idx) => (
+                  <button
+                    key={`${mk.label}-${idx}`}
+                    type="button"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setPlayheadFrame(mk.frame);
+                    }}
+                    style={{ left: `${Math.round(mk.frame * pxPerFrame)}px` }}
+                    title={mk.label}
+                    className="absolute top-0 z-20 rounded-b bg-[var(--warning)] px-1 text-[9px] font-semibold text-black"
+                  >
+                    {mk.label.split('@')[0]}
+                  </button>
+                ))}
                 <div style={{ left: `${playheadLeftPx}px` }} className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[var(--accent)]">
                   <span className="absolute -left-1.5 top-0 h-3 w-3 rounded-b-sm bg-[var(--accent)]" />
                 </div>
@@ -1471,7 +1601,15 @@ export const ManualEditorPage: React.FC = () => {
                     selectedClipId={selectedClipId}
                     pxPerFrame={pxPerFrame}
                     playheadLeftPx={playheadLeftPx}
-                    onSelectClip={setSelectedClipId}
+                    onSelectClip={(cid) => {
+                      setSelectedClipId(cid);
+                      if (tool === 'trim') {
+                        const target = allClips.find((e) => e.clip.id === cid)?.clip;
+                        if (target && playheadFrame > target.timeline_start_frame && playheadFrame < target.timeline_start_frame + target.timeline_duration_frames) {
+                          splitClip(project.id, cid, playheadFrame);
+                        }
+                      }
+                    }}
                     onDropBinClip={(tid, data) =>
                       appendClipToTrack(project.id, tid, {
                         asset_id: String(data.asset_id || 'clip'),

@@ -1,0 +1,102 @@
+{
+  "schema_version": "narralume-dag-presets/v1",
+  "items": [
+    {
+      "id": "short-drama-ep-v2",
+      "name": "多集竖屏短剧单集标准流（9:16）",
+      "category": "short_drama",
+      "description": "3 秒钩子建构 → AI 分场剧本 → 角色与分镜校验 → 人工门禁 → 6 卡 50 系批量出片 → 3050 配音/字幕 → 自动质检导出",
+      "nodes": ["idea", "script", "storyboard", "approval", "video_gen", "audio_tts", "qc", "export"],
+      "graph": {
+        "nodes": [
+          {"id": "idea", "kind": "idea", "title": "创意与 3 秒钩子建构", "depends_on": []},
+          {"id": "script", "kind": "script", "title": "AI 分场剧本", "depends_on": ["idea"]},
+          {"id": "storyboard", "kind": "storyboard", "title": "角色一致性与分镜拆解", "depends_on": ["script"]},
+          {"id": "approval", "kind": "approval", "title": "分镜人工门禁", "depends_on": ["storyboard"]},
+          {"id": "video_gen", "kind": "video_gen", "title": "主力视频 GPU 批量出片", "depends_on": ["approval"]},
+          {"id": "audio_tts", "kind": "audio_tts", "title": "多角色配音与字幕对齐", "depends_on": ["video_gen"]},
+          {"id": "qc", "kind": "qc", "title": "技术与一致性自动质检", "depends_on": ["audio_tts"]},
+          {"id": "export", "kind": "export", "title": "9:16 多轨母版导出", "depends_on": ["qc"], "config": {"preset": "1080p_rec709"}}
+        ],
+        "edges": []
+      },
+      "default_settings": {
+        "aspect": "9:16",
+        "duration_seconds": 60,
+        "confirm_storyboard_before_generate": true
+      }
+    },
+    {
+      "id": "cinema-short-v2",
+      "name": "电影感剧情短片工作流（16:9）",
+      "category": "cinema_short",
+      "description": "结构化分镜 → AI 导演审片 → Wan 2.2/WanGP 生成 → SeedVR2 超分 → Rec.709 调色母版导出",
+      "nodes": ["idea", "script", "storyboard", "cognition", "video_gen", "enhance", "qc", "export"],
+      "graph": {
+        "nodes": [
+          {"id": "idea", "kind": "idea", "title": "电影感创意建构", "depends_on": []},
+          {"id": "script", "kind": "script", "title": "电影剧本分场", "depends_on": ["idea"]},
+          {"id": "storyboard", "kind": "storyboard", "title": "结构化分镜与运镜设计", "depends_on": ["script"]},
+          {"id": "cognition", "kind": "cognition", "title": "AI 导演/视觉总控复核", "depends_on": ["storyboard"], "config": {"role": "director"}},
+          {"id": "video_gen", "kind": "video_gen", "title": "主力视频引擎生成", "depends_on": ["cognition"]},
+          {"id": "enhance", "kind": "enhance", "title": "SeedVR2 画质超分增强", "depends_on": ["video_gen"], "config": {"mode": "upscale", "target_height": 1080}},
+          {"id": "qc", "kind": "qc", "title": "画质与音画同步质检", "depends_on": ["enhance"]},
+          {"id": "export", "kind": "export", "title": "16:9 Rec.709 母版导出", "depends_on": ["qc"], "config": {"preset": "1080p_rec709"}}
+        ],
+        "edges": []
+      },
+      "default_settings": {
+        "aspect": "16:9",
+        "duration_seconds": 90,
+        "confirm_storyboard_before_generate": true
+      }
+    },
+    {
+      "id": "brand-commercial-v2",
+      "name": "品牌商品广告与多变体测试流",
+      "category": "brand_film",
+      "description": "品牌创意解析 → 商品卖点分镜 → 人工确认 → 批量视频生成 → 背景配乐 → 质检导出",
+      "nodes": ["idea", "script", "storyboard", "approval", "video_gen", "audio_music", "qc", "export"],
+      "graph": {
+        "nodes": [
+          {"id": "idea", "kind": "idea", "title": "商品核心卖点提炼", "depends_on": []},
+          {"id": "script", "kind": "script", "title": "A/B 钩子广告脚本文案", "depends_on": ["idea"]},
+          {"id": "storyboard", "kind": "storyboard", "title": "商品一致性锁定分镜", "depends_on": ["script"]},
+          {"id": "approval", "kind": "approval", "title": "品牌合规人工审批", "depends_on": ["storyboard"]},
+          {"id": "video_gen", "kind": "video_gen", "title": "商品镜头批量生成", "depends_on": ["approval"]},
+          {"id": "audio_music", "kind": "audio_music", "title": "品牌配乐生成与闪避", "depends_on": ["video_gen"]},
+          {"id": "qc", "kind": "qc", "title": "广告母版自动质检", "depends_on": ["audio_music"]},
+          {"id": "export", "kind": "export", "title": "品牌多轨成品导出", "depends_on": ["qc"], "config": {"preset": "1080p_rec709"}}
+        ],
+        "edges": []
+      },
+      "default_settings": {
+        "aspect": "16:9",
+        "duration_seconds": 30,
+        "confirm_storyboard_before_generate": true
+      }
+    },
+    {
+      "id": "music-video-v2",
+      "name": "音乐节拍同步 MV 工作流",
+      "category": "music_video",
+      "description": "背景配乐生成 → 节拍驱动分镜 → 批量镜头渲染 → 自动质检 → 音画节拍合流导出",
+      "nodes": ["audio_music", "storyboard", "video_gen", "qc", "export"],
+      "graph": {
+        "nodes": [
+          {"id": "audio_music", "kind": "audio_music", "title": "主轨配乐与节拍基准", "depends_on": []},
+          {"id": "storyboard", "kind": "storyboard", "title": "节拍点分镜编排", "depends_on": ["audio_music"]},
+          {"id": "video_gen", "kind": "video_gen", "title": "批量镜头视频渲染", "depends_on": ["storyboard"]},
+          {"id": "qc", "kind": "qc", "title": "音画节拍与黑场质检", "depends_on": ["video_gen"]},
+          {"id": "export", "kind": "export", "title": "MV 母版合流导出", "depends_on": ["qc"], "config": {"preset": "1080p_rec709"}}
+        ],
+        "edges": []
+      },
+      "default_settings": {
+        "aspect": "16:9",
+        "duration_seconds": 60,
+        "confirm_storyboard_before_generate": false
+      }
+    }
+  ]
+}

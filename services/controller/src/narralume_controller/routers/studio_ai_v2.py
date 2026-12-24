@@ -46,42 +46,25 @@ from ..models import (
 
 router = APIRouter(prefix="/api/v1", tags=["v2-studio-ai"])
 
-WORKFLOW_TEMPLATES: list[dict[str, Any]] = [
-    {
-        "id": "short-drama-ep-v2",
-        "name": "多集竖屏短剧单集标准流（9:16）",
-        "category": "short_drama",
-        "description": "3 秒钩子建构 → AI 分场剧本 → 角色服装锁 → 6 卡 50 系批量出片 → 3050 配音/字幕/配乐 → 自动质检导出",
-        "nodes": ["idea", "script", "character_lock", "storyboard", "approval", "video_gen", "audio_tts", "qc", "export"],
-        "default_settings": {"aspect": "9:16", "duration_seconds": 60, "confirm_storyboard_before_generate": True},
-    },
-    {
-        "id": "cinema-short-v2",
-        "name": "电影感剧情短片工作流（16:9）",
-        "category": "cinema_short",
-        "description": "结构化分镜 → 关键帧首帧验证 → Wan 2.2/WanGP 生成 → SeedVR2 超分 → Rec.709 调色母版导出",
-        "nodes": ["idea", "script", "storyboard", "keyframe_check", "video_gen", "enhance", "qc", "export"],
-        "default_settings": {"aspect": "16:9", "duration_seconds": 90, "confirm_storyboard_before_generate": True},
-    },
-    {
-        "id": "brand-commercial-v2",
-        "name": "品牌商品广告与多变体测试流",
-        "category": "brand_film",
-        "description": "商品一致性锁定 → A/B 开场钩子变体 → 多画幅（16:9+9:16+1:1）批量输出与品牌叠层",
-        "nodes": ["idea", "product_lock", "storyboard", "variant_expand", "video_gen", "audio_music", "qc", "export"],
-        "default_settings": {"aspect": "16:9", "duration_seconds": 30, "confirm_storyboard_before_generate": True},
-    },
-    {
-        "id": "music-video-v2",
-        "name": "音乐节拍同步 MV 工作流",
-        "category": "music_video",
-        "description": "音频节拍分析（librosa BPM）→ 节拍点分镜 → 批量镜头渲染 → 音画节拍合流",
-        "nodes": ["audio_beat", "storyboard", "video_gen", "beat_sync_edit", "qc", "export"],
-        "default_settings": {"aspect": "16:9", "duration_seconds": 60, "confirm_storyboard_before_generate": False},
-    },
-]
-
 ALLOWED_PLUGIN_FIELDS = {"id", "name", "version", "author", "capabilities", "permissions", "min_controller_version", "entrypoint", "webhook_url"}
+
+
+def _load_workflow_templates() -> list[dict[str, Any]]:
+    """Load editable DAG workflow templates from `config/workflow_templates/dag_presets.json` (ZERO hardcoding)."""
+    from ..paths import find_config_dir
+
+    cfg_dir = find_config_dir()
+    candidates = [
+        *( [cfg_dir / "workflow_templates" / "dag_presets.json"] if cfg_dir else [] ),
+        Path(__file__).resolve().parents[4] / "config" / "workflow_templates" / "dag_presets.json",
+    ]
+    for fp in candidates:
+        if fp.is_file():
+            raw = json.loads(fp.read_text(encoding="utf-8"))
+            items = raw.get("items") if isinstance(raw, dict) else raw
+            if isinstance(items, list):
+                return items
+    return []
 
 
 def _vault() -> AssetVault:
@@ -111,7 +94,7 @@ def ai_ideate(project_id: str, req: IdeateReq, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    return ideate_concepts(req.prompt or proj.prompt or proj.title, genre=req.genre, market=req.market, active_provider=_active_provider(db, role="director"))
+    return ideate_concepts(req.prompt or proj.prompt or proj.title, genre=req.genre, market=req.market, active_provider=_active_provider(db, role="creative_ideator"))
 
 
 class GenScriptReq(BaseModel):
@@ -143,6 +126,7 @@ def ai_generate_script(project_id: str, req: GenScriptReq, db: Session = Depends
         market=req.market,
         language=req.language,
         character_bible=char_dicts,
+        style_bible=(proj.settings or {}).get("shooting_style_bible"),
         active_provider=_active_provider(db, role="scriptwriter"),
     )
     proj.script_data = res
@@ -198,6 +182,7 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
         duration_seconds=dur,
         aspect=aspect,
         mood=mood,
+        style_bible=s.get("shooting_style_bible"),
         active_provider=_active_provider(db, role="storyboard"),
     )
     existing = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
@@ -263,7 +248,8 @@ def ai_optimize_prompt(project_id: str, req: OptimizePromptReq, db: Session = De
         camera=shot.camera if shot else None,
         characters=[{"name": c.name, "appearance": c.appearance, "costume": c.costume} for c in chars],
         mood=str((proj.settings or {}).get("style_mood", "电影质感")),
-        active_provider=_active_provider(db, role="storyboard"),
+        style_bible=(proj.settings or {}).get("shooting_style_bible"),
+        active_provider=_active_provider(db, role="prompt_engineer"),
     )
 
 
@@ -575,7 +561,8 @@ def restore_project_backup(bundle: dict[str, Any], db: Session = Depends(get_db)
 
 @router.get("/workflows/templates")
 def list_workflow_templates():
-    return {"items": WORKFLOW_TEMPLATES, "total": len(WORKFLOW_TEMPLATES)}
+    items = _load_workflow_templates()
+    return {"items": items, "total": len(items)}
 
 
 class WorkflowFromPromptReq(BaseModel):

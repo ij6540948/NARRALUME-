@@ -1,0 +1,85 @@
+{
+  "schema_version": "3.8.0",
+  "verified_at_utc": "2026-12-24T06:21:00Z",
+  "target_origin": "http://127.0.0.1:8000",
+  "installed_binaries": {
+    "controller_exe": "%LOCALAPPDATA%\\Narralume\\Controller\\NarralumeController.exe",
+    "worker_exe": "%LOCALAPPDATA%\\Narralume\\Worker\\NarralumeWorker.exe",
+    "controller_installer": "Releases/inno/Narralume-Controller-Setup-3.8.0.exe",
+    "worker_installer": "Releases/inno/Narralume-Worker-Setup-3.8.0.exe",
+    "windows_console_popups": 0,
+    "pyinstaller_console_mode": false,
+    "subprocess_create_no_window": true
+  },
+  "smoke_and_automated_suites": {
+    "controller_frozen_smoke_check_exit": 0,
+    "orphan_temporal_processes": 0,
+    "worker_probe_only_exit": 0,
+    "openreel_edit_bridge_bundle_kb": 78.4,
+    "frontend_tsc_vite_build_exit": 0,
+    "pytest_controller_passed": 62,
+    "pytest_controller_failed": 0,
+    "pytest_worker_passed": 14,
+    "pytest_worker_failed": 0,
+    "junit_controller": "docs/test_evidence/junit_controller.xml",
+    "junit_worker": "docs/test_evidence/junit_worker.xml",
+    "anti_reinvent_gate_full": "PASS"
+  },
+  "live_browser_e2e_summary": {
+    "status": "PASS",
+    "console_errors": 0,
+    "page_errors": 0,
+    "http_4xx_5xx_errors": 0,
+    "workspace_default_404_errors": 0,
+    "unexpected_new_tabs": 0,
+    "sections": {
+      "home_to_guided_and_reload_hydration": {
+        "status": "PASS",
+        "verified": [
+          "9:16 portrait and 30s duration selected on Home persisted into /projects/:id/guided",
+          "15s duration option available in Guided settings",
+          "Prompt and project settings survived full page.reload() without resetting to workspace-default"
+        ]
+      },
+      "assisted_director_mode": {
+        "status": "PASS",
+        "verified": [
+          "Multi-session create, switch, and DELETE /api/v1/agent/sessions/:id returned HTTP 200",
+          "Preview Mute toggle and LiveExecutionDock pause/takeover controls verified"
+        ]
+      },
+      "manual_nle_editor_and_reload_hydration": {
+        "status": "PASS",
+        "verified": [
+          "Timeline marker M1 created via backend command and persisted across full page.reload()",
+          "Audio Inspector editable dialogue/music/SFX inputs rendered and interactive",
+          "Proxy transcode toggle and preview Mute toggle verified"
+        ]
+      },
+      "auto_produce_and_visual_dag": {
+        "status": "PASS",
+        "verified": [
+          "4 externalized DAG presets loaded from /api/v1/workflows/templates",
+          "Default DAG executed with HTTP 200 and zero AST condition syntax errors",
+          "Batch hookDimension preview, chapter plan/merge, shot selector take pick, human review and feedback submit verified"
+        ]
+      },
+      "viral_cloning_factory_x03_to_x06": {
+        "status": "PASS",
+        "verified": [
+          "Trend Radar cohorts, analytics, CSV import, and CN samples verified",
+          "Breakdown dual-video logsheet and green/red recipe isolation verified",
+          "Adapt 6 modes, interactive Beat Mapper (PATCH /api/v1/adaptations/:id -> v2), ReferencePack binding, honest 4D originality audit card, Hypit SVML batch matrix, and feedback leaderboard verified"
+        ]
+      },
+      "settings_compute_and_security": {
+        "status": "PASS",
+        "verified": [
+          "NVIDIA GeForce RTX 5070 Ti Worker detected online (15.9 GB VRAM, hidden window)",
+          "One-time Pairing Code issued via POST /api/v1/pairing/issue and redeemed via POST /api/v1/pairing/redeem (HTTP 200)",
+          "Paid Radar budget persisted across full reload via GET/PATCH /api/v3/trends/budget and restored back to OFF (free OSS default)"
+        ]
+      }
+    }
+  }
+}

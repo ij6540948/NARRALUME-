@@ -14,7 +14,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clock, FolderSearch, Play, Plus, RefreshCw, Save, Sparkles, Wand2 } from 'lucide-react';
 
-import { StudioSelect } from '@/components/StudioControls';
+import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { WorkflowRunState } from '@/lib/types';
@@ -28,10 +28,13 @@ interface DagNodeData extends Record<string, unknown> {
 
 const NODE_KIND_PALETTE: Array<{ kind: string; title: string; defaultCfg: Record<string, unknown> }> = [
   { kind: 'script', title: '剧本与分镜', defaultCfg: {} },
-  { kind: 'condition', title: '条件分支', defaultCfg: { expression: "inputs.get('quality', 'high') == 'high'" } },
+  { kind: 'cognition', title: 'AI 岗位分析', defaultCfg: { role: 'scriptwriter', prompt: '输出分场创意与前3秒钩子评估' } },
+  { kind: 'condition', title: '条件分支', defaultCfg: { expression: "inputs.quality == 'high'" } },
   { kind: 'loop', title: '批量循环扇出', defaultCfg: { over: 'inputs.items', capability: '' } },
   { kind: 'approval', title: '人工审批门禁', defaultCfg: {} },
   { kind: 'video_gen', title: '视频批量生成', defaultCfg: {} },
+  { kind: 'ai_adapt', title: '跨文化改编', defaultCfg: { role: 'cross_cultural_adapter', target_market: 'US', target_language: 'en' } },
+  { kind: 'ai_review', title: 'AI 语义复审', defaultCfg: { role: 'originality_compliance_auditor' } },
   { kind: 'qc', title: '自动质量审核', defaultCfg: {} },
   { kind: 'export', title: '母版合成导出', defaultCfg: { preset: '1080p_h264' } },
   { kind: 'plugin', title: '外部插件扩展', defaultCfg: { plugin_id: '' } },
@@ -39,7 +42,7 @@ const NODE_KIND_PALETTE: Array<{ kind: string; title: string; defaultCfg: Record
 
 const INITIAL_NODES: Node<DagNodeData>[] = [
   { id: 'n_script', position: { x: 40, y: 120 }, data: { label: '剧本与分镜', kind: 'script', state: 'QUEUED', config: {} } },
-  { id: 'n_cond', position: { x: 260, y: 120 }, data: { label: '画质条件分支', kind: 'condition', state: 'QUEUED', config: { expression: "inputs.get('mode', 'pro') == 'pro'" } } },
+  { id: 'n_cond', position: { x: 260, y: 120 }, data: { label: '画质条件分支', kind: 'condition', state: 'QUEUED', config: { expression: "inputs.mode == 'pro'" } } },
   { id: 'n_video', position: { x: 490, y: 60 }, data: { label: '视频批量生成', kind: 'video_gen', state: 'QUEUED', config: {} } },
   { id: 'n_qc', position: { x: 720, y: 60 }, data: { label: '自动质量审核', kind: 'qc', state: 'QUEUED', config: {} } },
   { id: 'n_export', position: { x: 940, y: 60 }, data: { label: '成片合成导出', kind: 'export', state: 'QUEUED', config: { preset: '1080p_h264' } } },
@@ -47,7 +50,7 @@ const INITIAL_NODES: Node<DagNodeData>[] = [
 
 const INITIAL_EDGES: Edge[] = [
   { id: 'e1', source: 'n_script', target: 'n_cond', animated: true },
-  { id: 'e2', source: 'n_cond', target: 'n_video', label: '命中主路', data: { when: "nodes['n_cond']['matched'] == True" } },
+  { id: 'e2', source: 'n_cond', target: 'n_video', label: '命中主路', data: { when: 'nodes.n_cond.matched == True' } },
   { id: 'e3', source: 'n_video', target: 'n_qc' },
   { id: 'e4', source: 'n_qc', target: 'n_export' },
 ];
@@ -71,6 +74,16 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>('n_cond');
   const [activeDagRun, setActiveDagRun] = useState<WorkflowRunState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(true);
+  const [presetTemplates, setPresetTemplates] = useState<Array<Record<string, unknown>>>([]);
+
+  useEffect(() => {
+    if (!backendOnline) return;
+    narralumeApi
+      .listDagPresetTemplates()
+      .then((res) => setPresetTemplates(res.items || []))
+      .catch(() => {});
+  }, [backendOnline]);
 
   // Real Cron / File-Watch Triggers
   const [triggerType, setTriggerType] = useState<'cron' | 'file_watch'>('cron');
@@ -185,7 +198,12 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
     if (!wid || !backendOnline) return;
     setBusy(true);
     try {
-      const run = await narralumeApi.startCustomWorkflowRun(wid, projectId, { auto_approve: true, mode: 'pro', items: ['镜头A', '镜头B'] });
+      const run = await narralumeApi.startCustomWorkflowRun(wid, projectId, {
+        auto_approve: autoApprove,
+        mode: 'pro',
+        quality: 'high',
+        items: ['镜头A', '镜头B'],
+      });
       setActiveDagRun(run);
       const ns = ((run.outputs || {}).node_states || {}) as Record<string, string>;
       setNodes((prev) =>
@@ -229,6 +247,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
 
   const handleAddNode = (kind: string, title: string, defaultCfg: Record<string, unknown>) => {
     const nid = `n_${kind}_${Date.now().toString(36).slice(-4)}`;
+    if (kind === 'approval') setAutoApprove(false);
     setNodes((prev) => [
       ...prev,
       {
@@ -303,6 +322,10 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                 导出工作流包
               </button>
             )}
+            <label className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--muted)]">
+              <span>自动放行审批门</span>
+              <StudioSwitch checked={autoApprove} onCheckedChange={setAutoApprove} ariaLabel="自动放行审批门" />
+            </label>
             <button
               type="button"
               data-testid="dag-save-btn"
@@ -361,6 +384,31 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
             </button>
           ))}
         </div>
+        {presetTemplates.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2 text-[11.5px]">
+            <span className="text-[var(--muted)]">商业工作流模板：</span>
+            {presetTemplates.map((tpl) => (
+              <button
+                key={String(tpl.id)}
+                type="button"
+                data-testid={`dag-preset-${String(tpl.id)}`}
+                onClick={() => {
+                  const schema = (tpl.schema as Record<string, unknown> | undefined) || {
+                    nodes: tpl.nodes || [],
+                    edges: tpl.edges || [],
+                  };
+                  applySchemaToCanvas(schema);
+                  setWorkflowName(String(tpl.name || tpl.id));
+                  setWorkflowId(null);
+                  setToast(`已载入预置工作流模板「${String(tpl.name || tpl.id)}」`);
+                }}
+                className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[var(--accent)] hover:border-[var(--accent)]"
+              >
+                {String(tpl.name || tpl.id)}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Interactive React Flow Canvas + Right Inspector & Triggers */}
@@ -428,6 +476,30 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                       className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
                     />
                   </label>
+                )}
+                {['cognition', 'ai_review', 'ai_adapt'].includes(selectedNode.data.kind) && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] text-[var(--muted)]">执行 AI 岗位角色</span>
+                    <StudioSelect
+                      value={String((selectedNode.data.config || {}).role || 'scriptwriter')}
+                      onValueChange={(role) =>
+                        setNodes((prev) =>
+                          prev.map((n) =>
+                            n.id === selectedNode.id ? { ...n, data: { ...n.data, config: { ...(n.data.config || {}), role } } } : n,
+                          ),
+                        )
+                      }
+                      className="w-full"
+                      options={[
+                        { value: 'scriptwriter', label: '专业编剧 (scriptwriter)' },
+                        { value: 'storyboard_director', label: '分镜导演 (storyboard_director)' },
+                        { value: 'director', label: '总导演 (director)' },
+                        { value: 'cross_cultural_adapter', label: '跨文化改编专家 (cross_cultural_adapter)' },
+                        { value: 'originality_compliance_auditor', label: '原创合规审核官 (originality_compliance_auditor)' },
+                        { value: 'viral_analyst', label: '爆款结构分析师 (viral_analyst)' },
+                      ]}
+                    />
+                  </div>
                 )}
               </div>
             ) : (

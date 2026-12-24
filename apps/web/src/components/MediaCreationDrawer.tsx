@@ -460,6 +460,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       <option value="1:1">1:1 方图</option>
                       <option value="4:3">4:3 复古电影</option>
                     </select>
+                    <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
+                      <option value="draft">标准草稿 (768p)</option>
+                      <option value="hd">高清 1080p</option>
+                      <option value="4k">超清 2K / 4K</option>
+                    </select>
                     <select value={qualityTier} onChange={(e) => setQualityTier(e.target.value as 'quality' | 'fast')} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
                       <option value="quality">高画质档</option>
                       <option value="fast">极速预览档</option>
@@ -620,7 +625,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                           <option value="auto">跟随全局默认组合（可在设置中随时切换）</option>
                           {videoCapEngines.map((eng) => (
                             <option key={String(eng.id)} value={String(eng.id)}>
-                              {String(eng.name || eng.id)}
+                              {String(eng.name || eng.id)
+                                .replace(/\s*\[[^\]]*受限[^\]]*\]/g, '')
+                                .replace(/\s*\([^)]*ComfyUI[^)]*\)/gi, '')
+                                .trim()}
                             </option>
                           ))}
                           {liveModels
@@ -729,36 +737,51 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     </div>
 
                     {imageAssets.length > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2 text-[11.5px]">
-                        <span className="text-[var(--muted)]">
-                          构图控制引导（可选）：{multiKeyframes.length > 0 ? `已选 ${multiKeyframes.length} 个关键帧锚点` : '不限制构图'}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={controlSignalType}
-                            onChange={(e) => setControlSignalType(e.target.value as '' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette')}
-                            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px]"
-                          >
-                            <option value="">构图参考：自动</option>
-                            <option value="canny_edge">按线条轮廓生成</option>
-                            <option value="depth_proxy">按空间景深生成</option>
-                            <option value="pose_silhouette">按人物姿态生成</option>
-                          </select>
-                          {controlSignalType && sourceImageAssetId && backendOnline && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const cs = await narralumeApi.extractControlSignal(projectId, sourceImageAssetId, controlSignalType);
-                                setControlSignalAssetId(cs.asset_id);
-                                setCompareAfterUrl(cs.preview_url);
-                                setToast('已提取构图参考图并绑定');
-                              }}
-                              className="rounded-lg border border-[var(--accent)] px-2.5 py-1 text-[11.5px] text-[var(--accent)]"
+                      <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2.5 text-[11.5px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[var(--muted)]">
+                            多关键帧锚点与构图引导（已选 {multiKeyframes.length} 帧）
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={controlSignalType}
+                              onChange={(e) => setControlSignalType(e.target.value as '' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette')}
+                              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px]"
                             >
-                              提取参考图
-                            </button>
-                          )}
+                              <option value="">构图参考：自动</option>
+                              <option value="canny_edge">按线条轮廓生成</option>
+                              <option value="depth_proxy">按空间景深生成</option>
+                              <option value="pose_silhouette">按人物姿态生成</option>
+                            </select>
+                            {controlSignalType && sourceImageAssetId && backendOnline && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const cs = await narralumeApi.extractControlSignal(projectId, sourceImageAssetId, controlSignalType);
+                                  setControlSignalAssetId(cs.asset_id);
+                                  setCompareAfterUrl(cs.preview_url);
+                                  setToast('已提取构图参考图并绑定');
+                                }}
+                                className="rounded-lg border border-[var(--accent)] px-2.5 py-1 text-[11.5px] text-[var(--accent)]"
+                              >
+                                提取参考图
+                              </button>
+                            )}
+                          </div>
                         </div>
+                        {imageAssets.length > 1 && (
+                          <VisualAssetPicker
+                            assets={imageAssets as unknown as VisualPickerAsset[]}
+                            selectedIds={multiKeyframes}
+                            onChange={setMultiKeyframes}
+                            mode="multiple"
+                            filterMime="image/"
+                            compact
+                            maxItems={8}
+                            allowUpload={false}
+                            emptyHint="可多选 >2 张关键帧供 MiniMax H3 连续锚点生成"
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -844,6 +867,21 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         </button>
                       )}
                     </div>
+                    {videoAssets.length > 1 && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="text-[11.5px] text-[var(--muted)]">可选：多选其他视频批量执行本次编辑（已选 {batchVideoIds.length} 条）</div>
+                        <VisualAssetPicker
+                          assets={videoAssets as unknown as VisualPickerAsset[]}
+                          selectedIds={batchVideoIds}
+                          onChange={setBatchVideoIds}
+                          mode="multiple"
+                          filterMime="video/"
+                          compact
+                          maxItems={8}
+                          allowUpload={false}
+                        />
+                      </div>
+                    )}
                     {motionRanking.length > 0 && (
                       <div className="space-y-1 rounded-lg bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
                         {motionRanking.map((m) => (

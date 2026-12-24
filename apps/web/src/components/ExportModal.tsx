@@ -252,54 +252,57 @@ export const ExportModal: React.FC<{
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
         <Dialog.Content
           data-testid="commercial-export-modal"
-          className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-full max-w-[640px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-2xl"
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[94vw] max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl"
         >
-          <div className="flex items-center justify-between">
-            <Dialog.Title className="flex items-center gap-2 text-[18px] font-semibold">
-              <Download className="h-4.5 w-4.5 text-[var(--accent)]" />
-              <span>导出成片与专业工程</span>
-            </Dialog.Title>
-            <Dialog.Close className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
-              <X className="h-4 w-4" />
-            </Dialog.Close>
+          <div className="shrink-0 border-b border-[var(--border-subtle)] px-5 pb-3.5 pt-4">
+            <div className="flex items-center justify-between">
+              <Dialog.Title className="flex items-center gap-2 text-[17px] font-semibold">
+                <Download className="h-4.5 w-4.5 text-[var(--accent)]" />
+                <span>导出成片与专业工程</span>
+              </Dialog.Title>
+              <Dialog.Close className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
+                <X className="h-4 w-4" />
+              </Dialog.Close>
+            </div>
+            <Dialog.Description className="mt-1 text-[12px] text-[var(--muted)]">
+              当前作品《{project.title}》· 所有画面、调色与字幕轨共用同一工程真源，保障导出所见即所得。
+            </Dialog.Description>
           </div>
-          <Dialog.Description className="mt-1 text-[12.5px] text-[var(--muted)]">
-            当前作品《{project.title}》· 所有画面、调色与字幕轨共用同一工程真源，保障导出所见即所得。
-          </Dialog.Description>
 
-          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {EXPORT_FORMATS.map((opt) => {
-              const selected = format === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-testid={`export-opt-${opt.id}`}
-                  onClick={() => setFormat(opt.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-all ${
-                    selected
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--border)]'
-                  }`}
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-raised)]">
-                    {opt.icon}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[13.5px] font-semibold text-[var(--text)]">{opt.title}</span>
-                      <span className="rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
-                        {opt.badge}
-                      </span>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {EXPORT_FORMATS.map((opt) => {
+                const selected = format === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`export-opt-${opt.id}`}
+                    onClick={() => setFormat(opt.id)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--border)]'
+                    }`}
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-raised)]">
+                      {opt.icon}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate text-[13px] font-semibold text-[var(--text)]">{opt.title}</span>
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+                          {opt.badge}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{opt.desc}</div>
                     </div>
-                    <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">{opt.desc}</div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5">
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5">
             <div className="space-y-1.5">
               <div className="text-[11.5px] font-medium text-[var(--muted)]">色彩空间标准</div>
               <StudioSelect
@@ -350,25 +353,26 @@ export const ExportModal: React.FC<{
             </div>
           </div>
 
-          {lastResult && (
-            <div className="mt-3.5 flex items-center justify-between gap-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
-                <span>{lastResult.summary}</span>
+            {lastResult && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
+                  <span>{lastResult.summary}</span>
+                </div>
+                {lastResult.filename && lastResult.content && (
+                  <button
+                    type="button"
+                    onClick={() => triggerBrowserDownload(lastResult.filename!, lastResult.content!, lastResult.mime)}
+                    className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] hover:border-[var(--accent)]"
+                  >
+                    重新下载
+                  </button>
+                )}
               </div>
-              {lastResult.filename && lastResult.content && (
-                <button
-                  type="button"
-                  onClick={() => triggerBrowserDownload(lastResult.filename!, lastResult.content!, lastResult.mime)}
-                  className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] hover:border-[var(--accent)]"
-                >
-                  重新下载
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
 
-          <div className="mt-5 flex items-center justify-end gap-2.5">
+          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-5 py-3.5">
             <Dialog.Close className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[13px] text-[var(--muted)] hover:text-[var(--text)]">
               关闭
             </Dialog.Close>

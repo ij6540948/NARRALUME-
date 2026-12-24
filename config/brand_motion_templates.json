@@ -1,0 +1,84 @@
+{
+  "schema_version": "narralume-brand-motion-templates/v1",
+  "items": [
+    {
+      "id": "tpl-title-cinematic",
+      "name": "电影极简主标题卡",
+      "kind": "title_card",
+      "animation": "fade_slide_up",
+      "duration_s": 3.0,
+      "defaults": {
+        "title": "主标题",
+        "subtitle": "副标题说明",
+        "position": "center",
+        "opacity": 0.96
+      }
+    },
+    {
+      "id": "tpl-lower-third",
+      "name": "人物 / 品牌下三分之一名条",
+      "kind": "dynamic_text",
+      "animation": "slide_left",
+      "duration_s": 4.0,
+      "defaults": {
+        "title": "角色 / 嘉宾姓名",
+        "subtitle": "身份或地点标注",
+        "position": "bottom_left",
+        "opacity": 0.94
+      }
+    },
+    {
+      "id": "tpl-logo-watermark",
+      "name": "精确品牌 Logo 角落浮层",
+      "kind": "logo_overlay",
+      "animation": "fade_in",
+      "duration_s": 6.0,
+      "defaults": {
+        "position": "top_right",
+        "scale": 0.16,
+        "opacity": 0.92
+      }
+    },
+    {
+      "id": "tpl-product-callout",
+      "name": "商品卖点与价格动效浮窗",
+      "kind": "product_showcase",
+      "animation": "zoom_in",
+      "duration_s": 4.0,
+      "defaults": {
+        "title": "核心商品名称",
+        "subtitle": "核心卖点 · 材质 / 工艺",
+        "badge": "新品首发",
+        "position": "bottom_right"
+      }
+    },
+    {
+      "id": "tpl-chart-bar",
+      "name": "动态数据柱状图叠层",
+      "kind": "dynamic_chart",
+      "animation": "fade_in",
+      "duration_s": 4.0,
+      "defaults": {
+        "title": "核心数据对比",
+        "data": [
+          {"label": "Q1", "value": 42},
+          {"label": "Q2", "value": 68},
+          {"label": "Q3", "value": 95}
+        ],
+        "position": "center_right"
+      }
+    },
+    {
+      "id": "tpl-diagram-flow",
+      "name": "步骤流程示意图叠层",
+      "kind": "dynamic_diagram",
+      "animation": "fade_in",
+      "duration_s": 4.0,
+      "defaults": {
+        "title": "核心流程示意",
+        "steps": ["步骤一", "步骤二", "步骤三"],
+        "position": "bottom_center"
+      }
+    }
+  ]
+}

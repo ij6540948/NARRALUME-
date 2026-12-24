@@ -74,8 +74,8 @@ def test_p0_1_extensionless_assetvault_blob_runs_black_freeze_and_audio_rms_qc(t
 
     findings_black = technical_qc(black_blob, expected_duration_s=2.5)
     by_chk = {f["check"]: f for f in findings_black}
-    assert "video.black_frame_scan" in by_chk and by_chk["video.black_frame_scan"]["status"] == "WARN"
-    assert "video.freeze_frame_scan" in by_chk and by_chk["video.freeze_frame_scan"]["status"] == "WARN"
+    assert "video.black_frame_scan" in by_chk and by_chk["video.black_frame_scan"]["status"] == "FAIL"
+    assert "video.freeze_frame_scan" in by_chk and by_chk["video.freeze_frame_scan"]["status"] == "FAIL"
     assert "audio.rms_valid" in by_chk and by_chk["audio.rms_valid"]["status"] == "FAIL"
 
     good_raw = _make_mp4(tmp_path / "good_av.mp4", dur_s=2.5, width=480, height=270, silent=False)
@@ -312,7 +312,7 @@ def test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml(tmp_path: 
     mlt_tree = ET.parse(res["mlt_path"])
     root = mlt_tree.getroot()
     services = [el.text for el in root.findall(".//property[@name='mlt_service']")]
-    assert "avfilter.cinematic_warm" in services
+    assert "avfilter.colorbalance" in services
     assert "volume" in services and "fadeInVolume" in services and "fadeOutVolume" in services
     assert "mix" in services
 

@@ -1,0 +1,160 @@
+{
+  "version": "1.1.0",
+  "description": "Editable regional public video & trend feed registry + paid radar budget config for NARRALUME Global Trend Radar (zero hardcoded URLs in code). Unknown fields stay null; real metrics and source receipts are preserved.",
+  "paid_radar_budget": {
+    "enabled": false,
+    "providers": [],
+    "monthly_budget_usd": 25,
+    "spent_usd_this_month": 0.0
+  },
+  "market_geo_map": {
+    "US": "US",
+    "EU": "GB",
+    "GB": "GB",
+    "JP": "JP",
+    "KR": "KR",
+    "CN": "CN",
+    "SEA": "SG",
+    "TW": "TW",
+    "HK": "HK",
+    "SG": "SG",
+    "AU": "AU",
+    "CA": "CA",
+    "DE": "DE",
+    "FR": "FR"
+  },
+  "markets": {
+    "CN": [
+      {
+        "kind": "bilibili_popular",
+        "platform": "Bilibili",
+        "url": "https://api.bilibili.com/x/web-interface/popular?ps=14",
+        "language": "zh-CN",
+        "category": "video_trending",
+        "timeout_s": 8.0
+      },
+      {
+        "kind": "bilibili_ranking",
+        "platform": "Bilibili影视",
+        "url": "https://api.bilibili.com/x/web-interface/ranking/v2?rid=181&type=all",
+        "language": "zh-CN",
+        "category": "short_drama",
+        "timeout_s": 8.0
+      }
+    ],
+    "US": [
+      {
+        "kind": "rss_atom",
+        "platform": "YouTube",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCWOA1ZGywLbqmigxE4Qlvuw",
+        "language": "en-US",
+        "category": "drama_cinema",
+        "timeout_s": 7.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "YouTube",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCvC4D8onUfXzvjTOM-dBfEA",
+        "language": "en-US",
+        "category": "cinema_trailer",
+        "timeout_s": 7.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "Vimeo精选",
+        "url": "https://vimeo.com/channels/staffpicks/videos/rss",
+        "language": "en-US",
+        "category": "cinema_short",
+        "timeout_s": 8.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "GoogleTrends",
+        "url": "https://trends.google.com/trending/rss?geo=US",
+        "language": "en-US",
+        "category": "trending_topic",
+        "timeout_s": 8.0
+      }
+    ],
+    "EU": [
+      {
+        "kind": "rss_atom",
+        "platform": "Vimeo精选",
+        "url": "https://vimeo.com/channels/staffpicks/videos/rss",
+        "language": "en-GB",
+        "category": "cinema_short",
+        "timeout_s": 8.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "YouTube UK",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCCj956IF62FbT7Gouszaj9w",
+        "language": "en-GB",
+        "category": "drama_cinema",
+        "timeout_s": 7.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "GoogleTrends",
+        "url": "https://trends.google.com/trending/rss?geo=GB",
+        "language": "en-GB",
+        "category": "trending_topic",
+        "timeout_s": 8.0
+      }
+    ],
+    "JP": [
+      {
+        "kind": "rss_atom",
+        "platform": "YouTube JP",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCZ_2aN6Y6iD0D5vE4W4dY9A",
+        "language": "ja-JP",
+        "category": "short_drama",
+        "timeout_s": 7.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "GoogleTrends",
+        "url": "https://trends.google.com/trending/rss?geo=JP",
+        "language": "ja-JP",
+        "category": "trending_topic",
+        "timeout_s": 8.0
+      }
+    ],
+    "KR": [
+      {
+        "kind": "rss_atom",
+        "platform": "YouTube KR",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC5BMQOsAB8hKUyHu9KI6yig",
+        "language": "ko-KR",
+        "category": "short_drama",
+        "timeout_s": 7.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "GoogleTrends",
+        "url": "https://trends.google.com/trending/rss?geo=KR",
+        "language": "ko-KR",
+        "category": "trending_topic",
+        "timeout_s": 8.0
+      }
+    ],
+    "SEA": [
+      {
+        "kind": "rss_atom",
+        "platform": "GoogleTrends SG",
+        "url": "https://trends.google.com/trending/rss?geo=SG",
+        "language": "en-SG",
+        "category": "trending_topic",
+        "timeout_s": 8.0
+      },
+      {
+        "kind": "rss_atom",
+        "platform": "GoogleTrends ID",
+        "url": "https://trends.google.com/trending/rss?geo=ID",
+        "language": "id-ID",
+        "category": "trending_topic",
+        "timeout_s": 8.0
+      }
+    ]
+  }
+}

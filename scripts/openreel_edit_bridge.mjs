@@ -9,8 +9,9 @@
  */
 import fs from 'node:fs';
 import { applyTimelineToolEdits } from '../vendor/openreel-video/packages/core/src/editing/timeline-tool-edit.ts';
-import { planRippleDelete } from '../vendor/openreel-video/packages/core/src/editing/ripple-delete.ts';
+import { planRemoveGaps, planRippleDelete } from '../vendor/openreel-video/packages/core/src/editing/ripple-delete.ts';
 import { prepareClipSplit } from '../vendor/openreel-video/packages/core/src/editing/clip-fragments.ts';
+import { planClipSpeedEdit } from '../vendor/openreel-video/packages/core/src/editing/clip-speed-edit.ts';
 
 function toOpenReelProject(tracks, fps) {
   return {
@@ -70,8 +71,9 @@ function fromOpenReelProject(orProj, originalTracks, fps) {
       const startFrame = Math.max(0, Math.round(oc.startTime * fps));
       const durFrames = Math.max(1, Math.round(oc.duration * fps));
       const srcPts = Math.max(0, Math.round((oc.inPoint ?? 0) * fps));
+      const speedPatch = typeof oc.speed === 'number' && Number.isFinite(oc.speed) ? { speed: { rate: oc.speed } } : {};
       if (base) {
-        return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts };
+        return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts, ...speedPatch };
       }
       const parent = (origTrack.clips || []).find((c) => String(c.asset_id || '') === String(oc.mediaId || ''));
       return {
@@ -81,6 +83,7 @@ function fromOpenReelProject(orProj, originalTracks, fps) {
         timeline_start_frame: startFrame,
         timeline_duration_frames: durFrames,
         source_pts: srcPts,
+        ...speedPatch,
       };
     });
     return { ...origTrack, clips: nextClips };
@@ -113,6 +116,22 @@ if (command === 'split_clip') {
   } else {
     nextTracks = tracks.map((t) => (t.locked ? t : { ...t, clips: (t.clips || []).filter((c) => String(c.id) !== cid) }));
   }
+} else if (command === 'retime_clip') {
+  const cid = String(payload.clip_id || '');
+  const rate = Math.max(0.25, Math.min(4.0, Number(payload.speed || payload.rate || 1.0)));
+  const orProj = toOpenReelProject(tracks, fps);
+  const plan = planClipSpeedEdit(orProj, [cid], { speed: rate }, { ripple: Boolean(payload.ripple) }, `speed-${cid}`);
+  const nextProj = applyTimelineToolEdits(orProj, plan.edits);
+  nextTracks = fromOpenReelProject(nextProj, tracks, fps);
+} else if (command === 'remove_gaps') {
+  const tid = String(payload.track_id || 'V1');
+  const orProj = toOpenReelProject(tracks, fps);
+  const plan = planRemoveGaps(orProj, tid, `gaps-${tid}`);
+  const nextProj = applyTimelineToolEdits(orProj, plan.edits);
+  nextTracks = fromOpenReelProject(nextProj, tracks, fps);
+} else {
+  process.stdout.write(JSON.stringify({ ok: false, engine: '@openreel/core', error: `unsupported_command:${command}` }));
+  process.exit(1);
 }
 
 process.stdout.write(JSON.stringify({ ok: true, engine: '@openreel/core', tracks: nextTracks }));

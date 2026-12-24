@@ -71,7 +71,11 @@ def download_verified_weight(
     local_dir.mkdir(parents=True, exist_ok=True)
     path_str = hf_hub_download(repo_id=repo_id, filename=filename, local_dir=str(local_dir))
     p = Path(path_str)
-    digest = hashlib.sha256(p.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with p.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(4 * 1024 * 1024), b""):
+            h.update(chunk)
+    digest = h.hexdigest()
     if expected_sha256 and digest != expected_sha256.lower():
         p.unlink(missing_ok=True)
         raise ValueError(f"Weight SHA-256 mismatch for {filename}: expected {expected_sha256}, got {digest}")

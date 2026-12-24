@@ -209,7 +209,7 @@ def test_wave11_and_wave12_dpapi_chapters_take_scoring_remediation_governance_an
     q_ap = client.post("/api/v1/cluster/qualifications", json={"worker_id": "w-5070ti", "gpu_name": "RTX 5070 Ti", "pool": "video", "approved": True}).json()
     assert q_ap["approved"] is True
     ver = client.post("/api/v1/cognition/verify", json={"project_id": pid, "subject": "script", "content": {"logline": "雨夜悬疑反转短剧第一集，三秒建立冲突并展开人物行动"}}).json()
-    assert ver["verdict"] == "PASS"
+    assert ver["verdict"] == "DEFERRED_NO_LIVE_AI" and ver["live_ai_verified"] is False
     ts = client.get("/api/v1/trends/topic-suggestions?market=US").json()
     assert ts["evidence_count"] == 0 and ts["suggestions"] == []  # honest zero-fabrication when empty!
     be = client.post("/api/v1/benchmarks/blind-eval", json={"candidate_a_label": "Wan2.2", "candidate_b_label": "MiniMaxH3", "winner": "B"}).json()

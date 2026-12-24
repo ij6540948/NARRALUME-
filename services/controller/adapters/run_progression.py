@@ -14,7 +14,7 @@ from adapters.capability_registry import resolve_capability_engine
 from adapters.media_engine import render_timeline_headless, technical_qc
 from narralume_controller.config import settings
 from narralume_controller.helpers import canonical_sha256, default_timeline, emit_event
-from narralume_controller.models import AssetModel, JobModel, ProductionRunModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from narralume_controller.models import AssetModel, JobModel, ProductionRunModel, ProjectModel, QualificationModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
 
 
 def _now_iso() -> str:
@@ -44,17 +44,33 @@ def sync_shots_to_timeline(proj: ProjectModel, shots: list[ShotModel]) -> dict[s
     return base
 
 
-def control_run_child_jobs(db: Session, job_ids: list[str], action: str) -> int:
+def control_run_child_jobs(db: Session, job_ids: list[str], action: str, *, locked_shots: list[str] | None = None) -> int:
     touched = 0
+    locked_set = set(locked_shots or [])
     for jid in job_ids:
         if not (j := db.get(JobModel, jid)) or j.state in {"succeeded", "cancelled"}:
+            if not (action == "retry" and j is not None and j.state in {"failed", "cancelled"}):
+                continue
+        shot_ref = str((j.params or {}).get("shot_id") or (j.params or {}).get("scene_id") or "")
+        if locked_set and shot_ref and shot_ref in locked_set and action in {"cancel", "retry"}:
             continue
-        if action == "pause" and j.state in {"queued", "WAITING_DEVICE"}:
-            j.state, j.wait_reason, touched = "paused", "流水线已人工暂停", touched + 1
+        if action == "pause":
+            if j.state in {"queued", "WAITING_DEVICE"}:
+                j.state, j.wait_reason, touched = "paused", "流水线已人工暂停", touched + 1
+            elif j.state in {"leased", "running"}:
+                j.params = {**(j.params or {}), "pause_requested": True}
+                j.state, j.wait_reason, j.fence, touched = "paused", "已请求算力机暂停当前镜头", int(j.fence or 0) + 1, touched + 1
         elif action == "resume" and j.state == "paused":
-            j.state, j.wait_reason, touched = "queued", None, touched + 1
+            pool = "aux_cuda" if j.kind.startswith(("audio.", "asr.", "ocr.")) else "video"
+            ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all())
+            j.params = {k: v for k, v in (j.params or {}).items() if k != "pause_requested"}
+            j.state, j.wait_reason, touched = ("queued" if ready else "WAITING_DEVICE"), (None if ready else f"等待 {pool} 算力机恢复执行"), touched + 1
+        elif action == "retry" and j.state in {"failed", "cancelled", "paused"}:
+            pool = "aux_cuda" if j.kind.startswith(("audio.", "asr.", "ocr.")) else "video"
+            ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all())
+            j.state, j.wait_reason, j.attempt_id, j.worker_id, j.fence, touched = ("queued" if ready else "WAITING_DEVICE"), (None if ready else f"重试等待 {pool} 算力机"), None, None, int(j.fence or 0) + 1, touched + 1
         elif action == "cancel":
-            j.state, j.wait_reason, touched = "cancelled", "流水线已取消", touched + 1
+            j.state, j.wait_reason, j.fence, touched = "cancelled", "流水线已取消", int(j.fence or 0) + 1, touched + 1
     return touched
 
 
@@ -134,7 +150,7 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
                             fail_reasons.append(f"{f['check']}: {f['detail']}")
                             chosen_triage = "LOCAL_RETAKE" if t_act == "LOCAL_RETAKE" else "REGENERATE_RETUNE"
 
-    if not fail_reasons and job.state == "succeeded" and primary_asset_id and job.kind == "video.generate" and not (job.params or {}).get("upscaled_from_draft") and bool((run.inputs or {}).get("auto_upscale_after_qc", False)) and (outs.get("generation_resolution_mode") == "fast_draft_then_upscale"):
+    if not fail_reasons and job.state == "succeeded" and primary_asset_id and job.kind == "video.generate" and not (job.params or {}).get("upscaled_from_draft") and (outs.get("generation_resolution_mode") == "fast_draft_then_upscale") and (bool((run.inputs or {}).get("auto_upscale_after_qc", False)) or (bool(outs.get("post_upscale_recommended", False)) and bool(db.scalar(select(QualificationModel).where(QualificationModel.task_type == "enhance.video", QualificationModel.enabled.is_(True)))))):
         up_job = _queue_shot_regeneration(db, run, job, "低清样片质检合格，自动晋级后期 2× GPU 神经超分", 1, triage_action="PROMOTE_UPSCALE", source_asset_id=primary_asset_id)
         _supersede_and_track(run, job.id, up_job, shot_id=(job.params or {}).get("shot_id"))
         run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "step": "qc", "message": f"好片 {job.id[:8]} 通过质检，已自动派发 2× GPU 神经超分 -> {up_job.id[:8]}"}]
@@ -185,13 +201,13 @@ def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -
 def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
     vault = AssetVault(settings.resolved_data_dir() / "vault")
     if (wf_run_id := (job.params or {}).get("workflow_run_id")) and (run := db.get(WorkflowRunModel, wf_run_id)) and run.state not in {"CANCELED", "SUCCEEDED"}:
+        if _maybe_retry_single_job(db, run, job, vault) or _maybe_dispatch_lipsync(db, run, job):
+            return
         if (run.outputs or {}).get("dag_mode"):
             from adapters.dag_engine import resume_dag_on_job_event
 
             if resume_dag_on_job_event(db, run, job):
                 return
-        if _maybe_retry_single_job(db, run, job, vault) or _maybe_dispatch_lipsync(db, run, job):
-            return
         jobs = _active_run_jobs(db, run)
         done_cnt = sum(1 for j in jobs if j.state == "succeeded")
         fail_jobs = [j for j in jobs if j.state == "failed"]
@@ -226,7 +242,8 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
             if not has_hard_fail and proj:
                 resolver = {a.id: vault.object_path(a.sha256) for a in db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()}
                 out_mp4 = vault.exports_dir / f"auto_{run.id[:8]}.mp4"
-                res = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver, preset=f"{(proj.settings or {}).get('aspect', '16:9').replace(':', 'x')}_1080p")
+                export_q = str((proj.settings or {}).get("export_quality") or "1080p")
+                res = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver, preset=f"{(proj.settings or {}).get('aspect', '16:9').replace(':', 'x')}_{export_q}")
                 if res.get("status") == "SUCCEEDED" and out_mp4.is_file():
                     _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
                     tl_v1 = next((t.get("clips") or [] for t in ((proj.timeline_data or {}).get("tracks") or []) if t.get("id") == "V1"), [])
@@ -252,11 +269,14 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
 
     if (prod_run_id := (job.params or {}).get("production_run_id")) and (prun := db.get(ProductionRunModel, prod_run_id)):
         arts, findings = list(prun.artifacts or []), list(prun.quality_findings or [])
+        slot_k = (job.params or {}).get("slot_key") or (job.params or {}).get("shot_key")
+        scene_k = (job.params or {}).get("scene_id") or (job.params or {}).get("shot_id")
+        exp_dur = (job.params or {}).get("target_duration_seconds")
         for aid in job.outputs or []:
             if (asset := db.get(AssetModel, aid)):
-                arts.append({"asset_id": asset.id, "sha256": asset.sha256, "mime": asset.mime, "variant_id": (job.params or {}).get("variant_id"), "shot_key": (job.params or {}).get("shot_key"), "download_url": f"/api/v1/assets/{asset.id}/content"})
+                arts.append({"asset_id": asset.id, "sha256": asset.sha256, "mime": asset.mime, "variant_id": (job.params or {}).get("variant_id"), "slot_key": slot_k, "shot_key": slot_k, "scene_id": scene_k, "download_url": f"/api/v1/assets/{asset.id}/content"})
                 if (p := vault.object_path(asset.sha256)).is_file():
-                    findings.extend({"finding_id": f"qc-{uuid.uuid4().hex[:8]}", "revision_id": str(prun.revision), "artifact_sha256": asset.sha256, "shot_id": (job.params or {}).get("shot_id"), "check": qc["check"], "status": qc["status"], "detail": qc["detail"], "evidence_ids": [asset.id], "reviewer_kind": "technical", "engine_lock": qc.get("engine_lock")} for qc in technical_qc(p))
+                    findings.extend({"finding_id": f"qc-{uuid.uuid4().hex[:8]}", "revision_id": str(prun.revision), "artifact_sha256": asset.sha256, "shot_id": scene_k, "check": qc["check"], "status": qc["status"], "detail": qc["detail"], "evidence_ids": [asset.id], "reviewer_kind": "technical", "engine_lock": qc.get("engine_lock")} for qc in technical_qc(p, expected_duration_s=float(exp_dur) if exp_dur and not job.kind.startswith("audio.") else None))
         prun.artifacts, prun.quality_findings = arts, findings
         all_jobs = [j for jid in (prun.job_ids or []) if (j := db.get(JobModel, jid)) is not None]
         if all_jobs and all(j.state in {"succeeded", "failed", "cancelled"} for j in all_jobs):

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
@@ -22,11 +22,13 @@ import {
   SkipForward,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Undo2,
   Unlock,
   Upload,
   User,
   Volume2,
+  VolumeX,
   X,
   XCircle,
 } from 'lucide-react';
@@ -40,7 +42,7 @@ import { MediaPreview } from '@/components/MediaPreview';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
-import type { RealTakeItem } from '@/lib/types';
+import type { DirectorMessage, RealTakeItem } from '@/lib/types';
 
 interface TakeCandidate {
   id: string;
@@ -58,24 +60,7 @@ interface CharacterBibleItem {
   voice: string;
 }
 
-const DEFAULT_CHARACTERS: CharacterBibleItem[] = [
-  {
-    id: 'char-linxi',
-    name: '林汐',
-    role: '主角',
-    appearance: '黑长直微湿发丝、冷峻神态',
-    costume: '深锈棕色连帽大衣、帆布斜挎包',
-    voice: '清冷女声 · 克制叙事音色',
-  },
-  {
-    id: 'char-keeper',
-    name: '守塔人',
-    role: '配角',
-    appearance: '银灰短发、饱经海风皱纹',
-    costume: '深蓝防风海员夹克',
-    voice: '低沉男声 · 温和沧桑音色',
-  },
-];
+const DEFAULT_CHARACTERS: CharacterBibleItem[] = [];
 
 export const AssistedPage: React.FC = () => {
   const navigate = useNavigate();
@@ -85,7 +70,9 @@ export const AssistedPage: React.FC = () => {
     activeProjectId,
     selectProject,
     backendOnline,
+    agentSessionIds,
     directorMessages,
+    setActiveAgentSession,
     projectHistoryStack,
     sendDirectorPrompt,
     applyDirectorProposal,
@@ -105,6 +92,8 @@ export const AssistedPage: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
   const [planningDepth, setPlanningDepth] = useState<'normal' | 'deep'>('normal');
   const [playing, setPlaying] = useState(false);
+  const [previewMuted, setPreviewMuted] = useState(false);
+  const previewWrapRef = useRef<HTMLDivElement | null>(null);
   const [playheadFrame, setPlayheadFrame] = useState(0);
   const [diffOpen, setDiffOpen] = useState(false);
   const [serverPreviewInfo, setServerPreviewInfo] = useState<string | null>(null);
@@ -127,13 +116,42 @@ export const AssistedPage: React.FC = () => {
   const [newCharName, setNewCharName] = useState('');
   const [newCharCostume, setNewCharCostume] = useState('');
   const [serverRevisions, setServerRevisions] = useState<Array<{ id: string; command: string; created_at: string }>>([]);
-  const [agentSessions, setAgentSessions] = useState<Array<{ id: string; mode: string; message_count: number; created_at: string }>>([]);
+  const [agentSessions, setAgentSessions] = useState<Array<{ id: string; mode: string; message_count: number; messages?: unknown[]; created_at: string }>>([]);
   const [agentAuditLogs, setAgentAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [showAuditLogs, setShowAuditLogs] = useState(false);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
-  }, [projectId, selectProject]);
+  }, [projectId, backendOnline, selectProject]);
+
+  // Hydrate Story Bible dynamically from real project Reference Packs (ZERO hardcoded sample characters!)
+  useEffect(() => {
+    if (!backendOnline || !project?.id) return;
+    narralumeApi
+      .listReferencePacks(project.id)
+      .then((res) => {
+        const mapped: CharacterBibleItem[] = (res.items || []).map((pk) => {
+          const attrs = (pk.attributes as Record<string, unknown> | undefined) || {};
+          return {
+            id: String(pk.id),
+            name: String(pk.name || '未命名设定'),
+            role:
+              pk.pack_type === 'character'
+                ? '角色参考包'
+                : pk.pack_type === 'scene'
+                  ? '场景参考包'
+                  : pk.pack_type === 'product'
+                    ? '道具参考包'
+                    : '风格预设',
+            appearance: String(pk.description || '已在参考资产包锁定视觉特征'),
+            costume: String(attrs.costume || pk.description || '随参考包保持一致'),
+            voice: '跟随项目配音设定',
+          };
+        });
+        setCharacters(mapped);
+      })
+      .catch(() => {});
+  }, [backendOnline, project?.id]);
 
   // Real-time job polling for AI Assisted live visual execution dock
   useEffect(() => {
@@ -478,6 +496,7 @@ export const AssistedPage: React.FC = () => {
                 >
                   <button type="button" onClick={() => jumpToShot(idx)} className="h-full w-full">
                     <MediaPreview
+                      compact
                       src={shot.preview_url}
                       alt={shot.title}
                       className="h-full w-full object-cover"
@@ -514,12 +533,13 @@ export const AssistedPage: React.FC = () => {
 
           {/* Center Neutral Preview Player + Inline Quick-Edit + Multi-Take Comparison */}
           <section className="surface-card flex flex-col overflow-hidden p-3">
-            <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
+            <div ref={previewWrapRef} className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
               {activeShot && (
                 <MediaPreview
                   src={activeTake?.preview_url || activeShot.preview_url}
                   alt={activeShot.title}
                   playing={playing}
+                  muted={previewMuted}
                   className="h-full w-full object-cover"
                 />
               )}
@@ -834,8 +854,31 @@ export const AssistedPage: React.FC = () => {
                 aria-label="AI 辅助序列播放进度条"
                 className="mx-1 h-1.5 flex-1 cursor-pointer accent-[var(--accent)]"
               />
-              <Volume2 className="h-4 w-4" />
-              <Maximize2 className="h-4 w-4" />
+              <button
+                type="button"
+                onClick={() => setPreviewMuted((m) => !m)}
+                title={previewMuted ? '取消静音' : '静音预览'}
+                aria-label={previewMuted ? '取消静音' : '静音预览'}
+                className="rounded p-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+              >
+                {previewMuted ? <VolumeX className="h-4 w-4 text-[var(--accent)]" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const el = previewWrapRef.current;
+                  if (el && el.requestFullscreen) {
+                    el.requestFullscreen().catch(() => {});
+                  } else if (activeShot?.selected_take_id) {
+                    window.open(`/preview/${activeShot.selected_take_id}`, '_blank', 'noopener');
+                  }
+                }}
+                title="全屏监看预览"
+                aria-label="全屏监看预览"
+                className="rounded p-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </button>
             </div>
           </section>
 
@@ -868,24 +911,24 @@ export const AssistedPage: React.FC = () => {
 
             {rightTab === 'chat' && (
               <>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[11px]">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setPlanningDepth('normal')}
-                      className={`rounded-full px-2.5 py-0.5 ${planningDepth === 'normal' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'normal' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
                     >
                       常规规划
                     </button>
                     <button
                       type="button"
                       onClick={() => setPlanningDepth('deep')}
-                      className={`rounded-full px-2.5 py-0.5 ${planningDepth === 'deep' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'deep' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
                     >
                       深度自检
                     </button>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
                     {backendOnline && (
                       <button
                         type="button"
@@ -898,7 +941,7 @@ export const AssistedPage: React.FC = () => {
                             setToast(`素材整理提示：${String(err)}`);
                           }
                         }}
-                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        className="whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                         title="自动识别并归集项目素材"
                       >
                         整理素材
@@ -911,29 +954,82 @@ export const AssistedPage: React.FC = () => {
                         onClick={async () => {
                           try {
                             const s = await narralumeApi.createAgentSession(project.id, 'assisted');
-                            setAgentSessions((prev) => [{ id: s.id, mode: 'assisted', message_count: 0, created_at: new Date().toISOString() }, ...prev]);
-                            setToast(`已新建导演会话（当前共 ${agentSessions.length + 1} 个会话）`);
+                            setAgentSessions((prev) => [{ id: s.id, mode: 'assisted', message_count: 0, messages: [], created_at: new Date().toISOString() }, ...prev]);
+                            setActiveAgentSession(project.id, s.id, []);
+                            setToast(`已新建并切换至导演会话（当前共 ${agentSessions.length + 1} 个会话）`);
                           } catch {
                             // ignore
                           }
                         }}
-                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        className="whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                         title="新建多轮导演会话"
                       >
-                        新会话({Math.max(1, agentSessions.length)})
+                        + 新会话({Math.max(1, agentSessions.length)})
                       </button>
                     )}
                     <button
                       type="button"
                       data-testid="ai-diff-preview-btn"
                       onClick={handleOpenDiffPreview}
-                      className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                     >
                       <GitCompareArrows className="h-3 w-3" />
                       <span>改前改后对比</span>
                     </button>
                   </div>
                 </div>
+
+                {backendOnline && agentSessions.length > 0 && (
+                  <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-1 text-[10.5px]">
+                    {agentSessions.slice(0, 6).map((sess, sIdx) => {
+                      const activeSess = agentSessionIds[project.id] === sess.id || (!agentSessionIds[project.id] && sIdx === 0);
+                      return (
+                        <div
+                          key={sess.id}
+                          className={`flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 ${
+                            activeSess
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const loaded = Array.isArray(sess.messages) ? (sess.messages as DirectorMessage[]) : [];
+                              setActiveAgentSession(project.id, sess.id, loaded);
+                              setToast(`已切换至导演会话 #${agentSessions.length - sIdx}（${sess.message_count} 条记录）`);
+                            }}
+                            className="hover:underline"
+                          >
+                            会话 {agentSessions.length - sIdx} ({sess.message_count})
+                          </button>
+                          <button
+                            type="button"
+                            title="删除该会话"
+                            aria-label={`删除会话 ${sess.id}`}
+                            onClick={async () => {
+                              try {
+                                await narralumeApi.deleteAgentSession(sess.id);
+                                const remaining = agentSessions.filter((x) => x.id !== sess.id);
+                                setAgentSessions(remaining);
+                                if (agentSessionIds[project.id] === sess.id) {
+                                  const next = remaining[0];
+                                  setActiveAgentSession(project.id, next ? next.id : '', next && Array.isArray(next.messages) ? (next.messages as DirectorMessage[]) : []);
+                                }
+                                setToast('已删除该导演会话');
+                              } catch (err) {
+                                setToast(`删除会话失败：${String(err)}`);
+                              }
+                            }}
+                            className="opacity-70 hover:text-[var(--error)] hover:opacity-100"
+                          >
+                            <Trash2 className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="flex flex-1 flex-col gap-3 overflow-y-auto pr-1">
                   {messages.map((m, idx) => (
@@ -971,6 +1067,7 @@ export const AssistedPage: React.FC = () => {
                                 }`}
                               >
                                 <MediaPreview
+                                  compact
                                   src={opt.preview_url}
                                   alt={opt.title}
                                   className="h-14 w-22 shrink-0 rounded-lg object-cover"
@@ -1377,30 +1474,33 @@ export const AssistedPage: React.FC = () => {
             },
             { id: 'edit', label: '精剪成片', state: 'pending' },
           ]}
-          jobs={liveJobs.slice(0, 6).map((j) => ({
-            id: String(j.id),
-            title:
-              String(j.kind) === 'video.generate'
-                ? 'AI 视频生成'
-                : String(j.kind) === 'image.keyframe' || String(j.kind) === 'image.generate'
-                  ? 'AI 关键帧生图'
-                  : String(j.kind) === 'render.final'
-                    ? '多轨成片渲染'
-                    : String(j.kind || '创作任务'),
-            status:
-              String(j.state) === 'succeeded'
-                ? '已完成'
-                : String(j.state) === 'running'
-                  ? '生成中'
-                  : String(j.state) === 'waiting_device'
-                    ? '等待算力上线'
-                    : String(j.state) === 'failed'
-                      ? '失败'
-                      : String(j.state) === 'canceled'
-                        ? '已停止'
-                        : '排队中',
-            stateRaw: String(j.state || ''),
-          }))}
+          jobs={liveJobs.slice(0, 6).map((j) => {
+            const stLow = String(j.state || '').toLowerCase();
+            return {
+              id: String(j.id),
+              title:
+                String(j.kind) === 'video.generate'
+                  ? 'AI 视频生成'
+                  : String(j.kind) === 'image.keyframe' || String(j.kind) === 'image.generate'
+                    ? 'AI 关键帧生图'
+                    : String(j.kind) === 'render.final'
+                      ? '多轨成片渲染'
+                      : String(j.kind || '创作任务'),
+              status:
+                stLow === 'succeeded'
+                  ? '已完成'
+                  : stLow === 'running'
+                    ? '生成中'
+                    : stLow === 'waiting_device'
+                      ? '等待算力上线'
+                      : stLow === 'failed'
+                        ? '失败'
+                        : stLow === 'canceled' || stLow === 'cancelled'
+                          ? '已停止'
+                          : '排队中',
+              stateRaw: stLow,
+            };
+          })}
           onStartOrResume={() => {
             setAiPaused(false);
             if (activeShot) {
@@ -1408,14 +1508,24 @@ export const AssistedPage: React.FC = () => {
               setToast(`已开始生成镜头 ${safeIdx + 1}「${activeShot.title}」`);
             }
           }}
-          onPause={() => {
+          onPause={async () => {
             setAiPaused(true);
-            setToast('已暂停 AI 辅助自动续拍，你现在可以自由修改台词、换装或切入精剪');
+            if (backendOnline && activeJobsList.length > 0) {
+              await Promise.all(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_paused').catch(() => {})));
+              const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
+              if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
+            }
+            setToast(`已暂停 AI 辅助生成${activeJobsList.length > 0 ? `并撤回 ${activeJobsList.length} 项待执行队列` : ''}，你现在可以自由修改台词或切入精剪`);
           }}
-          onTakeover={() => {
+          onTakeover={async () => {
             setAiPaused(true);
+            if (backendOnline && activeJobsList.length > 0) {
+              await Promise.all(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_human_takeover').catch(() => {})));
+              const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
+              if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
+            }
             setQuickEditOpen(true);
-            setToast('已切换为人工接管：可在上方直接改词/换装，或点击顶部切入专业手动精剪');
+            setToast('已切换为人工接管并暂停后台队列：可在上方直接改词/换装，或点击顶部切入专业手动精剪');
           }}
           onRetry={async () => {
             if (!backendOnline) return;

@@ -35,7 +35,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, className
   <div className={`flex items-center gap-2.5 select-none ${className}`}>
     <FlowingNMark size={27} className="shrink-0 text-[var(--text)]" />
     {!compact && (
-      <div className="flex items-center gap-2 leading-none">
+      <div translate="no" className="notranslate flex items-center gap-2 leading-none">
         <span className="text-[14px] font-semibold tracking-[0.14em] text-[var(--text)]">NARRALUME</span>
         <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
         <span className="text-[13.5px] font-medium tracking-[0.04em] text-[var(--muted)]">叙光</span>

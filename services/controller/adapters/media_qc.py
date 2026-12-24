@@ -103,13 +103,36 @@ def technical_qc(
         # Stream-based scan: works identically on extensionless SHA-256 AssetVault blobs AND .mp4/.mov/.webm files!
         if ffmpeg and not still_img and file_size > 256:
             r_blk = subprocess.run([ffmpeg, "-i", str(path), "-vf", f"blackdetect=d={blk_min_s}:pix_th={blk_pix_th}", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
-            has_black = "black_start:" in (r_blk.stderr or "")
-            findings.append({"check": "video.black_frame_scan", "status": "WARN" if has_black else "PASS", "detail": "检测到连续黑场片段" if has_black else "无异常黑场", "engine_lock": "ffmpeg-blackdetect"})
+            blk_err = r_blk.stderr or ""
+            has_black = "black_start:" in blk_err
+            severe_black = False
+            if has_black:
+                import re as _re
+
+                durs = [float(m.group(1)) for m in _re.finditer(r"black_duration:([0-9.]+)", blk_err)]
+                if not durs and dur_s is not None:
+                    starts = [float(m.group(1)) for m in _re.finditer(r"black_start:([0-9.]+)", blk_err)]
+                    if starts:
+                        durs = [max(0.0, float(dur_s) - starts[-1])]
+                severe_black = any(d >= float(qc_cfg.get("black_frame_fail_s", 1.0)) for d in durs) or (dur_s is not None and sum(durs) >= float(dur_s) * 0.5)
+            findings.append({"check": "video.black_frame_scan", "status": "FAIL" if severe_black else ("WARN" if has_black else "PASS"), "detail": "检测到严重黑场片段（触发自动重拍）" if severe_black else ("检测到连续黑场片段" if has_black else "无异常黑场"), "engine_lock": "ffmpeg-blackdetect"})
 
             if dur_s is not None and float(dur_s) >= 2.0:
-                r_frz = subprocess.run([ffmpeg, "-i", str(path), "-vf", "freezedetect=n=-60dB:d=1.5", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
-                has_freeze = "freeze_start:" in (r_frz.stderr or "")
-                findings.append({"check": "video.freeze_frame_scan", "status": "WARN" if has_freeze else "PASS", "detail": "检测到超过 1.5s 画面卡顿/定格" if has_freeze else "无异常画面卡顿", "engine_lock": "ffmpeg-freezedetect"})
+                frz_min_s = float(qc_cfg.get("freeze_min_seconds", 1.5))
+                r_frz = subprocess.run([ffmpeg, "-i", str(path), "-vf", f"freezedetect=n=-60dB:d={frz_min_s}", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
+                frz_err = r_frz.stderr or ""
+                has_freeze = "freeze_start:" in frz_err
+                severe_freeze = False
+                if has_freeze:
+                    import re as _re
+
+                    fdurs = [float(m.group(1)) for m in _re.finditer(r"freeze_duration:([0-9.]+)", frz_err)]
+                    if not fdurs and dur_s is not None:
+                        fstarts = [float(m.group(1)) for m in _re.finditer(r"freeze_start:\s*([0-9.]+)", frz_err)]
+                        if fstarts:
+                            fdurs = [max(0.0, float(dur_s) - fstarts[-1])]
+                    severe_freeze = any(d >= float(qc_cfg.get("freeze_fail_seconds", 2.5)) for d in fdurs) or (dur_s is not None and sum(fdurs) >= float(dur_s) * 0.6)
+                findings.append({"check": "video.freeze_frame_scan", "status": "FAIL" if severe_freeze else ("WARN" if has_freeze else "PASS"), "detail": "检测到严重画面冻结（触发自动重拍）" if severe_freeze else ("检测到超过 1.5s 画面卡顿/定格" if has_freeze else "无异常画面卡顿"), "engine_lock": "ffmpeg-freezedetect"})
 
     if probe.get("audio"):
         sr = probe["audio"].get("sample_rate")

@@ -98,16 +98,26 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
         out_srt = work_dir / f"{input_files[0].stem}.srt"
         w_model = str(params.get("whisper_model") or "base")
         w_compute = str(params.get("compute_type") or "int8")
+        want_diarize = "1" if kind == "asr.diarize" else "0"
         code = (
-            "import json, sys; from faster_whisper import WhisperModel; "
+            "import json, os, sys; from faster_whisper import WhisperModel; "
             "m = WhisperModel(sys.argv[4], device='auto', compute_type=sys.argv[5]); "
             "segs, info = m.transcribe(sys.argv[1], word_timestamps=True); "
-            "rows = [{'start': s.start, 'end': s.end, 'text': s.text.strip()} for s in segs]; "
-            "open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps({'language': info.language, 'segments': rows}, ensure_ascii=False, indent=2)); "
+            "rows = [{'start': s.start, 'end': s.end, 'text': s.text.strip(), 'words': [{'word': w.word, 'start': w.start, 'end': w.end} for w in (s.words or [])]} for s in segs]; "
+            "diar_status = 'NOT_REQUESTED'; "
+            "if sys.argv[6] == '1':\n"
+            "  try:\n"
+            "    import whisperx; dev = 'cuda' if os.getenv('NARRALUME_FORCE_CPU') != '1' else 'cpu'; "
+            "    dp = whisperx.DiarizationPipeline(use_auth_token=os.getenv('HF_TOKEN') or None, device=dev); "
+            "    diar_df = dp(sys.argv[1]); res = whisperx.assign_word_speakers(diar_df, {'segments': rows}); "
+            "    rows = res.get('segments', rows); diar_status = 'WHISPERX_PYANNOTE_EXECUTED'\n"
+            "  except Exception as exc:\n"
+            "    diar_status = f'WHISPERX_PYANNOTE_UNAVAILABLE:{type(exc).__name__}'\n"
+            "open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps({'language': info.language, 'diarization_status': diar_status, 'segments': rows}, ensure_ascii=False, indent=2)); "
             "fmt = lambda t: f'{int(t//3600):02d}:{int((t%3600)//60):02d}:{int(t%60):02d},{int((t%1)*1000):03d}'; "
             "open(sys.argv[3], 'w', encoding='utf-8').write('\\n'.join(f'{i}\\n{fmt(r[\"start\"])} --> {fmt(r[\"end\"])}\\n{r[\"text\"]}\\n' for i, r in enumerate(rows, 1)))"
         )
-        _run([py, "-c", code, str(input_files[0]), str(out_json), str(out_srt), w_model, w_compute])
+        _run([py, "-c", code, str(input_files[0]), str(out_json), str(out_srt), w_model, w_compute, want_diarize])
         return [_pack(out_json, "application/json"), _pack(out_srt, "text/plain;charset=utf-8")]
 
     if kind == "ocr.extract":
@@ -137,9 +147,14 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
         if not py:
             raise RuntimeError("尚未在辅助节点安装 Qwen3-TTS / MOSS-TTS，请运行 scripts/install_aux_3050_engines.ps1")
         out = work_dir / "qwen3_tts_output.wav"
-        cmd = [py, str(_runner_script("run_qwen3_tts.py")), "--text", text, "--out", str(out), "--language", str(params.get("language_name", "Chinese"))]
-        if params.get("speaker"):
-            cmd.extend(["--speaker", str(params["speaker"])])
+        lang_map = {"zh": "Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "es": "Spanish", "fr": "French", "de": "German", "ru": "Russian", "pt": "Portuguese", "it": "Italian"}
+        raw_lang = str(params.get("language_name") or params.get("language") or "zh").strip()
+        lang_name = lang_map.get(raw_lang.split("-")[0].lower(), raw_lang if raw_lang.isalpha() else "Chinese")
+        cmd = [py, str(_runner_script("run_qwen3_tts.py")), "--text", text, "--out", str(out), "--language", lang_name]
+        allowed_speakers = {"Vivian", "Serena", "Uncle_Fu", "Dylan", "Eric", "Ryan", "Aiden", "Ono_Anna", "Sohee"}
+        req_spk = str(params.get("speaker") or "").strip()
+        if req_spk in allowed_speakers:
+            cmd.extend(["--speaker", req_spk])
         ref_wav = next((p for p in input_files if p.suffix.lower() in {".wav", ".mp3", ".flac"}), None)
         if ref_wav:
             cmd.extend(["--ref-audio", str(ref_wav)])

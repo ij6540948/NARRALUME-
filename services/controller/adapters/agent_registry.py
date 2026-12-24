@@ -264,6 +264,9 @@ def compose_agent_system_prompt(
         loaded_skills.append(f"custom:{cs['name']}")
     if prof["custom_instructions"].strip():
         parts.append(f"## 创作者附加长期约束\n{prof['custom_instructions'].strip()}")
+    if prof.get("workflow_stages"):
+        stages_md = "\n".join(f"{i + 1}. `{st}`" for i, st in enumerate(prof["workflow_stages"]))
+        parts.append(f"## 岗位标准执行阶段（按顺序逐项完成）\n{stages_md}")
     if extra_rules.strip():
         parts.append(f"## 本次任务附加契约\n{extra_rules.strip()}")
     return "\n\n".join(parts), loaded_skills, prof

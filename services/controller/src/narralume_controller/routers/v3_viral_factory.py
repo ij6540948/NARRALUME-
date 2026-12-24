@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import control_run_child_jobs
 from adapters.media_engine import detect_shot_boundaries, technical_qc
-from adapters.trend_collector import collect_live_trends
+from adapters.trend_collector import collect_live_trends, fetch_authorized_media_ytdlp
 from adapters.viral_breakdown import (
     adapt_recipe_cross_market,
     analyze_reference_media,
@@ -35,6 +35,7 @@ from ..models import (
     JobModel,
     ProductionPlanModel,
     ProductionRunModel,
+    ProjectModel,
     ProviderConnectionModel,
     RecipeModel,
     ReferenceModel,
@@ -48,6 +49,46 @@ router = APIRouter(prefix="/api/v3", tags=["v3-viral-factory"])
 
 def _vault() -> AssetVault:
     return AssetVault(settings.resolved_data_dir() / "vault")
+
+
+def _trend_budget_path():
+    p = settings.resolved_data_dir() / "trend_budget.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+class TrendBudgetReq(BaseModel):
+    enabled: bool = False
+    providers: list[str] = Field(default_factory=list)
+    monthly_budget_usd: float = 25.0
+    spent_usd_this_month: float | None = None
+
+
+@router.get("/trends/budget")
+def get_trend_budget():
+    bp = _trend_budget_path()
+    if bp.is_file():
+        try:
+            return json.loads(bp.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"enabled": False, "providers": [], "monthly_budget_usd": 25.0, "spent_usd_this_month": 0.0, "persisted": False}
+
+
+@router.patch("/trends/budget")
+def update_trend_budget(req: TrendBudgetReq):
+    bp = _trend_budget_path()
+    cur = get_trend_budget()
+    data = {
+        "enabled": bool(req.enabled),
+        "providers": [str(x) for x in req.providers],
+        "monthly_budget_usd": max(0.0, min(5000.0, float(req.monthly_budget_usd))),
+        "spent_usd_this_month": float(req.spent_usd_this_month) if req.spent_usd_this_month is not None else float(cur.get("spent_usd_this_month") or 0.0),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "persisted": True,
+    }
+    bp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return data
 
 
 # 61. POST /api/v3/trends/imports
@@ -120,21 +161,51 @@ def collect_trends_live(req: TrendCollectReq, db: Session = Depends(get_db)):
     db.add(imp)
     db.flush()
     created_ids: list[str] = []
+    now_dt = datetime.now(timezone.utc)
     for row in rows:
-        cand = TrendCandidateModel(
-            import_id=imp.id,
-            platform=row.get("platform", "RSSHub"),
-            source_id=str(row.get("source_id", uuid.uuid4())),
-            title=row.get("title", ""),
-            market=row.get("market", req.market),
-            language=row.get("language", "en"),
-            category=row.get("category", "short_drama"),
-            metrics=row.get("metrics", {}),
-            provenance={"source_receipt": row.get("source_receipt"), "collection_scope": row.get("collection_scope", "live_rss")},
-        )
-        db.add(cand)
-        db.flush()
-        created_ids.append(cand.id)
+        plat = str(row.get("platform", "RSSHub"))
+        sid = str(row.get("source_id", uuid.uuid4()))
+        prov = {
+            "source_receipt": row.get("source_receipt"),
+            "collection_scope": row.get("collection_scope", "live_rss"),
+            "thumbnail_url": row.get("thumbnail_url"),
+            "summary": row.get("summary"),
+            "author": row.get("author"),
+            "duration_s": row.get("duration_s"),
+            "published_at": row.get("published_at"),
+            "hot_tag": row.get("hot_tag"),
+            "news_items": row.get("news_items") or [],
+        }
+        existing = db.scalars(
+            select(TrendCandidateModel)
+            .where(TrendCandidateModel.platform == plat, TrendCandidateModel.source_id == sid)
+            .limit(1)
+        ).first()
+        if existing:
+            existing.title = row.get("title", existing.title)
+            existing.market = row.get("market", req.market)
+            existing.category = row.get("category", existing.category)
+            existing.metrics = row.get("metrics", existing.metrics)
+            existing.provenance = prov
+            existing.observed_at = now_dt
+            if existing.disposition == "excluded":
+                continue
+            created_ids.append(existing.id)
+        else:
+            cand = TrendCandidateModel(
+                import_id=imp.id,
+                platform=plat,
+                source_id=sid,
+                title=row.get("title", ""),
+                market=row.get("market", req.market),
+                language=row.get("language", "en"),
+                category=row.get("category", "short_drama"),
+                metrics=row.get("metrics", {}),
+                provenance=prov,
+            )
+            db.add(cand)
+            db.flush()
+            created_ids.append(cand.id)
     db.commit()
     return {
         "import_id": imp.id,
@@ -220,7 +291,19 @@ def list_trend_candidates(
         q = q.where(TrendCandidateModel.market == market)
     if language:
         q = q.where(TrendCandidateModel.language == language)
+    if cohort:
+        q = q.where(TrendCandidateModel.category == cohort)
     rows = db.scalars(q).all()
+    if date_range in {"24h", "7d", "30d"}:
+        from datetime import timedelta
+
+        days = 1 if date_range == "24h" else (7 if date_range == "7d" else 30)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        rows = [c for c in rows if c.observed_at and (c.observed_at.replace(tzinfo=timezone.utc) if c.observed_at.tzinfo is None else c.observed_at) >= cutoff]
+    if sort == "views_desc":
+        rows = sorted(rows, key=lambda c: float((c.metrics or {}).get("views") or 0), reverse=True)
+    elif sort == "likes_desc":
+        rows = sorted(rows, key=lambda c: float((c.metrics or {}).get("likes") or 0), reverse=True)
     items = [
         {
             "id": c.id,
@@ -292,7 +375,19 @@ def create_trend_snapshot(req: TrendSnapshotReq, db: Session = Depends(get_db)):
 # 67. GET /api/v3/trends/cohorts
 @router.get("/trends/cohorts")
 def get_trend_cohorts(filters: str | None = None, binning: str = "age_24h", metric: str = "views", db: Session = Depends(get_db)):
-    rows = db.scalars(select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded")).all()
+    q = select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded")
+    if filters:
+        try:
+            flt = json.loads(filters) if filters.strip().startswith("{") else {"market": filters.strip()}
+            if flt.get("market"):
+                q = q.where(TrendCandidateModel.market == str(flt["market"]))
+            if flt.get("platform"):
+                q = q.where(TrendCandidateModel.platform == str(flt["platform"]))
+            if flt.get("language"):
+                q = q.where(TrendCandidateModel.language == str(flt["language"]))
+        except Exception:
+            pass
+    rows = db.scalars(q).all()
     payload = [
         {
             "id": c.id,
@@ -310,7 +405,13 @@ def get_trend_cohorts(filters: str | None = None, binning: str = "age_24h", metr
         for c in rows
     ]
     ranking = compute_cohort_ranking(payload, metric=metric)
-    return {**ranking, "binning": binning, "data_as_of": datetime.now(timezone.utc).isoformat()}
+    active_metric = metric
+    if ranking.get("confidence") == "no_valid_metric" and metric == "views":
+        search_ranking = compute_cohort_ranking(payload, metric="search_interest")
+        if search_ranking.get("confidence") != "no_valid_metric":
+            ranking = search_ranking
+            active_metric = "search_interest"
+    return {**ranking, "active_metric": active_metric, "binning": binning, "data_as_of": datetime.now(timezone.utc).isoformat()}
 
 
 # 67b. GET /api/v3/trends/analytics (Cross-platform spread, Hit-vs-Flop contrast & Historical Feedback Backtest)
@@ -368,6 +469,31 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
     if req.permission not in {"owned", "licensed", "public_reference_abstract_only"}:
         raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "缺少合法素材授权声明"})
     asset_id = req.source_asset_id_or_metadata.get("asset_id")
+    download_notice: str | None = None
+    src_url = str(req.source_asset_id_or_metadata.get("url") or "").strip()
+    if not asset_id and src_url and req.permission in {"owned", "licensed"} and bool(req.source_asset_id_or_metadata.get("auto_download", False)):
+        vault = _vault()
+        dl_dir = vault.exports_dir / f"ref_dl_{uuid.uuid4().hex[:8]}"
+        try:
+            dl = fetch_authorized_media_ytdlp(src_url, str(dl_dir), req.permission)
+            from pathlib import Path as _P
+
+            dl_path = _P(str(dl.get("path") or ""))
+            if dl_path.is_file() and dl_path.stat().st_size > 100:
+                _, fsize, fsha = vault.store_bytes(dl_path.read_bytes())
+                dl_asset = AssetModel(
+                    project_id=req.project_id,
+                    sha256=fsha,
+                    size=fsize,
+                    mime="video/mp4",
+                    original_name=dl_path.name,
+                    source={"origin": "authorized_url_ingest", "url": src_url, "permission": req.permission, "engine": dl.get("engine")},
+                )
+                db.add(dl_asset)
+                db.flush()
+                asset_id = dl_asset.id
+        except Exception as exc:
+            download_notice = str(exc)[:220]
     src_hash = hashlib.sha256(canonical_sha256(req.source_asset_id_or_metadata).encode("utf-8")).hexdigest()
     if asset_id:
         asset = db.get(AssetModel, asset_id)
@@ -382,7 +508,7 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
     )
     db.add(ref)
     db.commit()
-    return {"reference_id": ref.id, "immutable_source_hash": ref.immutable_source_hash}
+    return {"reference_id": ref.id, "source_asset_id": asset_id, "immutable_source_hash": ref.immutable_source_hash, "download_notice": download_notice}
 
 
 # 69. POST /api/v3/references/{reference_id}/analyze
@@ -408,7 +534,9 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
     active_dict = resolve_active_cognition_provider(db, role="viral_breakdown")
 
     work_dir = vault.exports_dir / f"ref_anl_{ref.id[:8]}"
-    decomposed = analyze_reference_media(src_path, work_dir, ref.immutable_source_hash, active_provider=active_dict)
+    proj_obj = db.get(ProjectModel, ref.project_id)
+    proj_lang = str(((proj_obj.settings or {}).get("language") if proj_obj else None) or "zh")
+    decomposed = analyze_reference_media(src_path, work_dir, ref.immutable_source_hash, active_provider=active_dict, lang=proj_lang, requested_tracks=req.requested_tracks)
     shots = decomposed["shots"]
     for sh_idx, kf_path in decomposed["keyframe_files"]:
         if kf_path.is_file():
@@ -523,18 +651,34 @@ def reference_analysis_commands(reference_id: str, req: AnalysisCmdReq, db: Sess
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "拆解版本冲突"})
     data = dict(ref.analysis_data or {})
     shots = list(data.get("shots", []))
+    target_idx = 0
+    if req.payload.get("shot_id"):
+        for idx, sh in enumerate(shots):
+            if str(sh.get("shot_id")) == str(req.payload["shot_id"]):
+                target_idx = idx
+                break
+    elif req.payload.get("shot_index") is not None and shots:
+        target_idx = max(0, min(len(shots) - 1, int(req.payload["shot_index"])))
     if req.command == "split" and shots:
-        s0 = shots[0]
-        mid = (s0["start_tick"] + s0["end_tick"]) // 2
+        s0 = shots[target_idx]
+        st, en = int(s0["start_tick"]), int(s0["end_tick"])
+        req_split = req.payload.get("split_tick")
+        mid = int(req_split) if (req_split is not None and st < int(req_split) < en) else (st + en) // 2
+        if mid <= st:
+            mid = st + 1
         shots = [
+            *shots[:target_idx],
             {**s0, "end_tick": mid},
-            {"shot_id": f"{s0['shot_id']}_b", "start_tick": mid, "end_tick": s0["end_tick"], "keyframe_asset_ids": []},
-            *shots[1:],
+            {"shot_id": f"{s0['shot_id']}_b", "start_tick": mid, "end_tick": max(mid + 1, en), "keyframe_asset_ids": []},
+            *shots[target_idx + 1 :],
         ]
     elif req.command == "merge" and len(shots) >= 2:
-        shots = [{**shots[0], "end_tick": shots[1]["end_tick"]}, *shots[2:]]
+        m_idx = min(target_idx, len(shots) - 2)
+        shots = [*shots[:m_idx], {**shots[m_idx], "end_tick": shots[m_idx + 1]["end_tick"]}, *shots[m_idx + 2 :]]
     elif req.command == "retime" and shots and "end_tick" in req.payload:
-        shots[0] = {**shots[0], "end_tick": int(req.payload["end_tick"])}
+        shots[target_idx] = {**shots[target_idx], "end_tick": max(int(shots[target_idx]["start_tick"]) + 1, int(req.payload["end_tick"]))}
+    elif req.command == "annotate" and shots:
+        shots[target_idx] = {**shots[target_idx], **{k: v for k, v in req.payload.items() if k in {"role", "hook_type", "camera_note", "emotion", "note"}}}
     ref.analysis_revision += 1
     data["revision"] = ref.analysis_revision
     data["shots"] = shots
@@ -563,7 +707,23 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
             if ref and isinstance(ref.analysis_data, dict):
                 tb = str(ref.analysis_data.get("timebase", "24/1"))
                 timebases.add(tb)
-                for ev in (ref.analysis_data.get("evidence") or [])[:3]:
+                ref_shots = list(ref.analysis_data.get("shots") or [])
+                for s_i, sh in enumerate(ref_shots[:24]):
+                    dur_ticks = max(1, int(sh.get("end_tick", 72)) - int(sh.get("start_tick", 0)))
+                    role_guess = "golden_3s_hook" if s_i == 0 else ("climax_cta" if s_i == len(ref_shots) - 1 else "beat_escalation")
+                    traits.append({
+                        "source_reference_id": ref.id, "source_sha256": ref.immutable_source_hash,
+                        "shot_id": sh.get("shot_id") or f"shot_{s_i + 1:03d}", "timebase": tb,
+                        "start_tick": int(sh.get("start_tick", 0)), "end_tick": int(sh.get("end_tick", 72)),
+                        "beat_role": str(sh.get("role") or role_guess),
+                        "trait": f"镜头 {s_i + 1:02d} [{role_guess}] 时长 {round(dur_ticks / 24.0, 2)}s",
+                        "transfer_rule": "abstract_only", "prohibited_reuse": ["raw_frames", "original_dialogue", "original_music_stem", "original_faces"],
+                        "permission_receipt": ref.permission,
+                    })
+                for ev in (ref.analysis_data.get("evidence") or [])[:12]:
+                    txt = str(ev.get("text") or ev.get("field") or "").strip()
+                    if not txt or "NOT_RUN" in txt or "未提供本地可解码" in txt:
+                        continue
                     traits.append(
                         {
                             "source_reference_id": ref.id,
@@ -571,7 +731,7 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
                             "timebase": tb,
                             "start_tick": int(ev.get("start_tick", 0)),
                             "end_tick": int(ev.get("end_tick", 72)),
-                            "trait": str(ev.get("text") or ev.get("field") or "抽象节奏特征"),
+                            "trait": txt,
                             "transfer_rule": "abstract_only",
                             "permission_receipt": ref.permission,
                         }
@@ -581,14 +741,15 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
     if not traits:
         traits = [
             {
-                "source_reference_id": req.reference_analysis_ids[0] if req.reference_analysis_ids else "ref-0",
-                "source_sha256": "0" * 64,
+                "source_reference_id": req.reference_analysis_ids[0] if req.reference_analysis_ids else "ref-abstract",
+                "source_sha256": canonical_sha256({"project_id": req.project_id, "refs": req.reference_analysis_ids}),
                 "timebase": "24/1",
                 "start_tick": 0,
                 "end_tick": 72,
-                "trait": "3秒视觉悬念钩子与景别递进节奏",
+                "beat_role": "golden_3s_hook",
+                "trait": "3秒视觉悬念钩子与景别递进节奏（抽象默认骨架，未观测本地参考画面）",
                 "transfer_rule": "abstract_only",
-                "permission_receipt": None,
+                "permission_receipt": "abstract_skeleton_only",
             }
         ]
     rec = RecipeModel(
@@ -777,6 +938,7 @@ class AdaptApproveReq(BaseModel):
     approval_scope: str = "full_script"
     exclusions: list[str] = Field(default_factory=list)
     budget: dict[str, Any] = Field(default_factory=lambda: {"max_variants": 4, "max_generation_seconds": 300})
+    override_originality_warning: bool = False
 
 
 @router.post("/adaptations/{adaptation_id}/approve")
@@ -786,9 +948,16 @@ def approve_adaptation(adaptation_id: str, req: AdaptApproveReq, db: Session = D
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "改编方案不存在"})
     if req.revision != adapt.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "批准版本与当前版本不符"})
+    if adapt.qa_state == "SIMILARITY_WARNING_REQUIRES_REWRITE" and not req.override_originality_warning:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "BLOCKED_SIMILARITY", "message": "原创查重存在高相似预警，请先修改主线/分场台词复查通过后再批准投产"},
+        )
     adapt.approved_revision = req.revision
     adapt.status = "approved"
     adapt.workflow_draft_id = f"wfd-{adapt.id[:8]}"
+    if req.override_originality_warning:
+        adapt.brief = {**(adapt.brief or {}), "originality_override_logged_at": datetime.now(timezone.utc).isoformat()}
     db.commit()
     return {"approved_revision": adapt.approved_revision, "workflow_draft_id": adapt.workflow_draft_id}
 
@@ -817,10 +986,13 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
         req.quantity,
         scenes=scenes,
         source_language=src_lang,
+        aspect=aspect,
+        persist_root=settings.resolved_data_dir() / "hypit_runs" / req.workflow_draft_id,
         active_provider=active_dict,
     )
     cost_est = estimate_plan_gpu_cost(db, variants, aspect=aspect, resolution_mode=res_mode)
-    cost_est["pool"] = "video (6x16GB RTX 50xx)"
+    online_v = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    cost_est["pool"] = f"video ({len(online_v)} online)" if online_v else "video (0 online · waiting worker)"
     plan = ProductionPlanModel(
         workflow_draft_id=req.workflow_draft_id,
         project_id=req.project_id,
@@ -886,14 +1058,18 @@ def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depen
     touched_jobs = 0
     if req.command == "pause":
         run.state = "WAITING_MANUAL"
-        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "pause")
+        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "pause", locked_shots=list(run.locked_shots or []))
     elif req.command == "cancel":
         run.state = "CANCELED"
-        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "cancel")
-    elif req.command in {"resume", "retry"}:
+        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "cancel", locked_shots=list(run.locked_shots or []))
+    elif req.command == "resume":
         workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
         run.state = "RUNNING" if workers else "WAITING_DEVICE"
-        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "resume")
+        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "resume", locked_shots=list(run.locked_shots or []))
+    elif req.command == "retry":
+        workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+        run.state = "RUNNING" if workers else "WAITING_DEVICE"
+        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "retry", locked_shots=list(run.locked_shots or []))
     elif req.command == "lock-shot" and req.shot_id:
         run.locked_shots = sorted(set([*(run.locked_shots or []), req.shot_id]))
     else:
@@ -901,6 +1077,46 @@ def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depen
     run.revision += 1
     db.commit()
     return {"run_id": run.id, "state": run.state, "revision": run.revision, "locked_shots": run.locked_shots, "affected_jobs": touched_jobs}
+
+
+# 81b. POST /api/v3/production/runs/{run_id}/variants/{variant_id}/open-in-nle (X06-05 Unified NLE Bridge)
+@router.post("/production/runs/{run_id}/variants/{variant_id}/open-in-nle")
+def open_variant_in_unified_nle(run_id: str, variant_id: str, db: Session = Depends(get_db)):
+    run = db.get(ProductionRunModel, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
+    plan = db.get(ProductionPlanModel, run.plan_id)
+    proj = db.get(ProjectModel, run.project_id)
+    if not plan or not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "未找到对应工程或计划"})
+    manifest = list((plan.cost_estimate or {}).get("variant_manifest") or [])
+    vm = next((x for x in manifest if str(x.get("variant_id")) == variant_id), None)
+    if not vm:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未找到变体 {variant_id}"})
+    v1_clips, t1_clips, a1_clips = [], [], []
+    for idx, sl in enumerate(vm.get("slots") or [], start=1):
+        vj = db.get(JobModel, sl["video_job_id"]) if sl.get("video_job_id") else None
+        v_aid = vj.outputs[0] if (vj and vj.outputs) else f"pending-{sl['scene_id']}"
+        v1_clips.append({"id": f"v1-{variant_id}-{idx}", "asset_id": v_aid, "label": f"{sl['scene_id']} · {str(sl.get('purpose') or '')[:24]}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
+        if sl.get("subtitle_text"):
+            t1_clips.append({"id": f"t1-{variant_id}-{idx}", "asset_id": f"sub-{idx}", "label": str(sl["subtitle_text"]), "text": str(sl["subtitle_text"]), "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
+        if sl.get("tts_job_id") and (tj := db.get(JobModel, sl["tts_job_id"])) and tj.outputs:
+            a1_clips.append({"id": f"a1-{variant_id}-{idx}", "kind": "audio.tts", "asset_id": tj.outputs[0], "label": f"配音 {sl['scene_id']}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0})
+    existing = dict(proj.timeline_data or {})
+    tracks = [
+        {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "muted": False, "locked": False, "clips": []},
+        {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "muted": False, "locked": False, "clips": v1_clips},
+        {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "muted": False, "locked": False, "clips": t1_clips},
+        {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "muted": False, "locked": False, "clips": a1_clips},
+        {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "muted": False, "locked": False, "clips": next((t.get("clips") or [] for t in (existing.get("tracks") or []) if t.get("id") == "A2"), [])},
+        {"id": "A3", "name": "音效轨", "kind": "audio", "order": 5, "muted": False, "locked": False, "clips": next((t.get("clips") or [] for t in (existing.get("tracks") or []) if t.get("id") == "A3"), [])},
+    ]
+    new_tl = {**existing, "id": existing.get("id") or f"tl-{proj.id[:8]}", "fps": {"num": 24, "den": 1}, "active_variant_id": variant_id, "tracks": tracks}
+    new_tl["render_hash"] = canonical_sha256(new_tl)
+    proj.timeline_data = new_tl
+    proj.current_revision = int(proj.current_revision or 1) + 1
+    db.commit()
+    return {"project_id": proj.id, "variant_id": variant_id, "timeline_revision": proj.current_revision, "clips_loaded": len(v1_clips), "nle_route": f"/projects/{proj.id}/manual"}
 
 
 # 82. GET /api/v3/production/runs/{run_id}/artifacts

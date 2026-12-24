@@ -25,10 +25,14 @@ from ..db import get_db
 from ..helpers import canonical_sha256, emit_event
 from ..models import (
     AdaptationModel,
+    AssetModel,
     BrandKitModel,
     ProjectModel,
+    RecipeModel,
+    ReferenceModel,
     ReferencePackModel,
     SeriesModel,
+    ShotModel,
     WorkerModel,
     WorkflowDefModel,
 )
@@ -88,6 +92,8 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
 def create_portable_library_backup(db: Session = Depends(get_db)):
     series = db.scalars(select(SeriesModel)).all()
     projects = db.scalars(select(ProjectModel)).all()
+    shots = db.scalars(select(ShotModel)).all()
+    assets = db.scalars(select(AssetModel)).all()
     packs = db.scalars(select(ReferencePackModel)).all()
     kits = db.scalars(select(BrandKitModel)).all()
     wfs = db.scalars(select(WorkflowDefModel)).all()
@@ -98,12 +104,16 @@ def create_portable_library_backup(db: Session = Depends(get_db)):
         "counts": {
             "series": len(series),
             "projects": len(projects),
+            "shots": len(shots),
+            "assets": len(assets),
             "reference_packs": len(packs),
             "brand_kits": len(kits),
             "workflows": len(wfs),
         },
         "series": [{"id": s.id, "title": s.title, "logline": s.logline, "genre": s.genre} for s in series],
-        "projects": [{"id": p.id, "title": p.title, "prompt": p.prompt, "active_mode": p.active_mode, "settings": p.settings} for p in projects],
+        "projects": [{"id": p.id, "title": p.title, "prompt": p.prompt, "active_mode": p.active_mode, "settings": p.settings, "timeline_data": p.timeline_data} for p in projects],
+        "shots": [{"id": sh.id, "project_id": sh.project_id, "order_index": sh.order_index, "title": sh.title, "prompt": sh.prompt, "duration_frames": sh.duration_frames} for sh in shots],
+        "assets": [{"id": a.id, "project_id": a.project_id, "sha256": a.sha256, "mime": a.mime, "original_name": a.original_name, "size": a.size} for a in assets],
         "reference_packs": [{"id": r.id, "pack_type": r.pack_type, "name": r.name, "ref_asset_ids": r.ref_asset_ids} for r in packs],
         "brand_kits": [{"id": b.id, "name": b.name, "primary_color": b.primary_color, "logo_asset_id": b.logo_asset_id} for b in kits],
         "workflows": [{"id": w.id, "version": w.version, "digest": w.digest, "schema": w.schema_data} for w in wfs],
@@ -209,7 +219,7 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
         if any(k in low for k in ("审核", "审批", "人工", "approval")):
             _insert_before_last(f"approval_{uuid.uuid4().hex[:4]}", "approval", "人工审核门禁", {"require_approval": True})
         if any(k in low for k in ("超分", "增强", "补帧", "enhance", "upscale")):
-            _insert_before_last(f"enhance_{uuid.uuid4().hex[:4]}", "qc", "高清超分与画质核验", {"mode": "upscale_2x"})
+            _insert_before_last(f"enhance_{uuid.uuid4().hex[:4]}", "enhance", "高清超分与画质增强", {"mode": "upscale_2x"})
         if any(k in low for k in ("一致", "人脸", "consistency")):
             _insert_before_last(f"consistency_{uuid.uuid4().hex[:4]}", "qc", "跨镜头人脸一致性检查", {"threshold": 0.55})
         if not changes:
@@ -236,7 +246,7 @@ def export_portable_workflow_bundle(workflow_id: str, db: Session = Depends(get_
         "version": wf.version,
         "schema_digest": wf.digest,
         "exported_at": datetime.now(timezone.utc).isoformat(),
-        "required_node_types": sorted({str(n.get("type")) for n in (wf.schema_data or {}).get("nodes") or []}),
+        "required_node_types": sorted({str(n.get("kind") or n.get("type")) for n in (wf.schema_data or {}).get("nodes") or []}),
         "schema": wf.schema_data,
     }
     bundle["bundle_sha256"] = canonical_sha256(bundle)
@@ -247,6 +257,7 @@ def export_portable_workflow_bundle(workflow_id: str, db: Session = Depends(get_
 class AdaptationPatchReq(BaseModel):
     scene_index: int | None = None
     scene_patch: dict[str, Any] = Field(default_factory=dict)
+    scenes: list[dict[str, Any]] | None = None
     logline: str | None = None
     cta: str | None = None
 
@@ -261,11 +272,43 @@ def patch_adaptation_incremental(adaptation_id: str, req: AdaptationPatchReq, db
         script["logline"] = req.logline
     if req.cta is not None:
         script["cta"] = req.cta
-    scenes = list(script.get("scenes") or [])
+    scenes = list(req.scenes) if req.scenes is not None else list(script.get("scenes") or [])
     if req.scene_index is not None and 0 <= req.scene_index < len(scenes):
         scenes[req.scene_index] = {**(scenes[req.scene_index] or {}), **req.scene_patch}
-        script["scenes"] = scenes
+    script["scenes"] = scenes
     adp.script = script
+
+    # Re-run 4D originality audit immediately after user incremental edits (X05-05 / X05-06)
+    from adapters.originality_audit import check_multimodal_originality
+
+    rec = db.get(RecipeModel, adp.recipe_id)
+    src_texts: list[str] = []
+    src_dhashes: list[str] = []
+    src_audio: dict[str, Any] | None = None
+    for ref_id in (rec.analysis_revision_ids or []) if rec else []:
+        r_obj = db.get(ReferenceModel, ref_id)
+        if r_obj and isinstance(r_obj.analysis_data, dict):
+            src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []) if e.get("kind") != "unknown")
+            src_dhashes.extend(r_obj.analysis_data.get("keyframe_dhashes") or [])
+            if not src_audio and r_obj.analysis_data.get("audio_features"):
+                src_audio = r_obj.analysis_data["audio_features"]
+    adapted_lines = [line for sc in scenes for line in (sc.get("dialogue") or [])] + [str(script.get("logline") or "")]
+    sim = check_multimodal_originality(
+        src_texts,
+        adapted_lines,
+        source_beats=[str(t.get("trait", "")) for t in (rec.traits or [])] if rec else [],
+        adapted_beats=[str(s.get("purpose", "")) for s in scenes],
+        source_dhashes=src_dhashes,
+        source_audio=src_audio,
+        required_dimensions=("text_tfidf", "plot_structure"),
+    )
+    if sim["status"] == "WARN_HIGH_OVERLAP":
+        adp.qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
+    elif sim["status"] == "INCOMPLETE_AUDIT":
+        adp.qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
+    else:
+        adp.qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
+    adp.brief = {**(adp.brief or {}), "originality_similarity": sim}
     adp.revision = int(adp.revision or 1) + 1
     db.commit()
-    return {"adaptation_id": adp.id, "revision": adp.revision, "script": adp.script, "qa_state": adp.qa_state}
+    return {"adaptation_id": adp.id, "revision": adp.revision, "script": adp.script, "qa_state": adp.qa_state, "originality_similarity": sim}

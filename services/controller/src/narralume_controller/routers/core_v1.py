@@ -63,6 +63,7 @@ from ..models import (
     AgentSessionModel,
     AssetModel,
     CharacterBibleModel,
+    ClusterPolicyModel,
     EventLogModel,
     JobModel,
     PairingTokenModel,
@@ -230,7 +231,52 @@ async def get_health(db: Session = Depends(get_db)):
     }
 
 
-# 2. POST /api/v1/pairing/redeem
+# 2. POST /api/v1/pairing/issue & POST /api/v1/pairing/redeem (One-Time SHA-256 TTL Pairing Codes)
+def _pairing_codes_path() -> Path:
+    p = settings.resolved_data_dir() / "pairing_codes.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _load_pairing_codes() -> list[dict[str, Any]]:
+    fp = _pairing_codes_path()
+    if fp.is_file():
+        try:
+            raw = json.loads(fp.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                return raw
+        except Exception:
+            pass
+    return []
+
+
+def _save_pairing_codes(items: list[dict[str, Any]]) -> None:
+    _pairing_codes_path().write_text(json.dumps(items[-64:], ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+@router.post("/pairing/issue")
+def pairing_issue(db: Session = Depends(get_db)):
+    """Issue a cryptographically random one-time pairing code with configurable TTL (never hardcoded)."""
+    from adapters.studio_config import load_studio_settings
+
+    sec_cfg = dict(load_studio_settings().get("security") or {})
+    ttl_s = max(60, min(3600, int(sec_cfg.get("pairing_ttl_seconds") or 300)))
+    code = f"NARRALUME-PAIR-{secrets.token_hex(4).upper()}"
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=ttl_s)
+    items = [c for c in _load_pairing_codes() if not c.get("consumed")]
+    items.append({
+        "code_sha256": hashlib.sha256(code.encode("utf-8")).hexdigest(),
+        "issued_at": now.isoformat(),
+        "expires_at": expires_at.isoformat(),
+        "consumed": False,
+    })
+    _save_pairing_codes(items)
+    emit_event(db, "worker.pairing_issued", {"ttl_seconds": ttl_s})
+    db.commit()
+    return {"pairing_code": code, "expires_at": expires_at.isoformat(), "ttl_seconds": ttl_s, "one_time": True}
+
+
 class PairingRedeemReq(BaseModel):
     pairing_code: str
     worker_public_id: str
@@ -238,16 +284,52 @@ class PairingRedeemReq(BaseModel):
 
 
 @router.post("/pairing/redeem")
-def pairing_redeem(req: PairingRedeemReq, db: Session = Depends(get_db)):
-    if req.pairing_code != settings.default_pairing_code and not req.pairing_code.startswith("NARRALUME-"):
-        raise HTTPException(status_code=401, detail={"code": "unauthenticated", "message": "无效的配对码"})
+def pairing_redeem(req: PairingRedeemReq, request: Request, db: Session = Depends(get_db)):
+    code = (req.pairing_code or "").strip()
+    code_sha = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    client_host = (request.client.host if request.client else "") or ""
+    is_loopback = client_host in {"127.0.0.1", "::1", "localhost", "testclient"}
+
+    authorized = False
+    # 1. Check issued one-time pairing code (valid from LAN or loopback)
+    codes = _load_pairing_codes()
+    for entry in codes:
+        if entry.get("consumed"):
+            continue
+        if entry.get("code_sha256") == code_sha:
+            try:
+                exp = datetime.fromisoformat(str(entry.get("expires_at") or ""))
+                if exp.tzinfo is None:
+                    exp = exp.replace(tzinfo=timezone.utc)
+            except Exception:
+                exp = now - timedelta(seconds=1)
+            if exp >= now:
+                entry["consumed"] = True
+                entry["consumed_by"] = req.worker_public_id
+                entry["consumed_at"] = now.isoformat()
+                _save_pairing_codes(codes)
+                authorized = True
+                break
+    # 2. Check cloud GPU bridge pre-issued PairingTokenModel
+    if not authorized:
+        pre_tok = db.scalar(select(PairingTokenModel).where(PairingTokenModel.token_sha256 == code_sha, PairingTokenModel.revoked.is_(False)))
+        if pre_tok is not None:
+            pre_tok.revoked = True
+            authorized = True
+    # 3. Allow configured local default_pairing_code strictly on loopback host
+    if not authorized and is_loopback and code == settings.default_pairing_code:
+        authorized = True
+
+    if not authorized:
+        raise HTTPException(status_code=401, detail={"code": "unauthenticated", "message": "无效、已过期或已使用的一次性配对码"})
     raw_token = f"nrlm_{secrets.token_urlsafe(24)}"
     tok = PairingTokenModel(
         worker_public_id=req.worker_public_id,
         token_sha256=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
     )
     db.add(tok)
-    emit_event(db, "worker.paired", {"worker_public_id": req.worker_public_id})
+    emit_event(db, "worker.paired", {"worker_public_id": req.worker_public_id, "loopback": is_loopback})
     db.commit()
     return {"worker_token": raw_token, "controller_fingerprint": settings.controller_fingerprint}
 
@@ -485,6 +567,9 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
             proj.guided_step = int(p["guided_step"])
         if "settings" in p and isinstance(p["settings"], dict):
             proj.settings = {**proj.settings, **p["settings"]}
+    elif cmd == "update_settings":
+        settings_patch = p.get("settings") if isinstance(p.get("settings"), dict) else p
+        proj.settings = {**proj.settings, **settings_patch}
     elif cmd == "update_script":
         proj.script_data = {**proj.script_data, **p}
     elif cmd in {"add_shot", "shot.add"}:
@@ -1056,6 +1141,7 @@ class WorkerHeartbeatReq(BaseModel):
     version: str = "1.0.0"
     metrics: dict[str, Any] = Field(default_factory=dict)
     active_attempt: str | None = None
+    attempt_fence: int | None = None
     available_models: list[str] = Field(default_factory=list)
 
 
@@ -1066,18 +1152,27 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
     w.version = req.version
     w.metrics = req.metrics
-    w.active_attempt = req.active_attempt
     w.health = "online"
     w.last_seen = datetime.now(timezone.utc)
     commands: list[dict[str, Any]] = []
+    renewed: list[str] = []
     if req.active_attempt:
-        cancelled_job = db.scalar(select(JobModel).where(JobModel.attempt_id == req.active_attempt, JobModel.state == "cancelled"))
-        if cancelled_job:
-            commands.append({"type": "cancel_attempt", "attempt_id": req.active_attempt, "job_id": cancelled_job.id})
+        active_job = db.scalar(select(JobModel).where(JobModel.attempt_id == req.active_attempt))
+        if not active_job:
+            # Attempt was cancelled, paused, reaped, or reassigned to another worker (Redline #2)
+            commands.append({"type": "cancel_attempt", "attempt_id": req.active_attempt, "reason": "lease_revoked_or_cancelled"})
             w.active_attempt = None
+        elif active_job.state not in {"leased", "running"} or (req.attempt_fence is not None and int(active_job.fence or 0) != int(req.attempt_fence)):
+            commands.append({"type": "cancel_attempt", "attempt_id": req.active_attempt, "job_id": active_job.id, "reason": f"state={active_job.state}"})
+            w.active_attempt = None
+        else:
+            w.active_attempt = req.active_attempt
+            renewed.append(req.active_attempt)
+    else:
+        w.active_attempt = None
     db.commit()
     return {
-        "lease_renewals": [req.active_attempt] if (req.active_attempt and not commands) else [],
+        "lease_renewals": renewed,
         "commands": commands,
         "lease_seconds": settings.lease_seconds,
     }
@@ -1096,6 +1191,17 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     w = db.get(WorkerModel, worker_id)
     if not w:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
+    # Enforce latest applied ClusterPolicyModel (thermal throttle & paused pools) so policies actively govern leasing!
+    active_policy = db.scalar(select(ClusterPolicyModel).where(ClusterPolicyModel.applied.is_(True)).order_by(desc(ClusterPolicyModel.created_at)))
+    if active_policy and isinstance(active_policy.policy_data, dict):
+        pdata = active_policy.policy_data
+        paused_pools = set(pdata.get("paused_pools") or [])
+        if w.pool in paused_pools:
+            return None
+        max_temp = pdata.get("max_gpu_temp_c")
+        live_temp = (w.metrics or {}).get("gpu_temp_c") or (w.metrics or {}).get("temp_c")
+        if max_temp is not None and live_temp is not None and float(live_temp) >= float(max_temp):
+            return None
     quals = db.scalars(select(QualificationModel).where(QualificationModel.device_uuid == w.gpu_uuid, QualificationModel.enabled.is_(True))).all()
     qualified_map: dict[str, set[tuple[str, str, str, str]]] = {w.gpu_uuid: set()}
     for q in quals:
@@ -1239,7 +1345,11 @@ def cancel_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
+    if job.worker_id and (w := db.get(WorkerModel, job.worker_id)) and w.active_attempt == job.attempt_id:
+        w.active_attempt = None
     job.state = "cancelled"
+    job.fence = int(job.fence or 0) + 1
+    job.attempt_id = None
     job.wait_reason = req.reason
     job.events = [*(job.events or []), {"seq": len(job.events or []) + 1, "state": "cancelled", "detail": req.reason}]
     emit_event(db, "job.cancelled", {"job_id": job.id, "reason": req.reason}, project_id=job.project_id)
@@ -1253,8 +1363,13 @@ def retry_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
-    job.state = "WAITING_DEVICE" if is_gpu_only_task(job.kind) else "queued"
-    job.wait_reason = "重试排队中，等待算力机认领" if is_gpu_only_task(job.kind) else None
+    pool = "aux_cuda" if job.kind.startswith(("audio.", "asr.", "ocr.")) else "video"
+    has_worker = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all())
+    job.fence = int(job.fence or 0) + 1
+    job.attempt_id = None
+    job.worker_id = None
+    job.state = "queued" if (has_worker or not is_gpu_only_task(job.kind)) else "WAITING_DEVICE"
+    job.wait_reason = None if job.state == "queued" else "重试排队中，等待算力机认领"
     job.events = [*(job.events or []), {"seq": len(job.events or []) + 1, "state": job.state, "detail": req.reason}]
     db.commit()
     return _serialize_job(job)
@@ -1273,8 +1388,8 @@ class WorkerJobEventReq(BaseModel):
 @router.post("/workers/{worker_id}/jobs/{job_id}/events")
 def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
-    if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
-        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效或 fence 不匹配"})
+    if not job or job.state in {"cancelled", "succeeded"} or job.fence != req.fence or job.attempt_id != req.attempt_id:
+        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效、任务已终态或 fence 不匹配"})
     job.state = req.state
     if req.progress is not None:
         job.progress = max(0.0, min(1.0, float(req.progress)))
@@ -1305,8 +1420,8 @@ class WorkerJobCommitReq(BaseModel):
 @router.post("/workers/{worker_id}/jobs/{job_id}/commit")
 def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
-    if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
-        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效或 fence 不匹配"})
+    if not job or job.state in {"cancelled", "succeeded"} or job.fence != req.fence or job.attempt_id != req.attempt_id:
+        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效、任务已取消或 fence 不匹配"})
     job.outputs = req.output_asset_ids
     job.state = "succeeded"
     job.progress = 1.0
@@ -1325,7 +1440,8 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
             take.output_asset_ids = req.output_asset_ids
             if req.metrics.get("model_used"):
                 take.model_lock_ids = [str(req.metrics["model_used"])]
-        if shot_id and not job.kind.startswith(("audio.", "asr.", "ocr.")):
+        is_pure_audio = job.kind.startswith("audio.") and job.kind != "audio.lip"
+        if shot_id and not is_pure_audio and not job.kind.startswith(("asr.", "ocr.")):
             shot = db.get(ShotModel, shot_id)
             if shot:
                 shot.preview_url = preview_url
@@ -1350,7 +1466,7 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                         if p_info and not first_asset.media_info:
                             first_asset.media_info = p_info
             updated = False
-            if job.kind.startswith("audio."):
+            if is_pure_audio:
                 target_tid = (job.params or {}).get("track_id") or ("A1" if job.kind in {"audio.tts", "audio.lip"} else ("A3" if job.kind == "audio.sfx" else "A2"))
                 if not any(t.get("id") == target_tid for t in tl.get("tracks", [])):
                     tname = "音效轨" if target_tid == "A3" else ("音乐轨" if target_tid == "A2" else "对话轨")
@@ -1468,26 +1584,53 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
     return _serialize_job(job)
 
 
-# 29. GET /api/v1/events (SSE stream)
+# 29. GET /api/v1/events (Real Persistent SSE Stream with Keepalive Heartbeats)
 @router.get("/events")
 async def sse_events(
+    request: Request,
     cursor: int = 0,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     once: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
+    from ..db import SessionLocal
+
     start_id = int(last_event_id) if (last_event_id and last_event_id.isdigit()) else cursor
-    rows = db.scalars(select(EventLogModel).where(EventLogModel.id > start_id).order_by(EventLogModel.id).limit(50)).all()
+    initial_rows = db.scalars(select(EventLogModel).where(EventLogModel.id > start_id).order_by(EventLogModel.id).limit(50)).all()
+    initial_payloads = [
+        (ev.id, ev.event_type, json.dumps({"id": ev.id, "type": ev.event_type, "project_id": ev.project_id, "payload": ev.payload}, ensure_ascii=False))
+        for ev in initial_rows
+    ]
 
     async def gen():
-        for ev in rows:
-            data = json.dumps({"id": ev.id, "type": ev.event_type, "project_id": ev.project_id, "payload": ev.payload}, ensure_ascii=False)
-            yield f"id: {ev.id}\nevent: {ev.event_type}\ndata: {data}\n\n"
-        yield f"event: heartbeat\ndata: {json.dumps({'ts': datetime.now(timezone.utc).isoformat()})}\n\n"
-        if not once:
-            await asyncio.sleep(0.05)
+        cur = start_id
+        for eid, etype, data in initial_payloads:
+            cur = max(cur, eid)
+            yield f"id: {eid}\nevent: {etype}\ndata: {data}\n\n"
+        yield f"event: heartbeat\ndata: {json.dumps({'ts': datetime.now(timezone.utc).isoformat(), 'cursor': cur})}\n\n"
+        if once:
+            return
+        idle_ticks = 0
+        while not await request.is_disconnected():
+            await asyncio.sleep(1.0)
+            with SessionLocal() as poll_db:
+                fresh = poll_db.scalars(select(EventLogModel).where(EventLogModel.id > cur).order_by(EventLogModel.id).limit(50)).all()
+                fresh_items = [
+                    (ev.id, ev.event_type, json.dumps({"id": ev.id, "type": ev.event_type, "project_id": ev.project_id, "payload": ev.payload}, ensure_ascii=False))
+                    for ev in fresh
+                ]
+            if fresh_items:
+                idle_ticks = 0
+                for eid, etype, data in fresh_items:
+                    cur = max(cur, eid)
+                    yield f"id: {eid}\nevent: {etype}\ndata: {data}\n\n"
+            else:
+                idle_ticks += 1
+                if idle_ticks >= 15:
+                    idle_ticks = 0
+                    yield f"event: heartbeat\ndata: {json.dumps({'ts': datetime.now(timezone.utc).isoformat(), 'cursor': cur})}\n\n"
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # 30. GET /api/v1/projects/{project_id}/shots
@@ -1649,6 +1792,18 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
             if k in p:
                 ac[k] = p[k]
         tl["audio_config"] = ac
+    elif req.command == "add_marker":
+        markers = list(tl.get("markers") or [])
+        markers.append({"frame": max(0, int(p.get("frame", 0))), "label": str(p.get("label") or f"M{len(markers) + 1}")})
+        tl["markers"] = markers
+    elif req.command == "remove_marker":
+        idx = p.get("index")
+        markers = list(tl.get("markers") or [])
+        if isinstance(idx, int) and 0 <= idx < len(markers):
+            markers.pop(idx)
+        elif "frame" in p:
+            markers = [m for m in markers if int(m.get("frame", -1)) != int(p["frame"])]
+        tl["markers"] = markers
 
     tl["tracks"] = tracks
     rev = record_revision(db, proj, f"timeline.{req.command}", p)
@@ -1819,10 +1974,27 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
     if fmt in {"otio", "edl", "fcpxml", "resolve", "premiere"}:
         out_otio = vault.exports_dir / f"{project_id}.otio"
         otio_res = export_otio_file(proj.title, proj.timeline_data or {}, out_otio)
+        actual_path, actual_ext, actual_mime = out_otio, "otio", "application/json"
+        adapter_note = "opentimelineio"
+        if fmt in {"edl", "fcpxml", "resolve", "premiere"} and out_otio.is_file():
+            try:
+                import opentimelineio as otio  # type: ignore
+
+                tl_obj = otio.adapters.read_from_file(str(out_otio))
+                if fmt == "edl":
+                    edl_path = vault.exports_dir / f"{project_id}.edl"
+                    otio.adapters.write_to_file(tl_obj, str(edl_path), adapter_name="cmx_3600")
+                    actual_path, actual_ext, actual_mime, adapter_note = edl_path, "edl", "text/plain;charset=utf-8", "otio:cmx_3600"
+                elif fmt in {"fcpxml", "resolve", "premiere"}:
+                    xml_path = vault.exports_dir / f"{project_id}.fcpxml"
+                    otio.adapters.write_to_file(tl_obj, str(xml_path), adapter_name="fcp_xml")
+                    actual_path, actual_ext, actual_mime, adapter_note = xml_path, "fcpxml", "application/xml;charset=utf-8", "otio:fcp_xml"
+            except Exception as exc:
+                adapter_note = f"otio_fallback:{type(exc).__name__}"
         job = JobModel(
             project_id=project_id,
             kind="render.final",
-            params={"format": req.format, "preset": req.preset, "color_space": req.color_space, "loudness_lufs": req.loudness_lufs, "otio": otio_res},
+            params={"format": req.format, "actual_format": actual_ext, "adapter": adapter_note, "preset": req.preset, "color_space": req.color_space, "loudness_lufs": req.loudness_lufs, "otio": otio_res},
             state="succeeded",
             progress=1.0,
             idempotency_key=req.idempotency_key or str(uuid.uuid4()),
@@ -1830,9 +2002,9 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         db.add(job)
         db.commit()
         payload = _serialize_job(job)
-        payload["download_filename"] = f"{project_id}.otio"
-        payload["download_mime"] = "application/json"
-        payload["download_content"] = out_otio.read_text(encoding="utf-8") if out_otio.exists() else ""
+        payload["download_filename"] = f"{project_id}.{actual_ext}"
+        payload["download_mime"] = actual_mime
+        payload["download_content"] = actual_path.read_text(encoding="utf-8", errors="ignore") if actual_path.exists() else ""
         return payload
     if fmt in {"srt", "vtt", "ass"}:
         sub_text, count = build_subtitle_text(proj.timeline_data or {}, fallback_title=proj.title, fmt=fmt)
@@ -2474,9 +2646,33 @@ class ProviderImportReq(BaseModel):
 def provider_import(req: ProviderImportReq, db: Session = Depends(get_db)):
     if not req.consent:
         raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "必须确认素材授权与隐私同意"})
-    emit_event(db, "provider.imported", {"provider": req.provider_name, "asset_ids": req.local_asset_ids})
+    linked_assets: list[str] = []
+    for aid in req.local_asset_ids:
+        a = db.get(AssetModel, aid)
+        if a:
+            src = dict(a.source or {})
+            src["imported_provider"] = req.provider_name
+            if req.source_url:
+                src["imported_source_url"] = req.source_url
+            src["consent_recorded_at"] = datetime.now(timezone.utc).isoformat()
+            a.source = src
+            linked_assets.append(a.id)
+    imp_path = settings.resolved_data_dir() / "imported_providers.json"
+    imp_path.parent.mkdir(parents=True, exist_ok=True)
+    history = json.loads(imp_path.read_text(encoding="utf-8")) if imp_path.is_file() else []
+    rec = {
+        "id": f"pimp-{uuid.uuid4().hex[:8]}",
+        "provider": req.provider_name,
+        "asset_refs": req.local_asset_ids,
+        "linked_asset_ids": linked_assets,
+        "source_url": req.source_url,
+        "imported_at": datetime.now(timezone.utc).isoformat(),
+    }
+    history.insert(0, rec)
+    imp_path.write_text(json.dumps(history[:100], ensure_ascii=False, indent=2), encoding="utf-8")
+    emit_event(db, "provider.imported", {"provider": req.provider_name, "asset_ids": req.local_asset_ids, "linked_count": len(linked_assets)})
     db.commit()
-    return {"provider": req.provider_name, "asset_refs": req.local_asset_ids, "source_url": req.source_url}
+    return {"provider": req.provider_name, "asset_refs": req.local_asset_ids, "linked_asset_ids": linked_assets, "source_url": req.source_url, "persisted": True, "import_id": rec["id"]}
 
 
 # 49. GET /api/v1/cluster

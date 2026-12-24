@@ -12,7 +12,20 @@ import json
 import logging
 import os
 import socket
+import subprocess
 import sys
+
+if os.name == "nt" and not getattr(subprocess.Popen.__init__, "_narralume_hidden", False):
+    _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    _orig_popen_init = subprocess.Popen.__init__
+
+    def _hidden_popen_init(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        kwargs.setdefault("creationflags", 0)
+        kwargs["creationflags"] |= _CREATE_NO_WINDOW
+        return _orig_popen_init(self, *args, **kwargs)
+
+    _hidden_popen_init._narralume_hidden = True  # type: ignore[attr-defined]
+    subprocess.Popen.__init__ = _hidden_popen_init  # type: ignore[method-assign]
 import tempfile
 import threading
 import time
@@ -27,6 +40,12 @@ from narralume_controller.paths import find_deploy_dir, find_spec_file, find_sta
 
 
 def _setup_logging() -> Path:
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     log_dir = settings.resolved_data_dir().parent / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "controller.log"
@@ -161,12 +180,12 @@ def run_smoke_check() -> int:
             if af.status_code != 200 or af.json().get("state") not in {"WAITING_APPROVAL", "RUNNING", "WAITING_DEVICE"}:
                 failures.append(f"v3 Auto-Film DAG start failed in frozen bundle: {af.status_code} {af.text[:200]}")
 
-            # v3.7.2 Deep Frozen-Binary Verification (Sole Temporal Durable DAG + Bundled @openreel/core + Disk SHA-256 Model Guard)
-            dag_wf = client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "n1", "kind": "custom_check", "title": "Native Temporal Smoke"}]}, "version": "3.7.2"})
+            # v3.8.0 Deep Frozen-Binary Verification (Sole Temporal Durable DAG + Bundled @openreel/core + Disk SHA-256 Model Guard)
+            dag_wf = client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "n1", "kind": "condition", "title": "Native Temporal Smoke", "config": {"expression": "inputs.ok == True"}}]}, "version": "3.8.0"})
             if dag_wf.status_code != 200:
                 failures.append(f"v3 DAG create failed in frozen bundle: {dag_wf.status_code}")
             else:
-                dag_run = client.post(f"/api/v1/workflows/{dag_wf.json()['id']}/runs", json={"project_id": pid})
+                dag_run = client.post(f"/api/v1/workflows/{dag_wf.json()['id']}/runs", json={"project_id": pid, "inputs": {"ok": True}})
                 n1_orch = ((dag_run.json().get("outputs") or {}).get("node_outputs") or {}).get("n1", {}).get("orchestrator") or {} if dag_run.status_code == 200 else {}
                 if dag_run.status_code != 200 or dag_run.json().get("state") != "SUCCEEDED" or not n1_orch.get("temporal_run_id"):
                     failures.append(f"v3 Native Temporal DAG run failed in frozen bundle: status={dag_run.status_code} orch={n1_orch} body={dag_run.text[:200]}")

@@ -1,0 +1,197 @@
+"""Real Shotcut MLT avfilter / color / dialogue-EQ / music-ducking & OCIO LUT serializer helpers."""
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+
+def mlt_consumer_codec_args(output_path: Path, preset: str = "1080p_rec709", prefer_nvenc: bool = True) -> tuple[list[str], str]:
+    """Return native Shotcut MLT `avformat` consumer properties for MP4/MOV/WebM/ProRes/Alpha/NVENC."""
+    ext, low = output_path.suffix.lower(), (preset or "").lower()
+    if ext == ".webm":
+        pix = "yuva420p" if "alpha" in low else "yuv420p"
+        return ["vcodec=libvpx-vp9", f"pix_fmt={pix}", "crf=30", "b=0", "acodec=libopus", "ar=48000", "channels=2"], "libvpx-vp9"
+    if ext == ".mov" and ("alpha" in low or "prores4444" in low):
+        return ["vcodec=prores_ks", "vprofile=4444", "pix_fmt=yuva444p10le", "acodec=pcm_s16le", "ar=48000", "channels=2"], "prores_ks_4444_alpha"
+    if ext == ".mov" and "prores" in low:
+        return ["vcodec=prores_ks", "vprofile=3", "pix_fmt=yuv422p10le", "acodec=pcm_s16le", "ar=48000", "channels=2"], "prores_ks_422hq"
+    if prefer_nvenc and ("hevc" in low or "h265" in low or "4k" in low):
+        return ["vcodec=hevc_nvenc", "pix_fmt=yuv420p", "acodec=aac", "ab=256k", "ar=48000", "channels=2", "movflags=+faststart"], "hevc_nvenc"
+    if prefer_nvenc:
+        return ["vcodec=h264_nvenc", "pix_fmt=yuv420p", "acodec=aac", "ab=192k", "ar=48000", "channels=2", "movflags=+faststart"], "h264_nvenc"
+    return ["vcodec=libx264", "crf=19", "pix_fmt=yuv420p", "acodec=aac", "ab=192k", "ar=48000", "channels=2", "movflags=+faststart"], "libx264"
+
+
+def affine_geometry_str(clip: dict[str, Any], width: int, height: int, fps: float) -> str:
+    tr = clip.get("transform") or {}
+    pip = str(clip.get("pip") or tr.get("pip") or "").lower()
+    scale = max(0.05, min(2.0, float(tr.get("scale", 0.35 if pip else 1.0))))
+    ow, oh = max(16, int(tr.get("width") or round(width * scale))), max(16, int(tr.get("height") or round(height * scale)))
+    x0 = width - ow - 24 if pip in {"tr", "br", "pip_tr", "pip_br"} else (24 if pip in {"tl", "bl", "pip_tl", "pip_bl"} else int(tr.get("x", 0)))
+    y0 = height - oh - 24 if pip in {"bl", "br", "pip_bl", "pip_br"} else (24 if pip in {"tl", "tr", "pip_tl", "pip_tr"} else int(tr.get("y", 0)))
+    op0 = int(round(max(0.05, min(1.0, float(tr.get("opacity", 1.0)))) * 100))
+    kfs = [k for k in (clip.get("keyframes") or []) if isinstance(k, dict)]
+    if not kfs:
+        return f"{x0}/{y0}:{ow}x{oh}:{op0}"
+    by_f: dict[int, dict[str, float]] = {}
+    for kf in kfs:
+        fr = int(kf.get("frame") if kf.get("frame") is not None else round(float(kf.get("time_s", 0.0)) * fps))
+        rec = by_f.setdefault(max(0, fr), {})
+        for key in ("x", "y", "scale", "opacity"):
+            if key in kf and kf[key] is not None:
+                rec[key] = float(kf[key])
+        if kf.get("property") in {"x", "y", "scale", "opacity"} and kf.get("value") is not None:
+            rec[str(kf["property"])] = float(kf["value"])
+    if not by_f:
+        return f"{x0}/{y0}:{ow}x{oh}:{op0}"
+    parts = []
+    for fr in sorted(by_f):
+        vals = by_f[fr]
+        sc = max(0.05, min(2.0, vals.get("scale", scale)))
+        parts.append(f"{fr}={int(round(vals.get('x', x0)))}/{int(round(vals.get('y', y0)))}:{max(16, int(round(width * sc)))}x{max(16, int(round(height * sc)))}:{int(round(max(0.05, min(1.0, vals.get('opacity', op0 / 100.0))) * 100))}")
+    return ";".join(parts)
+
+
+def _parse_ffmpeg_filter_chain(expr: str) -> list[tuple[str, dict[str, str]]]:
+    """Parse an FFmpeg filter expression like `hue=s=0,eq=contrast=1.18` into real (filter_name, params) pairs."""
+    chain: list[tuple[str, dict[str, str]]] = []
+    for seg in str(expr or "").split(","):
+        s = seg.strip()
+        if not s:
+            continue
+        if "=" not in s:
+            chain.append((s, {}))
+            continue
+        name, rest = s.split("=", 1)
+        params: dict[str, str] = {}
+        for idx, tok in enumerate(rest.split(":")):
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                params[k.strip()] = v.strip()
+            elif tok.strip():
+                params[f"pos_{idx}"] = tok.strip()
+        chain.append((name.strip(), params))
+    return chain
+
+
+def attach_real_mlt_effects(
+    parent: ET.Element,
+    effects: list[Any],
+    effect_map: dict[str, Any],
+    pid: str,
+) -> int:
+    """Emit genuine Shotcut MLT `avfilter.<real_name>` nodes with `av.*` properties from `studio_settings.json`."""
+    attached = 0
+    for e_idx, ef in enumerate(effects or []):
+        ek = str(ef.get("type") if isinstance(ef, dict) else ef).lower().strip()
+        raw_expr = effect_map.get(ek)
+        if not raw_expr:
+            continue
+        if isinstance(raw_expr, dict) and raw_expr.get("service"):
+            flt = ET.SubElement(parent, "filter", id=f"ef_{pid}_{e_idx}")
+            ET.SubElement(flt, "property", name="mlt_service").text = str(raw_expr["service"])
+            for k, v in (raw_expr.get("params") or {}).items():
+                ET.SubElement(flt, "property", name=str(k)).text = str(v)
+            attached += 1
+            continue
+        for c_idx, (fname, fparams) in enumerate(_parse_ffmpeg_filter_chain(str(raw_expr))):
+            flt = ET.SubElement(parent, "filter", id=f"ef_{pid}_{e_idx}_{c_idx}")
+            ET.SubElement(flt, "property", name="mlt_service").text = f"avfilter.{fname}"
+            for k, v in fparams.items():
+                if not k.startswith("pos_"):
+                    ET.SubElement(flt, "property", name=f"av.{k}").text = v
+            attached += 1
+    return attached
+
+
+def maybe_bake_ocio_lut(color_cfg: dict[str, Any] | None, out_dir: Path) -> Path | None:
+    """When PyOpenColorIO is installed and color_cfg specifies a transform without an explicit .cube, generate a real 3D LUT."""
+    if not isinstance(color_cfg, dict):
+        return None
+    explicit = color_cfg.get("lut_path")
+    if isinstance(explicit, str) and explicit.strip() and Path(explicit).is_file():
+        return Path(explicit)
+    src_sp = str(color_cfg.get("working_space") or "").strip()
+    dst_sp = str(color_cfg.get("output_space") or "").strip()
+    if not src_sp or not dst_sp or src_sp == dst_sp:
+        return None
+    try:
+        import PyOpenColorIO as ocio  # type: ignore
+
+        cfg = ocio.Config.CreateFromBuiltinConfig("cg-config-v2.1.0_aces-v1.3_ocio-v2.3")
+        proc = cfg.getProcessor(src_sp, dst_sp).getDefaultCPUProcessor()
+        size = 17
+        out_cube = out_dir / f"ocio_{src_sp.replace(' ', '_')}_to_{dst_sp.replace(' ', '_')}.cube"
+        out_cube.parent.mkdir(parents=True, exist_ok=True)
+        lines = [f"# Generated via PyOpenColorIO ({src_sp} -> {dst_sp})", f"LUT_3D_SIZE {size}"]
+        for b in range(size):
+            for g in range(size):
+                for r in range(size):
+                    rgb = [r / (size - 1), g / (size - 1), b / (size - 1)]
+                    proc.applyRGB(rgb)
+                    lines.append(f"{rgb[0]:.6f} {rgb[1]:.6f} {rgb[2]:.6f}")
+        out_cube.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return out_cube
+    except Exception:
+        return None
+
+
+def attach_color_filters(parent: ET.Element, color_cfg: dict[str, Any] | None, prefix: str, out_dir: Path | None = None) -> None:
+    if not isinstance(color_cfg, dict):
+        return
+    exp = float(color_cfg.get("exposure", 0.0) or 0.0)
+    con = float(color_cfg.get("contrast", 0.0) or 0.0)
+    sat = float(color_cfg.get("saturation", 0.0) or 0.0)
+    if abs(exp) > 0.005 or abs(con) > 0.005 or abs(sat) > 0.005:
+        flt = ET.SubElement(parent, "filter", id=f"{prefix}_eq")
+        ET.SubElement(flt, "property", name="mlt_service").text = "avfilter.eq"
+        ET.SubElement(flt, "property", name="av.brightness").text = f"{max(-0.5, min(0.5, exp * 0.25)):.3f}"
+        ET.SubElement(flt, "property", name="av.contrast").text = f"{max(0.5, min(2.0, 1.0 + con * 0.5)):.3f}"
+        ET.SubElement(flt, "property", name="av.saturation").text = f"{max(0.0, min(2.5, 1.0 + sat)):.3f}"
+    lut_path = maybe_bake_ocio_lut(color_cfg, out_dir) if out_dir else (Path(str(color_cfg.get("lut_path"))) if color_cfg.get("lut_path") else None)
+    if lut_path and lut_path.is_file():
+        flt = ET.SubElement(parent, "filter", id=f"{prefix}_lut3d")
+        ET.SubElement(flt, "property", name="mlt_service").text = "avfilter.lut3d"
+        ET.SubElement(flt, "property", name="av.file").text = str(lut_path)
+
+
+def attach_dialogue_eq_and_ducking(
+    pl: ET.Element,
+    tid: str,
+    tkind: str,
+    trk_name: str,
+    dialogue_windows: list[tuple[int, int]],
+    duck_db: float = -10.0,
+) -> tuple[bool, bool]:
+    """Attach genuine MLT dialogue voice clarity EQ on A1 and frame-keyframed ducking envelope on A2 music."""
+    if tkind != "audio":
+        return False, False
+    uid = tid.upper()
+    is_dialogue = uid == "A1" or "对话" in trk_name or "人声" in trk_name
+    is_music = uid == "A2" or "音乐" in trk_name or "bgm" in trk_name.lower()
+    eq_applied, duck_applied = False, False
+    if is_dialogue:
+        hp = ET.SubElement(pl, "filter", id=f"eq_hp_{tid}")
+        ET.SubElement(hp, "property", name="mlt_service").text = "avfilter.highpass"
+        ET.SubElement(hp, "property", name="av.f").text = "85"
+        comp = ET.SubElement(pl, "filter", id=f"eq_comp_{tid}")
+        ET.SubElement(comp, "property", name="mlt_service").text = "avfilter.acompressor"
+        ET.SubElement(comp, "property", name="av.threshold").text = "0.125"
+        ET.SubElement(comp, "property", name="av.ratio").text = "3"
+        eq_applied = True
+    if is_music and dialogue_windows:
+        # Keyframed MLT volume envelope dipping music smoothly during dialogue windows
+        pts: list[str] = ["0=0"]
+        ramp = 6
+        for st, en in sorted(dialogue_windows):
+            pre = max(0, st - ramp)
+            pts.append(f"{pre}=0")
+            pts.append(f"{st}={duck_db:.1f}")
+            pts.append(f"{en}={duck_db:.1f}")
+            pts.append(f"{en + ramp}=0")
+        dk = ET.SubElement(pl, "filter", id=f"duck_{tid}")
+        ET.SubElement(dk, "property", name="mlt_service").text = "volume"
+        ET.SubElement(dk, "property", name="level").text = ";".join(pts)
+        duck_applied = True
+    return eq_applied, duck_applied

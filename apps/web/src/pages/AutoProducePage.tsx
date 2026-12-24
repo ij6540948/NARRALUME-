@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BarChart3,
@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
   Unlock,
   Volume2,
+  VolumeX,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -77,7 +78,11 @@ export const AutoProducePage: React.FC = () => {
 
   // Real interactive shot-by-shot preview player (replaces static w-1/4 bar)
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewMuted, setPreviewMuted] = useState(false);
+  const previewWrapRef = useRef<HTMLDivElement | null>(null);
   const [previewFrame, setPreviewFrame] = useState(0);
+  const [selectedTakeShotId, setSelectedTakeShotId] = useState<string>('');
+  const [fbVariantId, setFbVariantId] = useState<string>('V01');
 
   // Inline stage editors (no page jump required!)
   const [inlineBrief, setInlineBrief] = useState(project?.prompt || '');
@@ -117,14 +122,25 @@ export const AutoProducePage: React.FC = () => {
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
-  }, [projectId, selectProject]);
+  }, [projectId, backendOnline, selectProject]);
 
   useEffect(() => {
     if (project) {
       setInlineBrief(project.prompt || '');
       setInlineLogline(project.script_data?.logline || project.prompt || '');
+      setFbPubId(`pub-${(project.id || 'ep01').slice(0, 8)}`);
+      setQualityChecks([
+        { check: '音画同步与 48kHz 采样率检查', status: 'NOT_RUN', detail: '尚未完成最终成片渲染，待流水线出片后自动实测', reviewer: 'technical' },
+        {
+          check: '跨镜角色服装一致性核验',
+          status: 'NOT_RUN',
+          detail: `当前工程《${project.title}》待生成分镜实片后执行跨镜视觉一致性打分`,
+          reviewer: 'ai_semantic',
+        },
+        { check: '主力显卡最终成片渲染校验', status: 'NOT_RUN', detail: '等待视频算力节点完成成片导出后自动核验', reviewer: 'technical' },
+      ]);
     }
-  }, [project?.id]);
+  }, [project?.id, project?.title]);
 
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
@@ -249,7 +265,7 @@ export const AutoProducePage: React.FC = () => {
 
   const handleStopAutoRun = async () => {
     if (backendOnline) {
-      const activeJobs = projectJobs.filter((j) => !['succeeded', 'canceled', 'failed'].includes(String(j.state || '')));
+      const activeJobs = projectJobs.filter((j) => !['succeeded', 'canceled', 'cancelled', 'failed'].includes(String(j.state || '').toLowerCase()));
       await Promise.all(activeJobs.map((j) => narralumeApi.cancelJob(String(j.id)).catch(() => {})));
     }
     if (run && !isPaused) {
@@ -263,7 +279,7 @@ export const AutoProducePage: React.FC = () => {
       await startAutoRun(project.id);
       return;
     }
-    const failed = projectJobs.filter((j) => String(j.state || '') === 'failed');
+    const failed = projectJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed');
     if (failed.length > 0) {
       await Promise.all(failed.map((j) => narralumeApi.retryJob(String(j.id)).catch(() => {})));
       setToast(`已重新提交 ${failed.length} 项失败镜头任务`);
@@ -276,11 +292,29 @@ export const AutoProducePage: React.FC = () => {
 
   const handlePreviewBatchVariants = async () => {
     const count = Number(variantCount);
+    const factorMatrix =
+      hookDimension === '快切短剧 vs 电影慢推'
+        ? {
+            rhythm: ['快切短剧节奏 (1.6s/镜)', '电影舒缓推进 (3.4s/镜)'],
+            hook: ['3 秒高能冲突开场'],
+            ending: ['留白悬念下集预告', '情感金句收束'],
+          }
+        : hookDimension === '下集悬念 vs 情感金句'
+          ? {
+              ending: ['留白悬念下集预告', '情感金句强转化收束'],
+              hook: ['3 秒悬念视觉开场', '主角直视镜头开场'],
+              rhythm: ['标准短剧节奏 (2.2s/镜)'],
+            }
+          : {
+              hook: ['3 秒悬念视觉开场', '人物冲突台词直击'],
+              rhythm: ['快切短剧节奏 (1.8s/镜)', '电影舒缓推进 (3.2s/镜)'],
+              ending: ['留白悬念下集预告', '情感金句收束'],
+            };
     const localVariants = Array.from({ length: count }).map((_, idx) => ({
       variant_id: `V0${idx + 1}`,
-      hook: idx % 2 === 0 ? '3 秒悬念海浪开场' : '主角特写独白直击',
-      rhythm: idx < 2 ? '快切短剧节奏 (1.8s/镜)' : '电影舒缓推进 (3.2s/镜)',
-      cta: idx % 2 === 0 ? '留白悬念下集预告' : '情感金句收束',
+      hook: factorMatrix.hook[idx % factorMatrix.hook.length],
+      rhythm: factorMatrix.rhythm[idx % factorMatrix.rhythm.length],
+      cta: factorMatrix.ending[idx % factorMatrix.ending.length],
       reuse_pct: 72 + (idx % 3) * 4,
     }));
 
@@ -289,11 +323,7 @@ export const AutoProducePage: React.FC = () => {
         const res = await narralumeApi.previewProduction({
           workflow_draft_id: `wfd-${project.id}`,
           project_id: project.id,
-          variant_factors: {
-            hook: ['3 秒悬念视觉开场', '人物冲突台词直击'],
-            rhythm: ['快切短剧节奏 (1.8s/镜)', '电影舒缓推进 (3.2s/镜)'],
-            ending: ['留白悬念下集预告', '情感金句收束'],
-          },
+          variant_factors: factorMatrix,
           quantity: count,
           budget: { max_generation_seconds: gpuBudgetMin * 60, max_retries: 3 },
         });
@@ -302,7 +332,7 @@ export const AutoProducePage: React.FC = () => {
         const mapped = (res.variants || []).map((rv, idx) => {
           const asg = (rv.assignments as Record<string, string>) || {};
           return {
-            variant_id: `V0${idx + 1}`,
+            variant_id: String(rv.variant_id || `V0${idx + 1}`),
             hook: asg.hook || String(rv.variant_id || `变体 ${idx + 1}`),
             rhythm: asg.rhythm || '自动匹配节奏',
             cta: asg.ending || '原片收束',
@@ -315,7 +345,8 @@ export const AutoProducePage: React.FC = () => {
           variants: mapped,
           est_gpu_minutes: Math.max(1, Math.round(Number(est.estimated_gpu_seconds ?? count * 55) / 60)),
         });
-        setToast(`已编译 ${mapped.length} 组多版本批量变体（预计共享镜头复用率 ${ratioPct}%）`);
+        if (mapped[0]) setFbVariantId(mapped[0].variant_id);
+        setToast(`已按「${hookDimension}」编译 ${mapped.length} 组多版本批量变体（预计共享镜头复用率 ${ratioPct}%）`);
         return;
       } catch (err) {
         setToast(`批量变体编译失败（主控端报错）：${String(err)}`);
@@ -384,9 +415,10 @@ export const AutoProducePage: React.FC = () => {
   };
 
   const handleSubmitFeedback = async () => {
+    const chosenVar = fbVariantId || batchPlan?.variants[0]?.variant_id || 'V01';
     const entry = {
       pubId: fbPubId.trim() || 'pub-01',
-      variant: 'V01',
+      variant: chosenVar,
       views: fbViews,
       completion: fbCompletion,
       paid: fbPaidPromo,
@@ -397,10 +429,10 @@ export const AutoProducePage: React.FC = () => {
       try {
         await narralumeApi.postFeedback(activeProdRunId, {
           publication_id: entry.pubId,
-          artifact_id: `${project.id}-v01`,
-          actual_metric_snapshot: { plays: fbViews, completion_pct: fbCompletion },
+          artifact_id: `${project.id}-${chosenVar}`,
+          actual_metric_snapshot: { views: fbViews, completion_pct: fbCompletion },
           source: 'creator_console_import',
-          variant_id: 'v001',
+          variant_id: chosenVar,
           exposure_hours: 24,
           paid_promotion: fbPaidPromo,
           data_class: 'actual',
@@ -409,7 +441,7 @@ export const AutoProducePage: React.FC = () => {
         // fallback local
       }
     }
-    setToast(`已回流发布表现数据（播放 ${fbViews} · 完播 ${fbCompletion}%）`);
+    setToast(`已回流发布表现数据（${chosenVar} · 播放 ${fbViews} · 完播 ${fbCompletion}%）`);
   };
 
   return (
@@ -454,11 +486,12 @@ export const AutoProducePage: React.FC = () => {
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_312px]">
               <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.15fr_1fr]">
                 {/* Interactive Shot-by-Shot Preview Player (Replaces static w-1/4 bar) */}
-                <div className="relative overflow-hidden rounded-xl bg-[#151515]">
+                <div ref={previewWrapRef} className="relative overflow-hidden rounded-xl bg-[#151515]">
                   <MediaPreview
                     src={run?.outputs?.download_url || activePreviewShot?.preview_url}
                     alt={activePreviewShot?.title || '成片预览'}
                     playing={previewPlaying}
+                    muted={previewMuted}
                     className="aspect-[16/9] h-full w-full object-cover"
                   />
                   <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
@@ -494,8 +527,27 @@ export const AutoProducePage: React.FC = () => {
                       aria-label="自动成片逐镜预览进度"
                       className="h-1 flex-1 cursor-pointer accent-[var(--accent)]"
                     />
-                    <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                    <Maximize2 className="h-3.5 w-3.5 shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMuted((m) => !m)}
+                      title={previewMuted ? '取消静音' : '静音预览'}
+                      aria-label={previewMuted ? '取消静音' : '静音预览'}
+                      className="rounded p-0.5 hover:bg-white/15"
+                    >
+                      {previewMuted ? <VolumeX className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" /> : <Volume2 className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = previewWrapRef.current;
+                        if (el && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+                      }}
+                      title="全屏监看预览"
+                      aria-label="全屏监看预览"
+                      className="rounded p-0.5 hover:bg-white/15"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5 shrink-0" />
+                    </button>
                   </div>
                 </div>
 
@@ -1029,7 +1081,7 @@ export const AutoProducePage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 gap-3.5 md:grid-cols-5">
-                {shots.slice(0, 4).map((shot, idx) => (
+                {shots.map((shot, idx) => (
                   <div
                     key={shot.id}
                     className={`group overflow-hidden rounded-xl border bg-[var(--surface)] transition-all ${
@@ -1038,6 +1090,7 @@ export const AutoProducePage: React.FC = () => {
                   >
                     <div className="relative aspect-[16/9.5] overflow-hidden bg-[#151515]">
                       <MediaPreview
+                        compact
                         src={shot.preview_url}
                         alt={shot.title}
                         className="h-full w-full object-cover"
@@ -1346,7 +1399,7 @@ export const AutoProducePage: React.FC = () => {
                   onChange={(e) => setReviewNote(e.target.value)}
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12.5px] text-[var(--text)]"
                 />
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     data-testid="auto-review-submit-btn"
@@ -1355,6 +1408,34 @@ export const AutoProducePage: React.FC = () => {
                   >
                     提交质检签核
                   </button>
+                  {run && backendOnline && (
+                    <button
+                      type="button"
+                      data-testid="auto-final-review-rework-btn"
+                      onClick={async () => {
+                        const targetShot = selectedTakeShotId || shots[0]?.id;
+                        const decision = reviewStatus === 'PASS' ? 'approve' : 'rework';
+                        try {
+                          const res = await narralumeApi.submitAutoFilmFinalReview(project.id, run.id, {
+                            decision,
+                            notes: reviewNote,
+                            rework_shot_ids: decision === 'rework' && targetShot ? [targetShot] : [],
+                          });
+                          await refreshWorkflowRun(project.id);
+                          setToast(
+                            decision === 'approve'
+                              ? '成片终审已放行通过（A30-14）'
+                              : `成片终审已打回定向返工（保护已锁镜，重修镜头数：${String((res.requeued_jobs as unknown[] | undefined)?.length ?? 1)}）`,
+                          );
+                        } catch (err) {
+                          setToast(`终审提交提示：${String(err)}`);
+                        }
+                      }}
+                      className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] font-medium text-[var(--accent)]"
+                    >
+                      {reviewStatus === 'PASS' ? '成片终审放行' : '打回选中镜定向返工'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-testid="auto-remediate-btn"
@@ -1384,20 +1465,46 @@ export const AutoProducePage: React.FC = () => {
                     }}
                     className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                   >
-                    长片章节规划与分段合流
+                    长片章节规划
                   </button>
                   <button
                     type="button"
-                    data-testid="auto-select-take-btn"
+                    data-testid="auto-chapter-merge-btn"
                     onClick={async () => {
-                      if (!backendOnline || !shots[0]) return;
-                      const sel = await narralumeApi.autoSelectBestTake(project.id, shots[0].id).catch(() => null);
-                      if (sel) setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`);
+                      if (!backendOnline) return;
+                      try {
+                        const merged = await narralumeApi.renderMergeChapters(project.id);
+                        setToast(`已完成多章节分段渲染并合流母版（章节数 ${String(merged.chapters_rendered ?? merged.total_chapters ?? 1)}）`);
+                      } catch (err) {
+                        setToast(`章节合流提示：${String(err)}`);
+                      }
                     }}
                     className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                   >
-                    候选去重与自动选片评分
+                    章节合流渲染
                   </button>
+                  {shots.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <StudioSelect
+                        value={selectedTakeShotId || shots[0].id}
+                        onValueChange={setSelectedTakeShotId}
+                        options={shots.map((s, idx) => ({ value: s.id, label: `镜${idx + 1}·${s.title.slice(0, 8)}` }))}
+                      />
+                      <button
+                        type="button"
+                        data-testid="auto-select-take-btn"
+                        onClick={async () => {
+                          const tid = selectedTakeShotId || shots[0]?.id;
+                          if (!backendOnline || !tid) return;
+                          const sel = await narralumeApi.autoSelectBestTake(project.id, tid).catch(() => null);
+                          if (sel) setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`);
+                        }}
+                        className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                      >
+                        候选去重选片
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -1419,6 +1526,17 @@ export const AutoProducePage: React.FC = () => {
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[var(--text)]"
                   />
                 </label>
+                {batchPlan && batchPlan.variants.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[var(--muted)]">关联实验变体</span>
+                    <StudioSelect
+                      value={fbVariantId}
+                      onValueChange={setFbVariantId}
+                      className="w-full"
+                      options={batchPlan.variants.map((v) => ({ value: v.variant_id, label: `${v.variant_id} · ${v.hook.slice(0, 12)}` }))}
+                    />
+                  </div>
+                )}
                 <label className="space-y-1">
                   <span className="text-[var(--muted)]">24h 真实播放量</span>
                   <input
@@ -1500,7 +1618,7 @@ export const AutoProducePage: React.FC = () => {
           isRunning={Boolean(run) && !isPaused && !isWaitingApproval && run?.state !== 'SUCCEEDED'}
           isPaused={isPaused}
           isWaitingApproval={isWaitingApproval}
-          hasFailed={projectJobs.some((j) => String(j.state || '') === 'failed')}
+          hasFailed={projectJobs.some((j) => String(j.state || '').toLowerCase() === 'failed')}
           stages={steps.map((st) => ({
             id: st.step_id,
             label: st.title,
@@ -1515,30 +1633,33 @@ export const AutoProducePage: React.FC = () => {
                       ? 'active'
                       : 'pending',
           }))}
-          jobs={projectJobs.slice(0, 6).map((j) => ({
-            id: String(j.id),
-            title:
-              String(j.kind) === 'video.generate'
-                ? '视频生成镜头'
-                : String(j.kind) === 'image.keyframe' || String(j.kind) === 'image.generate'
-                  ? '画面关键帧'
-                  : String(j.kind) === 'render.final'
-                    ? '多轨成片渲染'
-                    : String(j.kind || '自动化任务'),
-            status:
-              String(j.state) === 'succeeded'
-                ? '已完成'
-                : String(j.state) === 'running'
-                  ? '执行中'
-                  : String(j.state) === 'waiting_device'
-                    ? '等待算力'
-                    : String(j.state) === 'failed'
-                      ? '失败'
-                      : String(j.state) === 'canceled'
-                        ? '已停止'
-                        : '排队中',
-            stateRaw: String(j.state || ''),
-          }))}
+          jobs={projectJobs.slice(0, 6).map((j) => {
+            const stLow = String(j.state || '').toLowerCase();
+            return {
+              id: String(j.id),
+              title:
+                String(j.kind) === 'video.generate'
+                  ? '视频生成镜头'
+                  : String(j.kind) === 'image.keyframe' || String(j.kind) === 'image.generate'
+                    ? '画面关键帧'
+                    : String(j.kind) === 'render.final'
+                      ? '多轨成片渲染'
+                      : String(j.kind || '自动化任务'),
+              status:
+                stLow === 'succeeded'
+                  ? '已完成'
+                  : stLow === 'running'
+                    ? '执行中'
+                    : stLow === 'waiting_device'
+                      ? '等待算力'
+                      : stLow === 'failed'
+                        ? '失败'
+                        : stLow === 'canceled' || stLow === 'cancelled'
+                          ? '已停止'
+                          : '排队中',
+              stateRaw: stLow,
+            };
+          })}
           onStartOrResume={() => (run ? togglePauseAutoRun(project.id) : startAutoRun(project.id))}
           onPause={() => togglePauseAutoRun(project.id)}
           onApprove={() => approveAutoRunStoryboard(project.id)}

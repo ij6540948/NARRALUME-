@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, Cloud, RefreshCw, Sparkles } from 'lucide-react';
 
 import { narralumeApi } from '@/lib/api';
+import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
 
 interface AccountSummary {
@@ -28,7 +29,7 @@ const VENDOR_SHORT: Record<string, string> = {
 
 export const AccountSwitcherPopover: React.FC = () => {
   const navigate = useNavigate();
-  const { backendOnline, setToast } = useStudioStore();
+  const { locale, backendOnline, setToast } = useStudioStore();
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -96,7 +97,7 @@ export const AccountSwitcherPopover: React.FC = () => {
         className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
       >
         <Cloud className="h-3.5 w-3.5 text-[var(--accent)]" />
-        <span className="max-w-[112px] truncate">{anyActive ? anyActive.label : '账号切换'}</span>
+        <span className="max-w-[112px] truncate">{anyActive ? anyActive.label : tUi(locale, 'account_switch')}</span>
         <ChevronDown className="h-3 w-3 text-[var(--muted)]" />
       </button>
 

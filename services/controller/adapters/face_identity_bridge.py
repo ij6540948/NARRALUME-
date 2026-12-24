@@ -30,7 +30,7 @@ def _ensure_onnx(models_dir: Path, filename: str, url: str, expected_sha: str | 
     p = models_dir / filename
     if p.is_file() and p.stat().st_size > 10_000 and (not expected_sha or _sha256_file(p) == expected_sha):
         return p
-    if not url:
+    if not url or settings.offline_mode:
         return None
     models_dir.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".part")
@@ -61,7 +61,7 @@ def load_face_engines() -> tuple[Any | None, Any | None, str]:
             except Exception:
                 det = None
     if det is not None and hasattr(cv2, "FaceRecognizerSF") and sf_cfg.get("file"):
-        if (sf := _ensure_onnx(models_dir, str(sf_cfg["file"]), str(sf_cfg.get("url") or ""), None)):
+        if (sf := _ensure_onnx(models_dir, str(sf_cfg["file"]), str(sf_cfg.get("url") or ""), sf_cfg.get("sha256"))):
             try:
                 rec = cv2.FaceRecognizerSF.create(str(sf), "")
                 engine = "opencv_yunet+sface_128d"
@@ -172,8 +172,9 @@ def score_descriptor_pair(ref_desc: dict[str, Any], shot_desc: dict[str, Any]) -
     if ref_desc["face_vecs"] and shot_desc["face_vecs"] and ref_desc["face_vecs"][0].shape == shot_desc["face_vecs"][0].shape:
         best_cos = max(_cos(rv, sv) for rv in ref_desc["face_vecs"] for sv in shot_desc["face_vecs"])
         face_sim = round(float(np.clip((best_cos + 0.1) / 0.85, 0.0, 1.0)), 4) if ref_desc["engine"] == "opencv_yunet+sface_128d" else round(max(0.0, best_cos), 4)
+    verified_biometric = bool(face_sim is not None and ref_desc.get("engine") == "opencv_yunet+sface_128d")
     if face_sim is not None:
         combined, basis = round(0.62 * face_sim + 0.18 * costume_sim + 0.10 * body_sim + 0.10 * stylized_sim, 4), f"face({ref_desc['engine']})+costume_lab+body_silhouette+stylized_roi"
     else:
         combined, basis = round(0.45 * stylized_sim + 0.35 * costume_sim + 0.20 * body_sim, 4), "anime_stylized_roi+costume_lab+body_silhouette(no_photoreal_face)"
-    return {"score": combined, "face_identity_score": face_sim, "stylized_anime_score": stylized_sim, "costume_score": costume_sim, "body_proportion_score": body_sim, "basis": basis}
+    return {"score": combined, "face_identity_score": face_sim, "stylized_anime_score": stylized_sim, "costume_score": costume_sim, "body_proportion_score": body_sim, "basis": basis, "identity_verification_complete": verified_biometric, "identity_status": "VERIFIED_SFACE_128D" if verified_biometric else "INCOMPLETE_IDENTITY_CHECK"}

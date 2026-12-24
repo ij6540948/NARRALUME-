@@ -50,6 +50,23 @@ def ideate_concepts(
     }
 
 
+def _format_style_bible(style_bible: dict[str, Any] | None) -> str:
+    if not isinstance(style_bible, dict) or not style_bible:
+        return ""
+    parts: list[str] = []
+    if style_bible.get("visual_tone"):
+        parts.append(f"影调={style_bible['visual_tone']}")
+    if style_bible.get("lighting_rules"):
+        parts.append(f"布光={style_bible['lighting_rules']}")
+    if style_bible.get("lens_language"):
+        parts.append(f"镜头语言={style_bible['lens_language']}")
+    if style_bible.get("color_palette"):
+        parts.append(f"色板={','.join(str(c) for c in style_bible['color_palette'])}")
+    if style_bible.get("forbidden_elements"):
+        parts.append(f"禁忌元素={','.join(str(x) for x in style_bible['forbidden_elements'])}")
+    return "；".join(parts)
+
+
 def generate_structured_script(
     title: str,
     prompt: str,
@@ -61,6 +78,7 @@ def generate_structured_script(
     market: str = "CN",
     language: str = "zh-CN",
     character_bible: list[dict[str, Any]] | None = None,
+    style_bible: dict[str, Any] | None = None,
     active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate structured multi-scene script + cast bible + dialogue timing checks (A10-02/04/11)."""
@@ -68,7 +86,8 @@ def generate_structured_script(
 
     idea = clean_subject(prompt, title)
     char_ctx = ", ".join(f"{c.get('name')}({c.get('costume', '')})" for c in (character_bible or [])) or "自动设计核心角色"
-    user_p = f"片名：《{title}》\n创意：{idea}\n题材：{genre}\n影调：{mood}\n目标时长：{duration_seconds}秒\n画幅：{aspect}\n市场/语言：{market}/{language}\n已有角色：{char_ctx}"
+    sb_ctx = _format_style_bible(style_bible)
+    user_p = f"片名：《{title}》\n创意：{idea}\n题材：{genre}\n影调：{mood}\n目标时长：{duration_seconds}秒\n画幅：{aspect}\n市场/语言：{market}/{language}\n已有角色：{char_ctx}" + (f"\n拍摄风格圣经：{sb_ctx}" if sb_ctx else "")
     res = run_specialist_agent("scriptwriter", user_p, active_provider=active_provider, market=market, required_keys=["logline", "scenes"])
     skill_refs = res.get("loaded_skills") or []
     data = res["data"] if res["ok"] and isinstance(res["data"], dict) and res["data"].get("scenes") else None
@@ -104,6 +123,7 @@ def generate_storyboard_from_script(
     duration_seconds: int = 60,
     aspect: str = "16:9",
     mood: str = "电影质感",
+    style_bible: dict[str, Any] | None = None,
     active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compile structured script + character bible into duration-balanced FilmPlan shots (A10-05/10/13, A28-09)."""
@@ -111,9 +131,10 @@ def generate_storyboard_from_script(
 
     scenes = script_data.get("scenes") or script_data.get("outline") or []
     char_summary = "；".join(f"{c.get('name')}：{c.get('appearance', '')}，穿着{c.get('costume', '')}" for c in (characters or [])) or "主角形象前后保持一致"
+    sb_ctx = _format_style_bible(style_bible)
     res = run_specialist_agent(
         "storyboard",
-        f"片名：《{title}》\n画幅：{aspect}\n影调：{mood}\n目标总时长：{duration_seconds}秒({duration_seconds*24}帧)\n角色锁：{char_summary}\n剧本：{scenes}",
+        f"片名：《{title}》\n画幅：{aspect}\n影调：{mood}\n目标总时长：{duration_seconds}秒({duration_seconds*24}帧)\n角色锁：{char_summary}" + (f"\n拍摄风格圣经：{sb_ctx}" if sb_ctx else "") + f"\n剧本：{scenes}",
         active_provider=active_provider,
         required_keys=["shots"],
     )
@@ -154,7 +175,7 @@ def generate_storyboard_from_script(
                     "shot_size": sz,
                     "movement": mv,
                     "duration_frames": 144 if sub == 0 else 120,
-                    "prompt": f"{aspect} {mood}电影质感，{CAMERA_PRESET_ZH.get(sz, '中景')}，{CAMERA_PRESET_ZH.get(mv, '平稳运镜')}；{sc_sum}；角色一致性约束：{char_summary}。",
+                    "prompt": f"{aspect} {mood}电影质感，{CAMERA_PRESET_ZH.get(sz, '中景')}，{CAMERA_PRESET_ZH.get(mv, '平稳运镜')}；{sc_sum}；角色一致性约束：{char_summary}" + (f"；风格圣经：{sb_ctx}" if sb_ctx else "") + "。",
                     "dialogue_speaker": dlg_spk,
                     "dialogue_text": f"{dlg_spk}：{dlg_line}".strip("：") if dlg_line else "",
                     "dialogues": shot_dlgs,
@@ -170,20 +191,22 @@ def optimize_shot_prompt(
     camera: dict[str, Any] | None = None,
     characters: list[dict[str, Any]] | None = None,
     mood: str = "电影质感",
+    style_bible: dict[str, Any] | None = None,
     active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Optimize a shot prompt while preserving the exact original prompt (A14-06, A15-03)."""
     cam_desc = f"{CAMERA_PRESET_ZH.get(str((camera or {}).get('shot_size', 'medium')), '中景')} / {CAMERA_PRESET_ZH.get(str((camera or {}).get('movement', 'tracking')), '跟拍')}"
     char_desc = "；".join(f"{c.get('name')}({c.get('appearance','')},{c.get('costume','')})" for c in (characters or []))
+    sb_ctx = _format_style_bible(style_bible)
     from adapters.agent_registry import run_specialist_agent
 
     res = run_specialist_agent(
         "prompt_engineer",
-        f"原始描述：{original_prompt}\n运镜：{cam_desc}\n影调：{mood}\n角色锁：{char_desc or '无'}",
+        f"原始描述：{original_prompt}\n运镜：{cam_desc}\n影调：{mood}\n角色锁：{char_desc or '无'}" + (f"\n风格圣经：{sb_ctx}" if sb_ctx else ""),
         active_provider=active_provider,
         required_keys=["optimized_prompt"],
     )
     if res["ok"] and isinstance((res["data"] or {}).get("optimized_prompt"), str):
         return {"original_prompt": original_prompt, "optimized_prompt": res["data"]["optimized_prompt"], "highlights": res["data"].get("highlights") or [], "route_source": res["route_source"]}
-    suffix = f"；镜头语言：{cam_desc}；光影质感：{mood}、自然景深与真实纹理" + (f"；保持角色一致性：{char_desc}" if char_desc else "")
+    suffix = f"；镜头语言：{cam_desc}；光影质感：{mood}、自然景深与真实纹理" + (f"；风格圣经：{sb_ctx}" if sb_ctx else "") + (f"；保持角色一致性：{char_desc}" if char_desc else "")
     return {"original_prompt": original_prompt, "optimized_prompt": f"{original_prompt.strip()}{suffix}", "highlights": ["补全景别与运镜描述", "注入影调光影层次", "绑定故事圣经角色一致性"], "route_source": res["route_source"]}

@@ -105,8 +105,41 @@ def upload_video_to_comfyui(base_url: str, filename: str, raw_bytes: bytes) -> s
     return upload_image_to_comfyui(base_url, filename, raw_bytes)
 
 
-def submit_and_wait_comfyui(base_url: str, workflow: dict[str, Any], on_progress: Callable[[float, str], None] | None = None, timeout_s: float = 900.0) -> list[dict[str, Any]]:
-    """Submit workflow to ComfyUI `/prompt`, poll `/history/{id}`, and fetch output bytes via `/view`."""
+def _assert_no_blocked_cloud_nodes(workflow: dict[str, Any]) -> None:
+    """Enforce P08 local-only boundary: block paid ComfyUI cloud API nodes unless explicitly permitted in studio_settings.json."""
+    sec_cfg = dict((load_worker_studio_settings().get("comfyui_security") or {}))
+    if bool(sec_cfg.get("allow_cloud_nodes", False)):
+        return
+    patterns = [str(p).lower() for p in (sec_cfg.get("blocked_cloud_node_patterns") or ("Kling", "Runway", "Luma", "MinimaxAPI", "OpenAI", "VeoAPI", "ComfyAPINode")) if p]
+    blocked: list[str] = []
+    for node_id, node_def in (workflow or {}).items():
+        if not isinstance(node_def, dict):
+            continue
+        ctype = str(node_def.get("class_type") or "")
+        low = ctype.lower()
+        if any(pat in low for pat in patterns):
+            blocked.append(f"{node_id}:{ctype}")
+    if blocked:
+        raise PermissionError(f"CLOUD_NODE_BLOCKED (P08): 本地算力节点禁止执行未授权云端付费节点 {', '.join(blocked)}")
+
+
+def _interrupt_and_delete_prompt(client: httpx.Client, root: str, prompt_id: str) -> None:
+    try:
+        client.post(f"{root}/interrupt", json={}, timeout=4.0)
+        client.post(f"{root}/queue", json={"delete": [prompt_id]}, timeout=4.0)
+    except Exception:
+        pass
+
+
+def submit_and_wait_comfyui(
+    base_url: str,
+    workflow: dict[str, Any],
+    on_progress: Callable[[float, str], None] | None = None,
+    timeout_s: float = 900.0,
+    cancel_event: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Submit workflow to ComfyUI `/prompt`, poll real `/queue` + `/history/{id}`, interrupt on timeout/cancel, and fetch `/view`."""
+    _assert_no_blocked_cloud_nodes(workflow)
     root, client_id = base_url.rstrip("/"), f"narralume-{uuid.uuid4().hex[:10]}"
     with httpx.Client(timeout=30.0) as client:
         r = client.post(f"{root}/prompt", json={"prompt": workflow, "client_id": client_id})
@@ -117,6 +150,9 @@ def submit_and_wait_comfyui(base_url: str, workflow: dict[str, Any], on_progress
             on_progress(0.1, f"ComfyUI 已受理任务 prompt_id={prompt_id}")
         deadline, tick = time.time() + timeout_s, 0
         while time.time() < deadline:
+            if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+                _interrupt_and_delete_prompt(client, root, prompt_id)
+                raise RuntimeError(f"ComfyUI execution cancelled by user for prompt_id={prompt_id}")
             tick += 1
             hr = client.get(f"{root}/history/{prompt_id}")
             if hr.status_code == 200 and (entry := hr.json().get(prompt_id)):
@@ -140,6 +176,18 @@ def submit_and_wait_comfyui(base_url: str, workflow: dict[str, Any], on_progress
                         on_progress(0.95, f"ComfyUI 出片完成，产出 {len(artifacts)} 个真实媒体文件")
                     return artifacts
             if on_progress and tick % 5 == 0:
-                on_progress(min(0.85, 0.15 + tick * 0.015), f"ComfyUI 显卡推理中 ({tick}s)...")
+                q_state = "显卡执行中"
+                try:
+                    qr = client.get(f"{root}/queue", timeout=3.0)
+                    if qr.status_code == 200:
+                        qd = qr.json()
+                        in_run = any(isinstance(x, list) and len(x) > 1 and x[1] == prompt_id for x in (qd.get("queue_running") or []))
+                        in_pend = any(isinstance(x, list) and len(x) > 1 and x[1] == prompt_id for x in (qd.get("queue_pending") or []))
+                        q_state = "ComfyUI GPU 推理中" if in_run else ("ComfyUI 队列排队中" if in_pend else "ComfyUI 写入输出中")
+                except Exception:
+                    pass
+                on_progress(0.5 if "推理" in q_state else 0.25, f"{q_state}（已用 {tick}s）")
             time.sleep(1.0)
-    raise TimeoutError(f"ComfyUI execution timed out after {timeout_s}s for prompt_id={prompt_id}")
+        # Redline #3: ALWAYS interrupt & purge timed-out prompt so zombie GPU inference never saturates VRAM!
+        _interrupt_and_delete_prompt(client, root, prompt_id)
+    raise TimeoutError(f"ComfyUI execution timed out after {timeout_s}s for prompt_id={prompt_id} (interrupted)")

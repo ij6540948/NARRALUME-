@@ -62,14 +62,8 @@ export const SettingsComputePage: React.FC = () => {
   const { theme, toggleTheme, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
   const validTabs: SettingsSectionTab[] = ['general', 'ai', 'models', 'cluster', 'system'];
   const qTab = searchParams.get('tab') as SettingsSectionTab | null;
-  const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(
-    qTab && validTabs.includes(qTab) ? qTab : 'general',
-  );
-  useEffect(() => {
-    if (qTab && validTabs.includes(qTab) && qTab !== activeTab) setActiveTabState(qTab);
-  }, [qTab]);
+  const activeTab: SettingsSectionTab = qTab && validTabs.includes(qTab) ? qTab : 'general';
   const setActiveTab = (next: SettingsSectionTab) => {
-    setActiveTabState(next);
     setSearchParams({ tab: next }, { replace: true });
   };
   const [pools, setPools] = useState<Array<Record<string, unknown>>>([]);
@@ -78,6 +72,11 @@ export const SettingsComputePage: React.FC = () => {
   const [activeProvider, setActiveProvider] = useState<Record<string, unknown> | null>(null);
   const [probedCognition, setProbedCognition] = useState<Record<string, unknown> | null>(null);
   const [providerInput, setProviderInput] = useState('google-ai-ultra-cli');
+  const [providerOptions, setProviderOptions] = useState<Array<{ value: string; label: string }>>([
+    { value: 'google-ai-ultra-cli', label: 'Google AI Ultra 官方订阅' },
+    { value: 'openai-official-sdk', label: 'OpenAI 官方订阅' },
+    { value: 'anthropic-claude-cli', label: 'Anthropic Claude 官方订阅' },
+  ]);
   const [policyCheckMsg, setPolicyCheckMsg] = useState<string>('');
   const [showManualHandoff, setShowManualHandoff] = useState(false);
 
@@ -107,11 +106,44 @@ export const SettingsComputePage: React.FC = () => {
     }
   }, [radarPaidEnabled, radarCapUsd, radarProvider]);
 
+  const persistRadarBudget = async (enabled: boolean, capUsd: number, provider: string) => {
+    setRadarPaidEnabled(enabled);
+    setRadarCapUsd(capUsd);
+    setRadarProvider(provider);
+    if (!backendOnline) return;
+    try {
+      const providers = enabled ? [provider === 'oss_only' ? 'tikhub' : provider] : [];
+      await narralumeApi.updateTrendBudget({ enabled, providers, monthly_budget_usd: enabled ? capUsd : 0 });
+    } catch {
+      // keep local cache if offline
+    }
+  };
+
   useEffect(() => {
     if (!backendOnline) return;
     narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(() => {});
     narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(() => {});
     narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(() => {});
+    narralumeApi
+      .getTrendBudget()
+      .then((b) => {
+        setRadarPaidEnabled(Boolean(b.enabled));
+        if (typeof b.monthly_budget_usd === 'number' && b.monthly_budget_usd > 0) setRadarCapUsd(b.monthly_budget_usd);
+        if (Array.isArray(b.providers) && b.providers.length > 0) setRadarProvider(String(b.providers[0]));
+        else setRadarProvider('oss_only');
+      })
+      .catch(() => {});
+    narralumeApi
+      .listAccounts()
+      .then((acc) => {
+        const vendors = acc.vendors || {};
+        const dynamicOpts = Object.entries(vendors).map(([vid, v]) => ({
+          value: vid === 'google' ? 'google-ai-ultra-cli' : vid === 'claude' ? 'anthropic-claude-cli' : vid === 'openai' ? 'openai-official-sdk' : `${vid}-official-cli`,
+          label: `${String(v.name || vid)} 官方订阅`,
+        }));
+        if (dynamicOpts.length > 0) setProviderOptions(dynamicOpts);
+      })
+      .catch(() => {});
     narralumeApi
       .getProviders()
       .then((r) => {
@@ -121,12 +153,19 @@ export const SettingsComputePage: React.FC = () => {
       .catch(() => {});
   }, [backendOnline]);
 
-  const handleGeneratePairingCode = () => {
-    const token = Math.random().toString(16).slice(2, 10).toUpperCase();
-    const next = `NARRALUME-${token}`;
-    setPairingCode(next);
-    setPairingResult('');
-    setToast(`已生成新的算力机配对码：${next}`);
+  const handleGeneratePairingCode = async () => {
+    if (!backendOnline) {
+      setToast('启动主控端后可签发一次性安全配对码');
+      return;
+    }
+    try {
+      const issued = await narralumeApi.issuePairingCode();
+      setPairingCode(issued.pairing_code);
+      setPairingResult(`已签发一次性安全配对码（有效期 ${Math.round(issued.ttl_seconds / 60)} 分钟）`);
+      setToast(`已签发一次性算力机配对码：${issued.pairing_code}`);
+    } catch (err) {
+      setToast(`签发配对码失败：${String(err)}`);
+    }
   };
 
   const handleRedeemPairingTest = async () => {
@@ -333,10 +372,10 @@ export const SettingsComputePage: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
                     <Link2 className="h-4 w-4 text-[var(--accent)]" />
-                    <span>AI 导演与编剧订阅通道</span>
+                    <span>单通道快捷直连与离线人工交接</span>
                   </div>
                   <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-                    用于驱动创意构思、自动剧本分场、跨文化改写与智能成片质检；未连接时仍支持本地创作与人工交接。
+                    若仅使用单一默认订阅或需离线导出剧本给外部 AI 审阅后再回传，可在此快捷切换。
                   </p>
                 </div>
                 {probedCognition && (
@@ -372,11 +411,7 @@ export const SettingsComputePage: React.FC = () => {
                       value={providerInput}
                       onValueChange={setProviderInput}
                       className="min-w-[240px]"
-                      options={[
-                        { value: 'google-ai-ultra-cli', label: 'Google AI Ultra 官方订阅' },
-                        { value: 'openai-official-sdk', label: 'OpenAI 官方订阅' },
-                        { value: 'anthropic-claude-cli', label: 'Anthropic Claude 官方订阅' },
-                      ]}
+                      options={providerOptions}
                     />
                     <button type="button" onClick={handleConnectProvider} className="btn-iris rounded-full px-5 py-2 text-[13px] font-medium">
                       连接 AI 大脑
@@ -658,8 +693,9 @@ export const SettingsComputePage: React.FC = () => {
                     ariaLabel="开启付费扩展数据源"
                     checked={radarPaidEnabled}
                     onCheckedChange={(v) => {
-                      setRadarPaidEnabled(v);
-                      setToast(v ? `已开启扩展热点源（每月最高 $${radarCapUsd} 自动封顶）` : '已切回 100% 免费热点源');
+                      const nextProv = v ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only';
+                      void persistRadarBudget(v, radarCapUsd, nextProv);
+                      setToast(v ? `已开启扩展热点源并持久化（每月最高 $${radarCapUsd} 自动封顶）` : '已切回 100% 免费热点源并同步后端');
                     }}
                   />
                 </div>
@@ -670,7 +706,7 @@ export const SettingsComputePage: React.FC = () => {
                   <div className="text-[var(--muted)]">数据来源</div>
                   <StudioSelect
                     value={radarPaidEnabled ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only'}
-                    onValueChange={setRadarProvider}
+                    onValueChange={(prov) => void persistRadarBudget(prov !== 'oss_only', radarCapUsd, prov)}
                     className="w-full"
                     options={[
                       { value: 'oss_only', label: '纯免费公开源（零费用）' },
@@ -693,7 +729,7 @@ export const SettingsComputePage: React.FC = () => {
                     step={5}
                     disabled={!radarPaidEnabled}
                     value={radarCapUsd}
-                    onChange={(e) => setRadarCapUsd(Number(e.target.value))}
+                    onChange={(e) => void persistRadarBudget(radarPaidEnabled, Number(e.target.value), radarProvider)}
                     className="w-full accent-[var(--accent)] disabled:opacity-40"
                   />
                 </div>

@@ -43,6 +43,9 @@ def analyze_reference_media(
     work_dir: Path,
     source_sha256: str,
     active_provider: dict[str, Any] | None = None,
+    *,
+    lang: str = "zh",
+    requested_tracks: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run upstream `vendor/rea-video` decomposition + keyframe dHash + librosa audio + full-film batched VLM semantics."""
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -55,7 +58,7 @@ def analyze_reference_media(
 
     timebase = str(probe_info["video"].get("fps") or "24/1")
     fps_val, dur_s = parse_fps(timebase), float(probe_info.get("duration_s") or 0.0)
-    rea_out = _run_rea_video_decompose(video_path, work_dir / "rea_video_run")
+    rea_out = _run_rea_video_decompose(video_path, work_dir / "rea_video_run", lang=lang, requested_tracks=requested_tracks)
     rea_shots = ((rea_out or {}).get("result") or {}).get("shots") or []
     rea_used, rea_video_md = bool(rea_shots), (rea_out or {}).get("video_md")
 

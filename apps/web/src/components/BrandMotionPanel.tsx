@@ -130,7 +130,7 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
         accent_color: accentColor,
       });
       onOverlayMounted?.();
-      setToast('已确定性渲染高清透明图层并自动挂载至 V2 叠加轨，导出成片直接生效！');
+      setToast('已生成高清透明品牌图层并自动挂载至 V2 叠加轨，导出成片直接生效！');
     } catch (err) {
       setToast(`品牌图层生成提示：${String(err)}`);
     } finally {
@@ -248,7 +248,7 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
       <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3">
         <div className="flex items-center gap-1.5 font-medium text-[var(--text)]">
           <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>确定性动效图层与模板</span>
+          <span>品牌动效图层与模板</span>
         </div>
 
         {templates.length > 0 && (
@@ -364,7 +364,7 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
           className="btn-iris flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] font-medium disabled:opacity-50"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          <span>{busy ? '渲染挂载中…' : '确定性生成并挂入 V2 叠加轨'}</span>
+          <span>{busy ? '渲染挂载中…' : '生成并添加到 V2 叠加轨'}</span>
         </button>
       </div>
     </div>

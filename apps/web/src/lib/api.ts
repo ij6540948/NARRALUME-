@@ -148,11 +148,6 @@ export const narralumeApi = {
       `/api/v1/projects/${projectId}/agent/sessions`,
     ),
   getWorkflowRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}`),
-  productionRunCommand: (runId: string, command: string) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/commands`, {
-      method: 'POST',
-      body: JSON.stringify({ command }),
-    }),
   selectShotTake: (projectId: string, shotId: string, takeId: string, expectedRevision?: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/select`, {
       method: 'POST',
@@ -198,6 +193,7 @@ export const narralumeApi = {
       body: JSON.stringify({ expected_revision: expectedRevision, approval_id: `appr-${Date.now()}`, option_id: optionId }),
     }),
   listWorkflows: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/workflows'),
+  listDagPresetTemplates: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/workflows/templates'),
   createWorkflow: (payload: { name?: string; description?: string; schema: Record<string, unknown> }) =>
     apiFetch<Record<string, unknown>>('/api/v1/workflows', {
       method: 'POST',
@@ -541,8 +537,17 @@ export const narralumeApi = {
     ),
   exportWorkflowBundle: (workflowId: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/export-bundle`),
-  patchAdaptation: (adaptationId: string, payload: { scene_index?: number; scene_patch?: Record<string, unknown>; logline?: string; cta?: string }) =>
-    apiFetch<Record<string, unknown>>(`/api/v1/adaptations/${adaptationId}`, {
+  patchAdaptation: (
+    adaptationId: string,
+    payload: { scene_index?: number; scene_patch?: Record<string, unknown>; scenes?: Array<Record<string, unknown>>; logline?: string; cta?: string },
+  ) =>
+    apiFetch<{
+      adaptation_id: string;
+      revision: number;
+      script: Record<string, unknown>;
+      qa_state: string;
+      originality_similarity?: Record<string, unknown>;
+    }>(`/api/v1/adaptations/${adaptationId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
@@ -732,9 +737,31 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ sample_prompt: samplePrompt }),
     }),
-  listTrendCandidates: () => apiFetch<Record<string, unknown>>('/api/v3/trends/candidates'),
-  getTrendCohorts: () => apiFetch<Record<string, unknown>>('/api/v3/trends/cohorts'),
-  collectLiveTrends: (market = 'US', limit = 10) =>
+  listTrendCandidates: (market?: string, opts?: { sort?: string; date_range?: string; platform?: string }) => {
+    const sp = new URLSearchParams();
+    if (market) sp.set('market', market);
+    if (opts?.sort) sp.set('sort', opts.sort);
+    if (opts?.date_range) sp.set('date_range', opts.date_range);
+    if (opts?.platform) sp.set('platform', opts.platform);
+    const qs = sp.toString();
+    return apiFetch<Record<string, unknown>>(`/api/v3/trends/candidates${qs ? `?${qs}` : ''}`);
+  },
+  getTrendCohorts: (market?: string) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v3/trends/cohorts${market ? `?filters=${encodeURIComponent(JSON.stringify({ market }))}` : ''}`,
+    ),
+  getTrendAnalytics: (metric = 'views') =>
+    apiFetch<Record<string, unknown>>(`/api/v3/trends/analytics?metric=${encodeURIComponent(metric)}`),
+  getTrendBudget: () =>
+    apiFetch<{ enabled: boolean; providers: string[]; monthly_budget_usd: number; spent_usd_this_month: number }>('/api/v3/trends/budget'),
+  updateTrendBudget: (payload: { enabled: boolean; providers: string[]; monthly_budget_usd: number }) =>
+    apiFetch<Record<string, unknown>>('/api/v3/trends/budget', { method: 'PATCH', body: JSON.stringify(payload) }),
+  createTrendSnapshot: (candidateId: string, metrics: Record<string, unknown>, sourceReceipt = 'manual_creator_refresh') =>
+    apiFetch<Record<string, unknown>>('/api/v3/trends/snapshots', {
+      method: 'POST',
+      body: JSON.stringify({ candidate_id: candidateId, observed_at: new Date().toISOString(), metrics, source_receipt: sourceReceipt }),
+    }),
+  collectLiveTrends: (market = 'US', limit = 16) =>
     apiFetch<{ import_id: string; collected_count: number; sources_tried: string[]; errors: Array<{ url: string; error: string }> }>('/api/v3/trends/collect', {
       method: 'POST',
       body: JSON.stringify({ market, limit }),
@@ -752,22 +779,31 @@ export const narralumeApi = {
       body: JSON.stringify({ action }),
     }),
   createReference: (payload: Record<string, unknown>) =>
-    apiFetch<{ reference_id: string; immutable_source_hash: string }>('/api/v3/references', {
+    apiFetch<{ reference_id: string; source_asset_id?: string | null; immutable_source_hash: string; download_notice?: string | null }>('/api/v3/references', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  analyzeReference: (refId: string) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/references/${refId}/analyze`, { method: 'POST', body: '{}' }),
-  referenceAnalysisCommand: (refId: string, command: 'split' | 'merge' | 'retime', expectedRevision: number) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/references/${refId}/analysis/commands`, {
+  analyzeReference: (refId: string, requestedTracks = ['shots', 'audio', 'semantics', 'asr', 'ocr']) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/references/${refId}/analyze`, {
       method: 'POST',
-      body: JSON.stringify({ command, expected_revision: expectedRevision }),
+      body: JSON.stringify({ requested_tracks: requestedTracks }),
+    }),
+  referenceAnalysisCommand: (
+    refId: string,
+    command: 'split' | 'merge' | 'retime' | 'annotate',
+    expectedRevision: number,
+    payload: Record<string, unknown> = {},
+  ) =>
+    apiFetch<{ revision: number; analysis: Record<string, unknown> }>(`/api/v3/references/${refId}/analysis/commands`, {
+      method: 'POST',
+      body: JSON.stringify({ command, expected_revision: expectedRevision, payload }),
     }),
   createRecipe: (projectId: string, analysisIds: string[]) =>
-    apiFetch<{ recipe_id: string; revision: number }>('/api/v3/recipes', {
+    apiFetch<{ recipe_id: string; revision: number; traits?: Array<Record<string, unknown>>; conflicts?: string[] }>('/api/v3/recipes', {
       method: 'POST',
       body: JSON.stringify({ project_id: projectId, reference_analysis_ids: analysisIds }),
     }),
+  getRecipe: (recipeId: string) => apiFetch<Record<string, unknown>>(`/api/v3/recipes/${recipeId}`),
   adaptRecipe: (recipeId: string, payload: Record<string, unknown>) =>
     apiFetch<{
       adaptation_id: string;
@@ -780,20 +816,37 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  approveAdaptation: (adaptationId: string, revision = 1) =>
+  approveAdaptation: (adaptationId: string, revision = 1, overrideOriginalityWarning = false) =>
     apiFetch<{ approved_revision: number; workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, {
       method: 'POST',
-      body: JSON.stringify({ revision }),
+      body: JSON.stringify({ revision, override_originality_warning: overrideOriginalityWarning }),
     }),
   previewProduction: (payload: Record<string, unknown>) =>
-    apiFetch<{ plan_id: string; variants: Array<Record<string, unknown>>; cost_estimate: Record<string, unknown> }>(
+    apiFetch<{ plan_id: string; variants: Array<Record<string, unknown>>; cost_estimate: Record<string, unknown>; reuse?: Record<string, unknown> }>(
       '/api/v3/production/preview',
       { method: 'POST', body: JSON.stringify(payload) },
     ),
   startProductionRun: (planId: string) =>
-    apiFetch<{ run_id: string; job_ids: string[] }>('/api/v3/production/runs', {
+    apiFetch<{ run_id: string; state?: string; job_ids: string[]; measured_reuse?: Record<string, unknown> }>('/api/v3/production/runs', {
       method: 'POST',
       body: JSON.stringify({ plan_id: planId, approval_id: `appr-${Date.now()}` }),
+    }),
+  productionRunCommand: (runId: string, command: 'pause' | 'resume' | 'cancel' | 'retry' | 'lock-shot', shotId?: string) =>
+    apiFetch<{ run_id: string; state: string; revision: number; locked_shots: string[]; affected_jobs: number }>(
+      `/api/v3/production/runs/${runId}/commands`,
+      { method: 'POST', body: JSON.stringify({ command, shot_id: shotId }) },
+    ),
+  openVariantInNle: (runId: string, variantId: string) =>
+    apiFetch<{ project_id: string; variant_id: string; timeline_revision: number; clips_loaded: number; nle_route: string }>(
+      `/api/v3/production/runs/${runId}/variants/${encodeURIComponent(variantId)}/open-in-nle`,
+      { method: 'POST', body: '{}' },
+    ),
+  issuePairingCode: () =>
+    apiFetch<{ pairing_code: string; expires_at: string; ttl_seconds: number }>('/api/v1/pairing/issue', { method: 'POST', body: '{}' }),
+  submitAutoFilmFinalReview: (projectId: string, runId: string, payload: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/runs/${runId}/final-review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   getProductionQuality: (runId: string) =>
     apiFetch<{

@@ -185,7 +185,7 @@ def test_storyboard_nle_exports_brand_director_and_revisions(full_client, tmp_pa
     dummy_mp4.write_bytes(b"00")
     export_mlt_xml({"id": "ef", "fps": {"num": 24, "den": 1}, "tracks": [{"id": "V1", "kind": "video", "order": 1, "clips": [{"id": "c1", "asset_id": "a1", "timeline_start_frame": 0, "timeline_duration_frames": 24, "effects": ["denoise", "stabilize"]}]}]}, {"a1": dummy_mp4}, mlt_out)
     mlt_txt = mlt_out.read_text(encoding="utf-8")
-    assert "avfilter.denoise" in mlt_txt and "avfilter.stabilize" in mlt_txt
+    assert "avfilter.hqdn3d" in mlt_txt and "avfilter.deshake" in mlt_txt
     args_webm, enc_webm = mlt_consumer_codec_args(tmp_path / "alpha.webm", preset="transparent_alpha", prefer_nvenc=False)
     assert "pix_fmt=yuva420p" in args_webm and enc_webm == "libvpx-vp9"
     args_mov, _ = mlt_consumer_codec_args(tmp_path / "pro.mov", preset="4k_prores", prefer_nvenc=False)

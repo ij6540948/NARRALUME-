@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from adapters.asset_vault import AssetVault
 from adapters.media_engine import analyze_audio_features, find_ffmpeg_binary, render_timeline_headless, technical_qc
 from adapters.originality_audit import check_multimodal_originality, compute_video_multiframe_dhashes
+from adapters.studio_config import load_studio_settings
 from adapters.timeline_compositor import build_subtitle_text
 from narralume_controller.models import (
     AdaptationModel,
@@ -131,7 +132,15 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
             ],
         }
         out_mp4 = vault.exports_dir / f"variant_{prun.id[:6]}_{vid}_{v_lang}.mp4"
-        res = render_timeline_headless(tl, out_mp4, resolver, preset=f"{str(vm.get('aspect', '9:16')).replace(':', 'x')}_720p")
+        hyp_cfg = load_studio_settings().get("hypit_svml_defaults") or {}
+        export_q = str((plan.budget or {}).get("export_quality") or hyp_cfg.get("default_export_quality") or "1080p") if plan else "1080p"
+        res = render_timeline_headless(
+            tl,
+            out_mp4,
+            resolver,
+            preset=f"{str(vm.get('aspect', '9:16')).replace(':', 'x')}_{export_q}",
+            burn_subtitles=bool(t1_clips),
+        )
         if res.get("status") == "SUCCEEDED" and out_mp4.is_file():
             _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
             m_asset = AssetModel(project_id=prun.project_id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "viral_factory_variant_master", "production_run_id": prun.id, "variant_id": vid, "language": v_lang})
@@ -151,13 +160,25 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
             adapted_audio = _extract_audio_features_any_container(out_mp4) if (res.get("probe") or {}).get("audio") else None
             req_dims = ("text_tfidf", "plot_structure", "visual_dhash", "audio_rhythm") if (ref_audio and adapted_audio) else ("text_tfidf", "plot_structure", "visual_dhash")
             orig_audit = check_multimodal_originality(ref_texts, adapted_texts, source_beats=ref_beats, adapted_beats=adapted_beats, source_dhashes=ref_dhashes, adapted_dhashes=adapted_dhashes, source_audio=ref_audio, adapted_audio=adapted_audio, required_dimensions=req_dims)
+            qc_ok = all(q.get("status") != "FAIL" for q in m_qc)
+            loc_blocked_slots = [s["scene_id"] for s in (vm.get("slots") or []) if s.get("tts_blocked_reason") == "LOCALIZATION_HANDOFF_REQUIRED"]
+            block_reasons: list[str] = []
+            if loc_blocked_slots:
+                block_reasons.append(f"LOCALIZATION_HANDOFF_REQUIRED:{','.join(loc_blocked_slots)}")
+            if orig_audit.get("status") == "WARN_HIGH_OVERLAP":
+                block_reasons.append("WARN_HIGH_OVERLAP")
+            if not qc_ok:
+                block_reasons.append("TECHNICAL_QC_FAILED")
+            delivery_blocked = bool(block_reasons)
+            master_url = None if delivery_blocked else f"/api/v1/assets/{m_asset.id}/content"
             arts.append({
                 "kind": "variant_master", "variant_id": vid, "language": v_lang, "asset_id": m_asset.id, "subtitle_asset_id": srt_asset.id,
-                "sha256": fsha, "mime": "video/mp4",
+                "sha256": fsha, "mime": "video/mp4", "timeline_snapshot": tl,
                 "tracks_included": {"V1": len(v1_clips), "V2": len(v2_clips), "T1": len(t1_clips), "A1": len(a1_clips), "A2": len(a2_clips), "A3": len(a3_clips)},
-                "reused_asset_ids": sorted(set(reused_assets)), "qc_passed": all(q.get("status") != "FAIL" for q in m_qc), "originality_audit": orig_audit,
-                "delivery_package": {"variant_id": vid, "language": v_lang, "market": str((vm.get("assignments") or {}).get("market") or ""), "master_url": f"/api/v1/assets/{m_asset.id}/content", "subtitle_url": f"/api/v1/assets/{srt_asset.id}/content"},
-                "download_url": f"/api/v1/assets/{m_asset.id}/content",
+                "reused_asset_ids": sorted(set(reused_assets)), "qc_passed": qc_ok, "originality_audit": orig_audit,
+                "delivery_blocked": delivery_blocked, "delivery_block_reasons": block_reasons,
+                "delivery_package": {"variant_id": vid, "language": v_lang, "market": str((vm.get("assignments") or {}).get("market") or ""), "master_url": master_url, "subtitle_url": f"/api/v1/assets/{srt_asset.id}/content"},
+                "download_url": master_url,
             })
             masters_rendered += 1
 

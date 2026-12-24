@@ -80,8 +80,24 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
   onCancelJob,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const [minimized, setMinimized] = useState(false);
 
   if (!visible) return null;
+
+  if (minimized) {
+    return (
+      <button
+        type="button"
+        data-testid="live-execution-dock"
+        onClick={() => setMinimized(false)}
+        className="fixed bottom-4 right-6 z-40 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--glass-bg)] px-4 py-2 text-[12px] font-medium text-[var(--text)] shadow-[var(--shadow-float)] backdrop-blur-xl hover:border-[var(--accent)]"
+      >
+        <span className={`h-2 w-2 rounded-full ${isRunning && !isPaused ? 'animate-pulse bg-[var(--accent)]' : isPaused ? 'bg-[var(--warning)]' : 'bg-[var(--success)]'}`} />
+        <span>{modeLabel} · 展开运行控制台</span>
+        <ChevronUp className="h-3.5 w-3.5 text-[var(--muted)]" />
+      </button>
+    );
+  }
 
   const badgeTone = isWaitingApproval
     ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -164,7 +180,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
                         <span>重试</span>
                       </button>
                     )}
-                    {onCancelJob && !['succeeded', 'canceled', 'failed'].includes(jb.stateRaw) && (
+                    {onCancelJob && !['succeeded', 'canceled', 'cancelled', 'failed'].includes(jb.stateRaw.toLowerCase()) && (
                       <button
                         type="button"
                         onClick={() => onCancelJob(jb.id)}
@@ -311,6 +327,15 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
               {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setMinimized(true)}
+            title="最小化运行控制台，避免遮挡下方画布"
+            aria-label="最小化悬浮控制台"
+            className="flex items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
     </div>

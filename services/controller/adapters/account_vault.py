@@ -8,9 +8,45 @@ Anthropic/Claude, and OpenAI/Codex with:
 """
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timezone
 from typing import Any
+
+from adapters.dpapi_vault import protect_secret, unprotect_secret
+
+_DPAPI_PREFIX = "dpapi:"
+
+
+def encrypt_api_key(raw_key: str | None) -> str:
+    """Encrypt an API key at rest via Windows DPAPI (or Linux HMAC fallback)."""
+    raw = (raw_key or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith(_DPAPI_PREFIX):
+        return raw
+    env = protect_secret(raw)
+    return _DPAPI_PREFIX + json.dumps(env, separators=(",", ":"), ensure_ascii=True)
+
+
+def decrypt_api_key(stored_key: str | None) -> str:
+    """Decrypt a stored DPAPI-protected API key (transparently reads legacy plaintext rows)."""
+    raw = (stored_key or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith(_DPAPI_PREFIX):
+        try:
+            env = json.loads(raw[len(_DPAPI_PREFIX):])
+            if isinstance(env, dict):
+                return unprotect_secret(env).strip()
+        except Exception:
+            return ""
+    return raw
+
+
+def is_encrypted_api_key(stored_key: str | None) -> bool:
+    raw = (stored_key or "").strip()
+    return (not raw) or raw.startswith(_DPAPI_PREFIX)
 
 SUPPORTED_VENDORS: dict[str, dict[str, str]] = {
     "google_gemini": {
@@ -108,6 +144,7 @@ def serialize_account(acct: Any) -> dict[str, Any]:
     """Serialize AccountProfileModel safely without leaking plaintext secrets."""
     eff_status = effective_quota_status(acct.quota_status, acct.cooldown_until)
     vendor_meta = SUPPORTED_VENDORS.get(acct.vendor, {})
+    plain_key = decrypt_api_key(acct.api_key)
     return {
         "id": acct.id,
         "vendor": acct.vendor,
@@ -116,8 +153,9 @@ def serialize_account(acct: Any) -> dict[str, Any]:
         "account_email": acct.account_email,
         "tier": acct.tier,
         "auth_mode": acct.auth_mode,
-        "has_api_key": bool((acct.api_key or "").strip()),
-        "api_key_masked": mask_secret(acct.api_key),
+        "has_api_key": bool(plain_key),
+        "api_key_masked": mask_secret(plain_key),
+        "api_key_encrypted": is_encrypted_api_key(acct.api_key),
         "cli_config_dir": acct.cli_config_dir,
         "cli_env_var": vendor_meta.get("cli_env_var", ""),
         "browser_profile": acct.browser_profile,
@@ -161,7 +199,7 @@ def to_runtime_credentials(acct: Any | None) -> dict[str, Any] | None:
         "vendor": acct.vendor,
         "label": acct.label,
         "auth_mode": acct.auth_mode,
-        "api_key": (acct.api_key or "").strip() or None,
+        "api_key": decrypt_api_key(acct.api_key) or None,
         "cli_config_dir": (acct.cli_config_dir or "").strip() or None,
         "cli_binary": meta.get("cli_binary"),
         "model": (acct.default_model or meta.get("default_model") or "").strip() or None,

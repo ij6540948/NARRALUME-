@@ -6,11 +6,14 @@ executing REAL ComfyUI or Aux engine workloads instead of returning stubs.
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import tempfile
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 from temporalio import activity, workflow
 from temporalio.client import Client as TemporalClient
 from temporalio.worker import Worker
@@ -23,6 +26,35 @@ from .comfy_runner import (
     submit_and_wait_comfyui,
 )
 from .gpu_discovery import probe_local_hardware
+
+
+def _upload_artifacts_to_controller(artifacts: list[dict[str, Any]], payload: dict[str, Any]) -> list[str]:
+    """Persist produced binary artifacts to Master Controller AssetVault before TemporaryDirectory cleanup."""
+    ctrl_url = str(payload.get("controller_url") or os.getenv("NARRALUME_CONTROLLER_URL") or "").rstrip("/")
+    project_id = str(payload.get("project_id") or "")
+    if not ctrl_url or not project_id or not artifacts:
+        return []
+    headers = {"Authorization": f"Bearer {payload['worker_token']}"} if payload.get("worker_token") else {}
+    uploaded_ids: list[str] = []
+    with httpx.Client(timeout=120.0, headers=headers) as cli:
+        for art in artifacts:
+            raw: bytes = art.get("bytes") or b""
+            sha = str(art.get("sha256") or hashlib.sha256(raw).hexdigest())
+            init = cli.post(
+                f"{ctrl_url}/api/v1/assets/uploads",
+                json={"sha256": sha, "size": len(raw), "media_type": art.get("mime", "application/octet-stream"), "filename": art.get("filename", "output.bin")},
+            )
+            init.raise_for_status()
+            uid = init.json()["upload_id"]
+            chunk_sz = 4 * 1024 * 1024
+            for c_idx, off in enumerate(range(0, max(1, len(raw)), chunk_sz)):
+                part = raw[off : off + chunk_sz]
+                psha = hashlib.sha256(part).hexdigest()
+                cli.put(f"{ctrl_url}/api/v1/assets/uploads/{uid}/chunks/{c_idx}", content=part, headers={"x-chunk-sha256": psha}).raise_for_status()
+            comm = cli.post(f"{ctrl_url}/api/v1/assets/uploads/{uid}/commit", json={"sha256": sha, "project_id": project_id})
+            comm.raise_for_status()
+            uploaded_ids.append(str(comm.json()["id"]))
+    return uploaded_ids
 
 
 @activity.defn(name="narralume_execute_isolated_job")
@@ -45,19 +77,23 @@ async def execute_isolated_job(payload: dict[str, Any]) -> dict[str, Any]:
         else:
             wf, model_used = build_live_video_workflow(prompt=prompt, catalog=comfy)
         artifacts = submit_and_wait_comfyui(comfy["url"], wf)
+        uploaded_ids = _upload_artifacts_to_controller(artifacts, payload)
         return {
             "status": "SUCCEEDED",
             "pool": pool,
             "model_used": model_used,
+            "uploaded_asset_ids": uploaded_ids,
             "artifacts": [{"filename": a["filename"], "sha256": a["sha256"], "size": a["size"]} for a in artifacts],
         }
     with tempfile.TemporaryDirectory(prefix="nrlm_temporal_aux_") as tmp:
         inputs = [Path(p) for p in payload.get("input_paths", []) if Path(p).is_file()]
         artifacts = execute_aux_task(kind, payload.get("params") or {}, inputs, Path(tmp))
+        uploaded_ids = _upload_artifacts_to_controller(artifacts, payload)
         return {
             "status": "SUCCEEDED",
             "pool": pool,
             "kind": kind,
+            "uploaded_asset_ids": uploaded_ids,
             "artifacts": [{"filename": a["filename"], "sha256": a["sha256"], "size": a["size"]} for a in artifacts],
         }
 

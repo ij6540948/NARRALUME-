@@ -1,7 +1,7 @@
-// ../../../scratch/narralume/scripts/openreel_edit_bridge.mjs
+// scripts/openreel_edit_bridge.mjs
 import fs from "node:fs";
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphics/types.ts
+// vendor/openreel-video/packages/core/src/graphics/types.ts
 var DEFAULT_SHAPE_STYLE = {
   fill: {
     type: "solid",
@@ -15,7 +15,7 @@ var DEFAULT_SHAPE_STYLE = {
   }
 };
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/text/types.ts
+// vendor/openreel-video/packages/core/src/text/types.ts
 var DEFAULT_TEXT_STYLE = {
   fontFamily: "Inter",
   fontSize: 48,
@@ -30,7 +30,7 @@ var DEFAULT_TEXT_STYLE = {
   letterSpacing: 0
 };
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/text/rich-text.ts
+// vendor/openreel-video/packages/core/src/text/rich-text.ts
 var RUN_STYLE_KEYS = [
   "fontFamily",
   "fontWeight",
@@ -126,13 +126,13 @@ function scaleRuns(runs, k) {
   }));
 }
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphic-templates/types.ts
+// vendor/openreel-video/packages/core/src/graphic-templates/types.ts
 var GRAPHIC_DESIGN_WIDTH = 1920;
 var GRAPHIC_LAYER_MEMBER_KEY = "graphicInstanceId";
 var GRAPHIC_LAYER_ID_KEY = "graphicLayerId";
 var GRAPHIC_MIN_HOLD = 0.1;
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphic-templates/expand.ts
+// vendor/openreel-video/packages/core/src/graphic-templates/expand.ts
 var graphicMemberId = (instanceId, layerId) => `${instanceId}__${layerId}`;
 var finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
 var round = (value) => Math.round(value * 1e6) / 1e6;
@@ -647,7 +647,7 @@ function expandGraphicInstance(instance, frame) {
   return { textClips, shapeClips, svgClips };
 }
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphic-templates/instances.ts
+// vendor/openreel-video/packages/core/src/graphic-templates/instances.ts
 var memberOf = (clip) => {
   const value = clip.metadata?.[GRAPHIC_LAYER_MEMBER_KEY];
   return typeof value === "string" ? value : void 0;
@@ -713,11 +713,11 @@ function reconcileGraphicInstances(project) {
   return changed ? { ...next, graphicInstances: kept } : project;
 }
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/video/speed-engine.ts
+// vendor/openreel-video/packages/core/src/video/speed-engine.ts
 var SPEED_MIN = 0.1;
 var SPEED_MAX = 20;
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/audio/audio-effect-routing.ts
+// vendor/openreel-video/packages/core/src/audio/audio-effect-routing.ts
 var getPanFromAudioEffects = (effects) => {
   const panEffect = effects.find(
     (effect) => effect.type === "pan" && typeof effect.params.value === "number"
@@ -731,7 +731,7 @@ var getPanFromAudioEffects = (effects) => {
   );
 };
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/audio/clip-audio-resolution.ts
+// vendor/openreel-video/packages/core/src/audio/clip-audio-resolution.ts
 var LINK_TOLERANCE_SECONDS = 0.01;
 var getClipAudioTrackIndex = (clip) => {
   const sourceTrackIndex = clip.metadata?.sourceAudioTrackIndex;
@@ -763,7 +763,7 @@ var resolveClipBaseVolumeAutomation = (clip, timeline) => {
   return linkedClip?.clip.automation?.volume ?? [];
 };
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/clip-fragments.ts
+// vendor/openreel-video/packages/core/src/editing/clip-fragments.ts
 var finite2 = (value) => Number.isFinite(value);
 var clock = (offset, duration) => ({ offset, duration });
 function fragmentFade(clip, offset) {
@@ -1054,7 +1054,7 @@ function prepareClipSplit(project, clipId, time, operationId) {
   return { label: "Split clip", delta: 0, edits, rightClipId };
 }
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/sync-lock.ts
+// vendor/openreel-video/packages/core/src/editing/sync-lock.ts
 var EPS = 1e-6;
 var OVERLAY_FIELDS = [
   "textClips",
@@ -1121,10 +1121,59 @@ function assertRangeEmptyOnTracks(project, trackIds, start, end2) {
   if (blocker) throw new SyncLockBlockedError(blocker, start, end2);
 }
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/premiere-edits.ts
+// vendor/openreel-video/packages/core/src/editing/premiere-edits.ts
 var EPS2 = 1e-6;
 var ADJACENT = 1e-3;
 var end = (item) => item.startTime + item.duration;
+function splitAt(work, trackIds, time, operationId, counter) {
+  let current = work;
+  for (const trackId of trackIds) {
+    const track = current.timeline.tracks.find((t) => t.id === trackId);
+    if (!track) continue;
+    for (const clip of track.clips) {
+      if (clip.startTime < time - EPS2 && end(clip) > time + EPS2) {
+        const plan = prepareClipSplit(
+          current,
+          clip.id,
+          time,
+          `${operationId}:${counter.n++}`
+        );
+        current = applyTimelineToolEdits(current, plan.edits);
+      }
+    }
+  }
+  return splitOverlays(current, trackIds, time, operationId, counter);
+}
+function splitOverlays(work, trackIds, time, operationId, counter) {
+  const tracks2 = new Set(trackIds);
+  let next = null;
+  for (const field of Object.values(collections)) {
+    const items = work[field] ?? [];
+    if (!items.some(
+      (item) => tracks2.has(item.trackId) && item.startTime < time - EPS2 && end(item) > time + EPS2
+    ))
+      continue;
+    const result = [];
+    for (const item of items) {
+      if (!tracks2.has(item.trackId) || item.startTime >= time - EPS2 || end(item) <= time + EPS2) {
+        result.push(item);
+        continue;
+      }
+      const offset = time - item.startTime;
+      const right = resizeKeys(
+        {
+          ...structuredClone(item),
+          id: `${item.id.slice(0, 48)}:split:${operationId}:${counter.n++}`,
+          startTime: time
+        },
+        item.duration - offset
+      );
+      result.push(resizeKeys(item, offset), right);
+    }
+    next = { ...next ?? work, [field]: result };
+  }
+  return next ?? work;
+}
 function collapse(time, start, stop) {
   if (time <= start) return time;
   return time >= stop ? time - (stop - start) : start;
@@ -1142,6 +1191,10 @@ function remapWords(subtitle, map) {
     ...changed && words.length ? { text: words.map((word) => word.text).join(" ") } : {}
   };
 }
+var allTracksRipple = (project, rippled) => {
+  const set = new Set(rippled);
+  return project.timeline.tracks.every((track) => set.has(track.id));
+};
 function closeMarker(marker, start, stop) {
   const duration = marker.duration ?? 0;
   const end2 = marker.time + duration;
@@ -1156,6 +1209,91 @@ function closeMarker(marker, start, stop) {
   const newTime = Math.min(marker.time, start);
   const newEnd = end2 > stop + EPS2 ? collapse(end2, start, stop) : start;
   return [{ ...marker, time: newTime, duration: newEnd - newTime }];
+}
+function openTimelineGap(work, at, length, operationId, moveCaptions = true) {
+  const markers = work.timeline.markers.map((marker) => {
+    if (marker.time >= at - EPS2) return { ...marker, time: marker.time + length };
+    if (marker.duration && marker.time + marker.duration > at + EPS2)
+      return { ...marker, duration: marker.duration + length };
+    return marker;
+  });
+  const subtitles = !moveCaptions ? work.timeline.subtitles : work.timeline.subtitles.flatMap((subtitle) => {
+    if (subtitle.endTime <= at + EPS2) return [subtitle];
+    if (subtitle.startTime >= at - EPS2)
+      return [
+        {
+          ...subtitle,
+          startTime: subtitle.startTime + length,
+          endTime: subtitle.endTime + length,
+          ...subtitle.words ? {
+            words: subtitle.words.map((word) => ({
+              ...word,
+              startTime: word.startTime + length,
+              endTime: word.endTime + length
+            }))
+          } : {}
+        }
+      ];
+    const words = subtitle.words?.length ? subtitle.words : void 0;
+    const tokens = words ? null : subtitle.text.split(/\s+/).filter(Boolean);
+    let before = words?.filter(
+      (word) => (word.startTime + word.endTime) / 2 < at
+    );
+    let after = words?.filter(
+      (word) => (word.startTime + word.endTime) / 2 >= at
+    );
+    let leftText = null;
+    let rightText = null;
+    if (tokens) {
+      const fraction = (at - subtitle.startTime) / (subtitle.endTime - subtitle.startTime);
+      const cut = Math.min(
+        tokens.length,
+        Math.max(0, Math.round(tokens.length * fraction))
+      );
+      const keepLeft = tokens.length < 2 || cut === 0 || cut === tokens.length ? fraction >= 0.5 : null;
+      if (keepLeft === true) leftText = subtitle.text;
+      else if (keepLeft === false) rightText = subtitle.text;
+      else {
+        leftText = tokens.slice(0, cut).join(" ");
+        rightText = tokens.slice(cut).join(" ");
+      }
+    } else {
+      if (!before?.length) before = void 0;
+      if (!after?.length) after = void 0;
+    }
+    const hasLeft = tokens ? leftText !== null : !!before;
+    const hasRight = tokens ? rightText !== null : !!after;
+    const result = [];
+    if (hasLeft)
+      result.push({
+        ...subtitle,
+        endTime: at,
+        ...before ? {
+          words: before.map((word) => ({
+            ...word,
+            endTime: Math.min(word.endTime, at)
+          })),
+          text: before.map((word) => word.text).join(" ")
+        } : { text: leftText ?? subtitle.text }
+      });
+    if (hasRight)
+      result.push({
+        ...subtitle,
+        id: hasLeft ? `${subtitle.id.slice(0, 48)}:split:${operationId}` : subtitle.id,
+        startTime: at + length,
+        endTime: subtitle.endTime + length,
+        ...after ? {
+          words: after.map((word) => ({
+            ...word,
+            startTime: Math.max(word.startTime, at) + length,
+            endTime: word.endTime + length
+          })),
+          text: after.map((word) => word.text).join(" ")
+        } : { text: rightText ?? subtitle.text }
+      });
+    return result;
+  });
+  return { ...work, timeline: { ...work.timeline, markers, subtitles } };
 }
 function upperBound(values, x) {
   let lo = 0, hi = values.length;
@@ -1197,6 +1335,54 @@ function removeTimelineSpans(work, ranges, moveCaptions = true) {
     return [{ ...subtitle, startTime, endTime, ...remapWords(subtitle, mapTime) }];
   });
   return { ...work, timeline: { ...work.timeline, markers, subtitles } };
+}
+function openTimelineGaps(work, gaps, operationId, moveCaptions = true) {
+  if (!gaps.length) return work;
+  const asc = [...gaps].sort((a, b) => a.at - b.at);
+  const ats = asc.map((g) => g.at);
+  const prefix = [0];
+  for (const g of asc) prefix.push(prefix[prefix.length - 1] + g.length);
+  const straddled = moveCaptions && work.timeline.subtitles.some((subtitle) => {
+    const first = upperBound(ats, subtitle.startTime + EPS2);
+    return first < asc.length && asc[first].at < subtitle.endTime - EPS2;
+  });
+  if (straddled) {
+    let sequential = work;
+    for (const g of [...asc].reverse())
+      sequential = openTimelineGap(sequential, g.at, g.length, operationId, moveCaptions);
+    return sequential;
+  }
+  const markers = work.timeline.markers.map((marker) => {
+    const shiftIndex = upperBound(ats, marker.time + EPS2);
+    const shift = prefix[shiftIndex];
+    let duration = marker.duration;
+    if (duration) {
+      const stretched = upperBound(ats, marker.time + duration - EPS2) - shiftIndex;
+      if (stretched > 0)
+        duration += prefix[shiftIndex + stretched] - prefix[shiftIndex];
+    }
+    return shift === 0 && duration === marker.duration ? marker : { ...marker, time: marker.time + shift, ...duration !== void 0 ? { duration } : {} };
+  });
+  const subtitles = !moveCaptions ? work.timeline.subtitles : work.timeline.subtitles.map((subtitle) => {
+    const shift = prefix[upperBound(ats, subtitle.startTime + EPS2)];
+    if (shift === 0) return subtitle;
+    return {
+      ...subtitle,
+      startTime: subtitle.startTime + shift,
+      endTime: subtitle.endTime + shift,
+      ...subtitle.words ? {
+        words: subtitle.words.map((word) => ({
+          ...word,
+          startTime: word.startTime + shift,
+          endTime: word.endTime + shift
+        }))
+      } : {}
+    };
+  });
+  return { ...work, timeline: { ...work.timeline, markers, subtitles } };
+}
+function shiftAfter(work, trackIds, from, delta) {
+  return shiftAfterBatch(work, trackIds, [{ from, delta }]);
 }
 function shiftAfterBatch(work, trackIds, steps) {
   const tracks2 = new Set(trackIds);
@@ -1386,7 +1572,7 @@ function diffPlan(original, work, label) {
   return { label, delta: 0, edits };
 }
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/ripple-delete.ts
+// vendor/openreel-video/packages/core/src/editing/ripple-delete.ts
 var EPS3 = 1e-6;
 function removeClipsById(work, ids) {
   const next = {
@@ -1469,8 +1655,29 @@ function rippleDeleteWork(project, clipIds) {
   );
   return pruneTransitions(work, project);
 }
+function planRemoveGaps(project, trackId, _operationId) {
+  const track = project.timeline.tracks.find((t) => t.id === trackId);
+  if (!track) throw new Error("The target track no longer exists.");
+  if (track.locked) throw new Error("Unlock the target track before editing.");
+  const spans = mergeRanges(
+    trackSpans(project, trackId).map((s) => ({ start: s.startTime, end: s.startTime + s.duration }))
+  );
+  const gaps = [];
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start - cursor > EPS3) gaps.push({ start: cursor, end: span.start });
+    cursor = Math.max(cursor, span.end);
+  }
+  const followers = syncFollowerTrackIds(project, [trackId]);
+  let work = project;
+  for (const gap of gaps.reverse()) {
+    if (followers.length) assertRangeEmptyOnTracks(work, followers, gap.start, gap.end);
+    work = shiftAfter(work, [trackId, ...followers], gap.end, -(gap.end - gap.start));
+  }
+  return diffPlan(project, work, "Remove gaps");
+}
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/timeline/project-duration.ts
+// vendor/openreel-video/packages/core/src/timeline/project-duration.ts
 function timedEnd(item) {
   const startTime = Number.isFinite(item.startTime) ? item.startTime : 0;
   const duration = Number.isFinite(item.duration) ? item.duration : 0;
@@ -1504,7 +1711,7 @@ function calculateProjectDuration(project) {
   return maxEnd;
 }
 
-// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/timeline-tool-edit.ts
+// vendor/openreel-video/packages/core/src/editing/timeline-tool-edit.ts
 var timelineLists = {
   marker: "markers",
   subtitle: "subtitles"
@@ -1518,6 +1725,22 @@ var collections = {
   motion: "motionInstances"
 };
 var ownedCollections = { nested: "nestedInstances", mask: "masks", particle: "particleEffects" };
+function resizeKeys(item, duration) {
+  if (!("keyframes" in item)) return { ...item, duration };
+  return {
+    ...item,
+    duration,
+    keyframes: item.keyframes.map(
+      (key) => key.id.startsWith("kf-exit-") ? {
+        ...key,
+        time: Math.max(
+          0,
+          Math.min(duration, duration + key.time - item.duration)
+        )
+      } : key
+    )
+  };
+}
 function applyTimelineToolEdits(project, edits) {
   const replace = (items, changes) => {
     const map = new Map(changes.map((edit) => [edit.id, edit.after]));
@@ -1598,7 +1821,122 @@ function applyTimelineToolEdits(project, edits) {
   return reconciled;
 }
 
-// ../../../scratch/narralume/scripts/openreel_edit_bridge.mjs
+// vendor/openreel-video/packages/core/src/editing/clip-speed-edit.ts
+var EPS4 = 1e-6;
+var MIN_DURATION = 1e-3;
+var clampSpeed = (value) => Math.min(SPEED_MAX, Math.max(SPEED_MIN, value));
+function resolveClipRate(clip, edit) {
+  const span = clip.outPoint - clip.inPoint;
+  if (!(span > EPS4)) return null;
+  if (edit.speed != null) return clampSpeed(edit.speed);
+  if (edit.duration != null) return clampSpeed(span / Math.max(MIN_DURATION, edit.duration));
+  if (edit.durationScale != null)
+    return clampSpeed(span / Math.max(MIN_DURATION, clip.duration * edit.durationScale));
+  return null;
+}
+function planClipSpeedEdit(project, clipIds, edit, options, operationId) {
+  const label = options.ripple ? "Speed/duration (ripple)" : "Speed/duration";
+  for (const value of [edit.speed, edit.duration, edit.durationScale])
+    if (value != null && (!Number.isFinite(value) || value <= 0))
+      throw new Error("Speed and duration must be positive numbers.");
+  const wanted = new Set(clipIds);
+  const changes = [];
+  let found = 0;
+  for (const track of project.timeline.tracks) {
+    for (const clip of track.clips) {
+      if (!wanted.has(clip.id)) continue;
+      found++;
+      if (track.locked) throw new Error("Unlock the target track before editing.");
+      const rate = resolveClipRate(clip, edit);
+      const retimes = rate != null;
+      if (retimes && (clip.speedKeyframes?.length || clip.freezeFrames?.length))
+        throw new Error("Remove speed ramps and freeze frames before changing speed or duration.");
+      const duration = retimes ? (clip.outPoint - clip.inPoint) / rate : clip.duration;
+      const next = {
+        ...resizeKeys(clip, duration),
+        ...retimes ? { speed: rate } : {},
+        ...edit.reversed != null ? { reversed: edit.reversed } : {},
+        ...edit.maintainPitch != null ? { pitchCorrection: edit.maintainPitch } : {}
+      };
+      const same2 = Math.abs(next.duration - clip.duration) < EPS4 && (next.speed ?? 1) === (clip.speed ?? 1) && (next.reversed ?? false) === (clip.reversed ?? false) && (next.pitchCorrection ?? true) === (clip.pitchCorrection ?? true);
+      if (!same2) changes.push({ trackId: track.id, before: clip, after: next, delta: next.duration - clip.duration });
+    }
+  }
+  if (!found) throw new Error("Select at least one clip.");
+  if (!changes.length) return { label, delta: 0, edits: [] };
+  changes.sort((a, b) => b.before.startTime - a.before.startTime);
+  const retimed = changes.filter((c) => Math.abs(c.delta) > EPS4);
+  if (!options.ripple) {
+    for (const c of retimed) {
+      if (c.delta <= 0) continue;
+      const track = project.timeline.tracks.find((t) => t.id === c.trackId);
+      const end2 = c.before.startTime + c.before.duration;
+      const newEnd = c.after.startTime + c.after.duration;
+      const wall = track.clips.find(
+        (o) => o.id !== c.before.id && o.startTime >= end2 - EPS4 && o.startTime < newEnd - EPS4
+      );
+      if (wall)
+        throw new Error("The slower clip would overlap the next clip. Turn on ripple to shift trailing clips.");
+    }
+  }
+  const editTracks = [...new Set(changes.map((c) => c.trackId))];
+  const followers = options.ripple ? syncFollowerTrackIds(project, editTracks) : [];
+  const groups = [];
+  if (options.ripple) {
+    for (const c of [...retimed].sort((a, b) => a.before.startTime - b.before.startTime)) {
+      const start = c.before.startTime;
+      const end2 = start + c.before.duration;
+      const last = groups[groups.length - 1];
+      if (last && start < last.end - EPS4) {
+        last.end = Math.max(last.end, end2);
+        last.delta = Math.sign(last.delta) === Math.sign(c.delta) ? Math.sign(c.delta) * Math.min(Math.abs(last.delta), Math.abs(c.delta)) : 0;
+      } else groups.push({ start, end: end2, delta: c.delta });
+    }
+    for (const g of groups)
+      if (g.delta < -EPS4 && followers.length)
+        assertRangeEmptyOnTracks(project, followers, g.end + g.delta, g.end);
+  }
+  const replacements = new Map(changes.map((c) => [c.before.id, c.after]));
+  let work = {
+    ...project,
+    timeline: {
+      ...project.timeline,
+      tracks: project.timeline.tracks.map(
+        (t) => editTracks.includes(t.id) ? { ...t, clips: t.clips.map((clip) => replacements.get(clip.id) ?? clip) } : t
+      )
+    }
+  };
+  if (options.ripple) {
+    const stepsByTrack = /* @__PURE__ */ new Map();
+    for (const c of retimed) {
+      const steps = stepsByTrack.get(c.trackId) ?? [];
+      steps.push({ from: c.before.startTime + c.before.duration, delta: c.delta });
+      stepsByTrack.set(c.trackId, steps);
+    }
+    for (const [trackId, steps] of stepsByTrack) work = shiftAfterBatch(work, [trackId], steps);
+    const counter = { n: 0 };
+    const moveCaptions = allTracksRipple(project, [...editTracks, ...followers]);
+    const live = [...groups].reverse().filter((g) => Math.abs(g.delta) > EPS4);
+    if (followers.length) {
+      for (const g of live) if (g.delta > 0) work = splitAt(work, followers, g.end, operationId, counter);
+      work = shiftAfterBatch(work, followers, live.map((g) => ({ from: g.end, delta: g.delta })));
+    }
+    work = openTimelineGaps(
+      work,
+      live.filter((g) => g.delta > 0).map((g) => ({ at: g.end, length: g.delta })),
+      operationId,
+      moveCaptions
+    );
+    work = removeTimelineSpans(
+      work,
+      live.filter((g) => g.delta < 0).map((g) => ({ start: g.end + g.delta, stop: g.end })),
+      moveCaptions
+    );
+  }
+  return diffPlan(project, pruneTransitions(work, project), label);
+}
+
+// scripts/openreel_edit_bridge.mjs
 function toOpenReelProject(tracks2, fps2) {
   return {
     id: "narralume-backend-or-bridge",
@@ -1656,8 +1994,9 @@ function fromOpenReelProject(orProj, originalTracks, fps2) {
       const startFrame = Math.max(0, Math.round(oc.startTime * fps2));
       const durFrames = Math.max(1, Math.round(oc.duration * fps2));
       const srcPts = Math.max(0, Math.round((oc.inPoint ?? 0) * fps2));
+      const speedPatch = typeof oc.speed === "number" && Number.isFinite(oc.speed) ? { speed: { rate: oc.speed } } : {};
       if (base) {
-        return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts };
+        return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts, ...speedPatch };
       }
       const parent = (origTrack.clips || []).find((c) => String(c.asset_id || "") === String(oc.mediaId || ""));
       return {
@@ -1666,7 +2005,8 @@ function fromOpenReelProject(orProj, originalTracks, fps2) {
         asset_id: String(oc.mediaId || parent?.asset_id || ""),
         timeline_start_frame: startFrame,
         timeline_duration_frames: durFrames,
-        source_pts: srcPts
+        source_pts: srcPts,
+        ...speedPatch
       };
     });
     return { ...origTrack, clips: nextClips };
@@ -1697,5 +2037,21 @@ if (command === "split_clip") {
   } else {
     nextTracks = tracks.map((t) => t.locked ? t : { ...t, clips: (t.clips || []).filter((c) => String(c.id) !== cid) });
   }
+} else if (command === "retime_clip") {
+  const cid = String(payload.clip_id || "");
+  const rate = Math.max(0.25, Math.min(4, Number(payload.speed || payload.rate || 1)));
+  const orProj = toOpenReelProject(tracks, fps);
+  const plan = planClipSpeedEdit(orProj, [cid], { speed: rate }, { ripple: Boolean(payload.ripple) }, `speed-${cid}`);
+  const nextProj = applyTimelineToolEdits(orProj, plan.edits);
+  nextTracks = fromOpenReelProject(nextProj, tracks, fps);
+} else if (command === "remove_gaps") {
+  const tid = String(payload.track_id || "V1");
+  const orProj = toOpenReelProject(tracks, fps);
+  const plan = planRemoveGaps(orProj, tid, `gaps-${tid}`);
+  const nextProj = applyTimelineToolEdits(orProj, plan.edits);
+  nextTracks = fromOpenReelProject(nextProj, tracks, fps);
+} else {
+  process.stdout.write(JSON.stringify({ ok: false, engine: "@openreel/core", error: `unsupported_command:${command}` }));
+  process.exit(1);
 }
 process.stdout.write(JSON.stringify({ ok: true, engine: "@openreel/core", tracks: nextTracks }));

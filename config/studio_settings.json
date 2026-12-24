@@ -2,7 +2,7 @@
   "schema_version": "narralume-studio-settings/v1",
   "resolution_presets": {
     "fast_draft_then_upscale": {
-      "label": "极速低清草稿 + 后期 SeedVR2 超分（工作室默认）",
+      "label": "极速预览 + 后期高清放大（推荐）",
       "16:9": [640, 384],
       "9:16": [384, 640],
       "1:1": [512, 512],
@@ -18,7 +18,7 @@
       "21:9": [896, 384]
     },
     "direct_hd": {
-      "label": "直出高清 720p（耗时长，适合关键特写）",
+      "label": "直出高清 720p（关键特写）",
       "16:9": [1280, 720],
       "9:16": [720, 1280],
       "1:1": [960, 960],
@@ -139,5 +139,44 @@
       "url": "https://github.com/opencv/opencv_zoo/raw/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
       "sha256": "0ba9fbfa01b5270c96627c4ff784da859931e02f04419c829e83484087c34e79"
     }
+  },
+  "hypit_svml_defaults": {
+    "video_model": "mini",
+    "resolution": "720p",
+    "default_aspect": "9:16",
+    "generate_audio": false,
+    "default_export_quality": "1080p",
+    "max_variants_per_plan": 100
+  },
+  "orchestrator": {
+    "backend": "temporal",
+    "temporal_address": "localhost:7233",
+    "allow_embedded_dev_fallback": false
+  },
+  "security": {
+    "allowed_cors_origins": [
+      "http://127.0.0.1:8000",
+      "http://localhost:8000",
+      "http://127.0.0.1:5173",
+      "http://localhost:5173"
+    ],
+    "pairing_ttl_seconds": 300,
+    "enforce_worker_bearer_on_lan": true
+  },
+  "comfyui_security": {
+    "allow_cloud_nodes": false,
+    "blocked_cloud_node_patterns": [
+      "Kling",
+      "Runway",
+      "Luma",
+      "MinimaxAPI",
+      "OpenAI",
+      "VeoAPI",
+      "PixverseAPI",
+      "HailuoAPI",
+      "TripoAPI",
+      "RodinAPI",
+      "ComfyAPINode"
+    ]
   }
 }

@@ -180,29 +180,29 @@ def compile_nl_to_dag(prompt: str, active_provider: dict[str, Any] | None = None
         {"id": "storyboard", "kind": "storyboard", "title": "分镜拆解", "depends_on": ["script"]},
     ]
     edges: list[dict[str, Any]] = []
-    prev = "storyboard"
+    prev_nodes = ["storyboard"]
     if any(k in low for k in ("审批", "人工", "确认", "approve")):
-        nodes.append({"id": "approval", "kind": "approval", "title": "分镜人工门禁", "depends_on": [prev]})
-        prev = "approval"
+        nodes.append({"id": "approval", "kind": "approval", "title": "分镜人工门禁", "depends_on": list(prev_nodes)})
+        prev_nodes = ["approval"]
     if any(k in low for k in ("如果", "条件", "判断", "分支", "if")):
-        nodes.append({"id": "branch_check", "kind": "condition", "title": "条件路由判断", "depends_on": [prev], "config": {"expression": "inputs.enable_hd == True"}})
+        nodes.append({"id": "branch_check", "kind": "condition", "title": "条件路由判断", "depends_on": list(prev_nodes), "config": {"expression": "inputs.enable_hd == True"}})
         nodes.append({"id": "video_hd", "kind": "video_gen", "title": "高清视频分支", "depends_on": []})
         nodes.append({"id": "video_fast", "kind": "video_gen", "title": "快速预览分支", "depends_on": []})
         edges.extend([
             {"from": "branch_check", "to": "video_hd", "when": "nodes.branch_check.matched == True"},
             {"from": "branch_check", "to": "video_fast", "when": "nodes.branch_check.matched == False"},
         ])
-        prev = "video_hd"
+        prev_nodes = ["video_hd", "video_fast"]
     else:
-        nodes.append({"id": "video_gen", "kind": "video_gen", "title": "GPU 视频生成", "depends_on": [prev]})
-        prev = "video_gen"
+        nodes.append({"id": "video_gen", "kind": "video_gen", "title": "GPU 视频生成", "depends_on": list(prev_nodes)})
+        prev_nodes = ["video_gen"]
     if any(k in low for k in ("多语言", "循环", "批量", "遍历", "loop")):
-        nodes.append({"id": "lang_loop", "kind": "loop", "title": "多语言/批量循环扇出", "depends_on": [prev], "config": {"over": "inputs.languages"}})
-        prev = "lang_loop"
+        nodes.append({"id": "lang_loop", "kind": "loop", "title": "多语言/批量循环扇出", "depends_on": list(prev_nodes), "config": {"over": "inputs.languages"}})
+        prev_nodes = ["lang_loop"]
     if any(k in low for k in ("超分", "增强", "补帧", "4k", "enhance")):
-        nodes.append({"id": "enhance", "kind": "enhance", "title": "AI 画质超分/补帧", "depends_on": [prev], "config": {"mode": "upscale", "target_height": 1080}})
-        prev = "enhance"
-    nodes.append({"id": "qc", "kind": "qc", "title": "自动质量审核", "depends_on": [prev]})
+        nodes.append({"id": "enhance", "kind": "enhance", "title": "AI 画质超分/补帧", "depends_on": list(prev_nodes), "config": {"mode": "upscale", "target_height": 1080}})
+        prev_nodes = ["enhance"]
+    nodes.append({"id": "qc", "kind": "qc", "title": "自动质量审核", "depends_on": list(prev_nodes)})
     nodes.append({"id": "export", "kind": "export", "title": "多轨母版导出", "depends_on": ["qc"]})
 
     dag = {"name": f"自定义 DAG · {prompt[:20]}", "prompt": prompt, "nodes": nodes, "edges": edges, "route_source": res["route_source"], "acyclic_verified": True}

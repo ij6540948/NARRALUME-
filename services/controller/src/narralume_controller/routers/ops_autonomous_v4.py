@@ -20,15 +20,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.account_vault import is_encrypted_api_key
 from adapters.asset_vault import AssetVault
 from adapters.capability_registry import resolve_capability_engine
 from adapters.dpapi_vault import is_windows_dpapi_available, protect_secret, unprotect_secret
 from adapters.media_engine import find_ffmpeg_binary, render_timeline_headless
+from adapters.studio_config import load_studio_settings
 
 from .. import config as ctrl_config
 from ..db import get_db
 from ..helpers import canonical_sha256, emit_event, record_revision
-from ..models import AssetModel, JobModel, ProjectModel, SeriesModel, ShotModel, TakeModel, WorkerModel
+from ..models import AccountProfileModel, AssetModel, JobModel, ProjectModel, QualificationModel, SeriesModel, ShotModel, TakeModel, WorkerModel
 
 router = APIRouter(prefix="/api/v1", tags=["v4-ops-autonomous"])
 
@@ -164,16 +166,29 @@ def check_software_updates():
 
 
 @router.get("/system/components")
-def list_optional_components():
+def list_optional_components(db: Session = Depends(get_db)):
     """Report optional installable AI/media components and exact local availability for on-demand installation (A19-07)."""
+    import shutil
+
     ff = find_ffmpeg_binary("ffmpeg")
     melt = find_ffmpeg_binary("melt")
     models_root = Path(os.getenv("NARRALUME_MODELS_DIR", "C:\\AI-Engines\\Shared-Models"))
+    aux_env_dirs = [
+        Path(os.getenv("NARRALUME_AUX_DIR", "C:\\AI-Engines\\Aux-3050")),
+        Path("C:/AI-Engines/aux-venv"),
+        Path("C:/AI-Engines/whisper-venv"),
+        Path("C:/AI-Engines/qwen3-tts"),
+    ]
+    online_workers = db.scalars(select(WorkerModel).where(WorkerModel.health == "online")).all()
+    has_video_worker = any(w.pool == "video" for w in online_workers)
+    has_aux_worker = any(w.pool in {"aux_cuda", "aux_amd"} for w in online_workers)
+    aux_local_dir = next((str(p) for p in aux_env_dirs if p.is_dir()), None)
+    aux_installed = bool(has_aux_worker or aux_local_dir or shutil.which("whisper") or shutil.which("faster-whisper"))
     items = [
         {"id": "ffmpeg", "name": "FFmpeg 专业多轨渲染核心", "installed": bool(ff), "path": ff, "install_script": "winget install Gyan.FFmpeg"},
         {"id": "shotcut_melt", "name": "Shotcut MLT 引擎 (可选增强)", "installed": bool(melt), "path": melt, "install_script": "winget install Meltytech.Shotcut"},
-        {"id": "gpu_50xx_engines", "name": "50 系主力视频引擎 (ComfyUI + WanGP)", "installed": Path("C:/Studio-Next/ComfyUI").is_dir() or models_root.is_dir(), "install_script": "scripts/install_gpu_50xx_engines.ps1"},
-        {"id": "aux_3050_audio", "name": "3050 辅助音视引擎 (TTS / 音乐 / ASR / OCR)", "installed": False, "install_script": "scripts/install_aux_3050_engines.ps1"},
+        {"id": "gpu_50xx_engines", "name": "50 系主力视频引擎 (ComfyUI + WanGP)", "installed": bool(has_video_worker or Path("C:/Studio-Next/ComfyUI").is_dir() or models_root.is_dir()), "path": str(models_root) if models_root.is_dir() else ("C:/Studio-Next/ComfyUI" if Path("C:/Studio-Next/ComfyUI").is_dir() else None), "install_script": "scripts/install_gpu_50xx_engines.ps1"},
+        {"id": "aux_3050_audio", "name": "3050 辅助音视引擎 (TTS / 音乐 / ASR / OCR)", "installed": aux_installed, "path": aux_local_dir or ("online_aux_worker" if has_aux_worker else None), "install_script": "scripts/install_aux_3050_engines.ps1"},
     ]
     return {"items": items, "total": len(items)}
 
@@ -283,19 +298,49 @@ def render_and_merge_chapters(project_id: str, db: Session = Depends(get_db)):
     if not renderable:
         return {"project_id": project_id, "status": "WAITING_MEDIA", "chapters_rendered": 0, "detail": "时间线 V1 暂无已落盘的视频/图像素材"}
 
-    chunk_size = max(1, (len(renderable) + 1) // 2)
+    plan_chapters = list((proj.settings or {}).get("chapters_plan") or [])
+    chap_windows: list[tuple[int, int]] = []
+    if plan_chapters:
+        cur_f = 0
+        for ch in plan_chapters:
+            ch_f = sum(max(1, int(s.get("duration_frames") or 72)) for s in (ch.get("shots") or []))
+            if ch_f <= 0:
+                ch_f = max(24, int(round(float(ch.get("duration_seconds") or 10.0) * 24.0)))
+            chap_windows.append((cur_f, cur_f + ch_f))
+            cur_f += ch_f
+    else:
+        chunk_size = max(1, (len(renderable) + 1) // 2)
+        for ci in range(0, len(renderable), chunk_size):
+            sub_c = renderable[ci : ci + chunk_size]
+            st_f = min(int(c.get("timeline_start_frame", 0)) for c in sub_c)
+            en_f = max(int(c.get("timeline_start_frame", 0)) + int(c.get("timeline_duration_frames", 72)) for c in sub_c)
+            chap_windows.append((st_f, max(st_f + 1, en_f)))
+
+    def _slice_track_clips(clips: list[dict[str, Any]], w_st: int, w_en: int) -> list[dict[str, Any]]:
+        sliced: list[dict[str, Any]] = []
+        for c in clips:
+            cst = int(c.get("timeline_start_frame", 0))
+            cdur = max(1, int(c.get("timeline_duration_frames", 72)))
+            cen = cst + cdur
+            ov_st, ov_en = max(cst, w_st), min(cen, w_en)
+            if ov_en > ov_st:
+                trim_in = ov_st - cst
+                sliced.append({
+                    **c,
+                    "timeline_start_frame": ov_st - w_st,
+                    "timeline_duration_frames": ov_en - ov_st,
+                    "source_pts": int(c.get("source_pts", 0)) + trim_in,
+                })
+        return sliced
+
     chap_files: list[Path] = []
-    for ci in range(0, len(renderable), chunk_size):
-        sub_clips = renderable[ci:ci + chunk_size]
-        sub_tl = {
-            **tl,
-            "tracks": [
-                {**t, "clips": sub_clips if t.get("id") == "V1" else []}
-                for t in (tl.get("tracks") or [])
-            ],
-        }
-        out_c = vault.exports_dir / f"{project_id}_chap_{ci // chunk_size + 1:02d}.mp4"
-        res = render_timeline_headless(sub_tl, out_c, resolver, preset="1080p_rec709")
+    for c_idx, (w_st, w_en) in enumerate(chap_windows, start=1):
+        sliced_tracks = [{**t, "clips": _slice_track_clips(list(t.get("clips") or []), w_st, w_en)} for t in (tl.get("tracks") or [])]
+        if not any(t.get("id") == "V1" and t.get("clips") for t in sliced_tracks):
+            continue
+        sub_tl = {**tl, "tracks": sliced_tracks}
+        out_c = vault.exports_dir / f"{project_id}_chap_{c_idx:02d}.mp4"
+        res = render_timeline_headless(sub_tl, out_c, resolver, preset="1080p_rec709", burn_subtitles=True)
         if res.get("status") == "SUCCEEDED" and out_c.is_file():
             chap_files.append(out_c)
     if not chap_files:
@@ -564,6 +609,7 @@ def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, 
             "auto_remediated_from_score": item.get("score"),
             "engine_spec": remed_res["engine_spec"],
         }
+        online_v = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all())
         j = JobModel(
             project_id=project_id,
             kind="video.generate",
@@ -572,8 +618,8 @@ def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, 
             model_ids=remed_res["model_ids"],
             seed=new_seed,
             params=retuned_params,
-            state="WAITING_DEVICE",
-            wait_reason="质检一致性质控自动调参重拍入队",
+            state="queued" if online_v else "WAITING_DEVICE",
+            wait_reason=None if online_v else "质检一致性质控自动调参重拍入队",
             idempotency_key=f"remed-{sh.id}-{uuid.uuid4().hex[:6]}",
         )
         db.add(j)
@@ -630,11 +676,19 @@ def batch_produce_series_episodes(series_id: str, db: Session = Depends(get_db))
         for sh in shots:
             if sh.locked or (sh.camera or {}).get("non_auto_redo"):
                 continue
+            from adapters.capability_registry import load_capability_registry
+
+            sync_engine_id = None
+            if pol["model_selection_strategy"] == "sync_av_preferred":
+                cap_reg = load_capability_registry()
+                v_list = (cap_reg.get("engines_by_capability") or {}).get("video.generate") or []
+                sync_engine_id = next((str(e.get("id")) for e in v_list if "sync" in str(e.get("id", "")).lower() or "minimax" in str(e.get("id", "")).lower()), None)
             ep_vid_res = resolve_capability_engine(
                 "video.generate",
-                override_id="minimax-h3-nvfp4" if pol["model_selection_strategy"] == "sync_av_preferred" else None,
+                override_id=sync_engine_id,
                 project_settings=ep.settings,
             )
+            online_v = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == str(ep_vid_res["engine_spec"].get("pool") or "video"), WorkerModel.health == "online")).all())
             j = JobModel(
                 project_id=ep.id,
                 kind="video.generate",
@@ -648,8 +702,8 @@ def batch_produce_series_episodes(series_id: str, db: Session = Depends(get_db))
                     "auto_quant_by_vram": pol["auto_quant_by_vram"],
                     "engine_spec": ep_vid_res["engine_spec"],
                 },
-                state="WAITING_DEVICE",
-                wait_reason="多集批量生产已按算力策略拆分入队",
+                state="queued" if online_v else "WAITING_DEVICE",
+                wait_reason=None if online_v else "多集批量生产已按算力策略拆分入队",
                 idempotency_key=f"serbatch-{ep.id}-{sh.id}-{uuid.uuid4().hex[:6]}",
             )
             db.add(j)
@@ -733,33 +787,82 @@ class QualificationReq(BaseModel):
 
 @router.get("/cluster/qualifications")
 def list_gpu_qualifications(db: Session = Depends(get_db)):
-    saved = _load_cfg("gpu_qualifications.json", {"items": []})
+    """Read authoritative SQLite QualificationModel rows joined with registered WorkerModel nodes (X01-07)."""
     workers = db.scalars(select(WorkerModel)).all()
-    by_id = {str(x.get("worker_id")): x for x in saved.get("items", [])}
-    out = []
+    quals = db.scalars(select(QualificationModel)).all()
+    by_dev: dict[str, list[QualificationModel]] = {}
+    for q in quals:
+        by_dev.setdefault(q.device_uuid, []).append(q)
+    out: list[dict[str, Any]] = []
+    seen_devs: set[str] = set()
     for w in workers:
-        rec = by_id.get(w.id) or {
+        seen_devs.add(w.gpu_uuid)
+        w_quals = by_dev.get(w.gpu_uuid) or []
+        enabled_tasks = sorted({q.task_type for q in w_quals if q.enabled})
+        approved = any(q.enabled for q in w_quals) if w_quals else (w.pool == "video")
+        note = next((str((q.metrics or {}).get("operator_note") or "") for q in w_quals if (q.metrics or {}).get("operator_note")), "")
+        out.append({
             "worker_id": w.id,
+            "device_uuid": w.gpu_uuid,
             "gpu_name": w.gpu_name,
             "pool": w.pool,
-            "approved": w.pool == "video",
-            "note": "默认按算力池准入",
-        }
-        out.append(rec)
-    for wid, rec in by_id.items():
-        if not any(o["worker_id"] == wid for o in out):
-            out.append(rec)
+            "approved": approved,
+            "enabled_tasks": enabled_tasks,
+            "qualification_count": len(w_quals),
+            "note": note or ("已由 SQLite 准入台账核准" if w_quals else "默认按算力池准入"),
+        })
+    for dev_uuid, d_quals in by_dev.items():
+        if dev_uuid in seen_devs:
+            continue
+        first = d_quals[0]
+        m = first.metrics or {}
+        out.append({
+            "worker_id": str(m.get("worker_id") or dev_uuid),
+            "device_uuid": dev_uuid,
+            "gpu_name": str(m.get("gpu_name") or dev_uuid),
+            "pool": first.pool,
+            "approved": any(q.enabled for q in d_quals),
+            "enabled_tasks": sorted({q.task_type for q in d_quals if q.enabled}),
+            "qualification_count": len(d_quals),
+            "note": str(m.get("operator_note") or ""),
+        })
     return {"items": out, "total": len(out)}
 
 
 @router.post("/cluster/qualifications")
 def approve_gpu_qualification(req: QualificationReq, db: Session = Depends(get_db)):
-    saved = _load_cfg("gpu_qualifications.json", {"items": []})
-    items = [x for x in saved.get("items", []) if x.get("worker_id") != req.worker_id]
-    entry = {**req.model_dump(), "updated_at": datetime.now(timezone.utc).isoformat()}
-    items.insert(0, entry)
-    _save_cfg("gpu_qualifications.json", {"items": items})
-    emit_event(db, "cluster.qualification_updated", {"worker_id": req.worker_id, "approved": req.approved})
+    """Toggle real SQLite QualificationModel rows so approval/revocation directly governs worker_lease admission (X01-07)."""
+    from datetime import timedelta
+
+    w = db.get(WorkerModel, req.worker_id)
+    dev_uuid = w.gpu_uuid if w else req.worker_id
+    existing = db.scalars(select(QualificationModel).where(QualificationModel.device_uuid == dev_uuid)).all()
+    if existing:
+        for q in existing:
+            q.enabled = bool(req.approved)
+            q.metrics = {**(q.metrics or {}), "worker_id": req.worker_id, "gpu_name": req.gpu_name, "operator_note": req.note}
+    else:
+        default_tasks = (
+            ("video.generate", "image.generate", "image.keyframe", "enhance.video")
+            if req.pool == "video"
+            else ("audio.tts", "audio.music", "asr.transcribe", "ocr.extract", "media.proxy")
+        )
+        ev_hash = canonical_sha256({"worker_id": req.worker_id, "gpu_name": req.gpu_name, "pool": req.pool, "approved": req.approved})
+        exp = datetime.now(timezone.utc) + timedelta(days=90)
+        for tk in default_tasks:
+            db.add(QualificationModel(
+                device_uuid=dev_uuid,
+                pool=req.pool,
+                task_type=tk,
+                model_lock="default",
+                workflow_sha="default",
+                evidence_hash=ev_hash,
+                metrics={"worker_id": req.worker_id, "gpu_name": req.gpu_name, "operator_note": req.note},
+                enabled=bool(req.approved),
+                expiry=exp,
+            ))
+    entry = {**req.model_dump(), "device_uuid": dev_uuid, "persisted_in_sqlite": True, "updated_at": datetime.now(timezone.utc).isoformat()}
+    emit_event(db, "cluster.qualification_updated", {"worker_id": req.worker_id, "device_uuid": dev_uuid, "approved": req.approved})
     db.commit()
     return entry
 
@@ -773,20 +876,54 @@ class CognitionVerifyReq(BaseModel):
 @router.post("/cognition/verify")
 def independent_cognition_verification(req: CognitionVerifyReq, db: Session = Depends(get_db)):
     """Dedicated independent verification cognition role auditing script/storyboard/adaptation causality & compliance (X02-07)."""
+    from adapters.agent_registry import run_specialist_agent
+    from ..helpers import resolve_active_cognition_provider
+
     findings: list[dict[str, str]] = []
     text_blob = json.dumps(req.content, ensure_ascii=False)
+    has_rights_violation = any(w in text_blob.lower() for w in ("watermark", "copyright", "盗版", "搬运水印"))
+    if has_rights_violation:
+        findings.append({"severity": "block", "check": "rights_compliance", "detail": "检测到潜在版权/水印风险关键词"})
+    else:
+        findings.append({"severity": "pass", "check": "rights_compliance", "detail": "基础版权/水印关键词规则检查未见违规"})
     if len(text_blob) < 20:
         findings.append({"severity": "warning", "check": "completeness", "detail": "待评审内容过短，建议补充场次冲突与镜头节奏"})
     else:
-        findings.append({"severity": "pass", "check": "structure_integrity", "detail": "结构字段完整，具备可执行分场与因果推进"})
-    if any(w in text_blob.lower() for w in ("watermark", "copyright", "盗版")):
-        findings.append({"severity": "block", "check": "rights_compliance", "detail": "检测到潜在版权/水印风险关键词"})
-    else:
-        findings.append({"severity": "pass", "check": "rights_compliance", "detail": "原创性与权属边界检查通过"})
-    verdict = "BLOCK" if any(f["severity"] == "block" for f in findings) else ("WARN" if any(f["severity"] == "warning" for f in findings) else "PASS")
-    emit_event(db, "cognition.verified", {"subject": req.subject, "verdict": verdict}, project_id=req.project_id)
+        findings.append({"severity": "pass", "check": "structure_integrity", "detail": "结构字段非空，具备基础可执行结构"})
+
+    ai_prov = resolve_active_cognition_provider(db, role="originality_compliance_auditor") or resolve_active_cognition_provider(db, role="qc_inspector")
+    if ai_prov and not ctrl_config.settings.offline_mode:
+        ai_res = run_specialist_agent(
+            "originality_compliance_auditor",
+            f"请作为独立验证官审核 {req.subject} 的叙事因果、原创边界与合规性：\n{text_blob[:3000]}",
+            db=db,
+            active_provider=ai_prov,
+            extra_rules='严格输出 JSON：{"verdict":"PASS|WARN|BLOCK","findings":[{"severity":"pass|warning|block","check":"...","detail":"..."}]}',
+            required_keys=["verdict"],
+            timeout_s=25.0,
+        )
+        if ai_res.get("ok") and isinstance(ai_res.get("data"), dict):
+            ad = ai_res["data"]
+            ai_verdict = str(ad.get("verdict") or "WARN").upper()
+            if has_rights_violation:
+                ai_verdict = "BLOCK"
+            ai_findings = [f for f in (ad.get("findings") or []) if isinstance(f, dict)]
+            merged_findings = [*findings, *ai_findings] if ai_findings else findings
+            emit_event(db, "cognition.verified", {"subject": req.subject, "verdict": ai_verdict, "live_ai_verified": True}, project_id=req.project_id)
+            db.commit()
+            return {"role": "originality_compliance_auditor", "subject": req.subject, "verdict": ai_verdict, "live_ai_verified": True, "verification_mode": "live_ai_verifier", "route_source": ai_res.get("route_source"), "findings": merged_findings}
+
+    verdict = "BLOCK" if has_rights_violation else ("WARN" if any(f["severity"] == "warning" for f in findings) else "DEFERRED_NO_LIVE_AI")
+    emit_event(db, "cognition.verified", {"subject": req.subject, "verdict": verdict, "live_ai_verified": False}, project_id=req.project_id)
     db.commit()
-    return {"role": "independent_verifier", "subject": req.subject, "verdict": verdict, "findings": findings}
+    return {
+        "role": "originality_compliance_auditor",
+        "subject": req.subject,
+        "verdict": verdict,
+        "live_ai_verified": False,
+        "verification_mode": "offline_structural_rules_only",
+        "findings": findings,
+    }
 
 
 @router.get("/trends/topic-suggestions")
@@ -850,12 +987,22 @@ def record_blind_evaluation(req: BlindEvalReq, db: Session = Depends(get_db)):
 
 @router.get("/system/privacy-audit")
 def get_privacy_and_observability_audit(db: Session = Depends(get_db)):
-    """Structured privacy & zero-leakage observability audit (A24-10, A26-17)."""
+    """Structured privacy & zero-leakage observability audit inspecting real DB encryption & CORS config (A24-10, A26-17)."""
     sec = get_system_security()
+    accts = db.scalars(select(AccountProfileModel)).all()
+    keyed = [a for a in accts if (a.api_key or "").strip()]
+    encrypted_cnt = sum(1 for a in keyed if is_encrypted_api_key(a.api_key))
+    plaintext_cnt = len(keyed) - encrypted_cnt
+    sec_cfg = dict(load_studio_settings().get("security") or {})
+    allowed_origins = list(sec_cfg.get("allowed_cors_origins") or [])
     return {
         "offline_mode": ctrl_config.settings.offline_mode,
         "telemetry_disabled": True,
-        "secret_redaction_active": True,
+        "secret_redaction_active": plaintext_cnt == 0,
+        "encrypted_api_keys_count": encrypted_cnt,
+        "plaintext_api_keys_count": plaintext_cnt,
+        "cors_wildcard_disabled": "*" not in allowed_origins,
+        "allowed_cors_origins": allowed_origins,
         "dpapi_available": sec.get("dpapi_available", False),
         "lan_session_required": sec.get("lan_session_required", True),
         "csrf_guard_enabled": sec.get("csrf_guard_enabled", True),

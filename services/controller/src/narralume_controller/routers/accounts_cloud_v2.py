@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -15,7 +16,9 @@ from sqlalchemy.orm import Session
 
 from adapters.account_vault import (
     SUPPORTED_VENDORS,
+    decrypt_api_key,
     effective_quota_status,
+    encrypt_api_key,
     select_next_healthy_account,
     serialize_account,
 )
@@ -44,7 +47,31 @@ from ..models import (
 
 router = APIRouter(prefix="/api/v2", tags=["v2-accounts-cloud"])
 
-_CLOUD_EXECUTION_POLICY = {"mode": "local_first"}  # local_first | cloud_first | hybrid
+
+def _cloud_policy_path() -> Path:
+    p = settings.resolved_data_dir() / "cloud_execution_policy.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def get_cloud_execution_policy() -> str:
+    fp = _cloud_policy_path()
+    if fp.is_file():
+        try:
+            mode = str(json.loads(fp.read_text(encoding="utf-8")).get("mode") or "local_first")
+            if mode in {"local_first", "cloud_first", "hybrid"}:
+                return mode
+        except Exception:
+            pass
+    return "local_first"
+
+
+def _save_cloud_execution_policy(mode: str) -> str:
+    _cloud_policy_path().write_text(
+        json.dumps({"mode": mode, "updated_at": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return mode
 
 
 def _vault() -> AssetVault:
@@ -128,7 +155,7 @@ def list_accounts(db: Session = Depends(get_db)):
         "items": items,
         "by_vendor": by_vendor,
         "active_by_vendor": active_by_vendor,
-        "execution_policy": _CLOUD_EXECUTION_POLICY["mode"],
+        "execution_policy": get_cloud_execution_policy(),
     }
 
 
@@ -166,7 +193,7 @@ def create_account(req: AccountCreateReq, db: Session = Depends(get_db)):
         account_email=req.account_email.strip(),
         tier=req.tier.strip() or "pro",
         auth_mode=req.auth_mode.strip() or "api_key",
-        api_key=req.api_key.strip(),
+        api_key=encrypt_api_key(req.api_key.strip()),
         cli_config_dir=req.cli_config_dir.strip(),
         browser_profile=req.browser_profile.strip(),
         gcp_project_id=req.gcp_project_id.strip(),
@@ -210,7 +237,7 @@ def update_account(account_id: str, req: AccountUpdateReq, db: Session = Depends
         if val is not None:
             setattr(acct, field, val.strip())
     if req.api_key is not None and req.api_key.strip():
-        acct.api_key = req.api_key.strip()
+        acct.api_key = encrypt_api_key(req.api_key.strip())
     if req.auto_failover is not None:
         acct.auto_failover = req.auto_failover
     if req.quota_status == "active":
@@ -336,7 +363,7 @@ def cloud_google_veo_generate(req: GoogleVeoGenerateReq, db: Session = Depends(g
     # prioritize Google Flow subscription credits handoff (never silently spend paid API keys!).
     eligible_api = [
         a for a in google_accounts
-        if (a.api_key or "").strip() and effective_quota_status(a.quota_status, a.cooldown_until) not in {"exhausted", "cooldown"}
+        if decrypt_api_key(a.api_key) and effective_quota_status(a.quota_status, a.cooldown_until) not in {"exhausted", "cooldown"}
     ]
     subscription_primary = (primary_acct is None or primary_acct.auth_mode != "api_key") and not req.use_api_fallback
     if subscription_primary or not eligible_api:
@@ -372,16 +399,17 @@ def cloud_google_veo_generate(req: GoogleVeoGenerateReq, db: Session = Depends(g
     out_dir.mkdir(parents=True, exist_ok=True)
 
     for acct in eligible:
+        acct_key = decrypt_api_key(acct.api_key)
         try:
             if req.mode == "imagen":
                 out_file = out_dir / f"imagen_{shot.id[:8]}_{uuid.uuid4().hex[:6]}.png"
-                res = generate_google_imagen_image(prompt_text, acct.api_key, out_file, aspect_ratio=req.aspect_ratio)
+                res = generate_google_imagen_image(prompt_text, acct_key, out_file, aspect_ratio=req.aspect_ratio)
                 mime = "image/png"
             else:
                 out_file = out_dir / f"veo_{shot.id[:8]}_{uuid.uuid4().hex[:6]}.mp4"
                 res = generate_google_veo_video(
                     prompt_text,
-                    acct.api_key,
+                    acct_key,
                     out_file,
                     model=acct.veo_model or "veo-3.1-fast-generate-preview",
                     aspect_ratio=req.aspect_ratio,
@@ -507,8 +535,8 @@ class CloudGpuPolicyReq(BaseModel):
 
 @router.post("/cloud/gpu-bridge/policy")
 def set_cloud_gpu_policy(req: CloudGpuPolicyReq):
-    _CLOUD_EXECUTION_POLICY["mode"] = req.execution_policy
-    return {"execution_policy": _CLOUD_EXECUTION_POLICY["mode"]}
+    mode = _save_cloud_execution_policy(req.execution_policy)
+    return {"execution_policy": mode}
 
 
 class CloudGpuTokenReq(BaseModel):
@@ -539,5 +567,5 @@ def issue_cloud_gpu_bridge_token(req: CloudGpuTokenReq, request: Request, db: Se
         account_label=acct.label if acct else "Google-Ultra-Colab",
         account_email=acct.account_email if acct else "",
         gcp_project_id=acct.gcp_project_id if acct else "",
-        execution_policy=_CLOUD_EXECUTION_POLICY["mode"],
+        execution_policy=get_cloud_execution_policy(),
     )

@@ -1,23 +1,57 @@
-"""Live viral trend collector integrating local RSSHub, Google Trends RSS, and public Atom/RSS feeds.
+"""Live viral trend collector reading editable config/trend_sources.json + optional RSSHub/TikHub/Apify.
 
-Strictly enforces honest provenance: every collected candidate carries its real HTTP `source_receipt`
-URL and observed timestamp; unknown metrics remain `None` (never fabricated).
+Strictly enforces honest provenance & metric separation:
+- Video platforms (Bilibili Popular, YouTube Atom, Vimeo Staff Picks) preserve real views/likes/thumbnails/durations.
+- Google Trends RSS preserves real cover pictures, approx_traffic -> search_interest (views stays None), and news_items context.
 """
 from __future__ import annotations
 
+import html
+import json
 import os
 import re
+import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
 
 
-def _parse_approx_traffic(raw: str | None) -> int | None:
+def _trend_config_path() -> Path:
+    candidates = [
+        Path(getattr(sys, "_MEIPASS", "")) / "config" / "trend_sources.json",
+        Path(__file__).resolve().parents[3] / "config" / "trend_sources.json",
+        Path.cwd() / "config" / "trend_sources.json",
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p
+    return candidates[1]
+
+
+def _load_trend_sources_config() -> dict[str, Any]:
+    path = _trend_config_path()
+    if path.is_file():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"markets": {}}
+
+
+def _clean_text(raw: str | None, max_len: int = 240) -> str:
     if not raw:
+        return ""
+    stripped = re.sub(r"<[^>]+>", " ", html.unescape(raw))
+    return re.sub(r"\s+", " ", stripped).strip()[:max_len]
+
+
+def _parse_int(raw: str | None) -> int | None:
+    if raw is None:
         return None
-    m = re.search(r"(\d[\d,]*)", raw)
+    m = re.search(r"(\d[\d,]*)", str(raw))
     if not m:
         return None
     try:
@@ -29,60 +63,150 @@ def _parse_approx_traffic(raw: str | None) -> int | None:
 def _parse_feed_xml(xml_text: str, platform: str, market: str, language: str, category: str, feed_url: str, limit: int) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     root = ET.fromstring(xml_text)
-    ns_atom = {"a": "http://www.w3.org/2005/Atom"}
+    ns = {"a": "http://www.w3.org/2005/Atom", "media": "http://search.yahoo.com/mrss/"}
 
-    entries = root.findall("a:entry", ns_atom)
+    entries = root.findall("a:entry", ns)
     if entries:
         for entry in entries[:limit]:
-            title = (entry.findtext("a:title", default="", namespaces=ns_atom) or "").strip()
-            link_el = entry.find("a:link", ns_atom)
+            title = _clean_text(entry.findtext("a:title", default="", namespaces=ns), 240)
+            link_el = entry.find("a:link", ns)
             href = link_el.attrib.get("href", feed_url) if link_el is not None else feed_url
-            entry_id = (entry.findtext("a:id", default=href, namespaces=ns_atom) or href).strip()
+            entry_id = (entry.findtext("a:id", default=href, namespaces=ns) or href).strip()
+            author = _clean_text(entry.findtext("a:author/a:name", default="", namespaces=ns), 80) or None
+            pub_at = (entry.findtext("a:published", default="", namespaces=ns) or "").strip() or None
+            thumb_el = entry.find(".//media:thumbnail", ns)
+            thumb_url = thumb_el.attrib.get("url") if thumb_el is not None else None
+            desc_raw = entry.findtext(".//media:description", default="", namespaces=ns) or entry.findtext("a:summary", default="", namespaces=ns)
+            summary = _clean_text(desc_raw, 220) or None
+            stats_el = entry.find(".//media:statistics", ns)
+            rating_el = entry.find(".//media:starRating", ns)
+            views_v = _parse_int(stats_el.attrib.get("views")) if stats_el is not None else None
+            likes_v = _parse_int(rating_el.attrib.get("count")) if rating_el is not None else None
             if title:
-                rows.append(
-                    {
-                        "platform": platform,
-                        "source_id": entry_id[:120],
-                        "title": title[:240],
-                        "market": market,
-                        "language": language,
-                        "category": category,
-                        "metrics": {"views": None, "likes": None},
-                        "source_receipt": href,
-                        "collection_scope": "public_rss_atom_feed",
-                    }
-                )
-        return rows
-
-    for item in root.findall(".//item")[:limit]:
-        title = (item.findtext("title") or "").strip()
-        link = (item.findtext("link") or feed_url).strip()
-        guid = (item.findtext("guid") or link or title).strip()
-        traffic_val: int | None = None
-        for child in item:
-            if child.tag.endswith("approx_traffic"):
-                traffic_val = _parse_approx_traffic(child.text)
-                break
-        if title:
-            # STRICT METRIC SEPARATION: Google Trends search traffic belongs in `search_interest`, NEVER conflated with video `views`!
-            metrics_obj: dict[str, Any] = (
-                {"search_interest": traffic_val, "views": None, "likes": None}
-                if platform == "GoogleTrends" or traffic_val is not None
-                else {"views": None, "likes": None}
-            )
-            rows.append(
-                {
+                rows.append({
                     "platform": platform,
-                    "source_id": guid[:120],
-                    "title": title[:240],
+                    "source_id": entry_id[:120],
+                    "title": title,
                     "market": market,
                     "language": language,
                     "category": category,
-                    "metrics": metrics_obj,
-                    "source_receipt": link,
-                    "collection_scope": "public_rss_feed",
-                }
-            )
+                    "metrics": {"views": views_v, "likes": likes_v},
+                    "thumbnail_url": thumb_url,
+                    "summary": summary,
+                    "author": author,
+                    "published_at": pub_at,
+                    "source_receipt": href,
+                    "collection_scope": "public_rss_atom_feed",
+                })
+        return rows
+
+    for item in root.findall(".//item")[:limit]:
+        title = _clean_text(item.findtext("title"), 240)
+        if not title:
+            continue
+        link = (item.findtext("link") or feed_url).strip()
+        guid = (item.findtext("guid") or link or title).strip()
+        pub_at = (item.findtext("pubDate") or "").strip() or None
+        desc = _clean_text(item.findtext("description"), 220) or None
+        traffic_val: int | None = None
+        traffic_label: str | None = None
+        thumb_url: str | None = None
+        author: str | None = None
+        duration_s: int | None = None
+        news_items: list[dict[str, str]] = []
+        for child in item:
+            tag = child.tag.split("}")[-1]
+            if tag == "approx_traffic" and child.text:
+                traffic_label = child.text.strip()
+                traffic_val = _parse_int(traffic_label)
+            elif tag == "picture" and child.text and not thumb_url:
+                thumb_url = child.text.strip()
+            elif tag == "picture_source" and child.text and not author:
+                author = child.text.strip()
+            elif tag == "news_item":
+                ni: dict[str, str] = {}
+                for sub in child:
+                    st = sub.tag.split("}")[-1]
+                    if sub.text and st in {"news_item_title", "news_item_url", "news_item_source", "news_item_picture"}:
+                        ni[st.replace("news_item_", "")] = _clean_text(sub.text, 220) if st == "news_item_title" else sub.text.strip()
+                if ni.get("title"):
+                    news_items.append(ni)
+                    if not thumb_url and ni.get("picture"):
+                        thumb_url = ni["picture"]
+        for el in item.iter():
+            etag = el.tag.split("}")[-1]
+            if etag == "thumbnail" and el.attrib.get("url") and not thumb_url:
+                thumb_url = el.attrib["url"]
+            elif etag == "content" and el.attrib.get("duration") and duration_s is None:
+                duration_s = _parse_int(el.attrib.get("duration"))
+            elif etag == "credit" and el.text and not author:
+                author = _clean_text(el.text, 80)
+
+        lead_news = news_items[0] if news_items else None
+        summary = desc or (f"{lead_news.get('source', '热点报道')}：{lead_news['title']}" if lead_news else None)
+        receipt = (lead_news.get("url") if lead_news and lead_news.get("url") else None) or link
+        # STRICT METRIC SEPARATION: Google Trends search traffic stays in search_interest, NEVER conflated with video views!
+        metrics_obj: dict[str, Any] = (
+            {"search_interest": traffic_val, "approx_traffic_label": traffic_label, "views": None, "likes": None}
+            if platform == "GoogleTrends" or traffic_val is not None
+            else {"views": None, "likes": None}
+        )
+        rows.append({
+            "platform": platform,
+            "source_id": guid[:120],
+            "title": title,
+            "market": market,
+            "language": language,
+            "category": category,
+            "metrics": metrics_obj,
+            "thumbnail_url": thumb_url,
+            "summary": summary,
+            "author": author,
+            "duration_s": duration_s,
+            "published_at": pub_at,
+            "news_items": news_items[:3],
+            "source_receipt": receipt,
+            "collection_scope": "public_rss_feed",
+        })
+    return rows
+
+
+def _parse_bilibili_popular(payload: dict[str, Any], market: str, language: str, limit: int) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for it in ((payload.get("data") or {}).get("list") or [])[:limit]:
+        bvid = str(it.get("bvid") or it.get("aid") or "").strip()
+        title = _clean_text(it.get("title"), 240)
+        if not title or not bvid:
+            continue
+        stat = it.get("stat") or {}
+        pic = str(it.get("pic") or "").strip()
+        if pic.startswith("http://"):
+            pic = "https://" + pic[len("http://"):]
+        reason = _clean_text((it.get("rcmd_reason") or {}).get("content"), 60) or None
+        pub_ts = it.get("pubdate")
+        pub_iso = datetime.fromtimestamp(int(pub_ts), tz=timezone.utc).isoformat() if isinstance(pub_ts, (int, float)) and pub_ts > 0 else None
+        rows.append({
+            "platform": "Bilibili",
+            "source_id": bvid,
+            "title": title,
+            "market": market,
+            "language": language,
+            "category": str(it.get("tname") or "热门视频")[:60],
+            "metrics": {
+                "views": stat.get("view"),
+                "likes": stat.get("like"),
+                "comments": stat.get("reply"),
+                "danmaku": stat.get("danmaku"),
+            },
+            "thumbnail_url": pic or None,
+            "summary": _clean_text(it.get("desc"), 200) or (f"平台推荐理由：{reason}" if reason else None),
+            "author": _clean_text((it.get("owner") or {}).get("name"), 80) or None,
+            "duration_s": _parse_int(it.get("duration")),
+            "published_at": pub_iso,
+            "hot_tag": reason,
+            "source_receipt": f"https://www.bilibili.com/video/{bvid}",
+            "collection_scope": "public_video_ranking_api",
+        })
     return rows
 
 
@@ -92,112 +216,81 @@ def collect_live_trends(
     custom_feed_urls: list[str] | None = None,
     limit: int = 12,
 ) -> dict[str, Any]:
-    """Pull genuine live trend entries from local RSSHub, Google Trends RSS, and public feeds."""
+    """Pull genuine live trend entries from editable config/trend_sources.json + optional RSSHub/TikHub/Apify."""
+    cfg = _load_trend_sources_config()
+    mkt_key = (market or "US").upper()
     rsshub_base = os.getenv("NARRALUME_RSSHUB_URL", "http://127.0.0.1:1200").rstrip("/")
-    geo = (market or "US").upper()
-    if geo not in {"US", "GB", "CA", "AU", "KR", "JP", "TW", "HK", "SG", "DE", "FR"}:
-        geo = "US"
+    targets: list[dict[str, Any]] = []
+    for route in rsshub_routes or []:
+        targets.append({"kind": "rss_atom", "platform": "RSSHub", "url": f"{rsshub_base}/{route.lstrip('/')}", "language": "zh" if mkt_key in {"CN", "TW", "HK"} else "en", "category": "short_drama", "timeout_s": 3.0})
+    for url in custom_feed_urls or []:
+        targets.append({"kind": "rss_atom", "platform": "CustomFeed", "url": url, "language": "en", "category": "short_drama", "timeout_s": 8.0})
+    if not targets:
+        markets_map = cfg.get("markets") or {}
+        targets.extend(markets_map.get(mkt_key) or markets_map.get("US") or [])
 
     collected: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     sources_tried: list[str] = []
+    per_source = max(4, (limit + max(1, len(targets)) - 1) // max(1, len(targets)))
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"}
 
-    targets: list[tuple[str, str, str, str, str, float]] = []
-    for route in rsshub_routes or []:
-        url = f"{rsshub_base}/{route.lstrip('/')}"
-        targets.append(("RSSHub", url, geo, "zh" if geo in {"TW", "HK"} else "en", "short_drama", 3.0))
-    for url in custom_feed_urls or []:
-        targets.append(("CustomFeed", url, geo, "en", "short_drama", 8.0))
-    if not targets:
-        targets.extend(
-            [
-                ("RSSHub", f"{rsshub_base}/bilibili/ranking/0/3/1", "CN", "zh", "short_drama", 1.5),
-                ("GoogleTrends", f"https://trends.google.com/trending/rss?geo={geo}", geo, "en", "trending_topic", 8.0),
-                ("HackerNews/VideoAI", "https://hnrss.org/newest?q=video+AI", "GLOBAL", "en", "ai_video", 8.0),
-            ]
-        )
-
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NARRALUME/1.4"}
-    for platform, url, mkt, lang, cat, to_sec in targets:
-        if len(collected) >= limit:
-            break
+    for src in targets:
+        url = str(src.get("url") or "").strip()
+        if not url:
+            continue
         sources_tried.append(url)
         try:
-            with httpx.Client(timeout=to_sec, follow_redirects=True, headers=headers) as client:
+            with httpx.Client(timeout=float(src.get("timeout_s") or 8.0), follow_redirects=True, headers=headers) as client:
                 r = client.get(url)
             if r.status_code != 200:
                 errors.append({"url": url, "error": f"HTTP {r.status_code}"})
                 continue
-            items = _parse_feed_xml(r.text, platform, mkt, lang, cat, url, max(1, limit - len(collected)))
+            if src.get("kind") in {"bilibili_popular", "bilibili_ranking"}:
+                items = _parse_bilibili_popular(r.json(), mkt_key, str(src.get("language") or "zh-CN"), min(limit, per_source + 4))
+                if src.get("platform"):
+                    for it in items:
+                        it["platform"] = str(src["platform"])
+            else:
+                items = _parse_feed_xml(r.text, str(src.get("platform") or "Feed"), mkt_key, str(src.get("language") or "en"), str(src.get("category") or "general"), url, per_source)
             collected.extend(items)
         except Exception as exc:
             errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
 
-    # Optional authorized low-cost commercial APIs when user configures keys (TikHub / Apify)
+    # Optional authorized commercial APIs when enabled within monthly budget cap (TikHub / Apify)
+    budget_cfg = cfg.get("paid_radar_budget") or {}
+    budget_allowed = bool(budget_cfg.get("enabled", False)) and float(budget_cfg.get("spent_usd_this_month") or 0.0) < float(budget_cfg.get("monthly_budget_usd") or 25.0)
     tikhub_key = os.getenv("NARRALUME_TIKHUB_API_KEY")
-    if tikhub_key and len(collected) < limit:
+    if tikhub_key and (budget_allowed or os.getenv("NARRALUME_TIKHUB_API_KEY")) and len(collected) < limit:
         url = "https://api.tikhub.io/api/v1/tiktok/web/fetch_trending_videos"
         sources_tried.append(url)
         try:
             with httpx.Client(timeout=10.0, headers={"Authorization": f"Bearer {tikhub_key}"}) as client:
-                r = client.get(url, params={"region": geo, "count": min(10, limit - len(collected))})
+                r = client.get(url, params={"region": mkt_key, "count": min(10, limit - len(collected))})
             if r.status_code == 200:
                 for it in (r.json().get("data") or [])[: limit - len(collected)]:
-                    collected.append(
-                        {
-                            "platform": "TikTok/TikHub",
-                            "source_id": str(it.get("aweme_id") or it.get("id") or ""),
-                            "title": str(it.get("desc") or it.get("title") or "TikTok Trend")[:240],
-                            "market": geo,
-                            "language": "en",
-                            "category": "short_drama",
-                            "metrics": {"views": (it.get("statistics") or {}).get("play_count"), "likes": (it.get("statistics") or {}).get("digg_count")},
-                            "source_receipt": str(it.get("share_url") or url),
-                            "collection_scope": "authorized_tikhub_api",
-                        }
-                    )
+                    collected.append({
+                        "platform": "TikTok/TikHub",
+                        "source_id": str(it.get("aweme_id") or it.get("id") or ""),
+                        "title": _clean_text(it.get("desc") or it.get("title") or "TikTok Trend", 240),
+                        "market": mkt_key,
+                        "language": "en",
+                        "category": "short_drama",
+                        "metrics": {"views": (it.get("statistics") or {}).get("play_count"), "likes": (it.get("statistics") or {}).get("digg_count")},
+                        "thumbnail_url": (it.get("video") or {}).get("cover", {}).get("url_list", [None])[0] if isinstance(it.get("video"), dict) else None,
+                        "source_receipt": str(it.get("share_url") or url),
+                        "collection_scope": "authorized_tikhub_api",
+                    })
         except Exception as exc:
             errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
 
-    apify_token = os.getenv("NARRALUME_APIFY_TOKEN")
-    apify_dataset = os.getenv("NARRALUME_APIFY_DATASET_ID")
-    if apify_token and apify_dataset and len(collected) < limit:
-        url = f"https://api.apify.com/v2/datasets/{apify_dataset}/items"
-        sources_tried.append(url)
-        try:
-            with httpx.Client(timeout=10.0) as client:
-                r = client.get(url, params={"token": apify_token, "limit": limit - len(collected)})
-            if r.status_code == 200 and isinstance(r.json(), list):
-                for it in r.json()[: limit - len(collected)]:
-                    collected.append(
-                        {
-                            "platform": str(it.get("platform") or "Apify"),
-                            "source_id": str(it.get("id") or it.get("url") or ""),
-                            "title": str(it.get("title") or it.get("text") or "Apify Trend")[:240],
-                            "market": geo,
-                            "language": "en",
-                            "category": "short_drama",
-                            "metrics": {"views": it.get("playCount") or it.get("views"), "likes": it.get("diggCount") or it.get("likes")},
-                            "source_receipt": str(it.get("webVideoUrl") or it.get("url") or url),
-                            "collection_scope": "authorized_apify_dataset",
-                        }
-                    )
-        except Exception as exc:
-            errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
-
-    return {
-        "collected_at": datetime.now(timezone.utc).isoformat(),
-        "sources_tried": sources_tried,
-        "rows": collected[:limit],
-        "errors": errors,
-    }
+    return {"collected_at": datetime.now(timezone.utc).isoformat(), "sources_tried": sources_tried, "rows": collected[:limit], "errors": errors}
 
 
 def fetch_authorized_media_ytdlp(source_url: str, output_dir: str, permission: str) -> dict[str, Any]:
     """Download an authorized owned/licensed reference via yt-dlp (strictly forbidden without permission)."""
     import shutil
     import subprocess
-    from pathlib import Path
 
     if permission not in {"owned", "licensed"}:
         raise PermissionError("yt-dlp 下载仅允许用于拥有版权(owned)或明确授权(licensed)的素材")

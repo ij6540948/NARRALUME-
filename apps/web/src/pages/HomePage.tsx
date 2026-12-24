@@ -100,6 +100,7 @@ export const HomePage: React.FC = () => {
   const [refPacks, setRefPacks] = useState<RefPackBrief[]>([]);
   const [attachedFramePreview, setAttachedFramePreview] = useState<string | null>(null);
   const [attachedFrameName, setAttachedFrameName] = useState<string>('');
+  const [attachedFrameFile, setAttachedFrameFile] = useState<File | null>(null);
   const [projectFilter, setProjectFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -173,10 +174,22 @@ export const HomePage: React.FC = () => {
     const targetMode = overrideMode || selectedMode;
     setBusy(true);
     try {
-      const pacingTag = pacing === 'short_drama' ? ' · 强钩子短剧节奏' : pacing === 'commercial' ? ' · 商业广告质感' : '';
-      const specSuffix = aspect !== '16:9' || durationS !== 60 || pacingTag ? `（${aspect} · ${durationS}s${pacingTag}）` : '';
-      const fullPrompt = `${prompt.trim() || '一位女孩在海岸寻找失落的灯塔'}${specSuffix}`;
-      const proj = await createProjectFromPrompt(fullPrompt, targetMode);
+      const basePrompt = prompt.trim() || '一位女孩在海岸寻找失落的灯塔';
+      const pacingHint = pacing === 'short_drama' ? '（强钩子短剧节奏）' : pacing === 'commercial' ? '（商业广告质感）' : '';
+      const proj = await createProjectFromPrompt(`${basePrompt}${pacingHint}`, targetMode, {
+        aspect,
+        duration_seconds: durationS,
+      });
+      if (attachedFrameFile && backendOnline) {
+        try {
+          const uploaded = await narralumeApi.uploadAssetFile(attachedFrameFile, proj.id);
+          if (uploaded?.id) {
+            await narralumeApi.setProjectCover(proj.id, String(uploaded.id)).catch(() => {});
+          }
+        } catch {
+          // non-blocking
+        }
+      }
       navigate(`/projects/${proj.id}/${targetMode}`);
     } finally {
       setBusy(false);
@@ -203,16 +216,8 @@ export const HomePage: React.FC = () => {
     const localUrl = URL.createObjectURL(file);
     setAttachedFramePreview(localUrl);
     setAttachedFrameName(file.name);
-    if (backendOnline) {
-      try {
-        await narralumeApi.uploadAssetFile(file, projects[0]?.id);
-        setToast(`已上传参考画面《${file.name}》至素材库并绑定到本次创作`);
-      } catch {
-        setToast(`已载入本地参考画面《${file.name}》`);
-      }
-    } else {
-      setToast(`已载入本地参考画面《${file.name}》`);
-    }
+    setAttachedFrameFile(file);
+    setToast(`已载入参考画面《${file.name}》，点击开始创作时将自动绑定到新工程`);
     e.target.value = '';
   };
 

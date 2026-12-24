@@ -112,8 +112,17 @@ function fromOpenReelProject(orProj: OpenReelProject, originalTracks: TimelineTr
       const startFrame = Math.max(0, Math.round(oc.startTime * fps));
       const durFrames = Math.max(1, Math.round(oc.duration * fps));
       const srcPts = Math.max(0, Math.round((oc.inPoint ?? 0) * fps));
+      const ocSpeed = (oc as unknown as { speed?: number }).speed;
       if (base) {
-        return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts };
+        return {
+          ...base,
+          timeline_start_frame: startFrame,
+          timeline_duration_frames: durFrames,
+          source_pts: srcPts,
+          ...(typeof ocSpeed === 'number' && Number.isFinite(ocSpeed)
+            ? { speed: { num: Math.max(1, Math.round(ocSpeed * 100)), den: 100, reverse: base.speed?.reverse } }
+            : {}),
+        };
       }
       const fallbackMeta = origTrack.clips.find((c) => c.asset_id === oc.mediaId);
       return {

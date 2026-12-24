@@ -7,6 +7,7 @@ Controller SQLite `WorkflowRunModel` synchronized for UI & API queries.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -180,13 +181,16 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
         role = role if role in _all_role_specs() else "director"
         usr_p = str(cfg.get("prompt") or f"项目：{proj.title}；指令：{json.dumps(cfg, ensure_ascii=False)}；上游输出：{json.dumps(node_outputs, ensure_ascii=False)[:1500]}")
         ai_res = run_specialist_agent(role, usr_p, db=db, extra_rules=str(cfg.get("system_prompt") or ""), timeout_s=float(cfg.get("timeout_s", 30.0)))
-        return "SUCCEEDED", {
+        if ai_res.get("route_source") == "agent_disabled":
+            return "FAILED", {"role": role, "ok": False, "route_source": "agent_disabled", "errors": ai_res.get("errors") or ["agent disabled"], "summary": f"岗位 {role} 已停用"}
+        node_state = "SUCCEEDED" if (ai_res.get("ok") or not cfg.get("strict")) else ("WAITING_MANUAL" if ai_res.get("handoff_available") else "FAILED")
+        return node_state, {
             "role": role, "ok": bool(ai_res.get("ok")), "route_source": ai_res.get("route_source"), "account_id": ai_res.get("account_id"),
             "loaded_skills": ai_res.get("loaded_skills") or [], "workflow_stages": ai_res.get("workflow_stages") or [],
             "stage_trace": ai_res.get("stage_trace") or [], "data": ai_res.get("data"), "handoff_available": bool(ai_res.get("handoff_available")),
             "summary": f"外接AI({ai_res.get('route_source')})完成" if ai_res.get("ok") else f"已装载 {len(ai_res.get('loaded_skills') or [])} 套 Skill，等待连接外接AI或人工交接",
         }
-    if kind in {"custom_check", "test_retry"}:
+    if kind in {"custom_check", "test_retry"} and (os.getenv("NARRALUME_TEST_MODE") == "1" or "PYTEST_CURRENT_TEST" in os.environ):
         if cfg.get("simulate_fail_times", 0) >= attempt:
             raise RuntimeError(f"节点 `{nid}` 第 {attempt} 次尝试失败（验证节点级重试）")
         return "SUCCEEDED", {"kind": kind, "executed": True, "attempt": attempt, "summary": f"诊断校验节点 {kind} 完成（第{attempt}次）"}

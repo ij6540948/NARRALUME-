@@ -12,7 +12,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
-from adapters.brand_motion import DEFAULT_MOTION_TEMPLATES, render_brand_graphic_png
+from adapters.brand_motion import load_default_motion_templates, render_brand_graphic_png
 
 from ..config import settings
 from ..db import get_db
@@ -128,7 +128,7 @@ class MotionTemplateReq(BaseModel):
 def list_motion_templates():
     fp = _custom_templates_file()
     custom = json.loads(fp.read_text(encoding="utf-8")) if fp.is_file() else []
-    items = [*custom, *DEFAULT_MOTION_TEMPLATES]
+    items = [*custom, *load_default_motion_templates()]
     return {"items": items, "total": len(items)}
 
 
@@ -267,6 +267,7 @@ def render_brand_overlay(project_id: str, req: RenderBrandOverlayReq, db: Sessio
     return {
         "asset_id": asset_id,
         "kind": req.kind,
+        "render_mode": "deterministic_rgba_png_overlay",
         "preview_url": f"/api/v1/assets/{asset_id}/content",
         "mounted_clip": mounted_clip,
         "timeline": proj.timeline_data,

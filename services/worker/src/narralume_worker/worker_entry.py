@@ -12,7 +12,20 @@ import fnmatch
 import hashlib
 import json
 import os
+import subprocess
 import sys
+
+if os.name == "nt" and not getattr(subprocess.Popen.__init__, "_narralume_hidden", False):
+    _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    _orig_popen_init = subprocess.Popen.__init__
+
+    def _hidden_popen_init(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        kwargs.setdefault("creationflags", 0)
+        kwargs["creationflags"] |= _CREATE_NO_WINDOW
+        return _orig_popen_init(self, *args, **kwargs)
+
+    _hidden_popen_init._narralume_hidden = True  # type: ignore[attr-defined]
+    subprocess.Popen.__init__ = _hidden_popen_init  # type: ignore[method-assign]
 import tempfile
 import threading
 import time
@@ -81,6 +94,8 @@ class NarralumeWorkerAgent:
         )
         if pr.status_code == 200:
             self.worker_token = pr.json().get("worker_token")
+            if self.worker_token:
+                client.headers["Authorization"] = f"Bearer {self.worker_token}"
 
         hw_payload = {
             **self.hardware,
@@ -218,11 +233,11 @@ class NarralumeWorkerAgent:
             },
         )
 
-    def _send_heartbeat(self, client: httpx.Client, active_attempt: str | None = None) -> list[dict[str, Any]]:
+    def _send_heartbeat(self, client: httpx.Client, active_attempt: str | None = None, attempt_fence: int | None = None) -> list[dict[str, Any]]:
         telem = probe_live_gpu_telemetry()
         r = client.post(
             f"{self.controller_url}/api/v1/workers/{self.worker_id}/heartbeat",
-            json={"version": "3.0.0", "active_attempt": active_attempt, "metrics": telem, "available_models": []},
+            json={"version": "3.0.0", "active_attempt": active_attempt, "attempt_fence": attempt_fence, "metrics": telem, "available_models": []},
             timeout=10.0,
         )
         return list((r.json() or {}).get("commands") or []) if r.status_code == 200 else []
@@ -247,10 +262,11 @@ class NarralumeWorkerAgent:
         comfy_url_ref = [self.comfy_url or "http://127.0.0.1:8189"]
 
         def _hb_loop() -> None:
-            with httpx.Client(timeout=10.0) as hb_cli:
+            hb_headers = {"Authorization": f"Bearer {self.worker_token}"} if self.worker_token else {}
+            with httpx.Client(timeout=10.0, headers=hb_headers) as hb_cli:
                 while not hb_stop.wait(10.0):
                     try:
-                        cmds = self._send_heartbeat(hb_cli, active_attempt=lease["attempt_id"])
+                        cmds = self._send_heartbeat(hb_cli, active_attempt=lease["attempt_id"], attempt_fence=lease.get("fence"))
                         if any(c.get("type") == "cancel_attempt" and c.get("attempt_id") == lease["attempt_id"] for c in cmds):
                             cancelled_flag.set()
                             if self.hardware["pool"] == "video":
@@ -349,9 +365,16 @@ class NarralumeWorkerAgent:
                         ds_dir.mkdir(parents=True, exist_ok=True)
                         for f in input_files:
                             (ds_dir / f.name).write_bytes(f.read_bytes())
-                        res_lora = run_lora_train_job(ds_dir, work_dir / "lora_out", str(params.get("trigger_word") or "char_trigger"), steps=int(params.get("steps", 500)))
+                        lora_out_dir = work_dir / "lora_out"
+                        res_lora = run_lora_train_job(ds_dir, lora_out_dir, str(params.get("trigger_word") or "char_trigger"), steps=int(params.get("steps", 500)))
+                        artifacts = []
+                        # Upload trained .safetensors weights BEFORE TemporaryDirectory exits so weights are persisted in AssetVault!
+                        lora_p = Path(str(res_lora.get("lora_path") or "")) if res_lora.get("lora_path") else None
+                        if lora_p and lora_p.is_file():
+                            w_bytes = lora_p.read_bytes()
+                            artifacts.append({"filename": lora_p.name, "mime": "application/octet-stream", "bytes": w_bytes, "sha256": hashlib.sha256(w_bytes).hexdigest(), "size": len(w_bytes)})
                         raw_meta = json.dumps(res_lora, ensure_ascii=False).encode("utf-8")
-                        artifacts = [{"filename": "lora_train_result.json", "mime": "application/json", "bytes": raw_meta, "sha256": hashlib.sha256(raw_meta).hexdigest(), "size": len(raw_meta)}]
+                        artifacts.insert(0, {"filename": "lora_train_result.json", "mime": "application/json", "bytes": raw_meta, "sha256": hashlib.sha256(raw_meta).hexdigest(), "size": len(raw_meta)})
                         model_used = "ostris/ai-toolkit"
                     elif kind == "enhance.video":
                         artifacts, model_used = execute_visual_enhance(comfy, input_files, params, work_dir)
@@ -438,7 +461,7 @@ class NarralumeWorkerAgent:
                                     "height": int(params.get("height", 576)),
                                     "frames": 1,
                                     "duration_s": round(time.time() - t0_gen, 2),
-                                    "vram_peak_mb": float(telem_now.get("vram_used_mb", 0.0)),
+                                    "vram_peak_mb": round(float(telem_now.get("vram_used_bytes", 0.0)) / (1024.0 * 1024.0), 1),
                                     "status": "succeeded",
                                 },
                                 timeout=5.0,
@@ -549,7 +572,7 @@ class NarralumeWorkerAgent:
                                     "height": int(params.get("height", 480)),
                                     "frames": int(params.get("frames", 33)),
                                     "duration_s": round(time.time() - t0_gen, 2),
-                                    "vram_peak_mb": float(telem_now.get("vram_used_mb", 0.0)),
+                                    "vram_peak_mb": round(float(telem_now.get("vram_used_bytes", 0.0)) / (1024.0 * 1024.0), 1),
                                     "status": "succeeded",
                                 },
                                 timeout=5.0,

@@ -28,6 +28,7 @@ hiddenimports = [
     "adapters.pluggable_executor",
     "adapters.workflow_loader",
     "adapters.temporal_worker",
+    "adapters.mlt_filters",
     "adapters.mlt_exporter",
     "adapters.timeline_compositor",
 ]
@@ -78,7 +79,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=False,
 )
 coll = COLLECT(
     exe,
