@@ -222,6 +222,31 @@ test('成片配别的语言：先听出台词，再选几种语言几个画幅�
   await page.screenshot({ path: path.join(SHOTS_DIR, '64-成片配字幕.png') });
 });
 
+test('镜头按多清楚生成：设置里定默认，每部片子能选，单个镜头再改', async ({ page, request }) => {
+  const pick = async (name: string, to: RegExp) => {
+    await page.getByRole('combobox', { name, exact: true }).click();
+    await page.getByRole('option', { name: to }).click();
+  };
+  await page.goto('/settings?at=defaults');
+  await pick('默认镜头清晰度', /^720p/);
+  await expect.poll(async () => (await (await request.get('/api/v1/platform/preferences')).json()).defaults.shot_size).toBe('720p');
+  const made = await (await request.post('/api/v1/projects', { data: { title: '清晰度' } })).json();
+  expect(made.settings.shot_size).toBe('720p');
+  await pick('默认镜头清晰度', /^480p/); // 改回来，不影响别的检查
+  const film = async () => (await request.get(`/api/v1/projects/${projectId}`)).json();
+  await page.goto(`/projects/${projectId}/auto`);
+  await pick('镜头清晰度', /^1080p/);
+  await expect.poll(async () => (await film()).settings.shot_size).toBe('1080p');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '65-镜头清晰度.png') });
+  await pick('镜头清晰度', /^480p/);
+  await page.goto(`/projects/${projectId}/assisted`);
+  await pick('这个镜头的清晰度', /^720p/);
+  await expect.poll(async () => (await film()).shots[0].camera.size).toBe('720p');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '66-单个镜头清晰度.png') });
+  await pick('这个镜头的清晰度', /照全片/);
+  await expect.poll(async () => (await film()).shots[0].camera.size).toBeUndefined();
+});
+
 test('AI 辅助：选镜头、看角色、看版本', async ({ page }) => {
   await page.goto(`/projects/${projectId}/assisted`);
   await expect(page.getByTestId('shot-video')).toBeVisible();

@@ -61,7 +61,7 @@ def start(db: Session, project: ProjectModel, shots: list[ShotModel], before: As
     before = before or _seen_before(db, project, shots[0])
     params = {
         "prompt": "\n\n".join(windows), "frames": at, "duration_s": at / cfg["fps"], "seed": random.randrange(2**31), "one_scene": parts, "rest": [s.id for s in shots[len(parts):]],
-        **production.frame(project.settings["aspect"], load_config("platform.json")["shot_megapixels"]),
+        **production.shot_frame(project),
     }
     return production.add_job(db, project.id, "video.generate", params, asset_ids=[before.id] if before else [], model_ids=[cfg["model"]], as_is=True)
 

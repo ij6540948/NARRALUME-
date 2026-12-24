@@ -82,6 +82,14 @@ def frame(ratio: str, megapixels: float) -> dict[str, Any]:
     return {"aspect_ratio": ratio, "megapixels": megapixels, "width": round(width / 16) * 16, "height": round(width * h / w / 16) * 16}
 
 
+def shot_frame(project: ProjectModel, camera: dict[str, Any] | None = None) -> dict[str, Any]:
+    """画幅和清晰度：新项目默认、这部片子选的、这个镜头自己选的，后面的盖住前面的。"""
+    platform = load_config("platform.json")
+    own = {name: camera[k] for k, name in (("aspect_ratio", "aspect"), ("size", "shot_size")) if camera and camera.get(k)}
+    chosen = {**platform["project_defaults"], **project.settings, **own}
+    return frame(chosen["aspect"], {s["id"]: s["megapixels"] for s in platform["shot_sizes"]}[chosen["shot_size"]])
+
+
 def add_job(
     db: Session,
     project_id: str,
@@ -585,7 +593,7 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
             notes.append(platform["picture_note"].format(n=n, name=names[r]))
     if notes and models != [platform["video_models"]["plain"]]:
         prompt = "\n\n".join(filter(None, (prompt, " ".join(notes))))
-    params = {"made_from": made_from, "shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **frame(shot.camera.get("aspect_ratio") or project.settings["aspect"], platform["shot_megapixels"])}
+    params = {"made_from": made_from, "shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **shot_frame(project, shot.camera)}
     return {"params": params, "asset_ids": refs, "model_ids": models}
 
 

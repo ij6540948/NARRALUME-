@@ -18,7 +18,9 @@ import { OutOfDate, ShotWords } from '@/components/ShotWords';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration, fpsOf } from '@/lib/time';
+import { StudioSelect } from '@/components/StudioControls';
 import { useActivity } from '@/lib/useActivity';
+import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { DirectorTip, ProjectRecord, ShotItem, ShotTake } from '@/lib/types';
 
@@ -179,6 +181,7 @@ const TABS = [
 export const AssistedPage: React.FC = () => {
   const project = useProject();
   const { addShot, updateShot, submitShotGenerate, putAssetOnShot, useOwnMedia, setTouching, jobs } = useStudioStore();
+  const platform = usePlatformOptions().data;
   const [params] = useSearchParams();
   const [shotId, setShotId] = useState(params.get('shot') ?? '');
   const stage = useRef<HTMLDivElement>(null);
@@ -272,6 +275,15 @@ export const AssistedPage: React.FC = () => {
                     <Layers2 className="h-3.5 w-3.5" />
                     <span>对比各版</span>
                   </button>
+                  {platform && !shot.locked && (
+                    <StudioSelect
+                      ariaLabel="这个镜头的清晰度"
+                      testId="shot-size"
+                      value={String(shot.camera.size ?? platform.shot_size_unset.id)}
+                      onValueChange={(size) => void updateShot(project.id, shot.id, { camera: { ...shot.camera, size: size === platform.shot_size_unset.id ? undefined : size } })}
+                      options={[platform.shot_size_unset, ...platform.shot_sizes].map((x) => ({ value: x.id, label: x.name }))}
+                    />
+                  )}
                   <button type="button" aria-pressed={shot.locked} onClick={() => void updateShot(project.id, shot.id, { locked: !shot.locked })} className={PILL}>
                     {shot.locked ? <Lock className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Unlock className="h-3.5 w-3.5" />}
                     <span>{shot.locked ? '已锁定' : '锁定'}</span>

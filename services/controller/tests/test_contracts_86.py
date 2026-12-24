@@ -470,6 +470,19 @@ def test_project_format_is_not_fixed(client):
     assert (p["settings"]["width"], p["settings"]["height"]) == (1080, 1920)
     assert p["timeline_data"]["fps"] == {"num": 30, "den": 1}
     assert client.post("/api/v1/projects", json={"title": "x", "settings": {"aspect": "5:1"}}).status_code == 422
+    # 镜头按多清楚生成：新项目默认、这部片子、这个镜头，一层盖一层
+    from narralume_controller import production
+
+    sizes = {s["id"]: s["megapixels"] for s in production.load_config("platform.json")["shot_sizes"]}
+    low, middle, high = sizes
+
+    def film(**own):
+        return SimpleNamespace(settings={**p["settings"], **own})
+
+    assert production.shot_frame(film(shot_size=middle))["megapixels"] == sizes[middle]
+    assert production.shot_frame(film(shot_size=low), {"size": high})["megapixels"] == sizes[high]
+    assert p["settings"]["shot_size"] == production.load_config("platform.json")["project_defaults"]["shot_size"]
+    assert [s["id"] for s in client.get("/api/v1/platform/options").json()["shot_sizes"]] == list(sizes)
     styles = client.get("/api/v1/director/styles").json()["items"]
     assert len(styles) == 50 and client.get("/api/v1/director/styles/brand-manifesto-film/preview").status_code == 200
 

@@ -259,6 +259,10 @@ export interface PlatformOptions {
   loudness_targets: Array<{ id: string; name: string }>;
   /** 各页面隔多久看一次新进度，毫秒。 */
   refresh_ms: { batch_shots: number; batch_films: number };
+  /** 镜头生成时能选的清晰度。 */
+  shot_sizes: Array<{ id: string; name: string }>;
+  /** 单个镜头没自己选、照全片时显示的那一项。 */
+  shot_size_unset: { id: string; name: string };
   subtitle: SubtitleLook;
   defaults: Record<string, unknown>;
 }

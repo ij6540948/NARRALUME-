@@ -350,6 +350,9 @@ export const SettingsComputePage: React.FC = () => {
               <Row label="画幅">
                 <StudioSelect ariaLabel="默认画幅" testId="default-aspect" value={String(d.aspect)} onValueChange={(aspect) => setDefault({ aspect })} options={options.aspects.map((a) => ({ value: a.id, label: a.id }))} />
               </Row>
+              <Row label="镜头清晰度">
+                <StudioSelect ariaLabel="默认镜头清晰度" testId="default-shot-size" value={String(d.shot_size)} onValueChange={(shot_size) => setDefault({ shot_size })} options={options.shot_sizes.map((x) => ({ value: x.id, label: x.name }))} />
+              </Row>
               <Row label="成片规格">
                 <StudioSelect ariaLabel="默认成片规格" value={String(d.render_preset)} onValueChange={(render_preset) => setDefault({ render_preset })} options={options.render_presets.filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
               </Row>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanEye, ScanSearch, Square, Timer, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
@@ -148,8 +148,11 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
         <Setting icon={Proportions} label="输出画幅">
           <StudioSelect ariaLabel="输出画幅" value={String(s.aspect)} onValueChange={(aspect) => set({ aspect })} options={(options?.aspects ?? []).map((a) => ({ value: a.id, label: a.id }))} />
         </Setting>
-        <Setting icon={Maximize} label="分辨率">
-          <StudioSelect ariaLabel="分辨率" value={String(s.render_preset)} onValueChange={(render_preset) => set({ render_preset })} options={(options?.render_presets ?? []).filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
+        <Setting icon={ScanEye} label="镜头清晰度">
+          <StudioSelect ariaLabel="镜头清晰度" value={String(s.shot_size ?? options?.defaults.shot_size)} onValueChange={(shot_size) => set({ shot_size })} options={(options?.shot_sizes ?? []).map((x) => ({ value: x.id, label: x.name }))} />
+        </Setting>
+        <Setting icon={Maximize} label="导出规格">
+          <StudioSelect ariaLabel="导出规格" value={String(s.render_preset)} onValueChange={(render_preset) => set({ render_preset })} options={(options?.render_presets ?? []).filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
         </Setting>
         <Setting icon={Timer} label="成片时长">
           <span className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]">

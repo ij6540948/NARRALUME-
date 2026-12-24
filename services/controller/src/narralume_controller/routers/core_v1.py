@@ -1771,6 +1771,8 @@ def platform_options():
         "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")},
         "defaults": cfg["project_defaults"],
         "refresh_ms": cfg["refresh_ms"],
+        "shot_sizes": [{"id": s["id"], "name": s["name"]} for s in cfg["shot_sizes"]],
+        "shot_size_unset": cfg["shot_size_unset"],
     }
 
 

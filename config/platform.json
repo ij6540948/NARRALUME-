@@ -1,5 +1,5 @@
 {
-  "说明": "新项目的默认值，用户在项目里可以随时改。画幅对应成片尺寸，成片规格不写尺寸时按项目画幅出。",
+  "说明": "新项目的默认值，用户在项目里可以随时改。画幅对应成片尺寸，成片规格不写尺寸时按项目画幅出。 shot_sizes 是镜头生成时能选的清晰度，project_defaults 的 shot_size 是默认哪一档，shot_size_unset 是单个镜头没自己选时界面显示的那一项；导出多大由成片规格定，和它无关。",
   "project_defaults": {
     "production_type": "auto",
     "fps": {
@@ -16,6 +16,7 @@
     "locale": "zh-CN",
     "confirm_storyboard_before_generate": true,
     "render_preset": "h264_standard",
+    "shot_size": "480p",
     "auto_redo": 1,
     "auto_review": true,
     "chief_rounds": 1,
@@ -71,7 +72,27 @@
     "image": 1.6,
     "video": 0.92
   },
-  "shot_megapixels": 0.4,
+  "shot_size_unset": {
+    "id": "film",
+    "name": "清晰度照全片"
+  },
+  "shot_sizes": [
+    {
+      "id": "480p",
+      "name": "480p 最快",
+      "megapixels": 0.41
+    },
+    {
+      "id": "720p",
+      "name": "720p 较清楚",
+      "megapixels": 0.92
+    },
+    {
+      "id": "1080p",
+      "name": "1080p 最清楚",
+      "megapixels": 2.07
+    }
+  ],
   "jianying": {
     "default": "%LOCALAPPDATA%/JianyingPro/User Data/Projects/com.lveditor.draft",
     "settings": "%LOCALAPPDATA%/JianyingPro/User Data/Config/globalSetting",

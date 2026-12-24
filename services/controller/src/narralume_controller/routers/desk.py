@@ -27,7 +27,9 @@ DESK = "desk"
 
 
 def _kinds() -> list[dict[str, Any]]:
-    return load_config("quick.json")["kinds"]
+    """视频类的清晰度只写用哪几档，数值和项目里选的是同一份。"""
+    shared = {s["id"]: s["megapixels"] for s in load_config("platform.json")["shot_sizes"]}
+    return [{**k, "sizes": {name: shared[name] for name in k["shot_sizes"]}} if "shot_sizes" in k else k for k in load_config("quick.json")["kinds"]]
 
 
 @router.get("/make/options")
