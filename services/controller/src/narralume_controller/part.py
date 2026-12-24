@@ -25,11 +25,12 @@ def check(asset: AssetModel, part: tuple[float, float] | None, rule: dict[str, A
     return round(start, 3), round(end, 3)
 
 
-def cut_out(vault: Any, db: Session, asset: AssetModel, start: float, end: float) -> AssetModel:
-    """把这几秒单独存成一小段，给“只改里面的东西”用。"""
+def cut_out(vault: Any, db: Session, asset: AssetModel, start: float, end: float, fps: int | None = None) -> AssetModel:
+    """把这几秒单独存成一小段，给“只改里面的东西”和“照着片段拍”用。fps：模型要求固定帧率时写明。"""
+    rate = ["-r", str(fps)] if fps else []
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "part.mp4"
-        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-ss", str(start), "-i", str(vault.object_path(asset.sha256)), "-t", str(end - start), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out)], check=True, timeout=300)
+        subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", "-ss", str(start), "-i", str(vault.object_path(asset.sha256)), "-t", str(end - start), *rate, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out)], check=True, timeout=300)
         _, size, digest = vault.store_bytes(out.read_bytes())
     piece = AssetModel(project_id=asset.project_id, sha256=digest, size=size, mime="video/mp4", media_info={"bytes": size, "duration_s": end - start, "video": (asset.media_info or {}).get("video")}, source={"origin": "touchup", "from": asset.id}, original_name=f"{Path(asset.original_name).stem} 其中几秒.mp4")
     db.add(piece)

@@ -50,13 +50,13 @@ def start(db: Session, project: ProjectModel, shots: list[ShotModel], before: As
     if empty := [s.title for s in shots if not s.prompt.strip()]:
         raise HTTPException(status_code=409, detail={"code": "no_words", "message": f"先写好这些镜头拍什么：{'、'.join(empty)}"})
     looks = {c.name: c.appearance for c in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id))}
-    windows, parts, at = [], [], 0
+    windows, parts, at, style = [], [], 0, production.style_pack(project)
     for shot in shots:
         frames = _frames(shot.duration_frames / project_fps(project), cfg)
         if parts and at + frames > cfg["max_seconds"] * cfg["fps"]:
             break
         windows.append(cfg["window"].format(frames=frames, name=f"shot{len(parts) + 1}", words=_words(project, shot, looks)))
-        parts.append({"shot_id": shot.id, "from": at / cfg["fps"], "to": (at + frames) / cfg["fps"], "made_from": production.basis(project, shot)})
+        parts.append({"shot_id": shot.id, "from": at / cfg["fps"], "to": (at + frames) / cfg["fps"], "made_from": production.basis(project, shot, style)})
         at += frames
     before = before or _seen_before(db, project, shots[0])
     params = {

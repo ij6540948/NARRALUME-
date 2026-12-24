@@ -1138,6 +1138,26 @@ test('画风与人物：贴链接先看是什么，存进来就能用，本机�
   await expect(page.getByTestId('kit-use')).toHaveText('用这个');
 });
 
+test('照着片段拍：选一段视频，框几秒，加进镜头', async ({ page, request }) => {
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '照着跳' } })).json()).id;
+  await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title: '起舞', prompt: '她起舞' } } });
+  const shot = (await (await request.get(`/api/v1/projects/${id}`)).json()).shots[0].id;
+  await upload(request, clip('舞蹈参考.mp4', '30'), 'video/mp4', id);
+  await page.goto(`/projects/${id}/assisted`);
+  await page.getByTestId('ai-quick-edit-btn').click();
+  const clips = page.getByTestId('shot-clips');
+  await clips.getByRole('button', { name: '照着片段拍' }).click();
+  await clips.getByRole('button', { name: '舞蹈参考.mp4', exact: true }).click();
+  await clips.getByRole('slider', { name: '到这里结束' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(clips.getByTestId('part-picker')).toContainText('秒');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '69-照着片段拍.png') });
+  await clips.getByRole('button', { name: '就照这几秒' }).click();
+  await expect(clips.getByRole('button', { name: '不照“舞蹈参考.mp4”拍' })).toBeVisible({ timeout: 20_000 });
+  const saved = (await (await request.get(`/api/v1/projects/${id}`)).json()).shots.find((s: { id: string }) => s.id === shot);
+  expect(saved.camera.clips).toHaveLength(1);
+});
+
 test('只重做其中几秒：拖两头框住，片子跟着停到那一帧，说一句就开始', async ({ page, request }) => {
   const id = (await (await request.post('/api/v1/projects', { data: { title: '重做几秒' } })).json()).id;
   await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title: '回头', prompt: '她回头' } } });

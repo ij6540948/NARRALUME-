@@ -124,6 +124,7 @@
     "sdpose": "SDPose 认动作",
     "minimax-h3": "MiniMax H3",
     "minimax-h3-ref": "MiniMax H3 多图参考",
+    "minimax-h3-ref-clip": "MiniMax H3 照着片段拍",
     "wan-2.2": "Wan 2.2",
     "minimax-h3-image": "MiniMax H3 出图",
     "qwen-image": "Qwen Image",
@@ -192,6 +193,48 @@
           "seed": "140.noise_seed",
           "aspect_ratio": "115.aspect_ratio",
           "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "model": "minimax-h3-ref-clip",
+        "template": "video_minimax_h3_r2v",
+        "inputs": {
+          "image": ["137.image", "139.image"],
+          "video": [],
+          "audio": []
+        },
+        "slots": {
+          "prompt": "138.value",
+          "duration_s": "132.value",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        },
+        "clip": {"least": 2, "most": 15, "fps": 24},
+        "more_inputs": {
+          "image": {"class_type": "LoadImage", "widget": "image", "output": "IMAGE", "target": "136.ref_images.ref_image_{i}", "max": 9},
+          "video": {"class_type": "LoadVideo", "widget": "file", "output": "VIDEO", "then": {"class_type": "GetVideoComponents", "input": "video", "output": "images"}, "target": "136.ref_videos.ref_video_{i}", "max": 3},
+          "audio": {"class_type": "LoadAudio", "widget": "audio", "output": "AUDIO", "target": "136.ref_audios.ref_audio_{i}", "max": 3}
+        }
+      },
+      {
+        "model": "minimax-h3-ref-clip",
+        "template": "video_minimax_h3_r2v",
+        "inputs": {
+          "image": ["137.image", "139.image"],
+          "video": []
+        },
+        "slots": {
+          "prompt": "138.value",
+          "duration_s": "132.value",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        },
+        "clip": {"least": 2, "most": 15, "fps": 24},
+        "more_inputs": {
+          "image": {"class_type": "LoadImage", "widget": "image", "output": "IMAGE", "target": "136.ref_images.ref_image_{i}", "max": 9},
+          "video": {"class_type": "LoadVideo", "widget": "file", "output": "VIDEO", "then": {"class_type": "GetVideoComponents", "input": "video", "output": "images"}, "target": "136.ref_videos.ref_video_{i}", "max": 3}
         }
       },
       {
@@ -1245,6 +1288,7 @@
         "models": [
           "minimax-h3",
           "minimax-h3-ref",
+          "minimax-h3-ref-clip",
           "minimax-h3-image",
           "minimax-h3-control"
         ]

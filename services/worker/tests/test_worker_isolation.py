@@ -15,6 +15,8 @@ from adapters import tool_runner
 from adapters.gpu_discovery import classify_gpu_pool, config_path, probe_local_hardware
 from narralume_worker.worker_entry import is_task_permitted_on_hardware
 
+NAMES = json.loads(config_path("tests.json").read_text(encoding="utf-8"))["names"]
+
 
 def test_rtx_5080_5070ti_5060ti_classified_as_video_pool_only():
     for name in ["NVIDIA GeForce RTX 5080", "NVIDIA GeForce RTX 5070 Ti", "NVIDIA GeForce RTX 5060 Ti"]:
@@ -65,8 +67,8 @@ def _run_tool(task, params, tmp_path, inputs=(), stop=None):
 
 
 def test_tool_command_only_passes_given_params(tmp_path):
-    tool = {"command": ["voxcpm", "--text", "{text}", ["--control", "{control}"]]}
-    assert tool_runner._command(tool, {"text": "你好"}) == ["voxcpm", "--text", "你好"]
+    tool = {"command": ["speak", "--text", "{text}", ["--control", "{control}"]]}
+    assert tool_runner._command(tool, {"text": "你好"}) == ["speak", "--text", "你好"]
     assert tool_runner._command(tool, {"text": "你好", "control": "温柔"})[-1] == "温柔"
     with pytest.raises(tool_runner.ToolError):
         tool_runner._command(tool, {})
@@ -108,7 +110,7 @@ def test_catalog_picks_official_template_by_media_and_model():
     image = {"image": [Path("a.png")]}
     assert comfy.choose(catalog, "video.generate", "default", image)["template"] == "video_minimax_h3_i2v"
     assert comfy.choose(catalog, "video.generate", "default", {})["template"] == "video_minimax_h3_t2v"
-    assert comfy.choose(catalog, "video.generate", "wan-2.2", image)["template"] == "video_wan2_2_14B_i2v"
+    assert comfy.choose(catalog, "video.generate", NAMES["wan"], image)["template"] == "video_wan2_2_14B_i2v"
     with pytest.raises(comfy.ComfyCliError):
         comfy.choose(catalog, "enhance.video", "default", {})
     first = comfy.choose(catalog, "video.generate", "default", image)["model"]
@@ -124,9 +126,9 @@ def test_pictures_in_a_row_need_two_and_files_are_fingerprinted_once(tmp_path, m
 
     catalog = comfy.load_catalog(config_path("generation_workflows.json"))
     pictures = [Path(f"{i}.png") for i in range(4)]
-    assert comfy.choose(catalog, "video.generate", "wan-keyframes", {"image": pictures})["template"] == "templates-6-key-frames"
+    assert comfy.choose(catalog, "video.generate", NAMES["wan_keyframes"], {"image": pictures})["template"] == "templates-6-key-frames"
     with pytest.raises(comfy.ComfyCliError):
-        comfy.choose(catalog, "video.generate", "wan-keyframes", {"image": pictures[:1]})
+        comfy.choose(catalog, "video.generate", NAMES["wan_keyframes"], {"image": pictures[:1]})
 
     (tmp_path / "a.safetensors").write_bytes(b"weights")
     monkeypatch.setattr(comfy, "_folders", lambda url: {"vae": [tmp_path]})
@@ -158,35 +160,77 @@ def test_second_engine_takes_over_only_when_it_should():
     catalog = comfy.load_catalog(config_path("generation_workflows.json"))
     image = {"image": [Path("a.png")]}
     second = {e["template"] for entries in catalog["capabilities"].values() for e in entries if e.get("engine") == "wangp"}
-    assert "engine" not in comfy.choose(catalog, "video.generate", "minimax-h3", image)
-    entry = comfy.choose(catalog, "video.generate", "minimax-h3@wangp", image)
-    assert entry == comfy.choose(catalog, "video.generate", "minimax-h3", image, ready=second)
+    assert "engine" not in comfy.choose(catalog, "video.generate", NAMES["h3"], image)
+    entry = comfy.choose(catalog, "video.generate", NAMES["h3_wangp"], image)
+    assert entry == comfy.choose(catalog, "video.generate", NAMES["h3"], image, ready=second)
     made = settings_for(entry, {"prompt": "河边", "duration_s": 20.0, "width": 848, "height": 480, "seed": 7}, image)
     assert made == {"template": entry["template"], "image_prompt_type": "S", "prompt": "河边", "seed": 7, "video_length": "20.0s", "resolution": "848x480", "image_start": "a.png"}
-    previz = comfy.choose(catalog, "video.generate", "previz", {"video": [Path("v.mp4")], "image": [Path("a.png"), Path("b.png")]})
+    previz = comfy.choose(catalog, "video.generate", NAMES["previz"], {"video": [Path("v.mp4")], "image": [Path("a.png"), Path("b.png")]})
     made = settings_for(previz, {"prompt": "清晨的码头"}, {"video": [Path("v.mp4")], "image": [Path("a.png"), Path("b.png")]})
     assert made["video_guide"] == "v.mp4" and made["image_refs"] == ["a.png", "b.png"] and made["prompt"].endswith("清晨的码头")
+
+
+def test_extra_steps_are_wired_by_official_cli(tmp_path, monkeypatch):
+    """照着片段拍：几段视频各接各的位置，全由官方命令行加上连好，文字按文字交。"""
+    from adapters import comfy_cli_bridge as comfy
+
+    catalog = comfy.load_catalog(config_path("generation_workflows.json"))
+    monkeypatch.setattr(comfy, "fetch_template", lambda url, name, dest: dest)
+    monkeypatch.setattr(comfy, "_catalog_args", lambda url, work_dir: [])
+    monkeypatch.setattr(comfy, "_server_args", lambda url: [])
+
+    class Filled(Exception):
+        pass
+
+    def fill(capability, model, params, media):
+        done, nodes = [], {}
+
+        def call(*args):
+            done.append(args)
+            if args[1] == "add-node":
+                nodes[str(900 + len(nodes))] = args[3]
+                return {"op": {"node_id": list(nodes)[-1]}}
+            if args[1] == "connect":  # 两头都得是已经有的节点
+                assert all(a.partition(".")[0] in nodes or int(a.partition(".")[0]) < 900 for a in args[3:5]), args
+            if args[1] == "set-slot":
+                raise Filled
+            return {}
+
+        monkeypatch.setattr(comfy, "call", call)
+        with pytest.raises(Filled):
+            comfy.run_template("", catalog, comfy.choose(catalog, capability, model, media), params, media, tmp_path, print, threading.Event())
+        wires = [a[3:5] for a in done if a[1] == "connect"]
+        return nodes, wires, dict(v.split("=", 1) for v in done[-1][3:])
+
+    clip = {"image": [Path("a.png")], "video": [Path("v1.mp4"), Path("v2.mp4")]}
+    nodes, wires, _ = fill("video.generate", NAMES["h3_ref_clip"], {"prompt": "跑"}, clip)
+    ends = [to for _, to in wires if ".ref_videos." in to]
+    assert list(nodes.values()).count("GetVideoComponents") == len(ends) == len(set(ends)) == 2
+
+    _, _, values = fill("video.generate", NAMES["h3_ref_clip"], {"prompt": "2026"}, clip)
+    assert '"2026"' in values.values()  # 只写数字的话也还是话
 
 
 def test_engine_install_is_verified_and_resumable(tmp_path, monkeypatch):
     """装引擎：核对官方校验值，对不上就删掉重来；装完才算装好，换了版本要重装；能开能关，关了不留进程。"""
     import hashlib
-    import http.server
-    import threading
+
+    import uvicorn
+    from starlette.staticfiles import StaticFiles
 
     from adapters.local_engine import EngineError, LocalEngine
 
     site = tmp_path / "site"
     site.mkdir()
     (site / "engine-1.bin").write_bytes(b"official build")
-    handler = type("Quiet", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None, "__init__": lambda self, *a: http.server.SimpleHTTPRequestHandler.__init__(self, *a, directory=str(site))})
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    door = socket.create_server(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(StaticFiles(directory=site), log_level="error", lifespan="off"))
+    threading.Thread(target=server.run, kwargs={"sockets": [door]}, daemon=True).start()
     monkeypatch.setenv("NARRALUME_ENGINES_DIR", str(tmp_path / "engines"))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    source = {"url": f"http://127.0.0.1:{server.server_port}/engine-{{revision}}.bin", "revision": "1", "sha256": "0" * 64}
+    source = {"url": f"http://127.0.0.1:{door.getsockname()[1]}/engine-{{revision}}.bin", "revision": "1", "sha256": "0" * 64}
     make = [sys.executable, "-c", "import subprocess,sys;subprocess.run([sys.executable,'-m','venv','--without-pip','env'],check=True)"]
     spec = {"name": "试验引擎", "port": port, "source": source, "setup": [make], "python": "env/Scripts/python.exe" if os.name == "nt" else "env/bin/python", "serve": ["-m", "http.server", str(port), "--bind", "127.0.0.1"]}
     engine, stop, said = LocalEngine("trial", spec), threading.Event(), []
@@ -202,7 +246,7 @@ def test_engine_install_is_verified_and_resumable(tmp_path, monkeypatch):
     assert not engine.alive()
     source["revision"] = "2"
     assert engine.python() is None
-    server.shutdown()
+    server.should_exit = True
 
 
 def test_previz_words_go_into_the_right_place():
@@ -211,7 +255,7 @@ def test_previz_words_go_into_the_right_place():
 
     from adapters.wangp.bridge import settings_for
 
-    entry = next(e for e in json.loads(config_path("generation_workflows.json").read_text(encoding="utf-8"))["capabilities"]["video.generate"] if e["model"] == "previz")
+    entry = next(e for e in json.loads(config_path("generation_workflows.json").read_text(encoding="utf-8"))["capabilities"]["video.generate"] if e["model"] == NAMES["previz"])
     media = {"video": [Path("a.mp4")], "image": [Path("b.png")]}
     plain = settings_for(entry, {"prompt": "她跑上船"}, media)["prompt"]
     staged = settings_for(entry, {"prompt": "subject_definitions:\n<Subject 1> is her.\n\nsummary:\n[reference generation] She runs.\n\ndetailed_description:\n[Shot 1] ..."}, media)["prompt"]
@@ -273,11 +317,11 @@ def test_amd_cards_do_after_work_only(monkeypatch):
     assert not any(is_task_permitted_on_hardware(hw, k) for k in ("video.generate", "video.retake", "video.extend"))
     assert all(is_task_permitted_on_hardware(hw, k) for k in ("enhance.video", "vision.breakdown", "quality.match", "render.final"))
     tools = tool_runner.load(config_path("tools.json"))
-    assert tool_runner.models(tools, "enhance.video") == ["video2x-upscale", "video2x-smooth"]
-    chosen = tool_runner._choose(tools, "enhance.video", {"model": "video2x-smooth", "input": True})
+    assert tool_runner.models(tools, "enhance.video") == [NAMES["upscale"], NAMES["smooth"]]
+    chosen = tool_runner._choose(tools, "enhance.video", {"model": NAMES["smooth"], "input": True})
     line = tool_runner._command(chosen, {"gpu": 1, "input": "a.mp4", "out": "o", "times": 2})
     assert line[line.index("-d") + 1] == "1" and line[-1] == "2"
-    draw = tool_runner._choose(tools, "image.edit", {"model": "flux3-klein"})
+    draw = tool_runner._choose(tools, "image.edit", {"model": NAMES["draw"]})
     line = tool_runner._command(draw, {"gpu": 1, "drawer": "d", "words": "w", "vae": "v", "prompt": "p", "input": "a.png", "input2": "b.png", "out": "o", "width": 1280, "height": 720})
     assert line.count("-r") == 2 and "vulkan1" in line and "-s" not in line
     monkeypatch.setattr(g, "_vulkan_cards", lambda: [{"index": 0, "name": "Intel(R) UHD Graphics 730", "vram_bytes": 32 * 2**30}])

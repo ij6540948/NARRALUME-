@@ -239,6 +239,7 @@ def run_template(
     for name, address in entry["slots"].items():
         if params.get(name) not in (None, ""):
             value = catalog["value_maps"].get(name, {}).get(params[name], params[name])
+            value = json.dumps(value, ensure_ascii=False)  # 官方命令行按 JSON 认值，文字要标明是文字，不然写个数字或坐标会认错
             values += [f"{a}={value}" for a in (address, *entry.get("also", {}).get(address, []))]  # 同一个内容要填好几处的，一起填
     for kind, addresses in entry["inputs"].items():
         files, more = media[kind], entry.get("more_inputs", {}).get(kind)
@@ -254,8 +255,13 @@ def run_template(
             raise ComfyCliError(f"这个模板最多接受 {more['max'] if more else len(addresses)} 个{kind}素材，现在有 {len(files)} 个")
         for i, src in enumerate(files[len(addresses) :], len(addresses)):
             node = call("workflow", "add-node", str(workflow), more["class_type"], *nodes)["op"]["node_id"]
-            call("workflow", "connect", str(workflow), f"{node}.{more['output']}", more["target"].replace("{i}", str(i)).replace("{n}", str(i + 1)), *nodes)
             values.append(f"{node}.{more['widget']}={src.name}")
+            ready = f"{node}.{more['output']}"
+            if then := more.get("then"):  # 载入以后还要过一步的，比如视频先拆成画面
+                step = call("workflow", "add-node", str(workflow), then["class_type"], *nodes)["op"]["node_id"]
+                call("workflow", "connect", str(workflow), ready, f"{step}.{then['input']}", *nodes)
+                ready = f"{step}.{then['output']}"
+            call("workflow", "connect", str(workflow), ready, more["target"].replace("{i}", str(i)).replace("{n}", str(i + 1)), *nodes)
     values = [v for v in values if v.partition(".")[0] not in gone]
     if values:
         call("workflow", "set-slot", str(workflow), *values, *nodes)

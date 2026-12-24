@@ -15,6 +15,7 @@ import { useProject } from '@/components/ProjectRoute';
 import { RevisionList } from '@/components/RevisionList';
 import { AssetTray, useDropOn } from '@/components/ShotBoard';
 import { ShotPlayer } from '@/components/ShotPlayer';
+import { ShotClips } from '@/components/ShotClips';
 import { OutOfDate, ShotWords } from '@/components/ShotWords';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
@@ -72,6 +73,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
       </form>
       {tip && <p className="text-[12.5px] leading-relaxed text-[var(--text)]">{tip.advice}</p>}
       <ShotWords project={project} prompt={prompt} references={references} onChange={(p, r) => (setPrompt(p), setReferences(r))} />
+      <ShotClips projectId={project.id} shot={shot} />
       <Better kind="video" text={prompt} shotId={shot.id} onChange={setPrompt} />
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => void save(false)} className={PILL}>
@@ -235,7 +237,7 @@ export const AssistedPage: React.FC = () => {
 
           <section className="surface-card flex min-h-0 flex-col overflow-y-auto p-3">
             {shot && drawer === 'takes' && <CompareTakes project={project} shot={shot} />}
-            <div ref={stage} data-testid="ai-stage" className={`relative flex min-h-0 flex-1 rounded-xl ${over ? 'ring-2 ring-[var(--accent)]' : ''} ${drawer === 'takes' ? 'hidden' : ''}`}>
+            <div ref={stage} data-testid="ai-stage" className={`relative flex min-h-[260px] flex-1 rounded-xl ${over ? 'ring-2 ring-[var(--accent)]' : ''} ${drawer === 'takes' ? 'hidden' : ''}`}>
             <ShotPlayer
               shot={shot}
               autoPlay={rolling}

@@ -53,6 +53,7 @@ import type {
   ScriptStudy,
   SearchHits,
   SeriesRecord,
+  ShotClip,
   ShotState,
   ShotTake,
   SoundDeskData,
@@ -228,6 +229,8 @@ export const narralumeApi = {
   filmScene: (projectId: string, sceneId: string) => apiFetch<{ job: JobRecord }>(`/api/v1/projects/${projectId}/scenes/${encodeURIComponent(sceneId)}/film`, { method: 'POST' }),
   /** 改过人物、气质或描述以后，还是旧样子的镜头。 */
   outOfDate: (projectId: string) => apiFetch<{ items: { shot_id: string; number: number; title: string; locked: boolean; why: string[] }[] }>(`/api/v1/projects/${projectId}/out-of-date`),
+  addClip: (projectId: string, shotId: string, asset_id: string, start: number, end: number) => apiFetch<{ clips: ShotClip[] }>(`/api/v1/projects/${projectId}/shots/${shotId}/clips`, { method: 'POST', body: JSON.stringify({ asset_id, start, end }) }),
+  dropClip: (projectId: string, shotId: string, assetId: string) => apiFetch<{ clips: ShotClip[] }>(`/api/v1/projects/${projectId}/shots/${shotId}/clips/${assetId}`, { method: 'DELETE' }),
   /** 两段视频左右并排合成的一段。 */
   besideUrl: (left: string, right: string) => `${API_BASE}/api/v1/assets/${left}/beside/${right}`,
   continuity: (projectId: string) => apiFetch<ContinuityRecord>(`/api/v1/projects/${projectId}/continuity`),

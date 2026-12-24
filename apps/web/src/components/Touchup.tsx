@@ -18,7 +18,7 @@ const FIELD = 'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px
 const kindOf = (mime: string) => mime.split('/')[0];
 
 /** 挑一件配合用的素材：现成的里面点，或者从电脑里拖。 */
-const PickAsset: React.FC<{ kind: string; label: string; value: string; onPick: (id: string) => void }> = ({ kind, label, value, onPick }) => {
+export const PickAsset: React.FC<{ kind: string; label: string; value: string; onPick: (id: string) => void }> = ({ kind, label, value, onPick }) => {
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
   const items = (useQuery({ queryKey: ['assets'], queryFn: () => narralumeApi.listAssets() }).data?.items ?? []).filter((a) => kindOf(a.mime) === kind).slice(0, 60);
@@ -103,8 +103,31 @@ const Result: React.FC<{ item: TouchupResult }> = ({ item }) => {
   );
 };
 
+/** 放片子里的一段：从哪放、放到哪停、停到哪一帧。 */
+export const usePart = (player: React.RefObject<HTMLMediaElement | null>) => {
+  const until = useRef(Infinity);
+  return {
+    seek: (from: number, to: number) => {
+      if (!player.current) return;
+      until.current = to;
+      player.current.currentTime = from;
+      void player.current.play();
+    },
+    stopAt: (e: React.SyntheticEvent<HTMLMediaElement>) => {
+      if (e.currentTarget.currentTime < until.current) return;
+      e.currentTarget.pause();
+      until.current = Infinity;
+    },
+    look: (at: number) => {
+      if (!player.current) return;
+      player.current.pause();
+      player.current.currentTime = at;
+    },
+  };
+};
+
 /** 框住其中几秒：拖两头，左边的片子跟着停到那一帧。 */
-const PartPicker: React.FC<{ long: number; rule: { least: number; most: number }; value: [number, number]; onChange: (v: [number, number]) => void; onLook: (at: number) => void; onPlay: () => void }> = ({ long, rule, value, onChange, onLook, onPlay }) => (
+export const PartPicker: React.FC<{ long: number; rule: { least: number; most: number }; value: [number, number]; onChange: (v: [number, number]) => void; onLook: (at: number) => void; onPlay: () => void }> = ({ long, rule, value, onChange, onLook, onPlay }) => (
   <div data-testid="part-picker" className="space-y-2.5">
     <div className="flex items-center justify-between text-[13px]">
       <span className="tabular-nums">
@@ -217,7 +240,7 @@ export const Touchup: React.FC = () => {
   const { touching, setTouching } = useStudioStore();
   const cache = useQueryClient();
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
-  const until = useRef(Infinity);
+  const { seek, stopAt, look } = usePart(player);
   const [long, setLong] = useState(0);
   const [tool, setTool] = useState<TouchupTool | null>(null);
   const groups = useQuery({ queryKey: ['touchup'], queryFn: narralumeApi.touchupOptions, enabled: Boolean(touching) }).data?.groups ?? [];
@@ -235,18 +258,6 @@ export const Touchup: React.FC = () => {
   const started = () => {
     setTool(null);
     void cache.invalidateQueries({ queryKey: ['touchup-results'] });
-  };
-  /** 从左边的播放器里放这一段。 */
-  const seek = (from: number, to: number) => {
-    if (!player.current) return;
-    until.current = to;
-    player.current.currentTime = from;
-    void player.current.play();
-  };
-  const stopAt = (e: React.SyntheticEvent<HTMLMediaElement>) => {
-    if (e.currentTarget.currentTime < until.current) return;
-    e.currentTarget.pause();
-    until.current = Infinity;
   };
   const close = () => {
     setTouching(null);
@@ -291,7 +302,7 @@ export const Touchup: React.FC = () => {
             {tool?.words ? (
               <WordsCut key={tool.id} tool={tool} onBack={() => setTool(null)} onStarted={started} onSeek={seek} />
             ) : tool ? (
-              <Form key={`${tool.id}${long}`} tool={tool} long={long} onLook={(at) => player.current && (player.current.pause(), (player.current.currentTime = at))} onSeek={seek} onBack={() => setTool(null)} onStarted={started} />
+              <Form key={`${tool.id}${long}`} tool={tool} long={long} onLook={look} onSeek={seek} onBack={() => setTool(null)} onStarted={started} />
             ) : (
               <div className="space-y-6">
                 {groups.map((g) => {

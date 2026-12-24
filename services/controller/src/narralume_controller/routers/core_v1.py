@@ -1793,6 +1793,7 @@ def platform_options():
         "shot_sizes": [{"id": s["id"], "name": s["name"]} for s in cfg["shot_sizes"]],
         "shot_size_unset": cfg["shot_size_unset"],
         "beside_shape": cfg["beside"]["shape"],
+        "clip_rule": production.clip_rule(),
         "most_pictures": production.most_pictures(cfg["video_models"]["with_references"]),
     }
 

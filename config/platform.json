@@ -63,6 +63,7 @@
   },
   "video_models": {
     "with_references": "minimax-h3-ref",
+    "with_clips": "minimax-h3-ref-clip",
     "plain": "default",
     "with_previz": "previz@wangp"
   },
@@ -107,6 +108,12 @@
   "voice_reference": {
     "max": 3,
     "note": "<Audio {n}> is the voice reference of (S{speaker}): keep exactly this voice for every line (S{speaker}) speaks."
+  },
+  "clips": {
+    "note": "<Video {n}> is a motion reference: follow its movement, camera work and pacing. Do not copy its people, objects or place.",
+    "least_pictures": 1,
+    "not_with": ["previz"],
+    "refuse": "“{title}”要照着片段拍，先挂上参考图，也不能同时照预演小样拍"
   },
   "continuity_note": {
     "states": "Continuity at the start of this shot: {states}.",

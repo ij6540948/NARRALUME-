@@ -21,6 +21,15 @@ export interface ShotItem {
   status: string;
 }
 
+/** 镜头照着拍的一段视频：截好的那段、原片、从第几秒到第几秒。 */
+export interface ShotClip {
+  asset: string;
+  source: string;
+  name: string;
+  from: number;
+  to: number;
+}
+
 /** 镜头开始时谁是什么样子；mine 是用户亲手定的。 */
 export interface ShotState {
   who: string;
@@ -293,6 +302,8 @@ export interface PlatformOptions {
   most_pictures: number | null;
   /** 两段视频并排合成一段后的宽高比。 */
   beside_shape: [number, number];
+  /** 照着片段拍：一段最短最长几秒，一个镜头最多几段。 */
+  clip_rule: { least: number; most: number; max: number };
   subtitle: SubtitleLook;
   defaults: Record<string, unknown>;
 }

@@ -554,27 +554,43 @@ def most_pictures(model: str) -> int | None:
     return min(known, default=None)
 
 
-def basis(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
-    """这个镜头现在照什么拍：用到的参考图、描述和全片气质。出片时记一份，以后对照。"""
+def clip_rule() -> dict[str, Any]:
+    """参考视频一段几秒、每秒几帧、最多几段，都照做法登记里写的。"""
+    way = load_config("platform.json")["video_models"]["with_clips"]
+    entry = next(e for e in toolbox.flows("video.generate") if e["model"] == way)
+    return {**entry["clip"], "max": entry["more_inputs"]["video"]["max"]}
+
+
+def style_pack(project: ProjectModel) -> dict[str, str] | None:
+    """这部片子现在用的风格包和它的版本；还没定风格就是空的。"""
+    chosen = director_dir(project) / "style.json"
+    if not chosen.is_file():
+        return None
+    style = json.loads(chosen.read_text(encoding="utf-8"))["id"]
+    return next(({"id": s["id"], "version": s["version"]} for s in director().styles() if s["id"] == style), None)
+
+
+def basis(project: ProjectModel, shot: ShotModel, style: dict[str, str] | None) -> dict[str, Any]:
+    """这个镜头现在照什么拍：用到的参考图、片段、描述、风格包和全片气质。出片时记一份，以后对照。style 是 style_pack 读出来的，一部片子读一次。"""
     sheets = (project.script_data or {}).get("sheets", {})
     db = object_session(project)
     # 参考可以是设定图的名字，也可以是用户点名的素材
     known = {n: sheets[n].get("asset_id") if n in sheets else db.get(AssetModel, n) and n for n in shot.camera.get("references", [])}
-    return {"references": known, "prompt": shot.prompt, "look": film_look(project), **continuity(project, shot)}
+    return {"references": known, "prompt": shot.prompt, "look": film_look(project), "style": style, "clips": shot.camera.get("clips", []), **continuity(project, shot)}
 
 
 def out_of_date(db: Session, project: ProjectModel) -> list[dict[str, Any]]:
     """设定图、全片气质或描述改过之后，哪些已经出好的镜头还是照旧的拍的。用户自己放的画面不算。"""
-    sheets, out = (project.script_data or {}).get("sheets", {}), []
+    sheets, out, style = (project.script_data or {}).get("sheets", {}), [], style_pack(project)
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
         take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
         job = db.get(JobModel, take.job_id) if take and take.job_id else None
         if job is None or "made_from" not in job.params:
             continue
-        was, now = job.params["made_from"], basis(project, shot)
+        was, now = job.params["made_from"], basis(project, shot, style)
         why = [f"“{n}”换了样子" if n in was["references"] else f"加了“{n if n in sheets else '一张参考图'}”" for n, asset in now["references"].items() if was["references"].get(n) != asset]
         why += [f"去掉了“{n if n in sheets else '一张参考图'}”" for n in was["references"] if n not in now["references"]]
-        changed = (("prompt", "画面描述改过"), ("look", "全片气质换了"), ("states", "前后要接上的状态改过"), ("locks", "锁定的外观改过"))
+        changed = (("prompt", "画面描述改过"), ("look", "全片气质换了"), ("states", "前后要接上的状态改过"), ("locks", "锁定的外观改过"), ("style", "风格包换了"), ("clips", "照着拍的片段改过"))
         why += [text for key, text in changed if key in was and was[key] != now[key]]  # 以前拍的没记状态，不算改过
         if why:
             out.append({"shot_id": shot.id, "number": shot.order_index, "title": shot.title, "locked": shot.locked, "why": why})
@@ -583,15 +599,16 @@ def out_of_date(db: Session, project: ProjectModel) -> list[dict[str, Any]]:
 
 def fine_as_is(db: Session, project: ProjectModel, shots: list[ShotModel]) -> None:
     """用户看过，说不用重拍：从现在算起，再改才提醒。"""
+    style = style_pack(project)
     for shot in shots:
         take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
         if job := db.get(JobModel, take.job_id) if take and take.job_id else None:
-            job.params = {**job.params, "made_from": basis(project, shot)}
+            job.params = {**job.params, "made_from": basis(project, shot, style)}
 
 
 def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     """一个镜头出片要用的提示词、时长、画幅、参考图和模型。整片出片和单镜重拍都用这一份。"""
-    db, made_from = object_session(project), basis(project, shot)
+    db, made_from = object_session(project), basis(project, shot, style_pack(project))
     known, look = made_from["references"], made_from["look"]
     missing = [n for n, asset in known.items() if not asset]
     if missing:
@@ -618,6 +635,12 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
             notes.append(platform["picture_note"].format(n=n, name=names[r]))
     if notes and models != [platform["video_models"]["plain"]]:
         prompt = "\n\n".join(filter(None, (prompt, " ".join(notes))))
+    if clips := made_from["clips"]:  # 照着片段拍：截好的几段接在最后一起交
+        rule = platform["clips"]
+        if len(pictures) < rule["least_pictures"] or any(shot.camera.get(k) for k in rule["not_with"]):
+            raise HTTPException(status_code=409, detail={"code": "clips_not_ready", "message": rule["refuse"].format(title=shot.title)})
+        refs, models = [*refs, *(c["asset"] for c in clips)], [platform["video_models"]["with_clips"]]
+        prompt = "\n\n".join((prompt, " ".join(rule["note"].format(n=n) for n in range(1, len(clips) + 1))))
     prompt = "\n\n".join(filter(None, (prompt, continuity_words(project, shot))))
     params = {"made_from": made_from, "shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **shot_frame(project, shot.camera)}
     return {"params": params, "asset_ids": refs, "model_ids": models}

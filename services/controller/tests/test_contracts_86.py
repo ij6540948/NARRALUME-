@@ -882,6 +882,61 @@ def test_continuity_goes_with_every_take(client, monkeypatch):
     assert client.post(f"{url}/fit", json={}).status_code == 409
 
 
+def test_clips_and_style_go_with_every_take(client, tmp_path):
+    """照着片段拍：真截出那几秒，出片时一起交、改了会提醒；风格包每次记版本。"""
+    from narralume_controller import production
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel
+
+    def made(name: str, source: str, *more: str) -> str:
+        file = tmp_path / name
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", NAMES[source], *more, str(file)], check=True)
+        return _upload(client, file)["id"]
+
+    video = made("舞.mp4", "small_film")
+    picture = made("图.png", "small_picture", "-frames:v", "1")
+    pid = client.post("/api/v1/projects", json={"title": "跳舞"}).json()["id"]
+    url = f"/api/v1/projects/{pid}"
+    shot = client.post(f"{url}/commands", json={"command": "add_shot", "payload": {"title": "起舞", "prompt": "她起舞"}}).json()["project"]["shots"][0]["id"]
+    rule, clips = client.get("/api/v1/platform/options").json()["clip_rule"], f"{url}/shots/{shot}/clips"
+    assert client.post(clips, json={"asset_id": picture, "start": 0, "end": rule["least"]}).status_code == 422
+    assert client.post(clips, json={"asset_id": video, "start": 0, "end": rule["least"] / 2}).status_code == 422
+    kept = client.post(clips, json={"asset_id": video, "start": 1, "end": 1 + rule["least"]}).json()["clips"]
+    assert (kept[0]["source"], kept[0]["from"], kept[0]["to"]) == (video, 1, 1 + rule["least"])
+
+    def spec():
+        with SessionLocal() as db:
+            return production.shot_job(db.get(ProjectModel, pid), db.get(ShotModel, shot))
+
+    with pytest.raises(HTTPException) as refused:
+        spec()
+    assert refused.value.detail["code"] == "clips_not_ready"  # 还没挂参考图
+    with SessionLocal() as db:
+        project, row = db.get(ProjectModel, pid), db.get(ShotModel, shot)
+        style = production.director().styles()[0]
+        project.settings = {**project.settings, "style_skill": style["id"]}
+        row.camera = {**row.camera, "references": [picture]}
+        db.commit()
+        cut = db.get(AssetModel, kept[0]["asset"])
+        rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=r_frame_rate,duration", "-of", "csv=p=0", str(production.vault().object_path(cut.sha256))], capture_output=True, text=True, check=True).stdout.strip().split(",")
+    assert rate[0] == f"{rule['fps']}/1" and round(float(rate[1])) == rule["least"]
+    sent = spec()
+    assert sent["model_ids"] == [production.load_config("platform.json")["video_models"]["with_clips"]] and sent["asset_ids"][-1] == kept[0]["asset"]
+    assert "<Video 1>" in sent["params"]["prompt"] and sent["params"]["made_from"]["style"] == {"id": style["id"], "version": style["version"]}
+    with SessionLocal() as db:  # 当它照这份拍过一版
+        job = JobModel(project_id=pid, kind="video.generate", params=sent["params"], state="succeeded", idempotency_key=f"seen:{shot}")
+        db.add(job)
+        db.flush()
+        take = TakeModel(shot_id=shot, job_id=job.id)
+        db.add(take)
+        db.flush()
+        db.get(ShotModel, shot).selected_take_id = take.id
+        db.commit()
+    assert client.get(f"{url}/out-of-date").json()["items"] == []
+    assert client.delete(f"{clips}/{kept[0]['asset']}").json()["clips"] == []
+    assert client.get(f"{url}/out-of-date").json()["items"][0]["why"] == ["照着拍的片段改过"]
+
+
 def test_film_goes_out_in_other_languages_and_shapes(client, tmp_path, monkeypatch):
     """成片配字幕：没听出台词不做；翻译在任务里做，没译全写明原因、能重来；几个画幅用同一份译文；用登记的命令真出文件。"""
     from adapters.media_engine import find_ffmpeg_binary

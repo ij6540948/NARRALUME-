@@ -95,7 +95,7 @@ def _match(db: Session, take: TakeModel, shot: ShotModel) -> dict[str, Any] | No
     """拿哪些图跟这个镜头对照、问什么。没有设定图也没有上一个镜头的，没什么可对照。"""
     cfg, project = load_config("quality.json")["match"], db.get(ProjectModel, shot.project_id)
     sheets = (project.script_data or {}).get("sheets", {})
-    made = take.params.get("made_from") or production.basis(project, shot)
+    made = take.params.get("made_from") or production.basis(project, shot, production.style_pack(project))
     designs = [(n, a) for n, a in made["references"].items() if n in sheets and a][: cfg["most"]]
     last = db.scalar(select(ShotModel).where(ShotModel.project_id == shot.project_id, ShotModel.scene_id == shot.scene_id, ShotModel.order_index < shot.order_index).order_by(ShotModel.order_index.desc()).limit(1))
     before = _film(db, db.get(TakeModel, last.selected_take_id)) if last and last.selected_take_id else None
