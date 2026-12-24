@@ -6,38 +6,39 @@ interface BrandLogoProps {
 }
 
 /**
- * Original Flowing-N Vector Brand Mark matching spec/验收基线/visual/reference/00_品牌与主题设计.png
+ * Precision Architectural Optical-Ribbon Brand Mark for NARRALUME · 叙光
+ * Minimal Swiss geometry: deep editorial ink + single calibrated pine-teal optical accent dot.
  */
-export const FlowingNMark: React.FC<{ size?: number; className?: string }> = ({ size = 28, className = '' }) => (
+export const FlowingNMark: React.FC<{ size?: number; className?: string }> = ({ size = 26, className = '' }) => (
   <svg
     width={size}
     height={size}
-    viewBox="0 0 48 48"
+    viewBox="0 0 36 36"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
     className={className}
     aria-hidden="true"
   >
+    <rect x="2" y="2" width="32" height="32" rx="8.5" fill="var(--surface-raised)" stroke="var(--border)" strokeWidth="1.25" />
     <path
-      d="M8 38.5V15.8C8 10.6 13.8 7.6 17.9 10.7L30.8 20.6C32.7 22.1 35.4 20.7 35.4 18.3V9.5C38.2 9.5 40.5 11.8 40.5 14.6V32.2C40.5 37.4 34.7 40.4 30.6 37.3L17.7 27.4C15.8 25.9 13.1 27.3 13.1 29.7V38.5C10.3 38.5 8 38.5 8 38.5Z"
-      fill="currentColor"
+      d="M11 25.5V11.2C11 10.6 11.7 10.3 12.1 10.7L23.9 24.3C24.3 24.7 25 24.4 25 23.8V10.5"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
     />
-    <path
-      d="M8 17.5C13.6 14.4 21.8 20.8 29.5 27.2C33.8 30.8 37.9 31.8 40.5 29.6V34.6C37.1 37.9 32.1 36.8 26.8 32.3L16.3 23.6C13.4 21.2 10.4 20.8 8 22.5V17.5Z"
-      fill="var(--bg)"
-      fillOpacity="0.92"
-    />
+    <circle cx="25" cy="10.5" r="2.3" fill="var(--accent)" />
   </svg>
 );
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, className = '' }) => (
-  <div className={`flex items-center gap-3 select-none ${className}`}>
-    <FlowingNMark size={28} className="text-[var(--text)] shrink-0" />
+  <div className={`flex items-center gap-2.5 select-none ${className}`}>
+    <FlowingNMark size={27} className="shrink-0 text-[var(--text)]" />
     {!compact && (
-      <div className="flex items-center gap-2.5 leading-none">
-        <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
-        <span className="text-[15px] font-semibold tracking-[0.12em] text-[var(--text)]">NARRALUME</span>
-        <span className="text-[15px] font-medium tracking-[0.06em] text-[var(--text)] opacity-90">叙光</span>
+      <div className="flex items-center gap-2 leading-none">
+        <span className="text-[14px] font-semibold tracking-[0.14em] text-[var(--text)]">NARRALUME</span>
+        <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
+        <span className="text-[13.5px] font-medium tracking-[0.04em] text-[var(--muted)]">叙光</span>
       </div>
     )}
   </div>

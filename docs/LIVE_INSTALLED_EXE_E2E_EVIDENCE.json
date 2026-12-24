@@ -1,0 +1,68 @@
+{
+  "verified_at_utc": "2026-12-24T00:54:05Z",
+  "installed_controller_exe": "%LOCALAPPDATA%\\Narralume\\Controller\\NarralumeController.exe",
+  "installer_setup_exe": "Releases/inno/Narralume-Controller-Setup-3.0.0.exe",
+  "frozen_smoke_check": {
+    "exit_code": 0,
+    "frozen": true,
+    "ok": true,
+    "failures": [],
+    "orphan_temporal_processes": 0,
+    "orchestrator_active_engine": "temporal_local_durable",
+    "temporal_sdk": "1.38.0"
+  },
+  "live_rtx5070ti_e2e": {
+    "worker_online": {
+      "id": "worker-video-GPU-02",
+      "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+      "pool": "video",
+      "health": "online"
+    },
+    "external_config": {
+      "default_resolution_mode": "fast_draft_then_upscale",
+      "workflow_templates_count": 16
+    },
+    "frozen_temporal_native": {
+      "engine": "temporal_native",
+      "temporal_workflow_id": "narralume-ab82e875-efb0-4b-c1-a3d3465d",
+      "temporal_run_id": "01a2a589-8de2-75dd-bd8b-61f04065f8b7",
+      "task_queue": "narralume-cpu-control",
+      "attempts": 1
+    },
+    "bundled_openreel_core_backend_edit": {
+      "nle_edit_engine": "@openreel/core",
+      "clips_after_split": 2
+    },
+    "flux_keyframe_job": {
+      "job_id": "fc3ecb8c-dba6-4d79-84ff-478f4733a324",
+      "state": "succeeded",
+      "asset_id": "83d35961-8cea-4a3d-bc0b-67711150cc3d"
+    },
+    "wan22_video_job": {
+      "job_id": "b7d8f3e8-8f38-4e3a-96ed-ba34701b2fd8",
+      "state": "succeeded",
+      "asset_id": "9c7cc978-12c0-420c-afc4-bc0db13a19f8"
+    },
+    "mlt_melt_nvenc_export": {
+      "job_id": "97693aa2-2e35-4c36-b6f1-8ec1184533d3",
+      "state": "succeeded",
+      "engine": "mlt-melt",
+      "encoder": "mlt:h264_nvenc",
+      "output_asset_id": "1fec596f-814f-48cf-91ff-fc5c852185ce",
+      "bytes": 671663,
+      "video": {
+        "codec": "h264",
+        "width": 1920,
+        "height": 1080,
+        "fps": "24/1",
+        "frames": 48
+      },
+      "audio": {
+        "codec": "aac",
+        "sample_rate": 48000,
+        "channels": 2
+      },
+      "duration_s": 2.0053
+    }
+  }
+}

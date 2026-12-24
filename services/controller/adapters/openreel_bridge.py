@@ -95,20 +95,18 @@ def apply_openreel_timeline_command(
 ) -> tuple[list[dict[str, Any]], str]:
     """Execute timeline edit command (`split_clip`, `delete_clip`) via upstream `@openreel/core`."""
     root = repo_root()
+    bundle = root / "scripts" / "openreel_edit_bridge.bundle.mjs"
     bridge = root / "scripts" / "openreel_edit_bridge.mjs"
     openreel_src = root / "vendor" / "openreel-video" / "packages" / "core" / "src" / "editing" / "clip-fragments.ts"
     node_exe, tsx_cli = _find_node_and_tsx()
-    if node_exe and tsx_cli and bridge.is_file() and openreel_src.is_file():
-        req_json = json.dumps({"command": command, "tracks": tracks, "fps": fps, "payload": payload}, ensure_ascii=False)
-        res = subprocess.run(
-            [node_exe, str(tsx_cli), str(bridge)],
-            input=req_json,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=15,
-            check=False,
-        )
+    req_json = json.dumps({"command": command, "tracks": tracks, "fps": fps, "payload": payload}, ensure_ascii=False)
+    cmd: list[str] | None = None
+    if node_exe and bundle.is_file():
+        cmd = [node_exe, str(bundle)]
+    elif node_exe and tsx_cli and bridge.is_file() and openreel_src.is_file():
+        cmd = [node_exe, str(tsx_cli), str(bridge)]
+    if cmd is not None:
+        res = subprocess.run(cmd, input=req_json, capture_output=True, text=True, encoding="utf-8", timeout=15, check=False)
         if res.returncode == 0 and res.stdout.strip():
             parsed = json.loads(res.stdout.strip())
             if parsed.get("ok") and isinstance(parsed.get("tracks"), list):

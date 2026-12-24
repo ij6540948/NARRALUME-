@@ -930,13 +930,13 @@ def test_p1_21_hypit_svml_check_real_cli_and_prefect_unified_step_execution(audi
         assert v["hypit_check_executed"] is True and v["hypit_check_passed"] is True
         assert any("check" in c and "--json" in c for c in seen_cmds)
 
-    # Verify Prefect 3 ACTUALLY executes real preproduction & DAG steps (NOT metadata-only dict!)
-    proj = audit_client.post("/api/v1/projects", json={"title": "Prefect真执行测试", "prompt": "悬疑雨夜漫剧"}).json()
+    # Verify Temporal SOLE durable orchestration executes real preproduction & DAG steps (NOT metadata-only dict!)
+    proj = audit_client.post("/api/v1/projects", json={"title": "Temporal真执行测试", "prompt": "悬疑雨夜漫剧"}).json()
     run = audit_client.post("/api/v1/workflows/auto-film-v1/runs", json={"project_id": proj["id"], "inputs": {"auto_approve": False}}).json()
     orch = run["orchestrator"]
     assert orch["unified_execution"] is True
     assert len(orch["step_traces"]) >= 1
-    assert orch["step_traces"][0]["prefect_executed"] is True and orch["step_traces"][0]["step_executed"] is True
+    assert orch["step_traces"][0]["temporal_executed"] is True and orch["step_traces"][0]["temporal_run_id"] and orch["step_traces"][0]["step_executed"] is True
     assert run["outputs"]["canonical_dag"]["unified_canonical"] is True
 
 

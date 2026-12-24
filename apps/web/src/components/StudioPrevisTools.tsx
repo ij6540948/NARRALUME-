@@ -386,7 +386,7 @@ export const StudioPrevisTools: React.FC<{
                   y={rectBox.y}
                   width={rectBox.w}
                   height={rectBox.h}
-                  stroke={drawMode === 'crop' ? '#34D399' : '#8295E8'}
+                  stroke={drawMode === 'crop' ? '#16805B' : '#0E746D'}
                   strokeWidth={2}
                   dash={drawMode === 'crop' ? [6, 4] : undefined}
                   fill={drawMode === 'crop' ? 'rgba(52,211,153,0.12)' : 'rgba(130,149,232,0.18)'}
@@ -561,7 +561,7 @@ export const StudioPrevisTools: React.FC<{
             <ambientLight intensity={lighting.ambient} />
             <directionalLight position={lighting.keyPos} intensity={lighting.keyIntensity} color={lighting.keyColor} />
             <pointLight position={[-3.5, 3.2, -3]} intensity={0.85} color={lighting.rimColor} />
-            <gridHelper args={[12, 12, '#8295E8', '#2B303B']} />
+            <gridHelper args={[12, 12, '#2CA69B', '#272E2C']} />
             {/* Studio floor & architectural set props */}
             <mesh position={[0, -0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
               <planeGeometry args={[12, 12]} />

@@ -28,6 +28,7 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
+import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
@@ -242,7 +243,35 @@ export const AutoProducePage: React.FC = () => {
     if (!isPaused) {
       await togglePauseAutoRun(project.id);
     }
-    setToast('已暂停自动化流水线并转入人工接管，已满意镜头受保护，调整后可随时继续');
+    setInspectedStageId(inspectedStageId || 'storyboard');
+    setToast('已暂停自动化流水线并展开人工接管面板，调整后可随时继续');
+  };
+
+  const handleStopAutoRun = async () => {
+    if (backendOnline) {
+      const activeJobs = projectJobs.filter((j) => !['succeeded', 'canceled', 'failed'].includes(String(j.state || '')));
+      await Promise.all(activeJobs.map((j) => narralumeApi.cancelJob(String(j.id)).catch(() => {})));
+    }
+    if (run && !isPaused) {
+      await togglePauseAutoRun(project.id);
+    }
+    setToast('已停止当前自动化运行并保留全部已完成镜头，随时可继续或人工修改');
+  };
+
+  const handleRetryFailedAutoJobs = async () => {
+    if (!backendOnline) {
+      await startAutoRun(project.id);
+      return;
+    }
+    const failed = projectJobs.filter((j) => String(j.state || '') === 'failed');
+    if (failed.length > 0) {
+      await Promise.all(failed.map((j) => narralumeApi.retryJob(String(j.id)).catch(() => {})));
+      setToast(`已重新提交 ${failed.length} 项失败镜头任务`);
+    } else if (isPaused) {
+      await togglePauseAutoRun(project.id);
+    } else {
+      await startAutoRun(project.id);
+    }
   };
 
   const handlePreviewBatchVariants = async () => {
@@ -286,7 +315,7 @@ export const AutoProducePage: React.FC = () => {
           variants: mapped,
           est_gpu_minutes: Math.max(1, Math.round(Number(est.estimated_gpu_seconds ?? count * 55) / 60)),
         });
-        setToast(`已由 Hypit SVML 编译 ${mapped.length} 组真实批量变体（预计去重复用率 ${ratioPct}%）`);
+        setToast(`已编译 ${mapped.length} 组多版本批量变体（预计共享镜头复用率 ${ratioPct}%）`);
         return;
       } catch (err) {
         setToast(`批量变体编译失败（主控端报错）：${String(err)}`);
@@ -299,7 +328,7 @@ export const AutoProducePage: React.FC = () => {
       variants: localVariants,
       est_gpu_minutes: Math.min(gpuBudgetMin, count * 6),
     });
-    setToast(`已生成 ${count} 组 SVML 批量变体实验矩阵（预估镜头复用率 75%）`);
+    setToast(`已生成 ${count} 组批量变体矩阵（预估镜头复用率 75%）`);
   };
 
   const handleLaunchBatchRun = async () => {
@@ -385,7 +414,7 @@ export const AutoProducePage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-6 py-4">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-6 pb-24 pt-4">
         {/* Clean Sub-Tab Bar: 流水线全景 | 批量变体实验 | 质检与数据回流 */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
@@ -437,7 +466,7 @@ export const AutoProducePage: React.FC = () => {
                       镜头 {activePreviewIdx + 1}/{shots.length} · {activePreviewShot?.title}
                     </span>
                     {lockedCount > 0 && (
-                      <span className="flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#A7B8F8] backdrop-blur-sm">
+                      <span className="flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#99F6E4] backdrop-blur-sm">
                         <Lock className="h-3 w-3" />
                         <span>已锁定 {lockedCount} 镜</span>
                       </span>
@@ -484,10 +513,10 @@ export const AutoProducePage: React.FC = () => {
                     </h1>
 
                     <div className="mt-3 flex items-center gap-3">
-                      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
                         <div
                           style={{ width: `${realProgressPct}%` }}
-                          className="h-full rounded-full bg-gradient-to-r from-[#6D82E0] to-[#9AAAF6] transition-all"
+                          className="h-full rounded-full bg-[var(--accent)] transition-all"
                         />
                       </div>
                       <span className="timecode text-[15px] font-semibold text-[var(--text)]">
@@ -872,7 +901,7 @@ export const AutoProducePage: React.FC = () => {
 
                 {inspectedStageId === 'export' && (
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[var(--muted)]">输出画幅 {aspect} · {resolution} · -14 LUFS 音频标准母版。</span>
+                    <span className="text-[var(--muted)]">输出画幅 {aspect} · {resolution} · 流媒体标准立体声母版。</span>
                     <button
                       type="button"
                       onClick={() => setExportOpen(true)}
@@ -895,28 +924,39 @@ export const AutoProducePage: React.FC = () => {
                     取消
                   </button>
                 </div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_140px_auto]">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center">
                   <input
                     type="text"
                     data-testid="auto-shot-edit-input"
                     value={editPrompt}
                     onChange={(e) => setEditPrompt(e.target.value)}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]"
+                    placeholder="描述这个镜头想呈现的画面、动作与情绪…"
+                    className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[var(--text)]"
                   />
-                  <input
-                    type="number"
-                    min={24}
-                    max={480}
-                    step={24}
-                    value={editFrames}
-                    onChange={(e) => setEditFrames(Number(e.target.value))}
-                    className="timecode rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[var(--text)]"
-                  />
+                  <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12px]">
+                    <span className="px-2 text-[var(--muted)]">时长</span>
+                    {[3, 5, 6, 8, 10].map((sec) => {
+                      const frames = sec * 24;
+                      const active = Math.abs(editFrames - frames) < 12;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setEditFrames(frames)}
+                          className={`rounded-lg px-2.5 py-1 transition ${
+                            active ? 'bg-[var(--accent)] font-medium text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {sec}秒
+                        </button>
+                      );
+                    })}
+                  </div>
                   <button
                     type="button"
                     data-testid="auto-shot-edit-save"
                     onClick={handleSaveShotLocalEdit}
-                    className="btn-iris rounded-xl px-4 py-2 font-medium"
+                    className="btn-iris shrink-0 rounded-xl px-4 py-2 font-medium"
                   >
                     保存并局部更新
                   </button>
@@ -1434,6 +1474,86 @@ export const AutoProducePage: React.FC = () => {
         )}
 
         <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />
+
+        {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (Auto Produce Mode) */}
+        <LiveExecutionDock
+          visible
+          modeLabel="全自动制片"
+          statusTitle={
+            isPaused
+              ? '已暂停 · 人工接管中'
+              : isWaitingApproval
+                ? '等待确认分镜，点击放行后自动继续'
+                : run
+                  ? `正在推进流水线 · 已完成 ${completedSteps}/${steps.length} 阶段`
+                  : `自动成片准备就绪 · 共 ${shots.length} 镜`
+          }
+          statusSubtitle={
+            isPaused
+              ? '当前停在安全检查点，可随时改词、换镜或切入专业精剪后点击继续'
+              : videoWorkersOnline > 0
+                ? `本地 ${videoWorkersOnline} 台主力算力在线 · 运行期间可随时暂停、接管或停止`
+                : '运行期间支持随时暂停、随时人工接管单镜修改、失败重试或安全停止'
+          }
+          previewUrl={run?.outputs?.download_url || activePreviewShot?.preview_url}
+          progressPct={realProgressPct}
+          isRunning={Boolean(run) && !isPaused && !isWaitingApproval && run?.state !== 'SUCCEEDED'}
+          isPaused={isPaused}
+          isWaitingApproval={isWaitingApproval}
+          hasFailed={projectJobs.some((j) => String(j.state || '') === 'failed')}
+          stages={steps.map((st) => ({
+            id: st.step_id,
+            label: st.title,
+            state:
+              st.state === 'SUCCEEDED'
+                ? 'done'
+                : st.state === 'WAITING_MANUAL'
+                  ? 'paused'
+                  : st.state === 'FAILED'
+                    ? 'failed'
+                    : ['RUNNING', 'WAITING_DEVICE', 'WAITING_APPROVAL'].includes(st.state)
+                      ? 'active'
+                      : 'pending',
+          }))}
+          jobs={projectJobs.slice(0, 6).map((j) => ({
+            id: String(j.id),
+            title:
+              String(j.kind) === 'video.generate'
+                ? '视频生成镜头'
+                : String(j.kind) === 'image.keyframe' || String(j.kind) === 'image.generate'
+                  ? '画面关键帧'
+                  : String(j.kind) === 'render.final'
+                    ? '多轨成片渲染'
+                    : String(j.kind || '自动化任务'),
+            status:
+              String(j.state) === 'succeeded'
+                ? '已完成'
+                : String(j.state) === 'running'
+                  ? '执行中'
+                  : String(j.state) === 'waiting_device'
+                    ? '等待算力'
+                    : String(j.state) === 'failed'
+                      ? '失败'
+                      : String(j.state) === 'canceled'
+                        ? '已停止'
+                        : '排队中',
+            stateRaw: String(j.state || ''),
+          }))}
+          onStartOrResume={() => (run ? togglePauseAutoRun(project.id) : startAutoRun(project.id))}
+          onPause={() => togglePauseAutoRun(project.id)}
+          onApprove={() => approveAutoRunStoryboard(project.id)}
+          onTakeover={handleManualTakeover}
+          onRetry={handleRetryFailedAutoJobs}
+          onStop={handleStopAutoRun}
+          onOpenSettings={() => setSubTab('pipeline')}
+          onRetryJob={(jid) => {
+            narralumeApi.retryJob(jid).then(() => setToast('已重新提交该任务')).catch(() => {});
+          }}
+          onCancelJob={(jid) => {
+            narralumeApi.cancelJob(jid).then(() => setToast('已取消该任务')).catch(() => {});
+          }}
+        />
+        <div className="h-20" />
       </div>
     </AppShell>
   );

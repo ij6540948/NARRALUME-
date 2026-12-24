@@ -27,8 +27,8 @@ export const ProjectsPage: React.FC = () => {
 
   useEffect(() => {
     if (!backendOnline) {
-      setSeriesList([{ id: 'ser-coast', title: '海岸灯塔 · 迷你短剧季', logline: '共 6 集 · 系列级主角服装、海岸外景与音色全剧锁定继承', genre: '悬疑情感短剧' }]);
-      setCharacters([{ id: 'ch-1', name: '林汐', role: '主角', appearance: '黑长微卷发、清冷眼神、24岁', costume: '深锈棕色连帽毛呢大衣、深灰围巾、旧帆布斜挎包' }]);
+      setSeriesList([]);
+      setCharacters([]);
       return;
     }
     narralumeApi.listSeries().then((r) => setSeriesList(r.items || [])).catch(() => {});

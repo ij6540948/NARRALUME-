@@ -134,10 +134,10 @@ def test_external_registries_and_prefect_dag_dispatch(ext_client):
     run = client.post(f"/api/v1/workflows/{wid}/runs", json={"project_id": pid, "inputs": {"idea": "test prefect orchestration"}})
     assert run.status_code == 200, run.text
     outs = run.json().get("outputs") or {}
-    assert outs.get("orchestrator") == "prefect_unified"
+    assert outs.get("orchestrator") == "temporal_unified"
     n1_out = (outs.get("node_outputs") or {}).get("n1") or {}
-    assert (n1_out.get("orchestrator") or {}).get("engine") in {"prefect_native_flow", "prefect", "prefect_local", "prefect_ephemeral", "temporal"}
-    assert (n1_out.get("orchestrator") or {}).get("prefect_flow_run_id")
+    assert (n1_out.get("orchestrator") or {}).get("engine") in {"temporal_native", "temporal"}
+    assert (n1_out.get("orchestrator") or {}).get("temporal_run_id")
 
     # Verify backend timeline split/delete delegates to unified upstream @openreel/core bridge
     tl_split = client.post(

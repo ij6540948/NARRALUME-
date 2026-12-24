@@ -22,6 +22,7 @@ import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-d
 
 import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
+import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -100,7 +101,7 @@ const DraggableShotCard: React.FC<{
           className="h-full w-full object-cover"
         />
         {shot.locked && (
-          <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#A7B8F8] backdrop-blur-sm">
+          <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#99F6E4] backdrop-blur-sm">
             <Lock className="h-3 w-3" />
             <span>已锁定</span>
           </span>
@@ -999,6 +1000,32 @@ export const GuidedPage: React.FC = () => {
         </div>
 
         <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />
+
+        {/* Live Visual Execution Dock on Step 4 (Generation) for effortless Start / Pause / Takeover */}
+        <LiveExecutionDock
+          visible={step === 4}
+          modeLabel="引导制作 · 镜头生成"
+          statusTitle={
+            shots.some((s) => s.status === 'waiting_device' || s.status === 'generating')
+              ? `正在生成分镜画面（共 ${shots.length} 镜）`
+              : `分镜已就绪（共 ${shots.length} 镜 · 已锁定 ${shots.filter((s) => s.locked).length} 镜）`
+          }
+          statusSubtitle={
+            videoWorkersOnline > 0
+              ? `本地 ${videoWorkersOnline} 台主力显卡在线 · 支持一键全镜生成、单镜锁定或随时切入专业精剪`
+              : '可一键提交全部未锁定镜头，随时暂停或切入专业手动时间轴微调'
+          }
+          previewUrl={shots[0]?.preview_url}
+          isRunning={shots.some((s) => s.status === 'generating' || s.status === 'waiting_device')}
+          stages={STEPS.map((s) => ({
+            id: String(s.num),
+            label: s.label,
+            state: s.num < step ? 'done' : s.num === step ? 'active' : 'pending',
+          }))}
+          onStartOrResume={() => generateAllShots(project.id, genCapability)}
+          onTakeover={() => navigate(`/projects/${project.id}/manual`)}
+        />
+        {step === 4 && <div className="h-20" />}
       </div>
     </AppShell>
   );

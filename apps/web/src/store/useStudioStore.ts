@@ -18,18 +18,18 @@ import type {
   WorkflowRunState,
 } from '@/lib/types';
 
-const THEME_KEY = 'narralume-theme';
+const THEME_KEY = 'narralume-theme-v2';
 
 function loadInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   const saved = window.localStorage.getItem(THEME_KEY);
-  return saved === 'light' ? 'light' : 'dark';
+  return saved === 'dark' ? 'dark' : 'light';
 }
 
 export function applyThemeToDom(theme: ThemeMode): void {
   if (typeof document === 'undefined') return;
   document.documentElement.dataset.theme = theme;
-  document.body.style.backgroundColor = theme === 'light' ? '#F2F4F8' : '#17181B';
+  document.body.style.backgroundColor = theme === 'dark' ? '#0D0D0C' : '#F8F7F4';
 }
 
 function createEmptyWorkspaceShell(id = 'workspace-default', title = '新建叙光项目', prompt = '', mode: CreationMode = 'guided'): ProjectRecord {

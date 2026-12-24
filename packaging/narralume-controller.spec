@@ -195,10 +195,19 @@ if ALEMBIC_INI.is_file():
 if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
-    if (SCRIPTS_DIR / "openreel_edit_bridge.mjs").is_file():
-        datas.append((str(SCRIPTS_DIR / "openreel_edit_bridge.mjs"), "scripts"))
+    for mjs in ("openreel_edit_bridge.mjs", "openreel_edit_bridge.bundle.mjs"):
+        if (SCRIPTS_DIR / mjs).is_file():
+            datas.append((str(SCRIPTS_DIR / mjs), "scripts"))
 if AGENTS_SKILLS_DIR.is_dir():
     datas.append((str(AGENTS_SKILLS_DIR), "agents/skills"))
+
+# Bundle official Temporal Server CLI binary when present in local temp cache so frozen .exe boots Temporal offline!
+import tempfile as _tempfile
+for _tcli in sorted(Path(_tempfile.gettempdir()).glob("temporal-sdk-python-*.exe"), reverse=True):
+    if _tcli.is_file():
+        binaries.append((str(_tcli), "bin"))
+        print(f"[SPEC] bundled Temporal Server binary: {_tcli.name} -> bin/")
+        break
 
 # 6. Collect native binaries, lazy submodules & package metadata/plugins required in frozen builds
 for pkg in (

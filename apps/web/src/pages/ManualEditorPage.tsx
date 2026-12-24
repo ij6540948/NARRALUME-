@@ -38,6 +38,7 @@ import { ExportModal } from '@/components/ExportModal';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
+import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { WaveformTrack } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import { computeTimelineZoom, formatShortDuration, formatTimecode, probeMediaWithMediabunny } from '@/lib/nleCore';
@@ -94,7 +95,9 @@ const DraggableBinClip: React.FC<{
         </span>
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[12px] font-medium text-[var(--text)]">{clip.label}</div>
+        <div className="truncate text-[12px] font-medium text-[var(--text)]" title={clip.label}>
+          {formatFriendlyAssetName({ original_name: clip.label })}
+        </div>
         <div className="mt-0.5 truncate text-[10.5px] text-[var(--muted-dim)]">{clip.meta}</div>
         <div className="timecode text-[10px] text-[var(--muted)]">{clip.tc}</div>
       </div>
@@ -155,7 +158,7 @@ const DropTrackLane: React.FC<{
                 onClick={() => onSelectClip(clip.id)}
                 style={{ left: `${left}px`, width: `${width}px` }}
                 className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 overflow-hidden rounded-lg border px-2 text-left text-[11px] transition-all ${
-                  track.id === 'A1' ? 'bg-[#1D382B] text-[#C8F3D9]' : 'bg-[#252D4A] text-[#D7E0FF]'
+                  track.id === 'A1' ? 'bg-[#163326] text-[#BBF7D0]' : 'bg-[#1B2A32] text-[#BAE6FD]'
                 } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
               >
                 <Music className="h-3 w-3 shrink-0 opacity-80" />
@@ -169,8 +172,8 @@ const DropTrackLane: React.FC<{
         ) : (
           <div className="flex h-full items-center px-1 opacity-75">
             <WaveformTrack
-              color={track.id === 'A1' ? '#65A983' : '#8295E8'}
-              progressColor={track.id === 'A1' ? '#9EE3BA' : '#B8C4F8'}
+              color={track.id === 'A1' ? '#16805B' : '#0E746D'}
+              progressColor={track.id === 'A1' ? '#34D399' : '#2CA69B'}
               audioUrl={undefined}
               seed={track.id === 'A1' ? 2 : 7}
               height={34}
@@ -191,10 +194,10 @@ const DropTrackLane: React.FC<{
               style={{ left: `${left}px`, width: `${width}px` }}
               className={`absolute top-1.5 bottom-1.5 flex items-center overflow-hidden rounded-lg border px-2 text-left text-[11px] transition-all ${
                 track.kind === 'video'
-                  ? 'bg-[#252A34] text-white'
+                  ? 'bg-[#1E2422] text-[#F1F4F2]'
                   : track.kind === 'graphic'
-                    ? 'bg-[#5A66A8]/55 text-[#EEF2FF]'
-                    : 'bg-[#2B3344] text-[#D8E1F8]'
+                    ? 'bg-[#2E2920] text-[#FDE68A]'
+                    : 'bg-[#15302D] text-[#CCFBF1]'
               } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
             >
               {track.kind === 'video' && clip.preview_url && (
@@ -482,9 +485,9 @@ export const ManualEditorPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="flex h-full flex-col gap-3 overflow-hidden px-4 py-3">
-        {/* Top Half: 3-Column Professional NLE Workspace matching 04_专业剪辑.png */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[252px_1fr_292px]">
+      <div className="flex h-[calc(100vh-100px)] flex-col gap-2.5 overflow-hidden px-4 py-2.5">
+        {/* Top Half: 3-Column Professional NLE Workspace — strictly viewport-fitted so Timeline is ALWAYS visible above the fold */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[240px_1fr_284px]">
           {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
             <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
@@ -560,11 +563,11 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </aside>
 
-          {/* Center Neutral Preview Monitor (Synced to playheadFrame + live T1 subtitles + Safe Area) */}
-          <section className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
-            <div className="relative flex min-h-[210px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
+          {/* Center Neutral Preview Monitor (16:9 ratio locked + synced to playheadFrame + live T1 subtitles) */}
+          <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
+            <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-[var(--preview)]">
               {previsOpen === 'none' ? (
-                <>
+                <div className="relative flex aspect-[16/9] max-h-full max-w-full items-center justify-center overflow-hidden">
                   <MediaPreview
                     src={activeVideoClip?.preview_url}
                     alt={activeVideoClip?.label || '主画面预览'}
@@ -573,21 +576,21 @@ export const ManualEditorPage: React.FC = () => {
                       filter: previewFilter,
                       transform: `translate(${posX}px, ${posY}px) scale(${scalePct / 100}) rotate(${rotation}deg)`,
                     }}
-                    className="h-full w-full object-cover transition-transform duration-100"
+                    className="h-full w-full object-contain transition-transform duration-100"
                   />
                   {showSafeArea && (
                     <div
                       data-testid="manual-safe-area-guide"
-                      className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-[#A7B8F8]/75"
+                      className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-white/65"
                     >
-                      <div className="absolute inset-[6%] border border-dotted border-white/45" />
-                      <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-[#C5D0FF]">
+                      <div className="absolute inset-[6%] border border-dotted border-white/40" />
+                      <span className="absolute bottom-2 right-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
                         字幕安全区 90% / 80%
                       </span>
                     </div>
                   )}
                   <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
-                    {activeVideoClip?.label || 'V1 主画面'}
+                    {formatFriendlyAssetName({ original_name: activeVideoClip?.label || 'V1 主画面' })}
                   </div>
                   {activeSubtitle?.text && (
                     <div
@@ -598,7 +601,7 @@ export const ManualEditorPage: React.FC = () => {
                       {activeSubtitle.text}
                     </div>
                   )}
-                </>
+                </div>
               ) : (
                 <div className="w-full p-2">
                   <StudioPrevisTools
@@ -703,10 +706,10 @@ export const ManualEditorPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => otioInputRef.current?.click()}
-                    className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                   >
                     <Upload className="h-3 w-3" />
-                    <span>导入 OTIO</span>
+                    <span>导入工程</span>
                   </button>
                   <button
                     type="button"
@@ -714,7 +717,7 @@ export const ManualEditorPage: React.FC = () => {
                       setExportDefaultFormat('otio');
                       setExportOpen(true);
                     }}
-                    className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
                   >
                     <Download className="h-3 w-3" />
                     <span>渲染导出</span>
@@ -1303,7 +1306,7 @@ export const ManualEditorPage: React.FC = () => {
         </div>
 
         {/* Bottom Half: Full-Width Multi-Track NLE Timeline powered by @openreel/core & wavesurfer.js */}
-        <section className="surface-card flex h-[308px] shrink-0 flex-col overflow-hidden">
+        <section className="surface-card flex h-[238px] shrink-0 flex-col overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2 text-[12px]">
             <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" title="撤销 (Ctrl+Z)" onClick={() => undoTimeline(project.id)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">

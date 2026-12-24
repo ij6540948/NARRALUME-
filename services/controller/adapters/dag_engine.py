@@ -1,8 +1,8 @@
-"""Thin DAG node-dispatch bridge delegating EVERY node execution to locked Prefect 3 / Temporal (`orchestrator_bridge`).
+"""Thin DAG node-dispatch bridge delegating EVERY node execution & retry strictly to Temporal (`orchestrator_bridge`).
 
-ZERO self-written durable execution/retry engine: all step executions run through
-`orchestrator_bridge.execute_step_via_prefect` (or Temporal when connected), while keeping
-Controller SQLite `WorkflowRunModel` as the single state truth source.
+ZERO self-written durable execution/retry engine: all step executions and retries run natively
+through Temporal `@workflow.defn` + `RetryPolicy` (`execute_step_via_temporal`), while keeping
+Controller SQLite `WorkflowRunModel` synchronized for UI & API queries.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from adapters.auto_pipeline import dispatch_auto_generation_jobs, execute_auto_p
 from adapters.capability_registry import resolve_capability_engine
 from adapters.dag_graph import compute_downstream_nodes, lookup_path, safe_eval_condition, validate_and_toposort_dag
 from adapters.media_engine import render_timeline_headless, technical_qc
-from adapters.orchestrator_bridge import execute_step_via_prefect
+from adapters.orchestrator_bridge import execute_step_via_temporal
 from narralume_controller.config import settings
 from narralume_controller.helpers import canonical_sha256, emit_event
 from narralume_controller.models import AssetModel, JobModel, ProjectModel, ShotModel, WorkerModel, WorkflowDefModel, WorkflowRunModel
@@ -194,7 +194,7 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
 
 
 def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, run: WorkflowRunModel) -> dict[str, Any]:
-    """Advance ready DAG nodes strictly through locked Prefect 3 `@flow`/`@task` orchestration (`orchestrator_bridge`)."""
+    """Advance ready DAG nodes strictly through Temporal `@workflow.defn` + native `RetryPolicy` (`orchestrator_bridge`)."""
     order, incoming = validate_and_toposort_dag(wf_def.schema_data or {})
     outs = dict(run.outputs or {})
     node_states: dict[str, str] = dict(outs.get("node_states") or {n["id"]: "QUEUED" for n in order})
@@ -223,30 +223,34 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
 
         max_retries = max(1, int(node.get("max_retries", cfg.get("max_retries", 2))))
         cap_tag = str(cfg.get("capability") or f"dag.{kind}")
-        last_err: str | None = None
-        for attempt in range(node_attempts.get(nid, 0) + 1, max_retries + 1):
-            node_attempts[nid] = attempt
-            try:
-                (n_state, n_out), orch_meta = execute_step_via_prefect(
-                    workflow_id=run.id,
-                    step_name=nid,
-                    capability=cap_tag,
-                    payload={"workflow_run_id": run.id, "node_id": nid, "kind": kind, "attempt": attempt},
-                    executor=lambda _att=attempt: _run_node_action(db, proj, wf_def, run, vault, node, ctx, node_outputs, node_job_ids, _att),
-                )
-                n_out["orchestrator"] = {"engine": orch_meta.get("orchestrator_mode") or "prefect", "prefect_flow_run_id": orch_meta.get("prefect_flow_run_id"), "task_queue": orch_meta.get("task_queue")}
-                node_states[nid], node_outputs[nid] = n_state, n_out
-                last_err = None
-                break
-            except Exception as exc:
-                last_err = str(exc)
-                logs.append({"ts": _now_iso(), "level": "warn", "step": nid, "message": f"节点 `{nid}` 第 {attempt}/{max_retries} 次失败：{last_err}"})
-        if last_err is not None:
+        prior_attempts = int(node_attempts.get(nid, 0))
+        try:
+            (n_state, n_out), orch_meta = execute_step_via_temporal(
+                workflow_id=run.id,
+                step_name=nid,
+                capability=cap_tag,
+                payload={"workflow_run_id": run.id, "node_id": nid, "kind": kind},
+                executor=lambda att: _run_node_action(db, proj, wf_def, run, vault, node, ctx, node_outputs, node_job_ids, prior_attempts + att),
+                max_retries=max_retries,
+            )
+            node_attempts[nid] = prior_attempts + int(orch_meta.get("attempts") or 1)
+            n_out["orchestrator"] = {
+                "engine": orch_meta.get("orchestrator_mode") or "temporal_native",
+                "temporal_workflow_id": orch_meta.get("temporal_workflow_id"),
+                "temporal_run_id": orch_meta.get("temporal_run_id"),
+                "task_queue": orch_meta.get("task_queue"),
+                "attempts": node_attempts[nid],
+            }
+            node_states[nid], node_outputs[nid] = n_state, n_out
+        except Exception as exc:
+            err_msg = str(getattr(exc, "cause", None) or exc)
+            node_attempts[nid] = prior_attempts + max_retries
+            logs.append({"ts": _now_iso(), "level": "warn", "step": nid, "message": f"Temporal 节点 `{nid}` 在 {max_retries} 次原生重试后失败：{err_msg}"})
             node_states[nid] = "FAILED"
-            node_outputs[nid] = {"error": last_err, "attempts": node_attempts[nid], "summary": f"失败：{last_err[:60]}"}
+            node_outputs[nid] = {"error": err_msg, "attempts": node_attempts[nid], "summary": f"失败：{err_msg[:60]}"}
 
     all_dispatched = sorted({jid for jlist in node_job_ids.values() for jid in jlist})
-    outs.update({"dag_mode": True, "orchestrator": "prefect_unified", "node_states": node_states, "node_outputs": node_outputs, "node_attempts": node_attempts, "node_job_ids": node_job_ids, "dispatched_job_ids": all_dispatched})
+    outs.update({"dag_mode": True, "orchestrator": "temporal_unified", "node_states": node_states, "node_outputs": node_outputs, "node_attempts": node_attempts, "node_job_ids": node_job_ids, "dispatched_job_ids": all_dispatched})
     run.outputs, run.logs = outs, logs
     _sync_run_steps_from_dag(run, order, node_states, node_outputs)
     vals = set(node_states.values())

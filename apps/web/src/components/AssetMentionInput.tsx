@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AtSign, Film, Image as ImageIcon, Layers, Music } from 'lucide-react';
+import { AtSign, Layers, Music } from 'lucide-react';
 
+import { MediaPreview } from './MediaPreview';
+import { formatFriendlyAssetName } from './VisualAssetPicker';
 import { narralumeApi } from '@/lib/api';
 
 export interface MentionCandidate {
@@ -59,11 +61,7 @@ export const AssetMentionInput: React.FC<AssetMentionInputProps> = ({
     setOpen(true);
     setHighlightIdx(0);
     if (!backendOnline) {
-      const offlineDefaults: MentionCandidate[] = [
-        { kind: 'reference_pack', id: 'pack-linxi', label: '林汐 · 主角参考包', token: '@[林汐](pack-linxi)', pack_type: 'character', ref_count: 3 },
-        { kind: 'asset', id: 'coast-lighthouse', label: '暮色灯塔远景.jpg', token: '@[暮色灯塔远景.jpg](coast-lighthouse)', mime: 'image/jpeg' },
-      ];
-      setItems(offlineDefaults.filter((it) => !q || it.label.toLowerCase().includes(q.toLowerCase())));
+      setItems([]);
       return;
     }
     let cancelled = false;
@@ -169,17 +167,44 @@ export const AssetMentionInput: React.FC<AssetMentionInputProps> = ({
                 }`}
               >
                 {cand.kind === 'reference_pack' ? (
-                  <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                ) : cand.mime?.startsWith('video/') ? (
-                  <Film className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <Layers className="h-3.5 w-3.5" />
+                  </div>
                 ) : cand.mime?.startsWith('audio/') ? (
-                  <Music className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--surface-raised)] text-[var(--accent)]">
+                    <Music className="h-3.5 w-3.5" />
+                  </div>
                 ) : (
-                  <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <div className="h-7 w-10 shrink-0 overflow-hidden rounded-md bg-[#151515]">
+                    <MediaPreview
+                      src={cand.thumb_url || `/api/v1/assets/${cand.id}/content`}
+                      mime={cand.mime}
+                      alt={cand.label}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
                 )}
-                <span className="min-w-0 flex-1 truncate font-medium text-[var(--text)]">{cand.label}</span>
-                <span className="shrink-0 rounded-full bg-[var(--bg)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
-                  {cand.kind === 'reference_pack' ? `${cand.pack_type || '参考包'}` : (cand.mime?.split('/')[0] || '素材')}
+                <span className="min-w-0 flex-1 truncate font-medium text-[var(--text)]">
+                  {cand.kind === 'reference_pack'
+                    ? cand.label
+                    : formatFriendlyAssetName({ original_name: cand.label, mime: cand.mime, id: cand.id })}
+                </span>
+                <span className="shrink-0 rounded-full bg-[var(--bg)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+                  {cand.kind === 'reference_pack'
+                    ? cand.pack_type === 'character'
+                      ? '人物包'
+                      : cand.pack_type === 'product'
+                        ? '商品包'
+                        : cand.pack_type === 'scene'
+                          ? '场景包'
+                          : cand.pack_type === 'style'
+                            ? '风格包'
+                            : '参考包'
+                    : cand.mime?.startsWith('video/')
+                      ? '视频'
+                      : cand.mime?.startsWith('audio/')
+                        ? '音频'
+                        : '图片'}
                 </span>
               </button>
             ))

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Layers, Palette, Plus, Sparkles, Trash2 } from 'lucide-react';
 
+import { VisualAssetPicker, type VisualPickerAsset } from './VisualAssetPicker';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -27,9 +28,9 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
 
   // Editable brand tokens (never hardcoded!)
   const [kitName, setKitName] = useState('主品牌视觉套件');
-  const [primaryColor, setPrimaryColor] = useState('#5B6BFF');
-  const [secondaryColor, setSecondaryColor] = useState('#17181B');
-  const [accentColor, setAccentColor] = useState('#34D399');
+  const [primaryColor, setPrimaryColor] = useState('#0E746D');
+  const [secondaryColor, setSecondaryColor] = useState('#111614');
+  const [accentColor, setAccentColor] = useState('#2CA69B');
   const [logoAssetId, setLogoAssetId] = useState('');
 
   // Overlay composer state
@@ -57,9 +58,9 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
     if (kRes.items?.length && !selectedKitId) {
       const k = kRes.items[0];
       setSelectedKitId(String(k.id));
-      setPrimaryColor(String(k.primary_color || '#5B6BFF'));
-      setSecondaryColor(String(k.secondary_color || '#17181B'));
-      setAccentColor(String(k.accent_color || '#34D399'));
+      setPrimaryColor(String(k.primary_color || '#0E746D'));
+      setSecondaryColor(String(k.secondary_color || '#111614'));
+      setAccentColor(String(k.accent_color || '#2CA69B'));
       setLogoAssetId(String(k.logo_asset_id || ''));
     }
   };
@@ -170,9 +171,9 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
               const k = kits.find((x) => String(x.id) === id);
               if (k) {
                 setKitName(String(k.name || ''));
-                setPrimaryColor(String(k.primary_color || '#5B6BFF'));
-                setSecondaryColor(String(k.secondary_color || '#17181B'));
-                setAccentColor(String(k.accent_color || '#34D399'));
+                setPrimaryColor(String(k.primary_color || '#0E746D'));
+                setSecondaryColor(String(k.secondary_color || '#111614'));
+                setAccentColor(String(k.accent_color || '#2CA69B'));
                 setLogoAssetId(String(k.logo_asset_id || ''));
               }
             }}
@@ -219,19 +220,28 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
             </label>
           ))}
         </div>
-        <select
-          value={logoAssetId}
-          onChange={(e) => setLogoAssetId(e.target.value)}
-          aria-label="绑定精准品牌Logo素材"
-          className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11.5px]"
-        >
-          <option value="">绑定透明 PNG / SVG Logo 素材…</option>
-          {logoAssets.map((a) => (
-            <option key={String(a.id)} value={String(a.id)}>
-              {String(a.original_name)}
-            </option>
-          ))}
-        </select>
+        <div className="space-y-1.5">
+          <div className="text-[11px] text-[var(--muted)]">品牌 Logo 图标（支持透明 PNG / SVG）</div>
+          <VisualAssetPicker
+            assets={logoAssets as unknown as VisualPickerAsset[]}
+            selectedIds={logoAssetId ? [logoAssetId] : []}
+            onChange={(ids) => setLogoAssetId(ids[0] || '')}
+            mode="single"
+            filterMime="image/"
+            compact
+            maxItems={6}
+            projectId={projectId}
+            allowUpload
+            allowClear
+            clearLabel="暂不叠 Logo"
+            uploadLabel="上传 Logo"
+            emptyHint="点击上传品牌透明 Logo 图片"
+            onUploaded={(created) => {
+              setLogoAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+              setLogoAssetId(created.id);
+            }}
+          />
+        </div>
       </div>
 
       {/* Motion Template Picker & Deterministic Overlay Builder (A13-02..09, A13-11) */}

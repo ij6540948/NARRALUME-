@@ -1,8 +1,35 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Code2, Plus, RotateCcw, Save, SlidersHorizontal, Trash2, Workflow } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Film,
+  Plus,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Volume2,
+  Workflow,
+  Zap,
+} from 'lucide-react';
 
+import { StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
+
+const TEMPLATE_KIND_LABELS: Record<string, string> = {
+  comfyui_workflow: '画面/视频工作流',
+  pipeline_dag: '自动成片流水线',
+};
+
+const RES_MODE_DESCRIPTIONS: Record<string, string> = {
+  fast_draft_then_upscale: '先快速生成低清预览，确认满意后再后期高清放大，兼顾速度与画质（工作室推荐）',
+  standard_480p: '以标准清晰度直接生成，适合日常预览与中速出片',
+  direct_hd: '每镜直接高清渲染，细节拉满但单镜耗时更长',
+};
 
 export const StudioSettingsTemplatesPanel: React.FC = () => {
   const { setToast } = useStudioStore();
@@ -11,7 +38,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Quick-form fields hydrated directly from config/studio_settings.json (ZERO hardcoded defaults)
+  // Hydrated directly from config/studio_settings.json (ZERO hardcoded defaults)
   const [defaultResMode, setDefaultResMode] = useState('');
   const [projectFps, setProjectFps] = useState('');
   const [genFps, setGenFps] = useState('');
@@ -27,8 +54,9 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
   const [charThreshold, setCharThreshold] = useState('');
   const [rawSettingsJson, setRawSettingsJson] = useState('{}');
   const [showRawSettings, setShowRawSettings] = useState(false);
+  const [showExpertDrawer, setShowExpertDrawer] = useState(false);
 
-  // Workflow templates editor state
+  // Workflow templates editor state (inside collapsible expert drawer)
   const [selectedTplId, setSelectedTplId] = useState<string>('');
   const [tplJsonDraft, setTplJsonDraft] = useState<string>('{}');
   const [newTplId, setNewTplId] = useState<string>('');
@@ -84,12 +112,19 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
 
   useEffect(() => {
     void loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const resolutionPresetEntries = useMemo(() => {
     const raw = (settings.resolution_presets as Record<string, Record<string, unknown>>) || {};
     return Object.entries(raw);
   }, [settings]);
+
+  const fpsNum = Math.max(1, Number(projectFps) || 24);
+  const currentShotSeconds = Math.max(1, Math.round((Number(defaultShotFrames) || fpsNum * 5) / fpsNum));
+  const currentLufs = Number(loudnessLufs) || -14;
+  const currentCharScore = Number(charThreshold) || 0.7;
+  const currentSubSize = Number(subtitleSize) || 44;
 
   const handleSaveSettings = async () => {
     setSavingSettings(true);
@@ -124,9 +159,9 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
       }
       const res = await narralumeApi.patchStudioSettings(patch);
       hydrateSettingsForm(res.settings || {});
-      setToast('全局制片参数已实时保存并写入 config/studio_settings.json');
+      setToast('创作偏好已保存，新建与后续生成将立即生效');
     } catch (err) {
-      setToast(`保存全局参数失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSavingSettings(false);
     }
@@ -137,9 +172,9 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
     try {
       const res = await narralumeApi.resetStudioSettings();
       hydrateSettingsForm(res.settings || {});
-      setToast('已恢复 config/studio_settings.json 出厂默认参数');
+      setToast('已恢复出厂推荐创作设置');
     } catch (err) {
-      setToast(`恢复默认参数失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`恢复默认设置失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSavingSettings(false);
     }
@@ -157,9 +192,9 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
       const parsed = JSON.parse(tplJsonDraft) as Record<string, unknown>;
       await narralumeApi.saveWorkflowTemplate(selectedTplId, parsed);
       await loadAll();
-      setToast(`工作流模板 ${selectedTplId} 已保存，下次派单立即生效`);
+      setToast(`自定义工作流「${selectedTplId}」已保存，下次生成立即生效`);
     } catch (err) {
-      setToast(`保存工作流模板失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`保存工作流失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSavingTpl(false);
     }
@@ -178,7 +213,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
       setNewTplId('');
       setSelectedTplId(tid);
       await loadAll();
-      setToast(`已新建可编辑工作流模板：${tid}`);
+      setToast(`已新建工作流模板：${tid}`);
     } catch (err) {
       setToast(`新建模板失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -211,7 +246,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
         setSelectedTplId(String(items[0].id));
         setTplJsonDraft(JSON.stringify(items[0], null, 2));
       }
-      setToast(`已恢复全部 ${items.length} 份出厂工作流模板`);
+      setToast(`已恢复全部 ${items.length} 套出厂工作流模板`);
     } catch (err) {
       setToast(`恢复工作流模板失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -220,302 +255,466 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
   };
 
   return (
-    <section data-testid="studio-settings-templates-panel" className="surface-card space-y-5 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-[16px] font-semibold">
-            <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
-            <span>全局制片参数与外置工作流模板中心（全配置外置 · 实时生效）</span>
+    <section data-testid="studio-settings-templates-panel" className="space-y-5">
+      {/* Primary Commercial Creative Preferences Card (Zero developer parameters!) */}
+      <div className="surface-card space-y-5 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-[17px] font-semibold text-[var(--text)]">
+              <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+              <span>默认创作画质与成片偏好</span>
+            </div>
+            <p className="mt-1 text-[12.5px] text-[var(--muted)]">
+              像商业剪辑软件一样直观选择常用风格即可开拍，所有选项均可随时修改且实时生效。
+            </p>
           </div>
-          <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-            分辨率档位、帧率/步长、响度/字幕、MLT 渲染优先、质检阈值与全部 ComfyUI / DAG JSON 工作流均可在线增删改，零代码写死。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowRawSettings((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-          >
-            <Code2 className="h-3.5 w-3.5" />
-            <span>{showRawSettings ? '返回表单视图' : '编辑完整 JSON'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={savingSettings}
-            onClick={handleResetSettings}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>重置参数</span>
-          </button>
-          <button
-            type="button"
-            data-testid="save-studio-settings-btn"
-            disabled={savingSettings || loading}
-            onClick={handleSaveSettings}
-            className="flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>保存全局参数</span>
-          </button>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 p-4 text-[12.5px] text-[var(--muted)]">
-          正在读取外部配置文件 `config/studio_settings.json` 与 `config/workflow_templates/*.json`…
-        </div>
-      ) : showRawSettings ? (
-        <textarea
-          value={rawSettingsJson}
-          onChange={(e) => setRawSettingsJson(e.target.value)}
-          rows={14}
-          spellCheck={false}
-          className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-[12px] text-[var(--text)]"
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <label className="space-y-1 text-[12px]">
-            <span className="text-[var(--muted)]">默认分辨率策略</span>
-            <select
-              value={defaultResMode}
-              onChange={(e) => setDefaultResMode(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-            >
-              {resolutionPresetEntries.map(([key, val]) => (
-                <option key={key} value={key}>
-                  {String(val?.label || key)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[12px]">
-            <span className="text-[var(--muted)]">工程帧率 (FPS) / 生成帧率</span>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                step="1"
-                value={projectFps}
-                onChange={(e) => setProjectFps(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-                placeholder="24"
-              />
-              <input
-                type="number"
-                step="1"
-                value={genFps}
-                onChange={(e) => setGenFps(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-                placeholder="16"
-              />
-            </div>
-          </label>
-          <label className="space-y-1 text-[12px]">
-            <span className="text-[var(--muted)]">单段最大帧数 / 步长 / 默认镜头帧</span>
-            <div className="grid grid-cols-3 gap-1.5">
-              <input
-                type="number"
-                value={maxSinglePassFrames}
-                onChange={(e) => setMaxSinglePassFrames(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[var(--text)]"
-              />
-              <input
-                type="number"
-                value={frameCadence}
-                onChange={(e) => setFrameCadence(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[var(--text)]"
-              />
-              <input
-                type="number"
-                value={defaultShotFrames}
-                onChange={(e) => setDefaultShotFrames(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[var(--text)]"
-              />
-            </div>
-          </label>
-          <label className="space-y-1 text-[12px]">
-            <span className="text-[var(--muted)]">母版响度目标 (LUFS) / 角色一致性阈值</span>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                step="0.5"
-                value={loudnessLufs}
-                onChange={(e) => setLoudnessLufs(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-              />
-              <input
-                type="number"
-                step="0.05"
-                value={charThreshold}
-                onChange={(e) => setCharThreshold(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-              />
-            </div>
-          </label>
-          <label className="space-y-1 text-[12px]">
-            <span className="text-[var(--muted)]">字幕默认字体 / 字号</span>
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="text"
-                value={subtitleFont}
-                onChange={(e) => setSubtitleFont(e.target.value)}
-                className="col-span-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-              />
-              <input
-                type="number"
-                value={subtitleSize}
-                onChange={(e) => setSubtitleSize(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-              />
-            </div>
-          </label>
-          <label className="space-y-1 text-[12px]">
-            <span className="text-[var(--muted)]">Blackwell SageAttention 模式</span>
-            <input
-              type="text"
-              value={sageMode}
-              onChange={(e) => setSageMode(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--text)]"
-            />
-          </label>
-          <label className="space-y-1 text-[12px] md:col-span-2">
-            <span className="text-[var(--muted)]">全局默认负向提示词（ComfyUI）</span>
-            <input
-              type="text"
-              value={negPrompt}
-              onChange={(e) => setNegPrompt(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
-            />
-          </label>
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-2 text-[12px]">
-            <span className="text-[var(--text-secondary)]">优先使用 Shotcut MLT (melt.exe) 原生渲染</span>
-            <input
-              type="checkbox"
-              checked={preferMltMelt}
-              onChange={(e) => setPreferMltMelt(e.target.checked)}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-          </label>
-        </div>
-      )}
-
-      {/* External Editable Workflow Templates Browser & JSON Editor */}
-      <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[14px] font-semibold">
-            <Workflow className="h-4 w-4 text-[var(--accent)]" />
-            <span>外置工作流模板库（{templates.length} 份 ComfyUI API / Pipeline DAG JSON）</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={newTplId}
-              onChange={(e) => setNewTplId(e.target.value)}
-              placeholder="新建模板 ID（如 custom_wan_i2v）"
-              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px] text-[var(--text)]"
-            />
-            <select
-              value={newTplKind}
-              onChange={(e) => setNewTplKind(e.target.value as 'comfyui_workflow' | 'pipeline_dag')}
-              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--text)]"
-            >
-              <option value="comfyui_workflow">ComfyUI API 工作流</option>
-              <option value="pipeline_dag">Pipeline DAG 编排</option>
-            </select>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={!newTplId.trim() || savingTpl}
-              onClick={handleCreateTemplate}
-              className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>新建</span>
-            </button>
-            <button
-              type="button"
-              disabled={savingTpl}
-              onClick={handleResetTemplates}
-              className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+              disabled={savingSettings}
+              onClick={handleResetSettings}
+              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>重置全部模板</span>
+              <span>恢复推荐</span>
+            </button>
+            <button
+              type="button"
+              data-testid="save-studio-settings-btn"
+              disabled={savingSettings || loading}
+              onClick={handleSaveSettings}
+              className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-medium disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{savingSettings ? '保存中…' : '保存偏好'}</span>
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <div
-            data-testid="workflow-template-list"
-            className="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 p-2 lg:col-span-4"
-          >
-            {templates.length === 0 ? (
-              <div className="p-3 text-[12px] text-[var(--muted)]">未加载到工作流模板（请确认后端在线）。</div>
-            ) : (
-              templates.map((tpl) => {
-                const tid = String(tpl.id || '');
-                const active = tid === selectedTplId;
-                return (
-                  <button
-                    key={tid}
-                    type="button"
-                    onClick={() => handleSelectTemplate(tpl)}
-                    className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
-                      active
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
-                        : 'border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-hover)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[12px] font-medium">
-                      <span className="truncate font-mono">{tid}</span>
-                      <span className="shrink-0 rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
-                        {String(tpl.kind || 'template')}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] text-[var(--muted)]">{String(tpl.name || tid)}</div>
-                  </button>
-                );
-              })
-            )}
+        {loading ? (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 p-5 text-[13px] text-[var(--muted)]">
+            正在加载你的创作偏好设置…
           </div>
+        ) : (
+          <div className="space-y-5">
+            {/* 1. Visual Resolution & Speed Mode Cards */}
+            {resolutionPresetEntries.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text)]">
+                  <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>默认出片速度与清晰度策略</span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  {resolutionPresetEntries.map(([key, val]) => {
+                    const active = defaultResMode === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setDefaultResMode(key)}
+                        className={`flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]/45 ring-1 ring-[var(--accent)]/40'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg)]/55 hover:border-[var(--border)]'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-[13.5px] font-semibold text-[var(--text)]">
+                            {String(val?.label || key)}
+                          </span>
+                          {active && (
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12px] leading-relaxed text-[var(--muted)]">
+                          {RES_MODE_DESCRIPTIONS[key] || String(val?.description || '点击切换该清晰度档位')}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-          <div className="space-y-2 lg:col-span-8">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[12px] text-[var(--muted)]">
-                当前编辑：{selectedTplId || '未选择'}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!selectedTplId || savingTpl}
-                  onClick={handleDeleteTemplate}
-                  className="flex items-center gap-1 rounded-lg border border-[var(--error)]/40 px-2.5 py-1 text-[12px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-40"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>删除模板</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="save-workflow-template-btn"
-                  disabled={!selectedTplId || savingTpl}
-                  onClick={handleSaveTemplate}
-                  className="flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-40"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  <span>保存模板 JSON</span>
-                </button>
+            {/* 2. Friendly Segmented Controls Grid (No cryptic frame numbers!) */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4">
+                <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text)]">
+                  <Film className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>画面流畅度与默认单镜时长</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
+                  <span className="text-[var(--muted)]">画面流畅度</span>
+                  <div className="flex gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
+                    {[
+                      { label: '电影 24帧', val: 24 },
+                      { label: '顺滑 30帧', val: 30 },
+                      { label: '高帧 60帧', val: 60 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        onClick={() => setProjectFps(String(opt.val))}
+                        className={`rounded-full px-3 py-1 transition ${
+                          fpsNum === opt.val ? 'bg-[var(--accent)] font-medium text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
+                  <span className="text-[var(--muted)]">默认单镜时长</span>
+                  <div className="flex gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
+                    {[3, 5, 6, 8].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setDefaultShotFrames(String(sec * fpsNum))}
+                        className={`rounded-full px-3 py-1 transition ${
+                          currentShotSeconds === sec ? 'bg-[var(--accent)] font-medium text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {sec} 秒
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4">
+                <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text)]">
+                  <Volume2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>成片音量标准与人物锁脸严格度</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
+                  <span className="text-[var(--muted)]">音量标准</span>
+                  <div className="flex gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
+                    {[
+                      { label: '短视频响亮', val: -14 },
+                      { label: '漫剧均衡', val: -16 },
+                      { label: '影院广播', val: -23 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        onClick={() => setLoudnessLufs(String(opt.val))}
+                        className={`rounded-full px-3 py-1 transition ${
+                          Math.abs(currentLufs - opt.val) < 1.5
+                            ? 'bg-[var(--accent)] font-medium text-white'
+                            : 'text-[var(--muted)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
+                  <span className="text-[var(--muted)]">人物锁脸强度</span>
+                  <div className="flex gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
+                    {[
+                      { label: '宽松创意', val: 0.55 },
+                      { label: '标准推荐', val: 0.7 },
+                      { label: '严格一致', val: 0.85 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setCharThreshold(String(opt.val))}
+                        className={`rounded-full px-3 py-1 transition ${
+                          Math.abs(currentCharScore - opt.val) < 0.08
+                            ? 'bg-[var(--accent)] font-medium text-white'
+                            : 'text-[var(--muted)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
-            <textarea
-              data-testid="workflow-template-editor"
-              value={tplJsonDraft}
-              onChange={(e) => setTplJsonDraft(e.target.value)}
-              rows={12}
-              spellCheck={false}
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-[11.5px] leading-relaxed text-[var(--text)]"
-            />
+
+            {/* 3. Subtitle Style & Multi-Track Pro Render Toggle */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4 text-[12.5px]">
+                <div>
+                  <div className="font-medium text-[var(--text)]">默认字幕外观</div>
+                  <div className="text-[11.5px] text-[var(--muted)]">当前字体：{subtitleFont || '系统默认无衬线'}</div>
+                </div>
+                <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 text-[11.5px]">
+                  {[
+                    { label: '精致小号', size: 36 },
+                    { label: '标准中号', size: 44 },
+                    { label: '醒目大号', size: 54 },
+                  ].map((opt) => (
+                    <button
+                      key={opt.size}
+                      type="button"
+                      onClick={() => setSubtitleSize(String(opt.size))}
+                      className={`rounded-full px-2.5 py-1 transition ${
+                        Math.abs(currentSubSize - opt.size) <= 5
+                          ? 'bg-[var(--accent)] font-medium text-white'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4 text-[12.5px]">
+                <div>
+                  <div className="font-medium text-[var(--text)]">专业电影级多轨合成引擎</div>
+                  <div className="text-[11.5px] text-[var(--muted)]">确保多轨转场、调色、字幕与对白精准同步导出</div>
+                </div>
+                <StudioSwitch
+                  ariaLabel="专业电影级多轨合成引擎"
+                  checked={preferMltMelt}
+                  onCheckedChange={setPreferMltMelt}
+                />
+              </div>
+            </div>
           </div>
-        </div>
+        )}
+      </div>
+
+      {/* Collapsible Expert Mode: Fine Parameters + Raw JSON + 16 Editable Workflow Templates */}
+      <div className="surface-card overflow-hidden">
+        <button
+          type="button"
+          data-testid="toggle-expert-workflows-btn"
+          onClick={() => setShowExpertDrawer((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left transition hover:bg-[var(--surface-hover)]/50"
+        >
+          <div className="flex items-center gap-2.5">
+            {showExpertDrawer ? (
+              <ChevronDown className="h-4 w-4 text-[var(--accent)]" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-[var(--muted)]" />
+            )}
+            <div>
+              <div className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--text)]">
+                <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
+                <span>高级自定义与工作流编排（专业用户 / 专家模式）</span>
+              </div>
+              <div className="mt-0.5 text-[12px] text-[var(--muted)]">
+                日常创作无需展开；如需精调细节参数、排除词，或增删改全部 {templates.length} 套底层工作流模板，可随时点此进入。
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--muted)]">
+            {showExpertDrawer ? '收起专家面板' : `展开（${templates.length} 套模板）`}
+          </span>
+        </button>
+
+        {showExpertDrawer && (
+          <div className="space-y-5 border-t border-[var(--border-subtle)] p-6">
+            {/* Fine-Grained Technical Controls + Raw JSON Toggle */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13.5px] font-semibold text-[var(--text)]">精细参数与负向排除词</span>
+                <button
+                  type="button"
+                  onClick={() => setShowRawSettings((v) => !v)}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  <span>{showRawSettings ? '返回常规表单' : '查看/编辑完整 JSON'}</span>
+                </button>
+              </div>
+
+              {showRawSettings ? (
+                <textarea
+                  value={rawSettingsJson}
+                  onChange={(e) => setRawSettingsJson(e.target.value)}
+                  rows={12}
+                  spellCheck={false}
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-[12px] text-[var(--text)]"
+                />
+              ) : (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <label className="space-y-1 text-[12px]">
+                    <span className="text-[var(--muted)]">视频原生生成帧率 / 步长 / 单段上限</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <input
+                        type="number"
+                        value={genFps}
+                        onChange={(e) => setGenFps(e.target.value)}
+                        title="生成帧率"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[var(--text)]"
+                      />
+                      <input
+                        type="number"
+                        value={frameCadence}
+                        onChange={(e) => setFrameCadence(e.target.value)}
+                        title="帧步长"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[var(--text)]"
+                      />
+                      <input
+                        type="number"
+                        value={maxSinglePassFrames}
+                        onChange={(e) => setMaxSinglePassFrames(e.target.value)}
+                        title="单段最大帧数"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[var(--text)]"
+                      />
+                    </div>
+                  </label>
+                  <label className="space-y-1 text-[12px]">
+                    <span className="text-[var(--muted)]">字幕字体名称</span>
+                    <input
+                      type="text"
+                      value={subtitleFont}
+                      onChange={(e) => setSubtitleFont(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[12px]">
+                    <span className="text-[var(--muted)]">显卡加速注意力模式</span>
+                    <input
+                      type="text"
+                      value={sageMode}
+                      onChange={(e) => setSageMode(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--text)]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[12px] md:col-span-3">
+                    <span className="text-[var(--muted)]">全局画面排除词（生成时自动避开这些瑕疵）</span>
+                    <input
+                      type="text"
+                      value={negPrompt}
+                      onChange={(e) => setNegPrompt(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[var(--text)]"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* External Editable Workflow Templates Browser */}
+            <div className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[14px] font-semibold">
+                  <Workflow className="h-4 w-4 text-[var(--accent)]" />
+                  <span>可自由增删改的工作流模板库（共 {templates.length} 套）</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={newTplId}
+                    onChange={(e) => setNewTplId(e.target.value)}
+                    placeholder="新模板名称（如 custom_video_flow）"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px] text-[var(--text)]"
+                  />
+                  <select
+                    value={newTplKind}
+                    onChange={(e) => setNewTplKind(e.target.value as 'comfyui_workflow' | 'pipeline_dag')}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--text)]"
+                  >
+                    <option value="comfyui_workflow">画面/视频工作流</option>
+                    <option value="pipeline_dag">自动成片流程编排</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!newTplId.trim() || savingTpl}
+                    onClick={handleCreateTemplate}
+                    className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>新建</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingTpl}
+                    onClick={handleResetTemplates}
+                    className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-40"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>恢复出厂模板</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                <div
+                  data-testid="workflow-template-list"
+                  className="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 p-2 lg:col-span-4"
+                >
+                  {templates.length === 0 ? (
+                    <div className="p-3 text-[12px] text-[var(--muted)]">暂未读取到工作流模板（请确认服务在线）。</div>
+                  ) : (
+                    templates.map((tpl) => {
+                      const tid = String(tpl.id || '');
+                      const active = tid === selectedTplId;
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          onClick={() => handleSelectTemplate(tpl)}
+                          className={`w-full rounded-xl border px-3 py-2 text-left transition ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
+                              : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium text-[var(--text)]">
+                            <span className="truncate">{String(tpl.name || tid)}</span>
+                            <span className="shrink-0 rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+                              {TEMPLATE_KIND_LABELS[String(tpl.kind || '')] || '自定义'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--muted-dim)]">{tid}</div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="space-y-2 lg:col-span-8">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-medium text-[var(--text)]">
+                      正在编辑：{String(templates.find((x) => String(x.id) === selectedTplId)?.name || selectedTplId || '请选择左侧模板')}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!selectedTplId || savingTpl}
+                        onClick={handleDeleteTemplate}
+                        className="flex items-center gap-1 rounded-lg border border-[var(--error)]/40 px-2.5 py-1 text-[12px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>删除</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="save-workflow-template-btn"
+                        disabled={!selectedTplId || savingTpl}
+                        onClick={handleSaveTemplate}
+                        className="btn-iris flex items-center gap-1 rounded-lg px-3.5 py-1 text-[12px] font-medium disabled:opacity-40"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        <span>保存修改</span>
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    data-testid="workflow-template-editor"
+                    value={tplJsonDraft}
+                    onChange={(e) => setTplJsonDraft(e.target.value)}
+                    rows={12}
+                    spellCheck={false}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-[11.5px] leading-relaxed text-[var(--text)]"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

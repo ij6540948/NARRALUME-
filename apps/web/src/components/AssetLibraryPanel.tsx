@@ -23,6 +23,7 @@ import {
 
 import { MediaLightboxModal, type LightboxAssetItem } from './MediaLightboxModal';
 import { MediaPreview } from './MediaPreview';
+import { formatFriendlyAssetName, getAssetMediaKindLabel } from './VisualAssetPicker';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -347,10 +348,10 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
         <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4 text-[12.5px]">
           <div className="space-y-0.5">
             <div className="font-medium text-[var(--text)]">
-              不可变素材库空间：已用 {String(quotaInfo.used_mb)} MB / 配额 {String(quotaInfo.quota_gb)} GB（磁盘剩余 {String(quotaInfo.disk_free_gb)} GB）
+              本地素材存储空间：已用 {String(quotaInfo.used_mb)} MB / 上限 {String(quotaInfo.quota_gb)} GB（磁盘剩余 {String(quotaInfo.disk_free_gb)} GB）
             </div>
             <div className="text-[11.5px] text-[var(--muted)]">
-              受引用保护对象 {String(quotaInfo.referenced_objects)} 个 · 可安全回收孤儿对象 {String(quotaInfo.orphan_objects_count)} 个
+              项目正在使用的素材 {String(quotaInfo.referenced_objects)} 项 · 可安全清理的闲置缓存 {String(quotaInfo.orphan_objects_count)} 项
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -449,7 +450,9 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
         <div data-testid="asset-grid-view" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {visibleAssets.slice(0, visibleLimit).map((a) => {
             const checked = selectedIds.includes(a.id);
-            const thumb = a.thumb_url || (a.mime.startsWith('image/') ? a.content_url || `/api/v1/assets/${a.id}/content` : null);
+            const isVisual = a.mime.startsWith('image/') || a.mime.startsWith('video/');
+            const thumb = a.thumb_url || (isVisual ? a.content_url || `/api/v1/assets/${a.id}/content` : null);
+            const friendlyTitle = formatFriendlyAssetName(a);
             return (
               <div
                 key={a.id}
@@ -465,7 +468,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => toggleSelect(a.id)}
-                  aria-label={`选择 ${a.original_name}`}
+                  aria-label={`选择 ${friendlyTitle}`}
                   className="absolute left-2.5 top-2.5 z-10 rounded-md bg-black/60 p-1 text-white/90 hover:bg-black/80"
                 >
                   {checked ? <CheckSquare className="h-4 w-4 text-[var(--accent)]" /> : <Square className="h-4 w-4" />}
@@ -486,10 +489,10 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   tabIndex={0}
                   onClick={() => setLightboxAsset(a)}
                   onKeyDown={(e) => e.key === 'Enter' && setLightboxAsset(a)}
-                  className="flex aspect-[16/10] w-full cursor-pointer items-center justify-center bg-[#141518]"
+                  className="relative flex aspect-[16/10] w-full cursor-pointer items-center justify-center bg-[#151515]"
                 >
                   {thumb ? (
-                    <MediaPreview src={thumb} mime={a.mime} alt={a.original_name} className="h-full w-full object-cover" />
+                    <MediaPreview src={thumb} mime={a.mime} alt={friendlyTitle} className="h-full w-full object-cover" />
                   ) : a.mime.startsWith('video/') ? (
                     <Film className="h-9 w-9 text-[var(--muted-dim)]" />
                   ) : a.mime.startsWith('audio/') ? (
@@ -497,11 +500,16 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   ) : (
                     <ImageIcon className="h-9 w-9 text-[var(--muted-dim)]" />
                   )}
+                  <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                    {getAssetMediaKindLabel(a.mime)}
+                  </span>
                 </div>
 
                 <div className="space-y-2 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="truncate text-[13px] font-medium text-[var(--text)]">{a.original_name}</div>
+                    <div className="truncate text-[13px] font-medium text-[var(--text)]" title={a.original_name}>
+                      {friendlyTitle}
+                    </div>
                     {a.favorite ? <Star className="h-3.5 w-3.5 shrink-0 fill-[var(--accent)] text-[var(--accent)]" /> : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--muted)]">
@@ -558,11 +566,18 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                       <input type="checkbox" checked={checked} onChange={() => toggleSelect(a.id)} />
                     </td>
                     <td className="px-3 py-2.5 font-medium text-[var(--text)]">
-                      <button type="button" onClick={() => setLightboxAsset(a)} className="hover:text-[var(--accent)]">
-                        {a.original_name}
+                      <button
+                        type="button"
+                        onClick={() => setLightboxAsset(a)}
+                        title={a.original_name}
+                        className="hover:text-[var(--accent)]"
+                      >
+                        {formatFriendlyAssetName(a)}
                       </button>
                     </td>
-                    <td className="px-3 py-2.5 text-[var(--muted)]">{a.mime}</td>
+                    <td className="px-3 py-2.5 text-[var(--muted)]">
+                      <span className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px]">{getAssetMediaKindLabel(a.mime)}</span>
+                    </td>
                     <td className="px-3 py-2.5 text-[var(--muted)]">{a.collection || '未分类素材'}</td>
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap gap-1">

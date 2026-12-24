@@ -1,14 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpDown, BarChart3, Cpu, Plus, RotateCcw, Sliders, Trash2 } from 'lucide-react';
+import { ArrowUpDown, BarChart3, ChevronDown, ChevronRight, Cpu, Plus, RotateCcw, Sliders, Trash2 } from 'lucide-react';
 
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
+
+interface ModelsQueueOpsPanelProps {
+  section?: 'all' | 'models' | 'ops';
+}
+
+const RUNNER_LABELS: Record<string, string> = {
+  builtin_runner: '内置引擎',
+  cli_template: '命令行工具',
+  http_api: 'HTTP 服务接口',
+  comfyui_workflow: '自定义工作流',
+};
+
+const POOL_LABELS: Record<string, string> = {
+  video: '主力视频卡',
+  aux_cuda: '音频辅助卡',
+  cpu: 'CPU 处理',
+  auto: '自动调度',
+};
 
 /**
  * Freely Customizable Models CRUD (Add/Switch/Delete/Rollback), Hardware Auto-Match,
  * Queue Priority & Historical Job Re-Run, and Benchmark Analytics Panel (A15-10, A17-14..20, A18-02/15/16).
  */
-export const ModelsQueueOpsPanel: React.FC = () => {
+export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ section = 'all' }) => {
   const { backendOnline, setToast } = useStudioStore();
   const [customModels, setCustomModels] = useState<Array<Record<string, unknown>>>([]);
   const [hwRecs, setHwRecs] = useState<Array<Record<string, unknown>>>([]);
@@ -46,6 +64,7 @@ export const ModelsQueueOpsPanel: React.FC = () => {
   const [cpuOffload, setCpuOffload] = useState(false);
   const [blockSwap, setBlockSwap] = useState(0);
   const [attnMode, setAttnMode] = useState('auto');
+  const [showModelVramAdv, setShowModelVramAdv] = useState(false);
 
   const refreshAll = async () => {
     if (!backendOnline) return;
@@ -131,9 +150,13 @@ export const ModelsQueueOpsPanel: React.FC = () => {
     }
   };
 
+  const showModels = section === 'all' || section === 'models';
+  const showOps = section === 'all' || section === 'ops';
+
   return (
     <div data-testid="models-queue-ops-panel" className="space-y-6">
       {/* 0. Composable Capability-Engine Registry & Multi-Slot Pipeline Presets (ZERO hardcoding!) */}
+      {showModels && (
       <section data-testid="capability-engines-panel" className="surface-card space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -312,7 +335,9 @@ export const ModelsQueueOpsPanel: React.FC = () => {
                 <div key={cap} className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-[var(--text)]">{label}</span>
-                    <span className="rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">{cap}</span>
+                    <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+                      {POOL_LABELS[String(activeObj?.pool || 'auto')] || '自动调度'}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <select
@@ -348,7 +373,7 @@ export const ModelsQueueOpsPanel: React.FC = () => {
                     )}
                   </div>
                   <div className="text-[10.5px] text-[var(--muted)]">
-                    协议：{String(activeObj?.runner_kind || 'builtin_runner')} · 算力池：{String(activeObj?.pool || 'auto')} · 共 {list.length} 个候选
+                    方式：{RUNNER_LABELS[String(activeObj?.runner_kind || 'builtin_runner')] || '内置引擎'} · 共 {list.length} 个可选方案
                   </div>
                 </div>
               );
@@ -356,8 +381,10 @@ export const ModelsQueueOpsPanel: React.FC = () => {
           </div>
         )}
       </section>
+      )}
 
       {/* 1. Custom Models CRUD + Offload/BlockSwap/Attention + Rollback (A17-14..20) */}
+      {showModels && (
       <section className="surface-card space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[16px] font-semibold">
@@ -406,29 +433,45 @@ export const ModelsQueueOpsPanel: React.FC = () => {
             type="text"
             value={localPath}
             onChange={(e) => setLocalPath(e.target.value)}
-            placeholder="本地权重文件路径（可选）"
-            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px] md:col-span-2"
+            placeholder="本地模型文件路径（留空则自动匹配）"
+            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px] md:col-span-3"
           />
-          <div className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[12px]">
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={cpuOffload} onChange={(e) => setCpuOffload(e.target.checked)} className="accent-[var(--accent)]" />
-              <span>CPU 卸载</span>
-            </label>
-            <label className="flex items-center gap-1">
-              <span className="text-[var(--muted)]">换块</span>
-              <input type="number" min={0} max={40} value={blockSwap} onChange={(e) => setBlockSwap(Number(e.target.value) || 0)} className="w-12 rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-right" />
-            </label>
-            <select value={attnMode} onChange={(e) => setAttnMode(e.target.value)} className="bg-transparent text-[11.5px]">
-              <option value="auto">自动注意力</option>
-              <option value="sageattn">SageAttention</option>
-              <option value="flash">FlashAttn</option>
-              <option value="sdpa">SDPA</option>
-            </select>
-          </div>
           <button type="button" onClick={handleSaveModel} className="btn-iris flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-[12.5px] font-medium">
             <Plus className="h-4 w-4" />
             <span>添加 / 更新模型</span>
           </button>
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowModelVramAdv((v) => !v)}
+            className="flex items-center gap-1 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+          >
+            {showModelVramAdv ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            <span>显存优化高级选项（低显存电脑才需调整）</span>
+          </button>
+          {showModelVramAdv && (
+            <div className="mt-2 flex flex-wrap items-center gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3.5 py-2.5 text-[12px]">
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={cpuOffload} onChange={(e) => setCpuOffload(e.target.checked)} className="accent-[var(--accent)]" />
+                <span>显存不足时自动借用内存</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-[var(--muted)]">分层交换块数</span>
+                <input type="number" min={0} max={40} value={blockSwap} onChange={(e) => setBlockSwap(Number(e.target.value) || 0)} className="w-14 rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-right" />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-[var(--muted)]">加速引擎</span>
+                <select value={attnMode} onChange={(e) => setAttnMode(e.target.value)} className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11.5px]">
+                  <option value="auto">自动选择（推荐）</option>
+                  <option value="sageattn">50 系 Blackwell 加速</option>
+                  <option value="flash">Flash 加速</option>
+                  <option value="sdpa">标准兼容模式</option>
+                </select>
+              </label>
+            </div>
+          )}
         </div>
 
         {customModels.length > 0 && (
@@ -493,8 +536,11 @@ export const ModelsQueueOpsPanel: React.FC = () => {
           </div>
         )}
       </section>
+      )}
 
       {/* 2. Queue Priority & Historical Job Re-Run + Generation Duration Benchmarks (A15-10, A18-02/15/16) */}
+      {showOps && (
+      <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section className="surface-card space-y-3 p-5">
           <div className="flex items-center gap-2 text-[15px] font-semibold">
@@ -751,6 +797,8 @@ export const ModelsQueueOpsPanel: React.FC = () => {
           </div>
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 };

@@ -16,6 +16,7 @@ import {
 import { AssetMentionInput } from './AssetMentionInput';
 import { BeforeAfterCompare } from './BeforeAfterCompare';
 import { StudioPrevisTools, type Camera3DConfig } from './StudioPrevisTools';
+import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
@@ -25,6 +26,7 @@ interface MediaCreationDrawerProps {
   onOpenChange: (v: boolean) => void;
   projectId: string;
   activeShot?: ShotItem;
+  initialTab?: 'image' | 'video' | 'camera';
   onCameraApplied?: (cam: Camera3DConfig) => void;
 }
 
@@ -47,12 +49,12 @@ const IMAGE_EDIT_OPS: Array<{ id: string; label: string }> = [
 const VIDEO_EDIT_OPS: Array<{ id: string; label: string }> = [
   { id: 'retake_range', label: '指定时间段局部重拍' },
   { id: 'add_object', label: '视频添加物体' },
-  { id: 'remove_object', label: '视频智能去除物体 (MiniMaxRemover)' },
+  { id: 'remove_object', label: '视频智能去除物体' },
   { id: 'replace_object', label: '视频替换物体' },
   { id: 'replace_bg', label: '视频背景替换' },
   { id: 'replace_person', label: '视频人物替换' },
   { id: 'replace_wardrobe', label: '视频服装替换' },
-  { id: 'motion_transfer', label: '人物动作迁移 (WanAnimate)' },
+  { id: 'motion_transfer', label: '人物动作跟随迁移' },
   { id: 'replace_text', label: '视频文字精准替换' },
   { id: 'lighting_weather', label: '视频光照与天气修改' },
   { id: 'style_transfer', label: '视频风格转换' },
@@ -70,10 +72,14 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   onOpenChange,
   projectId,
   activeShot,
+  initialTab,
   onCameraApplied,
 }) => {
   const { backendOnline, setToast } = useStudioStore();
-  const [studioTab, setStudioTab] = useState<'image' | 'video' | 'camera'>('image');
+  const [studioTab, setStudioTab] = useState<'image' | 'video' | 'camera'>(initialTab || 'image');
+  useEffect(() => {
+    if (open && initialTab) setStudioTab(initialTab);
+  }, [open, initialTab]);
   const [imageMode, setImageMode] = useState<'generate' | 'edit'>('generate');
   const [videoMode, setVideoMode] = useState<'generate' | 'edit'>('generate');
   const [prompt, setPrompt] = useState('');
@@ -470,45 +476,68 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
 
                 {imageMode === 'edit' && (
                   <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
-                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                      <select
-                        value={imageOp}
-                        onChange={(e) => setImageOp(e.target.value)}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px]"
-                      >
-                        {IMAGE_EDIT_OPS.map((op) => (
-                          <option key={op.id} value={op.id}>
-                            编辑操作：{op.label}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        value={sourceImageAssetId}
-                        onChange={(e) => setSourceImageAssetId(e.target.value)}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px]"
-                      >
-                        <option value="">选择待编辑源图片…</option>
-                        {imageAssets.map((a) => (
-                          <option key={String(a.id)} value={String(a.id)}>
-                            {String(a.original_name)}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] font-medium text-[var(--text)]">1. 选择编辑方式与待精修原图</span>
+                        <select
+                          value={imageOp}
+                          onChange={(e) => setImageOp(e.target.value)}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px]"
+                        >
+                          {IMAGE_EDIT_OPS.map((op) => (
+                            <option key={op.id} value={op.id}>
+                              {op.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <VisualAssetPicker
+                        assets={imageAssets as unknown as VisualPickerAsset[]}
+                        selectedIds={sourceImageAssetId ? [sourceImageAssetId] : []}
+                        onChange={(ids) => setSourceImageAssetId(ids[0] || '')}
+                        mode="single"
+                        filterMime="image/"
+                        compact
+                        maxItems={10}
+                        projectId={projectId}
+                        allowUpload
+                        uploadLabel="上传待精修原图"
+                        emptyHint="点此上传或拖入需要修改的图片"
+                        onUploaded={(created) => {
+                          setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                          setSourceImageAssetId(created.id);
+                        }}
+                      />
                     </div>
 
                     {imageOp === 'outpaint' && (
-                      <div className="grid grid-cols-4 gap-2 text-[11.5px]">
-                        {(['left', 'right', 'top', 'bottom'] as const).map((side) => (
-                          <label key={side} className="flex items-center gap-1.5">
-                            <span className="text-[var(--muted)]">{side === 'left' ? '左扩' : side === 'right' ? '右扩' : side === 'top' ? '上扩' : '下扩'}</span>
-                            <input
-                              type="number"
-                              value={outpaintDir[side]}
-                              onChange={(e) => setOutpaintDir((prev) => ({ ...prev, [side]: Number(e.target.value) || 0 }))}
-                              className="w-16 rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5"
-                            />
-                          </label>
-                        ))}
+                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span className="text-[var(--muted)]">扩画方向：</span>
+                        {[
+                          { label: '左右拓宽（适合横屏）', val: { left: 160, right: 160, top: 0, bottom: 0 } },
+                          { label: '上下延展（适合竖屏）', val: { left: 0, right: 0, top: 160, bottom: 160 } },
+                          { label: '四周均匀扩展', val: { left: 128, right: 128, top: 128, bottom: 128 } },
+                        ].map((preset) => {
+                          const active =
+                            outpaintDir.left === preset.val.left &&
+                            outpaintDir.right === preset.val.right &&
+                            outpaintDir.top === preset.val.top &&
+                            outpaintDir.bottom === preset.val.bottom;
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => setOutpaintDir(preset.val)}
+                              className={`rounded-full border px-3 py-1 transition ${
+                                active
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
 
@@ -523,31 +552,26 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       }}
                     />
                     {maskAssetId && (
-                      <div className="text-[11px] text-[var(--success)]">已绑定实测遮罩资产（未遮罩区域强制保持原图像素一致）</div>
+                      <div className="text-[11px] text-[var(--success)]">已绑定局部涂抹遮罩（未涂抹区域自动保持原图不变）</div>
                     )}
-                    {/* Batch multi-image selection (A05-21) & Multi-turn conversational edit history (A05-22) */}
                     {imageAssets.length > 1 && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="text-[var(--muted)]">多图批量编辑（另选）：</span>
-                        {imageAssets.slice(0, 6).map((a) => {
-                          const aid = String(a.id);
-                          const checked = batchImageIds.includes(aid);
-                          return (
-                            <button
-                              key={aid}
-                              type="button"
-                              onClick={() => setBatchImageIds((prev) => (prev.includes(aid) ? prev.filter((x) => x !== aid) : [...prev, aid]))}
-                              className={`rounded-full border px-2 py-0.5 ${checked ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)]'}`}
-                            >
-                              {String(a.original_name).slice(0, 14)}
-                            </button>
-                          );
-                        })}
+                      <div className="space-y-1.5 pt-1">
+                        <div className="text-[11.5px] text-[var(--muted)]">可选：同时多选其他图片批量套用本次编辑（已选 {batchImageIds.length} 张）</div>
+                        <VisualAssetPicker
+                          assets={imageAssets as unknown as VisualPickerAsset[]}
+                          selectedIds={batchImageIds}
+                          onChange={setBatchImageIds}
+                          mode="multiple"
+                          filterMime="image/"
+                          compact
+                          maxItems={8}
+                          allowUpload={false}
+                        />
                       </div>
                     )}
                     {editTurnHistory.length > 0 && (
                       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
-                        连续对话编辑轮次：{editTurnHistory.map((t) => `#${t.turn}(${t.operation})`).join(' → ')}
+                        连续对话精修记录：{editTurnHistory.map((t) => `第${t.turn}轮`).join(' → ')}
                       </div>
                     )}
                   </div>
@@ -588,174 +612,221 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                 </div>
 
                 {videoMode === 'generate' ? (
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                    <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--muted)]">视频生成引擎（自由切换）</span>
-                      <select value={videoEngine} onChange={(e) => setVideoEngine(e.target.value)} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
-                        <option value="auto">跟随全局默认组合（可在设置中自由切换）</option>
-                        {videoCapEngines.map((eng) => (
-                          <option key={String(eng.id)} value={String(eng.id)}>
-                            {String(eng.name || eng.id)}
-                          </option>
-                        ))}
-                        {liveModels
-                          .filter((m) => String(m.device_pool) === 'video' && !videoCapEngines.some((e) => String(e.id) === String(m.id)))
-                          .map((m) => (
-                            <option key={String(m.id)} value={String(m.id)}>
-                              {String(m.family || m.id)} ({String(m.id)})
+                  <div className="space-y-3.5">
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <label className="space-y-1">
+                        <span className="text-[11.5px] text-[var(--muted)]">视频生成引擎（自由切换）</span>
+                        <select value={videoEngine} onChange={(e) => setVideoEngine(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+                          <option value="auto">跟随全局默认组合（可在设置中随时切换）</option>
+                          {videoCapEngines.map((eng) => (
+                            <option key={String(eng.id)} value={String(eng.id)}>
+                              {String(eng.name || eng.id)}
                             </option>
                           ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--muted)]">首帧参考图（可选）</span>
-                      <select value={firstFrameId} onChange={(e) => setFirstFrameId(e.target.value)} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
-                        <option value="">自动文生首帧</option>
-                        {imageAssets.map((a) => (
-                          <option key={String(a.id)} value={String(a.id)}>
-                            {String(a.original_name)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--muted)]">尾帧过渡参考图（可选）</span>
-                      <select value={lastFrameId} onChange={(e) => setLastFrameId(e.target.value)} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
-                        <option value="">不锁定尾帧</option>
-                        {imageAssets.map((a) => (
-                          <option key={String(a.id)} value={String(a.id)}>
-                            {String(a.original_name)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5">
-                      <span className="text-[var(--muted)]">视频生成清晰度</span>
-                      <select value={videoResolution} onChange={(e) => setVideoResolution(e.target.value)} className="bg-transparent text-right">
-                        <option value="draft">极速低清 + 后期高清放大（工作室默认）</option>
-                        <option value="480p">标准 480p 预览生成</option>
-                        <option value="direct_hd">直接高清直出（高耗时）</option>
-                      </select>
-                    </label>
-                    <label className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5">
-                      <input type="checkbox" checked={syncAudio} onChange={(e) => setSyncAudio(e.target.checked)} className="accent-[var(--accent)]" />
-                      <span>开启音视频同步直出（MiniMax H3）</span>
-                    </label>
-                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5">
-                      <span className="text-[var(--muted)]">时长（秒）</span>
-                      <input type="number" min={2} max={15} value={durationS} onChange={(e) => setDurationS(Number(e.target.value) || 5)} className="w-16 bg-transparent text-right" />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5">
-                      <span className="text-[var(--muted)]">批量条数</span>
-                      <select value={batchCount} onChange={(e) => setBatchCount(Number(e.target.value))} className="bg-transparent">
-                        {[1, 2, 3, 4].map((n) => (
-                          <option key={n} value={n}>
-                            {n} 条
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {/* Multi-keyframe >2 sequence picker (A06-07) & Control Signal extractor (A28-07) */}
-                    {imageAssets.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[11px] md:col-span-3">
-                        <span className="text-[var(--muted)]">多关键帧锚点({multiKeyframes.length})：</span>
-                        {imageAssets.slice(0, 5).map((a) => {
-                          const aid = String(a.id);
-                          const active = multiKeyframes.includes(aid);
-                          return (
-                            <button
-                              key={aid}
-                              type="button"
-                              onClick={() => setMultiKeyframes((prev) => (prev.includes(aid) ? prev.filter((x) => x !== aid) : [...prev, aid]))}
-                              className={`rounded-full border px-2 py-0.5 ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)]'}`}
-                            >
-                              {String(a.original_name).slice(0, 12)}
-                            </button>
-                          );
-                        })}
-                        <select
-                          value={controlSignalType}
-                          onChange={(e) => setControlSignalType(e.target.value as '' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette')}
-                          className="ml-auto rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px]"
-                        >
-                          <option value="">控制信号：无</option>
-                          <option value="canny_edge">边缘线稿 (Canny)</option>
-                          <option value="depth_proxy">空间深度图 (Depth)</option>
-                          <option value="pose_silhouette">姿态轮廓图 (Pose)</option>
+                          {liveModels
+                            .filter((m) => String(m.device_pool) === 'video' && !videoCapEngines.some((e) => String(e.id) === String(m.id)))
+                            .map((m) => (
+                              <option key={String(m.id)} value={String(m.id)}>
+                                {String(m.family || m.id)}
+                              </option>
+                            ))}
                         </select>
-                        {controlSignalType && sourceImageAssetId && backendOnline && (
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11.5px] text-[var(--muted)]">清晰度与出片速度</span>
+                        <select value={videoResolution} onChange={(e) => setVideoResolution(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+                          <option value="draft">极速草稿 + 后期高清放大（推荐）</option>
+                          <option value="480p">标准清晰度预览</option>
+                          <option value="direct_hd">直接高清输出（耗时较长）</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    {/* Visual First-Frame & Optional Last-Frame Pickers */}
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
+                        <div className="text-[12px] font-medium text-[var(--text)]">首帧参考图（选填，留空则纯文生视频）</div>
+                        <VisualAssetPicker
+                          assets={imageAssets as unknown as VisualPickerAsset[]}
+                          selectedIds={firstFrameId ? [firstFrameId] : []}
+                          onChange={(ids) => setFirstFrameId(ids[0] || '')}
+                          mode="single"
+                          filterMime="image/"
+                          compact
+                          maxItems={6}
+                          projectId={projectId}
+                          allowUpload
+                          allowClear
+                          clearLabel="纯文生视频"
+                          uploadLabel="上传首帧图"
+                          emptyHint="上传首帧参考图以图生视频"
+                          onUploaded={(created) => {
+                            setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                            setFirstFrameId(created.id);
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
+                        <div className="text-[12px] font-medium text-[var(--text)]">尾帧画面锚点（选填，用于精准收尾过渡）</div>
+                        <VisualAssetPicker
+                          assets={imageAssets as unknown as VisualPickerAsset[]}
+                          selectedIds={lastFrameId ? [lastFrameId] : []}
+                          onChange={(ids) => setLastFrameId(ids[0] || '')}
+                          mode="single"
+                          filterMime="image/"
+                          compact
+                          maxItems={6}
+                          projectId={projectId}
+                          allowUpload
+                          allowClear
+                          clearLabel="自由发挥收尾"
+                          uploadLabel="上传尾帧图"
+                          emptyHint="可选上传结束帧画面"
+                          onUploaded={(created) => {
+                            setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                            setLastFrameId(created.id);
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Friendly Segmented Pills for Duration, Batch Count & Sync Audio */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2.5 text-[12px]">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[var(--muted)]">镜头时长：</span>
+                        {[3, 5, 8, 10].map((sec) => (
                           <button
+                            key={sec}
                             type="button"
-                            onClick={async () => {
-                              const cs = await narralumeApi.extractControlSignal(projectId, sourceImageAssetId, controlSignalType);
-                              setControlSignalAssetId(cs.asset_id);
-                              setCompareAfterUrl(cs.preview_url);
-                              setToast(`已提取 ${controlSignalType} 控制信号图并绑定`);
-                            }}
-                            className="rounded border border-[var(--accent)] px-2 py-0.5 text-[11px] text-[var(--accent)]"
+                            onClick={() => setDurationS(sec)}
+                            className={`rounded-full px-2.5 py-0.5 transition ${
+                              durationS === sec ? 'bg-[var(--accent)] font-medium text-white' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                            }`}
                           >
-                            提取控制图
+                            {sec} 秒
                           </button>
-                        )}
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[var(--muted)]">一次出片：</span>
+                        {[1, 2, 3, 4].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setBatchCount(n)}
+                            className={`rounded-full px-2.5 py-0.5 transition ${
+                              batchCount === n ? 'bg-[var(--accent)] font-medium text-white' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            {n} 条
+                          </button>
+                        ))}
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="checkbox" checked={syncAudio} onChange={(e) => setSyncAudio(e.target.checked)} className="accent-[var(--accent)]" />
+                        <span>同步生成画面音效</span>
+                      </label>
+                    </div>
+
+                    {imageAssets.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2 text-[11.5px]">
+                        <span className="text-[var(--muted)]">
+                          构图控制引导（可选）：{multiKeyframes.length > 0 ? `已选 ${multiKeyframes.length} 个关键帧锚点` : '不限制构图'}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={controlSignalType}
+                            onChange={(e) => setControlSignalType(e.target.value as '' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette')}
+                            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px]"
+                          >
+                            <option value="">构图参考：自动</option>
+                            <option value="canny_edge">按线条轮廓生成</option>
+                            <option value="depth_proxy">按空间景深生成</option>
+                            <option value="pose_silhouette">按人物姿态生成</option>
+                          </select>
+                          {controlSignalType && sourceImageAssetId && backendOnline && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const cs = await narralumeApi.extractControlSignal(projectId, sourceImageAssetId, controlSignalType);
+                                setControlSignalAssetId(cs.asset_id);
+                                setCompareAfterUrl(cs.preview_url);
+                                setToast('已提取构图参考图并绑定');
+                              }}
+                              className="rounded-lg border border-[var(--accent)] px-2.5 py-1 text-[11.5px] text-[var(--accent)]"
+                            >
+                              提取参考图
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
                 ) : (
                   <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
-                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                      <select value={videoEditOp} onChange={(e) => setVideoEditOp(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-[var(--text)]">选择视频精修方式与原视频</span>
+                      <select value={videoEditOp} onChange={(e) => setVideoEditOp(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px]">
                         {VIDEO_EDIT_OPS.map((op) => (
                           <option key={op.id} value={op.id}>
-                            视频编辑：{op.label}
-                          </option>
-                        ))}
-                      </select>
-                      <select value={sourceVideoAssetId} onChange={(e) => setSourceVideoAssetId(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5">
-                        <option value="">选择待编辑源视频…</option>
-                        {videoAssets.map((a) => (
-                          <option key={String(a.id)} value={String(a.id)}>
-                            {String(a.original_name)}
+                            {op.label}
                           </option>
                         ))}
                       </select>
                     </div>
+                    <VisualAssetPicker
+                      assets={videoAssets as unknown as VisualPickerAsset[]}
+                      selectedIds={sourceVideoAssetId ? [sourceVideoAssetId] : []}
+                      onChange={(ids) => setSourceVideoAssetId(ids[0] || '')}
+                      mode="single"
+                      filterMime="video/"
+                      compact
+                      maxItems={8}
+                      projectId={projectId}
+                      allowUpload
+                      uploadLabel="上传待编辑视频"
+                      emptyHint="点此上传或拖入一段视频进行局部精修"
+                      onUploaded={(created) => {
+                        setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                        setSourceVideoAssetId(created.id);
+                      }}
+                    />
                     <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--muted)]">起始时间 (秒)</span>
+                        <span className="text-[11px] text-[var(--muted)]">修改起点（秒）</span>
                         <input type="number" step={0.1} min={0} value={editStartS} onChange={(e) => setEditStartS(Number(e.target.value))} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1" />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--muted)]">结束时间 (秒)</span>
+                        <span className="text-[11px] text-[var(--muted)]">修改终点（秒）</span>
                         <input type="number" step={0.1} min={0.2} value={editEndS} onChange={(e) => setEditEndS(Number(e.target.value))} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1" />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--muted)]">任意帧提取时间 (秒)</span>
+                        <span className="text-[11px] text-[var(--muted)]">截取静态帧（秒）</span>
                         <div className="flex gap-1">
                           <input type="number" step={0.1} min={0} value={extractTimeS} onChange={(e) => setExtractTimeS(Number(e.target.value))} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1" />
-                          <button type="button" onClick={handleExtractFrame} className="shrink-0 rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]">
+                          <button type="button" onClick={handleExtractFrame} title="提取该时间点高清图片" className="shrink-0 rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]">
                             <Scissors className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </label>
                       {videoEditOp === 'replace_text' && (
                         <label className="space-y-1">
-                          <span className="text-[11px] text-[var(--muted)]">精准替换文字内容</span>
-                          <input type="text" value={replacementText} onChange={(e) => setReplacementText(e.target.value)} placeholder="输入准确替换字样..." className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1" />
+                          <span className="text-[11px] text-[var(--muted)]">替换后的文字</span>
+                          <input type="text" value={replacementText} onChange={(e) => setReplacementText(e.target.value)} placeholder="输入新的文字内容…" className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1" />
                         </label>
                       )}
                     </div>
-                    {/* Mask Keyframes Occlusion Correction (A28-06), Batch Video Edit (A07-19), Optical-Flow Motion Compare (A28-08) */}
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
                       <button
                         type="button"
                         onClick={() => {
                           const pt = { time_s: editStartS + maskKeyframes.length * 0.5, ...cropBox };
                           setMaskKeyframes((prev) => [...prev, pt]);
-                          setToast(`已记录第 ${maskKeyframes.length + 1} 帧遮罩修正关键帧（自动遮挡插值）`);
+                          setToast(`已记录第 ${maskKeyframes.length + 1} 处区域跟踪点`);
                         }}
                         className="rounded-lg border border-[var(--border)] px-2.5 py-1 hover:border-[var(--accent)]"
                       >
-                        + 记录遮罩关键帧({maskKeyframes.length})
+                        + 添加追踪关键帧 ({maskKeyframes.length})
                       </button>
                       {videoAssets.length > 0 && backendOnline && (
                         <button
@@ -765,34 +836,20 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                             if (ids.length === 0) return;
                             const res = await narralumeApi.compareVideosMotion(projectId, ids);
                             setMotionRanking(res.candidates || []);
-                            setToast(`光流流畅度评分完成：推荐 ${String(res.recommended_asset_id || '').slice(0, 8)}`);
+                            setToast('已完成动作流畅度智能评分');
                           }}
                           className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[var(--accent)] hover:border-[var(--accent)]"
                         >
-                          光流运动流畅度评分对比
+                          智能选出最流畅版本
                         </button>
                       )}
-                      {videoAssets.slice(0, 4).map((a) => {
-                        const vid = String(a.id);
-                        const active = batchVideoIds.includes(vid);
-                        return (
-                          <button
-                            key={vid}
-                            type="button"
-                            onClick={() => setBatchVideoIds((prev) => (prev.includes(vid) ? prev.filter((x) => x !== vid) : [...prev, vid]))}
-                            className={`rounded-full border px-2 py-0.5 ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)]'}`}
-                          >
-                            批编：{String(a.original_name).slice(0, 12)}
-                          </button>
-                        );
-                      })}
                     </div>
                     {motionRanking.length > 0 && (
                       <div className="space-y-1 rounded-lg bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
                         {motionRanking.map((m) => (
                           <div key={String(m.asset_id)} className="flex justify-between">
-                            <span>{String(m.original_name)}</span>
-                            <span className="timecode text-[var(--accent)]">流畅度 {Math.round(Number(m.smoothness_score || 0) * 100)}% · 抖动 {String(m.acceleration_jitter)}</span>
+                            <span>{formatFriendlyAssetName({ original_name: String(m.original_name || ''), mime: 'video/mp4' })}</span>
+                            <span className="timecode text-[var(--accent)]">流畅度 {Math.round(Number(m.smoothness_score || 0) * 100)}%</span>
                           </div>
                         ))}
                       </div>

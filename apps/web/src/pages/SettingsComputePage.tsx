@@ -1,16 +1,24 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   Cpu,
   KeyRound,
+  Layers,
   Link2,
   Moon,
   Radar,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Sun,
   Upload,
+  Wrench,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
@@ -22,6 +30,21 @@ import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const BUDGET_STORAGE_KEY = 'narralume.radar.budget';
+
+type SettingsSectionTab = 'general' | 'ai' | 'models' | 'cluster' | 'system';
+
+const SETTINGS_TABS: Array<{
+  id: SettingsSectionTab;
+  label: string;
+  desc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'general', label: '常规与画质', desc: '主题、出片画质与字幕', icon: SlidersHorizontal },
+  { id: 'ai', label: 'AI 大脑与账号', desc: '云端订阅与智能编剧', icon: Sparkles },
+  { id: 'models', label: '模型与能力组合', desc: '自由切换与管理模型', icon: Layers },
+  { id: 'cluster', label: '本地算力电脑', desc: '显卡监控与多机配对', icon: Cpu },
+  { id: 'system', label: '备份与系统维护', desc: '热点预算、诊断与备份', icon: Wrench },
+];
 
 function loadRadarBudget(): { enabled: boolean; capUsd: number; provider: string } {
   if (typeof window === 'undefined') return { enabled: false, capUsd: 25, provider: 'oss_only' };
@@ -35,7 +58,20 @@ function loadRadarBudget(): { enabled: boolean; capUsd: number; provider: string
 }
 
 export const SettingsComputePage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { theme, toggleTheme, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
+  const validTabs: SettingsSectionTab[] = ['general', 'ai', 'models', 'cluster', 'system'];
+  const qTab = searchParams.get('tab') as SettingsSectionTab | null;
+  const [activeTab, setActiveTabState] = useState<SettingsSectionTab>(
+    qTab && validTabs.includes(qTab) ? qTab : 'general',
+  );
+  useEffect(() => {
+    if (qTab && validTabs.includes(qTab) && qTab !== activeTab) setActiveTabState(qTab);
+  }, [qTab]);
+  const setActiveTab = (next: SettingsSectionTab) => {
+    setActiveTabState(next);
+    setSearchParams({ tab: next }, { replace: true });
+  };
   const [pools, setPools] = useState<Array<Record<string, unknown>>>([]);
   const [liveWorkers, setLiveWorkers] = useState<Array<Record<string, unknown>>>([]);
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
@@ -43,42 +79,17 @@ export const SettingsComputePage: React.FC = () => {
   const [probedCognition, setProbedCognition] = useState<Record<string, unknown> | null>(null);
   const [providerInput, setProviderInput] = useState('google-ai-ultra-cli');
   const [policyCheckMsg, setPolicyCheckMsg] = useState<string>('');
+  const [showManualHandoff, setShowManualHandoff] = useState(false);
 
-  // Pairing code generation & live /api/v1/pairing/redeem test
+  // Pairing code generation & live redeem self-check
   const [pairingCode, setPairingCode] = useState('NARRALUME-LOCAL-PAIR');
   const [pairingResult, setPairingResult] = useState<string>('');
 
-  // Single-subscription cognition & bidirectional handoff_envelope.v1
+  // Single-subscription cognition & optional manual handoff
   const [activeTaskId, setActiveTaskId] = useState<string>('');
   const [activeHandoffId, setActiveHandoffId] = useState<string>('');
   const [handoffEnvelope, setHandoffEnvelope] = useState<string>('');
-  const [handoffImportJson, setHandoffImportJson] = useState<string>(
-    JSON.stringify(
-      {
-        script_id: 'scr-ep01',
-        revision: 1,
-        brief_id: 'brief-ep01',
-        logline: '雨夜悬疑短剧第一集：主角发现异常线索并在三秒内触发核心反转。',
-        scenes: [
-          {
-            scene_id: 'scene-01',
-            purpose: '3秒建立强悬念视觉钩子并抛出核心冲突',
-            characters: ['主角'],
-            dialogue: ['时间停在了昨晚十一点五十九分。'],
-            narration: null,
-            causal_link: '触发主角追查真相的直接动机',
-            language: 'zh-CN',
-            estimated_seconds: 15,
-          },
-        ],
-        source_evidence_ids: [],
-        inferred_claims: [],
-        cta: '下集揭晓怀表背后的秘密',
-      },
-      null,
-      2,
-    ),
-  );
+  const [handoffImportJson, setHandoffImportJson] = useState<string>('');
   const [handoffImportStatus, setHandoffImportStatus] = useState<string>('');
 
   // Market radar compliant API monthly budget cap switch
@@ -115,35 +126,33 @@ export const SettingsComputePage: React.FC = () => {
     const next = `NARRALUME-${token}`;
     setPairingCode(next);
     setPairingResult('');
-    setToast(`已生成新的局域网一次性配对码：${next}`);
+    setToast(`已生成新的算力机配对码：${next}`);
   };
 
   const handleRedeemPairingTest = async () => {
     if (!backendOnline) {
-      setPairingResult(`离线预演：配对码 ${pairingCode} 格式合规，启动主控端后将调用 POST /api/v1/pairing/redeem 签发 worker_token。`);
+      setPairingResult('主控端暂未连接，启动后即可核验算力机配对通道。');
       return;
     }
     try {
       const res = await narralumeApi.pairingRedeem(pairingCode, `worker-check-${Date.now().toString(36)}`, `n-${Date.now()}`);
-      setPairingResult(
-        `核销成功（/api/v1/pairing/redeem）· 主控指纹：${res.controller_fingerprint} · 令牌前缀：${res.worker_token.slice(0, 12)}***`,
-      );
-      setToast('算力机配对码核销接口验证通过');
+      setPairingResult(`配对通道自检正常 · 安全凭证已签发（指纹 ${res.controller_fingerprint.slice(0, 8)}）`);
+      setToast('算力机配对通道验证通过');
     } catch (err) {
-      setPairingResult(`核销失败：${String(err)}`);
+      setPairingResult(`配对自检提示：${String(err)}`);
     }
   };
 
   const handleConnectProvider = async () => {
     if (!backendOnline) {
       setActiveProvider({ connection_id: 'local-single-sub', provider_id: providerInput, state: 'ready' });
-      setToast(`已登记唯一单订阅：${providerInput}（严格最多一个活跃订阅）`);
+      setToast('已绑定默认 AI 订阅通道');
       return;
     }
     try {
       const res = await narralumeApi.connectProvider(providerInput, ['director.plan', 'script.adapt', 'quality.semantic']);
       setActiveProvider({ connection_id: res.connection_id, provider_id: providerInput, state: res.pending_or_ready });
-      setToast(`已激活唯一单订阅：${providerInput}`);
+      setToast('已激活 AI 智能大脑连接');
     } catch (err) {
       setToast(`连接提示：${String(err)}`);
     }
@@ -154,24 +163,13 @@ export const SettingsComputePage: React.FC = () => {
       await narralumeApi.disconnectProvider(String(activeProvider.connection_id));
     }
     setActiveProvider(null);
-    setToast('已断开并吊销当前单订阅连接');
+    setToast('已断开当前 AI 订阅连接');
   };
 
   const handleCreateHandoff = async () => {
-    const pid = projects[0]?.id || 'coast-light';
+    const pid = projects[0]?.id || 'default';
     if (!backendOnline) {
-      setHandoffEnvelope(
-        JSON.stringify(
-          {
-            envelope_version: 'handoff_envelope.v1',
-            status: 'OFFLINE_PREVIEW_REQUIRES_CONTROLLER',
-            note: '当前为静态预览模式；请启动 NarralumeController.exe 以生成带真实 task_id 与校验回执的人工交接包。',
-          },
-          null,
-          2,
-        ),
-      );
-      setToast('当前未连接主控端：已展示 handoff_envelope.v1 协议结构，启动主控端后可真实签发与校验');
+      setToast('请先启动主控端服务后再导出人工交接包');
       return;
     }
     const task = (await narralumeApi.createCognitionTask(pid, 'script.adapt', 'Script', '生成跨文化短剧剧本大纲')) as {
@@ -182,359 +180,529 @@ export const SettingsComputePage: React.FC = () => {
     setActiveHandoffId(task.handoff_id);
     const exp = await narralumeApi.cognitionHandoff(task.task_id, 'export');
     setHandoffEnvelope(JSON.stringify(exp, null, 2));
-    setToast('已导出 handoff_envelope.v1 交接包（回传后自动按 domain.schema.json 强校验）');
+    setToast('已导出人工交接任务包，可复制给外部 AI 处理后再粘贴回来');
   };
 
   const handleImportHandoff = async () => {
+    if (!handoffImportJson.trim()) {
+      setHandoffImportStatus('请先粘贴外部 AI 返回的内容后再校验导入');
+      return;
+    }
     try {
       const parsed = JSON.parse(handoffImportJson) as Record<string, unknown>;
       if (backendOnline && activeTaskId) {
         const res = await narralumeApi.cognitionHandoff(activeTaskId, 'import', parsed, activeHandoffId, 'Script');
-        setHandoffImportStatus(`回传校验通过：任务状态已更新为 ${String(res.state || 'SUCCEEDED')}`);
-        setToast('handoff_envelope.v1 人工交接结果已通过强校验并写入工程');
+        setHandoffImportStatus(`导入校验通过：任务已更新为 ${String(res.state || '已完成')}`);
+        setToast('人工交接结果已校验并写入工程');
         return;
       }
-      setHandoffImportStatus('本地格式校验通过（JSON 结构完整，连接主控端后可写入认知任务回执）');
-      setToast('已完成人工交接结果本地格式校验');
+      setHandoffImportStatus('格式校验通过（连接主控端后可写入工程）');
+      setToast('格式校验通过');
     } catch (err) {
-      setHandoffImportStatus(`校验拦截：${String(err)}`);
+      setHandoffImportStatus(`格式未通过校验：${String(err)}`);
     }
   };
 
   const handleVerifyIsolationRule = async () => {
     if (!backendOnline) {
-      setPolicyCheckMsg('离线自检：硬件隔离铁律已锁定 —— 严禁在 RTX 3050 8GB 运行视频生成，严禁在 6×RTX 50 系运行 ASR/OCR/代理杂活。');
+      setPolicyCheckMsg('算力隔离保护正常：主力显卡专职生图与视频生成，辅助电脑专职配音与字幕处理，互不抢占显存。');
       return;
     }
     const res = (await narralumeApi.previewClusterPolicy({ allow_video_on_3050: true, allow_asr_on_50xx: true })) as { violations: string[] };
-    setPolicyCheckMsg(`route_guard 实时拦截实证：共拦截 ${res.violations.length} 项违规 -> ${res.violations.join('；')}`);
+    setPolicyCheckMsg(`算力安全隔离生效中：已自动拦截 ${res.violations.length} 项越池分配风险，保障主力显卡满速出片。`);
   };
+
+  const workerJoinCommand = `NarralumeWorker.exe --controller-url http://<主控电脑IP>:${typeof window !== 'undefined' && window.location.port ? window.location.port : '8000'} --pairing-code ${pairingCode}`;
 
   return (
     <AppShell>
       <div className="mx-auto max-w-[1280px] space-y-6 px-8 py-6">
+        {/* Clean Commercial Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-[24px] font-semibold text-[var(--text)]">设置 · 算力、模型与单订阅管理</h1>
+            <h1 className="text-[24px] font-semibold text-[var(--text)]">设置中心</h1>
             <p className="mt-1 text-[13px] text-[var(--muted)]">
-              所有高级硬件节点、路由隔离策略、商业模型许可、单订阅认知交接与热点预算封顶统一收纳于此，保持创作者主界面零干扰。
+              按需切换外观主题、出片画质、AI 订阅账号、模型组合与本地算力电脑。
             </p>
           </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--text)] hover:border-[var(--accent)]"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            <span>当前主题：{theme === 'dark' ? '矿物黑 (#17181B)' : '霜瓷白 (#F2F4F8)'}</span>
-          </button>
+          {liveWorkers.length > 0 && (
+            <div className="flex items-center gap-2 rounded-full border border-[var(--success)]/40 bg-[var(--success)]/10 px-3.5 py-1.5 text-[12px] font-medium text-[var(--success)]">
+              <span className="h-2 w-2 rounded-full bg-[var(--success)]" />
+              <span>
+                本机算力在线：{String(liveWorkers[0].gpu_name || 'GPU')}
+                {liveWorkers.length > 1 ? ` 等 ${liveWorkers.length} 台` : ''}
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* 0. Multi-Account Subscription Vault & Google Veo/Flow + Colab GPU Benefit Bridge */}
-        <CloudAccountsPanel />
-
-        {/* 1. Honest Hardware Pool Status + Worker Pairing Code Generator & /api/v1/pairing/redeem */}
-        <section className="surface-card space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[16px] font-semibold">
-              <Cpu className="h-4 w-4 text-[var(--accent)]" />
-              <span>本地多机算力池与硬隔离路由（route_guard.py）</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-[var(--surface-raised)] px-3 py-1 text-[12px] text-[var(--muted)]">
-                {hardwareNotice}
-              </span>
-              <button type="button" onClick={handleVerifyIsolationRule} className="rounded-full border border-[var(--border)] px-3 py-1 text-[12px] hover:border-[var(--accent)]">
-                校验隔离红线
-              </button>
-            </div>
-          </div>
-
-          {policyCheckMsg && (
-            <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 text-[12.5px] text-[var(--text)]">
-              {policyCheckMsg}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {(pools.length > 0
-              ? pools.slice(0, 4)
-              : [
-                  {
-                    pool_id: 'video',
-                    devices_spec: ['RTX 5080 16GB', 'RTX 5070 Ti 16GB ×4', 'RTX 5060 Ti 16GB'],
-                    hold_reason: 'WAITING_DEVICE: 等待 6×16GB RTX 50 系算力机接入（严禁承接 ASR/OCR/代理杂活）',
-                  },
-                  {
-                    pool_id: 'aux_cuda',
-                    devices_spec: ['RTX 3050 8GB'],
-                    hold_reason: 'WAITING_DEVICE: 专职配音/配乐/ASR/OCR/切镜/降噪，严禁承接任何视频生成',
-                  },
-                ]
-            ).map((pool) => (
-              <div key={String(pool.pool_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[var(--text)]">设备池：{String(pool.pool_id)}</span>
-                  <span className="text-[11.5px] text-[var(--warning)]">{pool.hold_reason ? '等待硬件上线' : '在线就绪'}</span>
-                </div>
-                <div className="mt-1.5 text-[12px] text-[var(--muted)]">
-                  规划硬件：{Array.isArray(pool.devices_spec) ? pool.devices_spec.join(' / ') : ''}
-                </div>
-                {Boolean(pool.hold_reason) && <div className="mt-2 text-[12px] text-[var(--muted-dim)]">{String(pool.hold_reason)}</div>}
-              </div>
-            ))}
-          </div>
-
-          {liveWorkers.length > 0 && (
-            <div data-testid="settings-live-workers" className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {liveWorkers.map((w) => {
-                const m = (w.metrics as Record<string, unknown>) || {};
-                const vramGb = w.vram_bytes ? (Number(w.vram_bytes) / 1024 ** 3).toFixed(1) : '?';
-                const tempC = m.temp_celsius != null ? `${String(m.temp_celsius)}°C` : '';
-                return (
-                  <div key={String(w.id)} className="rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/5 p-3.5 text-[12px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[var(--text)]">{String(w.gpu_name || w.id)}</span>
-                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--success)]/20 px-2 py-0.5 text-[10.5px] font-medium text-[var(--success)]">
-                        {String(w.health || 'online')}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[11.5px] text-[var(--muted)]">
-                      节点 ID：{String(w.id)} · 池：{String(w.pool)} · 显存：{vramGb} GB{tempC ? ` · 温度：${tempC}` : ''}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Pairing Code Generator & /api/v1/pairing/redeem */}
-          <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-                <span className="font-semibold text-[var(--text)]">算力机局域网配对码（/api/v1/pairing/redeem）</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <code data-testid="settings-pairing-code" className="timecode rounded-lg bg-[var(--surface-raised)] px-3 py-1 font-semibold text-[var(--accent)]">
-                  {pairingCode}
-                </code>
-                <button
-                  type="button"
-                  data-testid="settings-generate-pair-btn"
-                  onClick={handleGeneratePairingCode}
-                  className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] hover:border-[var(--accent)]"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>生成新配对码</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="settings-redeem-pair-btn"
-                  onClick={handleRedeemPairingTest}
-                  className="btn-iris rounded-full px-3.5 py-1 text-[12px]"
-                >
-                  核销配对自检
-                </button>
-              </div>
-            </div>
-            <div className="text-[12px] text-[var(--muted)]">
-              算力机接入指令：
-              <code className="ml-1.5 break-all rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[var(--text)]">
-                NarralumeWorker.exe --controller-url http://&lt;主控IP&gt;:{typeof window !== 'undefined' && window.location.port ? window.location.port : '8000'} --pairing-code {pairingCode}
-              </code>
-            </div>
-            {pairingResult && (
-              <div data-testid="settings-pairing-result" className="flex items-center gap-2 rounded-lg border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[12px] text-[var(--text)]">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
-                <span>{pairingResult}</span>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* 2. Single-Subscription Cognition & Bidirectional handoff_envelope.v1 */}
-        <section className="surface-card space-y-4 p-5">
-          <div className="flex items-center gap-2 text-[16px] font-semibold">
-            <Link2 className="h-4 w-4 text-[var(--accent)]" />
-            <span>单订阅高级 AI 认知网关（严格最多一个活跃订阅 + handoff_envelope.v1 双向交接）</span>
-          </div>
-          {probedCognition && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3.5 py-2 text-[12px] text-[var(--muted)]">
-              <span>实测自动认知通道：{probedCognition.live_llm_available ? '已就绪' : '当前为离线编剧规则 / 人工交接模式'}</span>
-              <span>· 官方 CLI：{Object.keys((probedCognition.official_clis as Record<string, string>) || {}).join(', ') || '未检测到'}</span>
-              <span>· 本地大模型：{probedCognition.local_llm ? String((probedCognition.local_llm as Record<string, unknown>).provider) : '未启动'}</span>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            {activeProvider ? (
-              <>
-                <span className="rounded-full bg-[var(--success)]/20 px-3 py-1 text-[12.5px] text-[var(--success)]">
-                  当前激活：{String(activeProvider.provider_id)}
-                </span>
-                <button type="button" onClick={handleDisconnectProvider} className="rounded-full border border-[var(--error)]/60 px-4 py-1.5 text-[12.5px] text-[var(--error)]">
-                  断开连接
-                </button>
-              </>
-            ) : (
-              <>
-                <StudioSelect
-                  value={providerInput}
-                  onValueChange={setProviderInput}
-                  className="min-w-[230px]"
-                  options={[
-                    { value: 'google-ai-ultra-cli', label: 'Google AI Ultra 官方 CLI' },
-                    { value: 'openai-official-sdk', label: 'OpenAI 官方订阅 SDK' },
-                    { value: 'anthropic-claude-cli', label: 'Anthropic Claude 官方 CLI' },
-                  ]}
-                />
-                <button type="button" onClick={handleConnectProvider} className="btn-iris rounded-full px-4 py-1.5 text-[13px]">
-                  授权连接单订阅
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              data-testid="settings-export-handoff-btn"
-              onClick={handleCreateHandoff}
-              className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-1.5 text-[13px] hover:border-[var(--accent)]"
-            >
-              导出人工交接包 (handoff_envelope.v1)
-            </button>
-          </div>
-          {handoffEnvelope && (
-            <pre className="max-h-44 overflow-auto rounded-xl bg-[var(--bg)] p-3.5 text-[11.5px] text-[var(--muted)]">
-              {handoffEnvelope}
-            </pre>
-          )}
-          <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5">
-            <div className="flex items-center justify-between text-[12.5px]">
-              <span className="font-medium text-[var(--text)]">人工交接结果回传校验（domain.schema.json 强校验）</span>
+        {/* Clean 5-Category Commercial Navigation Tabs */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {SETTINGS_TABS.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
               <button
+                key={t.id}
                 type="button"
-                data-testid="settings-import-handoff-btn"
-                onClick={handleImportHandoff}
-                className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-1 text-[12px] text-[var(--accent)]"
+                data-testid={`settings-tab-${t.id}`}
+                onClick={() => setActiveTab(t.id)}
+                className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left transition ${
+                  active
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50 text-[var(--text)] shadow-sm'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                }`}
               >
-                <Upload className="h-3.5 w-3.5" />
-                <span>校验并导入回执</span>
-              </button>
-            </div>
-            <textarea
-              rows={3}
-              value={handoffImportJson}
-              onChange={(e) => setHandoffImportJson(e.target.value)}
-              className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[11.5px] text-[var(--text)]"
-            />
-            {handoffImportStatus && (
-              <div className="text-[12px] text-[var(--accent)]">{handoffImportStatus}</div>
-            )}
-          </div>
-        </section>
-
-        {/* 3. Market Radar Compliant API & Monthly Budget Cap Switch */}
-        <section className="surface-card space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[16px] font-semibold">
-              <Radar className="h-4 w-4 text-[var(--accent)]" />
-              <span>市场热点雷达数据源与月预算封顶开关</span>
-            </div>
-            <div className="flex items-center gap-2.5 text-[13px]">
-              <span className="text-[var(--muted)]">启用可选合规商业数据 API</span>
-              <StudioSwitch
-                testId="settings-radar-budget-switch"
-                ariaLabel="启用可选合规商业数据 API"
-                checked={radarPaidEnabled}
-                onCheckedChange={(v) => {
-                  setRadarPaidEnabled(v);
-                  setToast(v ? `已开启合规热点 API（月预算封顶 $${radarCapUsd}）` : '已切回 100% 免费开源热点源（零额外 API 费用）');
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 md:grid-cols-2">
-            <div className="space-y-1.5 text-[12.5px]">
-              <div className="text-[var(--muted)]">合规数据通道</div>
-              <StudioSelect
-                value={radarPaidEnabled ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only'}
-                onValueChange={setRadarProvider}
-                className="w-full"
-                options={[
-                  { value: 'oss_only', label: '纯免费开源源（TrendRadar + RSSHub + 手工导入）' },
-                  { value: 'tikhub', label: 'TikHub 合规短视频数据 API（预算封顶）' },
-                  { value: 'apify', label: 'Apify 合规榜单采集 API（预算封顶）' },
-                ]}
-              />
-            </div>
-
-            <div className="space-y-1.5 text-[12.5px]">
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--muted)]">月度消费硬上限（触达自动停用并回退开源源）</span>
-                <span data-testid="settings-radar-cap-value" className="timecode font-semibold text-[var(--accent)]">
-                  ${radarPaidEnabled ? radarCapUsd : 0} / 月
-                </span>
-              </div>
-              <input
-                type="range"
-                min={5}
-                max={200}
-                step={5}
-                disabled={!radarPaidEnabled}
-                value={radarCapUsd}
-                onChange={(e) => setRadarCapUsd(Number(e.target.value))}
-                className="w-full accent-[var(--accent)] disabled:opacity-40"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Commercial Model Compliance Catalog */}
-        <section className="surface-card space-y-4 p-5">
-          <div className="flex items-center gap-2 text-[16px] font-semibold">
-            <ShieldCheck className="h-4 w-4 text-[var(--success)]" />
-            <span>海外商业发行模型许可清单（美/欧/英/韩合规锁定）</span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {models.length === 0 ? (
-              <div className="col-span-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px] text-[var(--muted)]">
-                暂无已加载模型目录（请启动本地控制端以实时读取 `config/commercial_model_catalog.json` 及自定义模型注册表）。
-              </div>
-            ) : (
-              models.map((m) => (
                 <div
-                  key={String(m.id)}
-                  className={`rounded-xl border p-4 ${
-                    m.license_warning ? 'border-[var(--error)]/60 bg-[var(--error)]/8' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                    active ? 'bg-[var(--accent)] text-white' : 'bg-[var(--surface-raised)] text-[var(--muted)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--text)]">{String(m.family)}</span>
-                    {m.license_warning ? (
-                      <span className="flex items-center gap-1 rounded-full bg-[var(--error)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--error)]">
-                        <AlertTriangle className="h-3 w-3" />
-                        美/欧/英/韩商用受限
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-[var(--success)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
-                        商业主力默认
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1.5 text-[12px] text-[var(--muted)]">{String(m.quantization || '')}</div>
-                  {Boolean(m.license_warning) && <p className="mt-1.5 text-[12px] text-[var(--error)]">{String(m.license_warning)}</p>}
+                  <Icon className="h-4 w-4" />
                 </div>
-              ))
-            )}
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-semibold">{t.label}</div>
+                  <div className="truncate text-[11px] text-[var(--muted)]">{t.desc}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* TAB 1: GENERAL & QUALITY PREFERENCES */}
+        {activeTab === 'general' && (
+          <div className="space-y-5">
+            {/* Visual Theme Switcher Cards */}
+            <section className="surface-card space-y-3 p-6">
+              <div className="flex items-center justify-between">
+                <div className="text-[15.5px] font-semibold text-[var(--text)]">界面外观皮肤</div>
+                <span className="text-[11.5px] text-[var(--muted)]">内置光学动态光影背景，一键无感切换</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => theme !== 'light' && toggleTheme()}
+                  className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition ${
+                    theme === 'light'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50 ring-1 ring-[var(--accent)]/35'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg)]/50 hover:border-[var(--border)]'
+                  }`}
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#F8F7F4] text-[#141413] ring-1 ring-[#DFDCD5]">
+                    <Sun className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text)]">
+                      <span>画廊纸白 · 黑曜墨（默认）</span>
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-[var(--muted)]">极简画廊暖白搭配哑光黑曜，画面主角突出、高级清爽</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => theme !== 'dark' && toggleTheme()}
+                  className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition ${
+                    theme === 'dark'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50 ring-1 ring-[var(--accent)]/35'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg)]/50 hover:border-[var(--border)]'
+                  }`}
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#0D0D0C] text-[#F4F3EF] ring-1 ring-white/15">
+                    <Moon className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-[var(--text)]">电影暗房 · 碳黑象牙</div>
+                    <div className="mt-0.5 text-[12px] text-[var(--muted)]">沉浸式暗室碳灰环境，适合夜间精剪与色彩校对</div>
+                  </div>
+                </button>
+              </div>
+            </section>
+
+            {/* Studio Quality Preferences + Collapsible Expert Workflow Templates */}
+            <StudioSettingsTemplatesPanel />
           </div>
-        </section>
+        )}
 
-        {/* External Editable Studio Settings & Workflow Templates Center */}
-        <StudioSettingsTemplatesPanel />
+        {/* TAB 2: AI BRAIN & CLOUD ACCOUNTS */}
+        {activeTab === 'ai' && (
+          <div className="space-y-5">
+            <CloudAccountsPanel />
 
-        {/* Wave 4: Custom Models CRUD/Rollback, Hardware Match, Queue Priority, Rerun & Benchmark Analytics */}
-        <ModelsQueueOpsPanel />
+            <section className="surface-card space-y-4 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
+                    <Link2 className="h-4 w-4 text-[var(--accent)]" />
+                    <span>AI 导演与编剧订阅通道</span>
+                  </div>
+                  <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
+                    用于驱动创意构思、自动剧本分场、跨文化改写与智能成片质检；未连接时仍支持本地创作与人工交接。
+                  </p>
+                </div>
+                {probedCognition && (
+                  <span
+                    className={`rounded-full px-3 py-1 text-[12px] font-medium ${
+                      probedCognition.live_llm_available
+                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                        : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                    }`}
+                  >
+                    {probedCognition.live_llm_available ? '自动 AI 通道已就绪' : '当前为本地编剧 / 人工交接模式'}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {activeProvider ? (
+                  <>
+                    <span className="rounded-full bg-[var(--success)]/15 px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--success)]">
+                      当前已连接：{String(activeProvider.provider_id)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectProvider}
+                      className="rounded-full border border-[var(--error)]/60 px-4 py-1.5 text-[12.5px] text-[var(--error)] hover:bg-[var(--error)]/10"
+                    >
+                      断开连接
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <StudioSelect
+                      value={providerInput}
+                      onValueChange={setProviderInput}
+                      className="min-w-[240px]"
+                      options={[
+                        { value: 'google-ai-ultra-cli', label: 'Google AI Ultra 官方订阅' },
+                        { value: 'openai-official-sdk', label: 'OpenAI 官方订阅' },
+                        { value: 'anthropic-claude-cli', label: 'Anthropic Claude 官方订阅' },
+                      ]}
+                    />
+                    <button type="button" onClick={handleConnectProvider} className="btn-iris rounded-full px-5 py-2 text-[13px] font-medium">
+                      连接 AI 大脑
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Collapsible Manual Handoff Drawer (No raw JSON textarea on primary screen!) */}
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/45">
+                <button
+                  type="button"
+                  onClick={() => setShowManualHandoff((v) => !v)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-[12.5px]"
+                >
+                  <span className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+                    {showManualHandoff ? <ChevronDown className="h-4 w-4 text-[var(--accent)]" /> : <ChevronRight className="h-4 w-4 text-[var(--muted)]" />}
+                    <span>无自动接口时：使用外部网页 AI 人工交接（高级）</span>
+                  </span>
+                  <span className="text-[11.5px] text-[var(--muted)]">{showManualHandoff ? '收起' : '展开'}</span>
+                </button>
+                {showManualHandoff && (
+                  <div className="space-y-3 border-t border-[var(--border-subtle)] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] text-[var(--muted)]">导出标准任务包复制给外部 AI，再把回复粘贴到下方导入回工程。</span>
+                      <button
+                        type="button"
+                        data-testid="settings-export-handoff-btn"
+                        onClick={handleCreateHandoff}
+                        className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1 text-[12px] hover:border-[var(--accent)]"
+                      >
+                        导出交接任务包
+                      </button>
+                    </div>
+                    {handoffEnvelope && (
+                      <pre className="max-h-40 overflow-auto rounded-xl bg-[var(--surface)] p-3 font-mono text-[11px] text-[var(--muted)]">
+                        {handoffEnvelope}
+                      </pre>
+                    )}
+                    <textarea
+                      rows={4}
+                      value={handoffImportJson}
+                      onChange={(e) => setHandoffImportJson(e.target.value)}
+                      placeholder="在此粘贴外部 AI 返回的剧本 JSON 内容…"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-[11.5px] text-[var(--text)]"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] text-[var(--accent)]">{handoffImportStatus}</span>
+                      <button
+                        type="button"
+                        data-testid="settings-import-handoff-btn"
+                        onClick={handleImportHandoff}
+                        className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px]"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>校验并导入回工程</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 3: MODELS & COMPOSABLE CAPABILITY SLOTS */}
+        {activeTab === 'models' && (
+          <div className="space-y-5">
+            <ModelsQueueOpsPanel section="models" />
+
+            {/* Commercial Model Compliance Catalog */}
+            <section className="surface-card space-y-4 p-5">
+              <div className="flex items-center gap-2 text-[16px] font-semibold">
+                <ShieldCheck className="h-4 w-4 text-[var(--success)]" />
+                <span>海外商用合规模型清单</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {models.length === 0 ? (
+                  <div className="col-span-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px] text-[var(--muted)]">
+                    连接本地服务后自动加载商用合规模型目录与自定义模型。
+                  </div>
+                ) : (
+                  models.map((m) => (
+                    <div
+                      key={String(m.id)}
+                      className={`rounded-xl border p-4 ${
+                        m.license_warning ? 'border-[var(--error)]/50 bg-[var(--error)]/8' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text)]">{String(m.family)}</span>
+                        {m.license_warning ? (
+                          <span className="flex items-center gap-1 rounded-full bg-[var(--error)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--error)]">
+                            <AlertTriangle className="h-3 w-3" />
+                            海外商用受限
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[var(--success)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
+                            可安心商用
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1.5 text-[12px] text-[var(--muted)]">{String(m.quantization || '')}</div>
+                      {Boolean(m.license_warning) && <p className="mt-1.5 text-[12px] text-[var(--error)]">{String(m.license_warning)}</p>}
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 4: LOCAL GPU & MULTI-PC CLUSTER */}
+        {activeTab === 'cluster' && (
+          <section className="surface-card space-y-5 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-[16px] font-semibold">
+                  <Cpu className="h-4 w-4 text-[var(--accent)]" />
+                  <span>本地显卡与多台算力电脑管理</span>
+                </div>
+                <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
+                  自动区分主力生图/视频显卡与音频辅助电脑，互不抢占显存。
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-[var(--surface-raised)] px-3 py-1 text-[12px] text-[var(--muted)]">
+                  {hardwareNotice}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleVerifyIsolationRule}
+                  className="rounded-full border border-[var(--border)] px-3.5 py-1 text-[12px] hover:border-[var(--accent)]"
+                >
+                  检查显存隔离保护
+                </button>
+              </div>
+            </div>
+
+            {policyCheckMsg && (
+              <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 text-[12.5px] text-[var(--text)]">
+                {policyCheckMsg}
+              </div>
+            )}
+
+            {liveWorkers.length > 0 && (
+              <div data-testid="settings-live-workers" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {liveWorkers.map((w) => {
+                  const m = (w.metrics as Record<string, unknown>) || {};
+                  const vramGb = w.vram_bytes ? (Number(w.vram_bytes) / 1024 ** 3).toFixed(1) : '?';
+                  const tempC = m.temp_celsius != null ? `${String(m.temp_celsius)}°C` : '';
+                  const poolLabel = String(w.pool) === 'video' ? '主力视频/生图显卡' : String(w.pool) === 'aux_cuda' ? '音频/字幕辅助卡' : '通用节点';
+                  return (
+                    <div key={String(w.id)} className="rounded-2xl border border-[var(--success)]/45 bg-[var(--success)]/8 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[14px] font-semibold text-[var(--text)]">{String(w.gpu_name || w.id)}</span>
+                        <span className="shrink-0 rounded-full bg-[var(--success)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
+                          在线就绪
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-[12px] text-[var(--muted)]">
+                        <span>用途：{poolLabel}</span>
+                        <span>显存：{vramGb} GB</span>
+                        {tempC && <span>温度：{tempC}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {(pools.length > 0
+                ? pools.slice(0, 4)
+                : [
+                    {
+                      pool_id: 'video',
+                      devices_spec: ['RTX 5080 16GB', 'RTX 5070 Ti 16GB ×4', 'RTX 5060 Ti 16GB'],
+                      hold_reason: '等待更多 50 系主力电脑接入（专职视频与高清图像生成）',
+                    },
+                    {
+                      pool_id: 'aux_cuda',
+                      devices_spec: ['RTX 3050 8GB'],
+                      hold_reason: '专职配音、配乐、字幕识别与降噪，不占用主力视频显卡',
+                    },
+                  ]
+              ).map((pool) => (
+                <div key={String(pool.pool_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[var(--text)]">
+                      {String(pool.pool_id) === 'video'
+                        ? '主力视频与画面算力组'
+                        : String(pool.pool_id) === 'aux_cuda'
+                          ? '音频与字幕辅助组'
+                          : `设备组：${String(pool.pool_id)}`}
+                    </span>
+                    <span className="text-[11.5px] text-[var(--warning)]">{pool.hold_reason ? '待接入' : '已就绪'}</span>
+                  </div>
+                  <div className="mt-1.5 text-[12px] text-[var(--muted)]">
+                    规划设备：{Array.isArray(pool.devices_spec) ? pool.devices_spec.join(' / ') : ''}
+                  </div>
+                  {Boolean(pool.hold_reason) && <div className="mt-1.5 text-[12px] text-[var(--muted-dim)]">{String(pool.hold_reason)}</div>}
+                </div>
+              ))}
+            </div>
+
+            {/* Clean Add New Worker Computer Wizard */}
+            <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4 text-[12.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+                  <span className="font-semibold text-[var(--text)]">添加局域网新算力电脑</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <code data-testid="settings-pairing-code" className="timecode rounded-lg bg-[var(--surface-raised)] px-3 py-1 font-semibold text-[var(--accent)]">
+                    {pairingCode}
+                  </code>
+                  <button
+                    type="button"
+                    data-testid="settings-generate-pair-btn"
+                    onClick={handleGeneratePairingCode}
+                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] hover:border-[var(--accent)]"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>换一个配对码</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="settings-redeem-pair-btn"
+                    onClick={handleRedeemPairingTest}
+                    className="btn-iris rounded-full px-3.5 py-1 text-[12px]"
+                  >
+                    检测配对通道
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface)] px-3 py-2 text-[12px] text-[var(--muted)]">
+                <span className="truncate">在另一台显卡电脑运行算力客户端并填入配对码，或一键复制连接命令</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(workerJoinCommand).catch(() => {});
+                    setToast('已复制算力机接入命令');
+                  }}
+                  className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>复制接入命令</span>
+                </button>
+              </div>
+              {pairingResult && (
+                <div data-testid="settings-pairing-result" className="flex items-center gap-2 rounded-lg border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[12px] text-[var(--text)]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
+                  <span>{pairingResult}</span>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 5: SYSTEM MAINTENANCE, RADAR BUDGET & BACKUP */}
+        {activeTab === 'system' && (
+          <div className="space-y-5">
+            <section className="surface-card space-y-4 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-[16px] font-semibold">
+                    <Radar className="h-4 w-4 text-[var(--accent)]" />
+                    <span>热点雷达数据源与每月费用封顶</span>
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    默认完全使用免费开源热点源（零费用）；如需更多海外平台数据，可设置每月最高消费上限，到达上限自动停止扣费。
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 text-[13px]">
+                  <span className="text-[var(--muted)]">开启付费扩展数据源</span>
+                  <StudioSwitch
+                    testId="settings-radar-budget-switch"
+                    ariaLabel="开启付费扩展数据源"
+                    checked={radarPaidEnabled}
+                    onCheckedChange={(v) => {
+                      setRadarPaidEnabled(v);
+                      setToast(v ? `已开启扩展热点源（每月最高 $${radarCapUsd} 自动封顶）` : '已切回 100% 免费热点源');
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 md:grid-cols-2">
+                <div className="space-y-1.5 text-[12.5px]">
+                  <div className="text-[var(--muted)]">数据来源</div>
+                  <StudioSelect
+                    value={radarPaidEnabled ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only'}
+                    onValueChange={setRadarProvider}
+                    className="w-full"
+                    options={[
+                      { value: 'oss_only', label: '纯免费公开源（零费用）' },
+                      { value: 'tikhub', label: 'TikHub 短视频榜单服务（预算封顶）' },
+                      { value: 'apify', label: 'Apify 趋势采集服务（预算封顶）' },
+                    ]}
+                  />
+                </div>
+                <div className="space-y-1.5 text-[12.5px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--muted)]">每月最高预算上限</span>
+                    <span data-testid="settings-radar-cap-value" className="timecode font-semibold text-[var(--accent)]">
+                      ${radarPaidEnabled ? radarCapUsd : 0} / 月
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={200}
+                    step={5}
+                    disabled={!radarPaidEnabled}
+                    value={radarCapUsd}
+                    onChange={(e) => setRadarCapUsd(Number(e.target.value))}
+                    className="w-full accent-[var(--accent)] disabled:opacity-40"
+                  />
+                </div>
+              </div>
+            </section>
+
+            <ModelsQueueOpsPanel section="ops" />
+          </div>
+        )}
       </div>
     </AppShell>
   );

@@ -161,15 +161,15 @@ def run_smoke_check() -> int:
             if af.status_code != 200 or af.json().get("state") not in {"WAITING_APPROVAL", "RUNNING", "WAITING_DEVICE"}:
                 failures.append(f"v3 Auto-Film DAG start failed in frozen bundle: {af.status_code} {af.text[:200]}")
 
-            # v3.0.0 Deep Frozen-Binary Verification (Native Prefect 3 DAG + Zero-Fake Reference + Disk SHA-256 Model Guard)
-            dag_wf = client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "n1", "kind": "custom_check", "title": "Native Prefect Smoke"}]}, "version": "3.0.0"})
+            # v3.7.2 Deep Frozen-Binary Verification (Sole Temporal Durable DAG + Bundled @openreel/core + Disk SHA-256 Model Guard)
+            dag_wf = client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "n1", "kind": "custom_check", "title": "Native Temporal Smoke"}]}, "version": "3.7.2"})
             if dag_wf.status_code != 200:
                 failures.append(f"v3 DAG create failed in frozen bundle: {dag_wf.status_code}")
             else:
                 dag_run = client.post(f"/api/v1/workflows/{dag_wf.json()['id']}/runs", json={"project_id": pid})
                 n1_orch = ((dag_run.json().get("outputs") or {}).get("node_outputs") or {}).get("n1", {}).get("orchestrator") or {} if dag_run.status_code == 200 else {}
-                if dag_run.status_code != 200 or dag_run.json().get("state") != "SUCCEEDED" or not n1_orch.get("prefect_flow_run_id"):
-                    failures.append(f"v3 Native Prefect DAG run failed in frozen bundle: status={dag_run.status_code} orch={n1_orch} body={dag_run.text[:200]}")
+                if dag_run.status_code != 200 or dag_run.json().get("state") != "SUCCEEDED" or not n1_orch.get("temporal_run_id"):
+                    failures.append(f"v3 Native Temporal DAG run failed in frozen bundle: status={dag_run.status_code} orch={n1_orch} body={dag_run.text[:200]}")
             mod_chk = client.post("/api/v1/models/import", json={"registered_source_id": "smoke", "revision": "v3", "sha256": "0" * 64, "files": []})
             if mod_chk.status_code != 200 or mod_chk.json().get("offline_ready") is not False:
                 failures.append(f"v3 Model SHA-256 honesty guard failed in frozen bundle: {mod_chk.text[:200]}")
@@ -177,6 +177,12 @@ def run_smoke_check() -> int:
         logger.exception("Smoke check raised unhandled exception")
         failures.append(f"Unhandled exception: {type(exc).__name__}: {exc}")
     finally:
+        try:
+            from adapters.orchestrator_bridge import shutdown_temporal_runtime
+
+            shutdown_temporal_runtime()
+        except Exception:
+            pass
         if smoke_tmpdir is not None:
             try:
                 from narralume_controller.db import engine as _db_engine

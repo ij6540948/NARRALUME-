@@ -1,0 +1,84 @@
+{
+  "frozen": true,
+  "ok": true,
+  "failures": [],
+  "static_dir": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\services\\controller\\dist\\NarralumeController\\_internal\\static",
+  "deploy_dir": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\services\\controller\\dist\\NarralumeController\\_internal\\deploy",
+  "route_guard": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\services\\controller\\dist\\NarralumeController\\_internal\\spec\\验收基线\\review\\route_guard.py",
+  "route_policy": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\services\\controller\\dist\\NarralumeController\\_internal\\spec\\验收基线\\spec\\route_policy.json",
+  "domain_schema": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\services\\controller\\dist\\NarralumeController\\_internal\\spec\\验收基线\\specialist\\domain.schema.json",
+  "vendor_screenwriting": true,
+  "vendor_rea_video": true,
+  "vendor_hypit": true,
+  "health": {
+    "status": "ok",
+    "brand": "NARRALUME · 叙光",
+    "version": "3.7.0",
+    "schema_version": "1.0.0",
+    "offline_mode": false,
+    "mode": "local",
+    "orchestrator": {
+      "active_engine": "temporal_local_durable",
+      "temporal_sdk": "1.38.0",
+      "endpoint": "127.0.0.1:7233",
+      "namespace": "default",
+      "connected": true,
+      "durable_mode": "temporal_local_sqlite",
+      "task_queues": [
+        "narralume-video-50xx",
+        "narralume-aux-3050",
+        "narralume-cpu-control"
+      ]
+    },
+    "cognition": {
+      "active_provider_id": null,
+      "official_clis": {},
+      "litellm_configured": false,
+      "litellm_model": null,
+      "local_llm": null,
+      "live_llm_available": false,
+      "capabilities": [
+        "handoff_envelope.v1",
+        "screenwriting_playbooks"
+      ],
+      "probed_at": "2026-12-24T00:48:41.475648+00:00"
+    },
+    "vendor_engines": {
+      "rea_video_present": true,
+      "rea_video_importable": true,
+      "rea_video_version": "0.1.0",
+      "hypit_present": true,
+      "screenwriting_skills_present": true,
+      "openreel_core_present": true
+    },
+    "vector_index": {
+      "sklearn_cosine_ready": true,
+      "faiss_ready": false,
+      "sentence_transformers_ready": false,
+      "open_clip_ready": false,
+      "pgvector_ready": false
+    },
+    "screenwriting_skills_count": 27,
+    "bundled_resources": {
+      "repo_root": "C:\\Users\\eggda\\.gemini\\antigravity\\scratch\\narralume\\services\\controller\\dist\\NarralumeController\\_internal",
+      "route_guard_ok": true,
+      "route_policy_ok": true,
+      "model_matrix_ok": true,
+      "domain_schema_ok": true,
+      "static_ui_ok": true,
+      "ffmpeg_ok": true,
+      "melt_ok": true
+    },
+    "storage": {
+      "backend": "immutable_sha256_local_fs",
+      "rustfs_endpoint": null,
+      "root_configured": true
+    },
+    "hardware_honesty": {
+      "video_50xx_online": 0,
+      "aux_3050_online": 0,
+      "gpu_generation_ready": false,
+      "notice": "WAITING_DEVICE：尚未接入 6×16GB RTX 50 系算力机，本地视频生成任务将真实排队等待硬件上线"
+    }
+  }
+}

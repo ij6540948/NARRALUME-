@@ -31,7 +31,7 @@ export const StandalonePreviewPage: React.FC = () => {
     <div className="flex h-screen w-screen flex-col bg-[#0E0F12] text-white">
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-white/10 px-4 text-[12.5px]">
         <div className="flex items-center gap-2 truncate">
-          <span className="rounded bg-[#5B6BFF]/25 px-2 py-0.5 text-[11px] font-medium text-[#9AA6FF]">独立监看窗</span>
+          <span className="rounded bg-[#0E746D]/35 px-2 py-0.5 text-[11px] font-medium text-[#99F6E4]">独立监看窗</span>
           <span className="truncate font-medium">{title}</span>
         </div>
         <div className="flex items-center gap-2">

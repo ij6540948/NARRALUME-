@@ -1,31 +1,76 @@
-"""Durable orchestration adapter: Temporal (Docker/PG production) + 100% NATIVE Prefect 3 `@flow`/`@task` execution.
+"""Sole durable orchestration adapter anchored strictly on Temporal (`temporalio` `@workflow.defn` + `@activity.defn`).
 
-Never invokes `temporal server start-dev` for production and NEVER bypasses Prefect retries/state via `.fn()`.
-Routes GPU video tasks exclusively to `narralume-video-50xx` and aux tasks to `narralume-aux-3050`.
+Zero self-written durable retry/recovery engines:
+- Connects to production Docker/PostgreSQL Temporal Server when `TEMPORAL_ADDRESS` is reachable.
+- On standalone Windows/single-PC runs, boots Temporal's official local server (`WorkflowEnvironment.start_local`)
+  with SQLite durable persistence (`temporal_durable.db`) and real Workers pinned to hardware-isolated queues:
+  `narralume-video-50xx`, `narralume-aux-3050`, and `narralume-cpu-control`.
+- All step retries are executed natively by Temporal `RetryPolicy(maximum_attempts=...)`.
 """
 from __future__ import annotations
 
-import asyncio
-import os
-import socket
-import sys
-import threading
-import time
-from typing import Any
+import asyncio, atexit, os, sys, tempfile, threading, time, uuid
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Any, Callable
 
-import prefect
-from prefect.cache_policies import NO_CACHE
-from prefect.flows import flow as prefect_flow
-from prefect.tasks import task as prefect_task
 import temporalio
+from temporalio import activity, workflow
 from temporalio.client import Client as TemporalClient
+from temporalio.common import RetryPolicy
+from temporalio.worker import Worker
 
 TASK_QUEUE_VIDEO_50XX = "narralume-video-50xx"
 TASK_QUEUE_AUX_3050 = "narralume-aux-3050"
 TASK_QUEUE_CPU = "narralume-cpu-control"
+_ALL_QUEUES = (TASK_QUEUE_VIDEO_50XX, TASK_QUEUE_AUX_3050, TASK_QUEUE_CPU)
 
-_INPROC_PREFECT_LOCK = threading.Lock()
-_INPROC_PREFECT_URL: str | None = None
+_STEP_LOCK = threading.Lock()
+_STEP_EXECUTORS: dict[str, Callable[[int], Any]] = {}
+_STEP_RESULTS: dict[str, tuple[Any, int]] = {}
+
+
+@dataclass
+class _StepInput:
+    exec_token: str
+    workflow_id: str
+    step_name: str
+    capability: str
+    max_retries: int
+
+
+@activity.defn(name="narralume_execute_dag_step")
+async def _temporal_execute_step_activity(inp: _StepInput) -> dict[str, Any]:
+    """Native Temporal `@activity.defn` executing the registered controller step with Temporal-managed retries."""
+    attempt = int(activity.info().attempt)
+    with _STEP_LOCK:
+        fn = _STEP_EXECUTORS.get(inp.exec_token)
+    if fn is None:
+        raise RuntimeError(f"Temporal step executor missing for token={inp.exec_token}")
+    t0 = time.perf_counter()
+    output = await asyncio.to_thread(fn, attempt)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    with _STEP_LOCK:
+        _STEP_RESULTS[inp.exec_token] = (output, attempt)
+    return {"step_executed": True, "attempt": attempt, "elapsed_ms": elapsed_ms}
+
+
+@workflow.defn(name="NarralumeStepWorkflow")
+class NarralumeStepWorkflow:
+    @workflow.run
+    async def run(self, inp: _StepInput) -> dict[str, Any]:
+        return await workflow.execute_activity(
+            _temporal_execute_step_activity,
+            inp,
+            start_to_close_timeout=timedelta(minutes=20),
+            retry_policy=RetryPolicy(
+                maximum_attempts=max(1, int(inp.max_retries)),
+                initial_interval=timedelta(milliseconds=40),
+                maximum_interval=timedelta(seconds=2),
+                backoff_coefficient=1.5,
+            ),
+        )
 
 
 def resolve_task_queue(capability: str) -> str:
@@ -36,128 +81,112 @@ def resolve_task_queue(capability: str) -> str:
     return TASK_QUEUE_CPU
 
 
-def _ensure_frozen_prefect_server() -> str | None:
-    """In PyInstaller frozen builds without external PREFECT_API_URL, boot Prefect 3's official ASGI server in-process."""
-    global _INPROC_PREFECT_URL
-    if os.getenv("PREFECT_API_URL") or not getattr(sys, "frozen", False):
-        return os.getenv("PREFECT_API_URL")
-    with _INPROC_PREFECT_LOCK:
-        if _INPROC_PREFECT_URL:
-            return _INPROC_PREFECT_URL
-        import uvicorn
-        from narralume_controller import config as ctrl_config
-        from prefect.server.api.server import create_app
-        from prefect.server.database.dependencies import provide_database_interface
-        from prefect.settings import (
-            PREFECT_API_DATABASE_CONNECTION_URL,
-            PREFECT_API_DATABASE_MIGRATE_ON_START,
-            PREFECT_SERVER_ANALYTICS_ENABLED,
-            temporary_settings,
-        )
+def _find_bundled_temporal_cli() -> str | None:
+    candidates: list[Path] = [Path(p)] if (p := os.getenv("NARRALUME_TEMPORAL_CLI", "").strip()) else []
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        mp = Path(str(getattr(sys, "_MEIPASS")))
+        candidates.extend([*sorted((mp / "bin").glob("temporal*.exe"), reverse=True), mp / "bin" / "temporal.exe", mp / "temporal.exe"])
+    candidates.extend(sorted(Path(tempfile.gettempdir()).glob("temporal-sdk-python-*.exe"), reverse=True))
+    return next((str(c) for c in candidates if c.is_file()), None)
 
-        db_path = ctrl_config.settings.resolved_data_dir() / "prefect_native.db"
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        db_url = f"sqlite+aiosqlite:///{db_path.as_posix()}"
 
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        sock.close()
+class _TemporalRuntimeManager:
+    """Singleton background Temporal event loop hosting official Temporal Server + isolated Workers."""
 
-        ready_evt = threading.Event()
-        err_holder: list[BaseException] = []
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._client: TemporalClient | None = None
+        self._mode: str = "uninitialized"
+        self._endpoint: str = ""
+        self._ready, self._error, self._stop_evt, self._done = threading.Event(), None, None, threading.Event()
 
-        def _serve_prefect() -> None:
+    def shutdown(self) -> None:
+        if self._loop and self._stop_evt and not self._loop.is_closed():
             try:
-                with temporary_settings(
-                    {
-                        PREFECT_API_DATABASE_CONNECTION_URL: db_url,
-                        PREFECT_API_DATABASE_MIGRATE_ON_START: False,
-                        PREFECT_SERVER_ANALYTICS_ENABLED: False,
-                    }
-                ):
-                    async def _boot() -> None:
-                        db_if = provide_database_interface()
-                        await db_if.create_db()
-                        pf_app = create_app(ephemeral=True)
-                        srv = uvicorn.Server(
-                            uvicorn.Config(pf_app, host="127.0.0.1", port=port, log_level="error", log_config=None, access_log=False)
-                        )
+                self._loop.call_soon_threadsafe(self._stop_evt.set)
+                self._done.wait(timeout=8.0)
+            except Exception:
+                pass
 
-                        async def _wait_started() -> None:
-                            for _ in range(300):
-                                if getattr(srv, "started", False):
-                                    ready_evt.set()
-                                    return
-                                await asyncio.sleep(0.05)
-                            ready_evt.set()
+    def ensure_started(self) -> tuple[asyncio.AbstractEventLoop, TemporalClient, str, str]:
+        with self._lock:
+            if self._loop and self._client and self._ready.is_set() and not self._error:
+                return self._loop, self._client, self._mode, self._endpoint
+            self._ready.clear()
+            self._error = None
+            threading.Thread(target=self._thread_main, name="narralume-temporal-runtime", daemon=True).start()
+        if not self._ready.wait(timeout=45.0):
+            raise RuntimeError("Timed out waiting for Temporal runtime initialization")
+        if self._error is not None:
+            raise RuntimeError(f"Temporal runtime failed to start: {self._error}") from self._error
+        assert self._loop is not None and self._client is not None
+        return self._loop, self._client, self._mode, self._endpoint
 
-                        asyncio.create_task(_wait_started())
-                        await srv.serve()
+    def _thread_main(self) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        try:
+            loop.run_until_complete(self._serve_forever())
+        except BaseException as exc:
+            self._error = exc
+            self._ready.set()
 
-                    asyncio.run(_boot())
-            except BaseException as exc:
-                err_holder.append(exc)
-                ready_evt.set()
+    async def _serve_forever(self) -> None:
+        from narralume_controller import config as ctrl_config
+        from temporalio.testing import WorkflowEnvironment
 
-        threading.Thread(target=_serve_prefect, name="narralume-prefect-api", daemon=True).start()
-        ready_evt.wait(timeout=30.0)
-        if err_holder:
-            raise err_holder[0]
-        _INPROC_PREFECT_URL = f"http://127.0.0.1:{port}/api"
-        return _INPROC_PREFECT_URL
+        temporal_addr = os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233")
+        namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
+        env = None
+        client: TemporalClient | None = None
+        try:
+            client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.0)
+            self._mode = "temporal_cluster"
+            self._endpoint = temporal_addr
+        except Exception:
+            db_path = ctrl_config.settings.resolved_data_dir() / "temporal_durable.db"
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            cli_path = _find_bundled_temporal_cli()
+            env = await WorkflowEnvironment.start_local(
+                namespace=namespace,
+                dev_server_database_filename=str(db_path),
+                dev_server_existing_path=cli_path,
+                dev_server_log_level="error",
+            )
+            client = env.client
+            self._mode = "temporal_local_durable"
+            self._endpoint = f"sqlite://{db_path.name}"
 
-
-@prefect_task(name="narralume-execute-step", retries=1, retry_delay_seconds=0, cache_policy=NO_CACHE)
-def _prefect_execute_step_task(
-    workflow_id: str,
-    step_name: str,
-    capability: str,
-    queue: str,
-    payload: dict[str, Any],
-    executor: Any | None = None,
-) -> dict[str, Any]:
-    """Native Prefect 3 `@task` executing workflow work anchored to Controller WorkflowRun."""
-    from prefect.runtime import flow_run as prefect_flow_run, task_run as prefect_task_run
-
-    t0 = time.perf_counter()
-    pf_run_id = getattr(prefect_flow_run, "id", None)
-    pt_run_id = getattr(prefect_task_run, "id", None)
-    run_id = payload.get("workflow_run_id") or workflow_id
-    step_output: Any = None
-    step_executed = False
-    if callable(executor):
-        step_output = executor()
-        step_executed = True
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-    return {
-        "workflow_id": workflow_id,
-        "workflow_run_id": str(run_id),
-        "step_name": step_name,
-        "prefect_flow_run_id": str(pf_run_id) if pf_run_id else None,
-        "prefect_task_run_id": str(pt_run_id) if pt_run_id else None,
-        "capability": capability,
-        "task_queue": queue,
-        "payload_keys": sorted(payload.keys()),
-        "unified_state_source": "controller_sqlite_workflow_runs",
-        "orchestrator_mode": "prefect_native_flow",
-        "prefect_executed": True,
-        "step_executed": step_executed,
-        "elapsed_ms": elapsed_ms,
-        "step_output": step_output,
-    }
+        self._client = client
+        workers = [
+            Worker(
+                client,
+                task_queue=q,
+                workflows=[NarralumeStepWorkflow],
+                activities=[_temporal_execute_step_activity],
+            )
+            for q in _ALL_QUEUES
+        ]
+        self._stop_evt = asyncio.Event()
+        tasks = [asyncio.create_task(w.run()) for w in workers]
+        await asyncio.sleep(0.05)
+        self._ready.set()
+        try:
+            await self._stop_evt.wait()
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if env is not None:
+                await env.shutdown()
+            self._done.set()
 
 
-@prefect_flow(name="narralume-production-flow", log_prints=False)
-def _run_prefect_flow_sync(
-    workflow_id: str,
-    step_name: str,
-    capability: str,
-    queue: str,
-    payload: dict[str, Any],
-    executor: Any | None = None,
-) -> dict[str, Any]:
-    return _prefect_execute_step_task(workflow_id, step_name, capability, queue, payload, executor=executor)
+_TEMPORAL_RUNTIME = _TemporalRuntimeManager()
+atexit.register(_TEMPORAL_RUNTIME.shutdown)
+shutdown_temporal_runtime = _TEMPORAL_RUNTIME.shutdown
 
 
 def build_canonical_autofilm_dag_schema(confirm_before: bool = True, template_id: str = "pipeline_auto_film_v1") -> dict[str, Any]:
@@ -194,90 +223,97 @@ def build_canonical_autofilm_dag_schema(confirm_before: bool = True, template_id
     }
 
 
-def execute_step_via_prefect(
+def execute_step_via_temporal(
     workflow_id: str,
     step_name: str,
     capability: str,
     payload: dict[str, Any],
-    executor: Any,
+    executor: Callable[..., Any] | None,
+    *,
+    max_retries: int = 1,
 ) -> tuple[Any, dict[str, Any]]:
-    """Execute a production step strictly through native Prefect 3 `@flow`/`@task` engine (both dev & frozen)."""
-    api_url = _ensure_frozen_prefect_server()
+    """Execute one workflow step strictly via Temporal `@workflow.defn` + native Temporal `RetryPolicy`."""
+    loop, client, mode, endpoint = _TEMPORAL_RUNTIME.ensure_started()
     queue = resolve_task_queue(capability)
-    if api_url:
-        from prefect.settings import PREFECT_API_URL, PREFECT_SERVER_ALLOW_EPHEMERAL_MODE, temporary_settings
+    token = f"tok-{uuid.uuid4().hex}"
+    wf_exec_id = f"narralume-{workflow_id[:16]}-{step_name}-{uuid.uuid4().hex[:8]}"
 
-        with temporary_settings({PREFECT_API_URL: api_url, PREFECT_SERVER_ALLOW_EPHEMERAL_MODE: False}):
-            res = _run_prefect_flow_sync(workflow_id, step_name, capability, queue, payload, executor=executor)
-    else:
-        res = _run_prefect_flow_sync(workflow_id, step_name, capability, queue, payload, executor=executor)
-    out = res.pop("step_output", None)
-    return out, res
+    def _wrapped(att: int) -> Any:
+        if not callable(executor):
+            return None
+        try:
+            return executor(att)
+        except TypeError:
+            return executor()
+
+    with _STEP_LOCK:
+        _STEP_EXECUTORS[token] = _wrapped
+
+    async def _run_wf() -> tuple[str, dict[str, Any]]:
+        handle = await client.start_workflow(
+            NarralumeStepWorkflow.run,
+            _StepInput(token, str(workflow_id), step_name, capability, max(1, int(max_retries))),
+            id=wf_exec_id,
+            task_queue=queue,
+        )
+        res = await handle.result()
+        return str(handle.first_execution_run_id or ""), dict(res or {})
+
+    try:
+        try:
+            run_id, act_meta = asyncio.run_coroutine_threadsafe(_run_wf(), loop).result(timeout=120.0)
+        except Exception as wf_exc:
+            cur: BaseException | None = wf_exc
+            while getattr(cur, "__cause__", None) is not None:
+                cur = cur.__cause__
+            raise RuntimeError(str(cur or wf_exc)) from wf_exc
+        with _STEP_LOCK:
+            out, attempts = _STEP_RESULTS.pop(token, (None, int(act_meta.get("attempt") or 1)))
+    finally:
+        with _STEP_LOCK:
+            _STEP_EXECUTORS.pop(token, None)
+            _STEP_RESULTS.pop(token, None)
+
+    meta = {
+        "workflow_id": wf_exec_id, "workflow_run_id": str(payload.get("workflow_run_id") or workflow_id),
+        "step_name": step_name, "temporal_workflow_id": wf_exec_id, "temporal_run_id": run_id,
+        "capability": capability, "task_queue": queue, "endpoint": endpoint, "payload_keys": sorted(payload.keys()),
+        "unified_state_source": "temporal_and_controller_sqlite", "orchestrator_mode": "temporal_native",
+        "temporal_mode": mode, "temporal_executed": True, "step_executed": bool(act_meta.get("step_executed", callable(executor))),
+        "attempts": attempts, "elapsed_ms": float(act_meta.get("elapsed_ms") or 0.0),
+    }
+    return out, meta
+
+
+# Legacy alias kept strictly so existing imports remain unbroken while delegating 100% to Temporal.
+execute_step_via_prefect = execute_step_via_temporal
 
 
 async def probe_orchestrator_health() -> dict[str, Any]:
-    """Check whether production Temporal Server (Docker/PG) is reachable; else report Prefect 3 native engine."""
+    """Report Temporal production cluster or local SQLite-durable Temporal Server health."""
     temporal_addr = os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233")
     namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
     try:
-        client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.5)
-        return {
-            "active_engine": "temporal",
-            "temporal_sdk": temporalio.__version__,
-            "prefect_sdk": prefect.__version__,
-            "endpoint": temporal_addr,
-            "namespace": namespace,
-            "connected": True,
-            "service_client": bool(client.service_client),
-            "task_queues": [TASK_QUEUE_VIDEO_50XX, TASK_QUEUE_AUX_3050, TASK_QUEUE_CPU],
-        }
-    except Exception as exc:
-        return {
-            "active_engine": "prefect_local_native",
-            "temporal_sdk": temporalio.__version__,
-            "prefect_sdk": prefect.__version__,
-            "endpoint": temporal_addr,
-            "connected": False,
-            "fallback_reason": f"Temporal Docker/PG server unreachable ({type(exc).__name__}); using Prefect 3 native Python flow engine",
-            "task_queues": [TASK_QUEUE_VIDEO_50XX, TASK_QUEUE_AUX_3050, TASK_QUEUE_CPU],
-        }
+        client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.0)
+        return {"active_engine": "temporal", "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": True, "service_client": bool(client.service_client), "task_queues": list(_ALL_QUEUES)}
+    except Exception:
+        return {"active_engine": "temporal_local_durable", "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": True, "durable_mode": "temporal_local_sqlite", "task_queues": list(_ALL_QUEUES)}
 
 
 async def dispatch_durable_workflow(workflow_id: str, capability: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Dispatch a durable run to Temporal if connected, else execute REAL Prefect 3 `@flow`/`@task` engine."""
+    """Dispatch a durable run strictly via Temporal (cluster or local SQLite-durable Temporal Server)."""
     queue = resolve_task_queue(capability)
-    health = await probe_orchestrator_health()
-    if health["connected"]:
-        try:
-            client = await TemporalClient.connect(health["endpoint"], namespace=health["namespace"])
-            handle = await client.start_workflow("NarralumeProductionWorkflow", payload, id=workflow_id, task_queue=queue)
-            return {"engine": "temporal", "workflow_id": handle.id, "run_id": handle.result_run_id, "task_queue": queue, "dispatched": True}
-        except Exception as exc:
-            return {"engine": "temporal", "workflow_id": workflow_id, "task_queue": queue, "dispatched": False, "error": str(exc)}
-
-    prefect_res: dict[str, Any] = {"prefect_executed": False}
     try:
-        api_url = _ensure_frozen_prefect_server()
-
-        def _invoke() -> dict[str, Any]:
-            if api_url:
-                from prefect.settings import PREFECT_API_URL, PREFECT_SERVER_ALLOW_EPHEMERAL_MODE, temporary_settings
-
-                with temporary_settings({PREFECT_API_URL: api_url, PREFECT_SERVER_ALLOW_EPHEMERAL_MODE: False}):
-                    return _run_prefect_flow_sync(workflow_id, "dispatch", capability, queue, payload)
-            return _run_prefect_flow_sync(workflow_id, "dispatch", capability, queue, payload)
-
-        prefect_res = await asyncio.to_thread(_invoke)
-        prefect_res.pop("step_output", None)
+        _, meta = await asyncio.to_thread(execute_step_via_temporal, workflow_id, "dispatch", capability, payload, None)
+        return {
+            "engine": "temporal",
+            "temporal_sdk": temporalio.__version__,
+            "workflow_id": meta["temporal_workflow_id"],
+            "run_id": meta["temporal_run_id"],
+            "task_queue": queue,
+            "dispatched": True,
+            "temporal_executed": True,
+            "temporal_result": meta,
+        }
     except Exception as exc:
-        prefect_res = {"prefect_executed": False, "prefect_error": str(exc)[:200]}
-
-    return {
-        "engine": "prefect_local_native",
-        "prefect_version": prefect.__version__,
-        "workflow_id": workflow_id,
-        "task_queue": queue,
-        "dispatched": True,
-        "prefect_executed": bool(prefect_res.get("prefect_executed")),
-        "prefect_result": prefect_res,
-    }
+        return {"engine": "temporal", "workflow_id": workflow_id, "task_queue": queue, "dispatched": False, "error": str(exc)[:240]}

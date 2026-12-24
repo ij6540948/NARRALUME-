@@ -1,35 +1,49 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
+  ArrowRight,
+  Bot,
+  Camera,
+  Check,
   Clapperboard,
   Command,
+  Cpu,
+  Film,
   FolderOpen,
   Globe,
+  Globe2,
+  Grip,
   HelpCircle,
   History,
   Home,
+  Image as ImageIcon,
   Layers,
   LayoutGrid,
   Moon,
+  Radar,
   RefreshCw,
   RotateCcw,
   Search,
   Settings,
   SlidersHorizontal,
   Sparkles,
+  SplitSquareHorizontal,
   Sun,
   Undo2,
   Upload,
   User,
+  Wand2,
   X,
   XCircle,
 } from 'lucide-react';
 
 import { AccountSwitcherPopover } from './AccountSwitcherPopover';
+import { AmbientCinemaBackdrop } from './AmbientCinemaBackdrop';
 import { BrandLogo } from './BrandLogo';
 import { ExportModal } from './ExportModal';
+import { MediaCreationDrawer } from './MediaCreationDrawer';
 import { narralumeApi } from '@/lib/api';
 import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -71,11 +85,29 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [tasksOpen, setTasksOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [toolsPopoverOpen, setToolsPopoverOpen] = useState(false);
+  const [studioDrawerOpen, setStudioDrawerOpen] = useState(false);
+  const [studioDrawerTab, setStudioDrawerTab] = useState<'image' | 'video' | 'camera'>('image');
   const [cmdQuery, setCmdQuery] = useState('');
   const [liveJobs, setLiveJobs] = useState<Array<Record<string, unknown>>>([]);
   const [serverRevisions, setServerRevisions] = useState<Array<{ id: string; command: string; created_at: string }>>([]);
   const [lineageSummary, setLineageSummary] = useState<{ nodes: number; edges: number; counts?: Record<string, number> } | null>(null);
   const [compareInfo, setCompareInfo] = useState<string | null>(null);
+
+  const openStudioTool = (tab: 'image' | 'video' | 'camera' = 'image') => {
+    setStudioDrawerTab(tab);
+    setStudioDrawerOpen(true);
+    setToolsPopoverOpen(false);
+  };
+
+  useEffect(() => {
+    const onOpenStudio = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: 'image' | 'video' | 'camera' }>).detail;
+      openStudioTool(detail?.tab || 'image');
+    };
+    window.addEventListener('narralume:open-studio', onOpenStudio);
+    return () => window.removeEventListener('narralume:open-studio', onOpenStudio);
+  }, []);
 
   const currentProjectId = params.projectId || activeProjectId || projects[0]?.id || 'coast-light';
   const currentProject = projects.find((p) => p.id === currentProjectId) || projects[0];
@@ -181,16 +213,51 @@ export const AppShell: React.FC<AppShellProps> = ({
     navigate(`/projects/${currentProjectId}/${mode}`);
   };
 
-  const navItems = [
-    { to: '/', label: tUi(locale, 'nav_home'), icon: Home, active: location.pathname === '/' },
-    { to: '/projects', label: tUi(locale, 'nav_projects'), icon: FolderOpen, active: location.pathname === '/projects' },
-    { to: '/media', label: tUi(locale, 'nav_media'), icon: Layers, active: location.pathname === '/media' },
+  const searchTab = new URLSearchParams(location.search).get('tab') || '';
+
+  const navGroups = [
     {
-      to: `/projects/${currentProjectId}/${currentModeFromPath}`,
-      label: tUi(locale, 'nav_studio'),
-      icon: LayoutGrid,
-      active: isStudioRoute,
+      heading: '工作区',
+      items: [
+        { key: 'home', label: tUi(locale, 'nav_home'), icon: Home, active: location.pathname === '/', run: () => navigate('/') },
+        { key: 'projects', label: tUi(locale, 'nav_projects'), icon: FolderOpen, active: location.pathname === '/projects', run: () => navigate('/projects') },
+        {
+          key: 'studio',
+          label: tUi(locale, 'nav_studio'),
+          icon: LayoutGrid,
+          active: isStudioRoute,
+          run: () => navigate(`/projects/${currentProjectId}/${currentModeFromPath}`),
+        },
+      ],
     },
+    {
+      heading: '专业工坊',
+      items: [
+        { key: 'create-tool', label: '绘图 · 视频 · 运镜', icon: Wand2, active: studioDrawerOpen, run: () => openStudioTool('image') },
+        { key: 'packs', label: '参考资产包', icon: Sparkles, active: location.pathname === '/media' && searchTab === 'packs', run: () => navigate('/media?tab=packs') },
+        { key: 'assets', label: tUi(locale, 'nav_media'), icon: Layers, active: location.pathname === '/media' && (!searchTab || searchTab === 'assets'), run: () => navigate('/media?tab=assets') },
+      ],
+    },
+    {
+      heading: '爆款与出海',
+      items: [
+        { key: 'radar', label: '热点雷达', icon: Radar, active: location.pathname === '/media' && searchTab === 'radar', run: () => navigate('/media?tab=radar') },
+        { key: 'breakdown', label: '逐镜拆解', icon: SplitSquareHorizontal, active: location.pathname === '/media' && searchTab === 'breakdown', run: () => navigate('/media?tab=breakdown') },
+        { key: 'adapt', label: '跨市场量产', icon: Globe2, active: location.pathname === '/media' && searchTab === 'adapt', run: () => navigate('/media?tab=adapt') },
+      ],
+    },
+  ];
+
+  const launcherTools = [
+    { label: 'AI 绘图改图', desc: '多图参考与局部重绘', icon: ImageIcon, run: () => openStudioTool('image') },
+    { label: 'AI 视频生成', desc: '首尾帧与运镜重拍', icon: Film, run: () => openStudioTool('video') },
+    { label: '3D 导演运镜', desc: '16项机位与影棚布光', icon: Camera, run: () => openStudioTool('camera') },
+    { label: '参考资产包', desc: '锁定角色道具与画风', icon: Sparkles, run: () => navigate('/media?tab=packs') },
+    { label: '爆款逐镜拆解', desc: '双片拉片与结构复刻', icon: SplitSquareHorizontal, run: () => navigate('/media?tab=breakdown') },
+    { label: '跨市场量产', desc: '多语种批量共享镜头', icon: Globe2, run: () => navigate('/media?tab=adapt') },
+    { label: '专业多轨剪辑', desc: '时间线调色与品牌包装', icon: SlidersHorizontal, run: () => handleModeSwitch('manual') },
+    { label: '可视化工作流', desc: '节点画布与自动制片', icon: Clapperboard, run: () => handleModeSwitch('auto') },
+    { label: '30 岗位 AI 团队', desc: '多账号路由与专家分工', icon: Bot, run: () => navigate('/settings?tab=ai') },
   ];
 
   const commandActions = [
@@ -220,6 +287,56 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const activeJobCount = liveJobs.filter((j) => ['queued', 'running', 'leased'].includes(String(j.state))).length;
 
+  // Context-aware zero-friction production journey status for studio routes
+  const projShots = currentProject?.shots ?? [];
+  const generatedShotsCount = projShots.filter((s) => Boolean(s.preview_url)).length;
+  const timelineClipsCount = (currentProject?.timeline_data?.tracks ?? []).reduce(
+    (sum, t) => sum + (t.clips?.length ?? 0),
+    0,
+  );
+  const journeySteps = [
+    {
+      num: 1,
+      label: '剧本分镜',
+      done: projShots.length > 0,
+      meta: projShots.length > 0 ? `${projShots.length} 镜` : '待拆镜',
+      active: currentModeFromPath === 'guided',
+      run: () => handleModeSwitch('guided'),
+    },
+    {
+      num: 2,
+      label: 'AI 导演与画面',
+      done: generatedShotsCount > 0,
+      meta: generatedShotsCount > 0 ? `${generatedShotsCount}/${projShots.length} 已出片` : '待生成',
+      active: currentModeFromPath === 'assisted' || currentModeFromPath === 'auto',
+      run: () => handleModeSwitch(generatedShotsCount === 0 ? 'auto' : 'assisted'),
+    },
+    {
+      num: 3,
+      label: '多轨精剪配音',
+      done: timelineClipsCount > 0,
+      meta: timelineClipsCount > 0 ? `${timelineClipsCount} 片段` : '待入轨',
+      active: currentModeFromPath === 'manual',
+      run: () => handleModeSwitch('manual'),
+    },
+    {
+      num: 4,
+      label: '高清成片交付',
+      done: currentProject?.status === 'completed',
+      meta: currentProject?.status === 'completed' ? '已完成' : '导出',
+      active: exportOpen,
+      run: () => setExportOpen(true),
+    },
+  ];
+  const nextNaturalAction =
+    projShots.length === 0
+      ? { label: '下一步：生成剧本与分镜', run: () => handleModeSwitch('guided') }
+      : generatedShotsCount === 0
+        ? { label: '下一步：一键生成镜头画面', run: () => handleModeSwitch('auto') }
+        : currentModeFromPath !== 'manual'
+          ? { label: '下一步：进入多轨精剪与配音', run: () => handleModeSwitch('manual') }
+          : { label: '下一步：一键导出高清成片', run: () => setExportOpen(true) };
+
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
       <a
@@ -230,15 +347,15 @@ export const AppShell: React.FC<AppShellProps> = ({
         跳至主创作区
       </a>
       {/* Unified Single-Logo Top Header Bar matching reference 01_创作首页.png */}
-      <header role="banner" aria-label="叙光顶栏导航" className="flex h-[58px] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link to="/" className="shrink-0">
+      <header role="banner" aria-label="叙光顶栏导航" className="flex h-[56px] shrink-0 items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button type="button" onClick={() => navigate('/')} className="shrink-0 cursor-pointer text-left">
             <BrandLogo />
-          </Link>
+          </button>
           {isStudioRoute && currentProject && (
             <>
-              <span className="h-4 w-px bg-[var(--border)]" />
-              <span className="truncate text-[14px] font-medium text-[var(--text)]">
+              <span className="h-4 w-px shrink-0 bg-[var(--border)]" />
+              <span className="min-w-[84px] max-w-[200px] truncate text-[13.5px] font-medium text-[var(--text)]" title={currentProject.title}>
                 {currentProject.title}
               </span>
             </>
@@ -262,7 +379,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   aria-selected={isAct}
                   data-testid={tab.testId}
                   onClick={() => handleModeSwitch(tab.id)}
-                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all ${
+                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
                     isAct
                       ? 'btn-iris text-white'
                       : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
@@ -314,13 +431,73 @@ export const AppShell: React.FC<AppShellProps> = ({
             </>
           )}
 
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="topbar-tools-launcher"
+              onClick={() => setToolsPopoverOpen((v) => !v)}
+              title="全部专业工坊快捷入口"
+              aria-label="全部专业工坊"
+              className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
+                toolsPopoverOpen
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Grip className="h-3.5 w-3.5" />
+              <span className="hidden whitespace-nowrap sm:inline">工坊</span>
+            </button>
+            {toolsPopoverOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setToolsPopoverOpen(false)} />
+                <div
+                  data-testid="tools-launcher-popover"
+                  className="absolute right-0 top-10 z-50 w-[456px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-2xl"
+                >
+                  <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] px-1 pb-2">
+                    <span className="text-[12px] font-semibold tracking-wide text-[var(--text)]">全部专业创作工坊</span>
+                    <button
+                      type="button"
+                      onClick={() => setToolsPopoverOpen(false)}
+                      className="text-[var(--muted)] hover:text-[var(--text)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {launcherTools.map((tool) => {
+                      const TIcon = tool.icon;
+                      return (
+                        <button
+                          key={tool.label}
+                          type="button"
+                          onClick={() => {
+                            setToolsPopoverOpen(false);
+                            tool.run();
+                          }}
+                          className="group flex flex-col items-start rounded-lg border border-transparent p-2.5 text-left transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--surface-raised)]"
+                        >
+                          <div className="mb-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-[var(--surface-raised)] text-[var(--accent)] transition-colors group-hover:bg-[var(--accent-soft)]">
+                            <TIcon className="h-3.5 w-3.5" />
+                          </div>
+                          <div className="text-[12px] font-semibold text-[var(--text)]">{tool.label}</div>
+                          <div className="mt-0.5 line-clamp-1 text-[10.5px] text-[var(--muted)]">{tool.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
           <button
             type="button"
             data-testid="topbar-command-btn"
             onClick={() => setCmdOpen(true)}
             title="快捷命令面板 (Ctrl+K)"
             aria-label="快捷命令面板"
-            className="hidden h-8 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)] lg:flex"
+            className="hidden h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 text-[11.5px] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)] lg:flex"
           >
             <Command className="h-3.5 w-3.5" />
             <span>K</span>
@@ -334,7 +511,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={toggleLocale}
             title={locale === 'zh' ? 'Switch to English UI' : '切换中文界面'}
             aria-label="切换中英文界面"
-            className="flex h-8 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 text-[11.5px] font-medium text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+            className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 text-[11.5px] font-medium text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]"
           >
             <Globe className="h-3.5 w-3.5" />
             <span>{locale === 'zh' ? '中' : 'EN'}</span>
@@ -344,9 +521,9 @@ export const AppShell: React.FC<AppShellProps> = ({
             type="button"
             data-testid="theme-toggle"
             onClick={toggleTheme}
-            title={theme === 'dark' ? '切换霜瓷白主题' : '切换矿物黑主题'}
+            title={theme === 'dark' ? '切换清新纸白模式' : '切换暗房调色模式'}
             aria-label="切换深浅主题"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--border)] hover:text-[var(--text)]"
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -394,46 +571,159 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
       </header>
 
-      {/* Body Row: Left Fixed Navigation Rail (NO duplicate Logo) + Main Viewport */}
+      {/* Body Row: Precision Grouped Navigation Rail + Main Viewport */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="flex w-[156px] shrink-0 flex-col justify-between border-r border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-4">
-          <nav aria-label="主导航" className="flex flex-col gap-1.5">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-colors ${
-                    item.active
-                      ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-sm ring-1 ring-[var(--border-subtle)]'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <Icon className="h-[17px] w-[17px] shrink-0" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
+        <aside className="flex w-[196px] shrink-0 flex-col justify-between overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--surface)]/75 px-3 py-3.5">
+          <nav aria-label="主导航" className="flex flex-col gap-4">
+            {navGroups.map((group) => (
+              <div key={group.heading} className="space-y-1">
+                <div className="px-2.5 text-[10.5px] font-semibold tracking-[0.08em] text-[var(--muted-dim)]">
+                  {group.heading}
+                </div>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={item.run}
+                      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition-colors ${
+                        item.active
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                          : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <Icon className="h-[15px] w-[15px] shrink-0" />
+                      <span className="truncate whitespace-nowrap">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
-          <div className="border-t border-[var(--border-subtle)] pt-3">
-            <Link
-              to="/settings"
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-colors ${
-                location.pathname === '/settings'
-                  ? 'bg-[var(--surface-raised)] text-[var(--text)]'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
+          <div className="mt-4 space-y-1 border-t border-[var(--border-subtle)] pt-3">
+            <div className="px-2.5 text-[10.5px] font-semibold tracking-[0.08em] text-[var(--muted-dim)]">
+              系统与算力
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/settings?tab=ai')}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors ${
+                location.pathname === '/settings' && searchTab === 'ai'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
-              <Settings className="h-[17px] w-[17px] shrink-0" />
-              <span>{tUi(locale, 'nav_settings')}</span>
-            </Link>
+              <Bot className="h-[15px] w-[15px] shrink-0" />
+              <span className="whitespace-nowrap">AI 团队与账号</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/settings?tab=models')}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors ${
+                location.pathname === '/settings' && (searchTab === 'models' || searchTab === 'cluster')
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Cpu className="h-[15px] w-[15px] shrink-0" />
+              <span className="whitespace-nowrap">模型与算力池</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/settings?tab=general')}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors ${
+                location.pathname === '/settings' && (!searchTab || searchTab === 'general' || searchTab === 'system')
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Settings className="h-[15px] w-[15px] shrink-0" />
+              <span className="whitespace-nowrap">{tUi(locale, 'nav_settings')}</span>
+            </button>
           </div>
         </aside>
 
         <main id="narralume-main-content" role="main" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-          {children}
+          {location.pathname !== '/' && <AmbientCinemaBackdrop variant="subtle" />}
+          {isStudioRoute && currentProject && (
+            <div
+              data-testid="studio-journey-rail"
+              className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)]/92 px-5 py-2 backdrop-blur-md"
+            >
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                {journeySteps.map((st, idx) => (
+                  <React.Fragment key={st.num}>
+                    <button
+                      type="button"
+                      onClick={st.run}
+                      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-colors ${
+                        st.active
+                          ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                          : st.done
+                            ? 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
+                            : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold ${
+                          st.done
+                            ? 'bg-[var(--success)] text-white'
+                            : st.active
+                              ? 'bg-[var(--accent)] text-white'
+                              : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                        }`}
+                      >
+                        {st.done ? <Check className="h-2.5 w-2.5" /> : st.num}
+                      </span>
+                      <span className="whitespace-nowrap">{st.label}</span>
+                      <span className="hidden text-[10.5px] text-[var(--muted-dim)] xl:inline">· {st.meta}</span>
+                    </button>
+                    {idx < journeySteps.length - 1 && (
+                      <span className="text-[11px] text-[var(--border)]">/</span>
+                    )}
+                  </React.Fragment>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => openStudioTool('image')}
+                  className="hidden items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] md:flex"
+                >
+                  <ImageIcon className="h-3 w-3" />
+                  <span>生图/改图</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openStudioTool('camera')}
+                  className="hidden items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] md:flex"
+                >
+                  <Camera className="h-3 w-3" />
+                  <span>3D 运镜</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/media?tab=packs')}
+                  className="hidden items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] xl:flex"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>参考包</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="studio-next-step-btn"
+                  onClick={nextNaturalAction.run}
+                  className="btn-iris flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12px] font-medium"
+                >
+                  <span className="whitespace-nowrap">{nextNaturalAction.label}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="relative z-[1] min-h-full">{children}</div>
 
           {/* Collapsible Live Task Queue Drawer (A01-08, A21-15) */}
           {tasksOpen && (
@@ -641,6 +931,13 @@ export const AppShell: React.FC<AppShellProps> = ({
           {currentProject && (
             <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={currentProject} />
           )}
+
+          <MediaCreationDrawer
+            open={studioDrawerOpen}
+            onOpenChange={setStudioDrawerOpen}
+            projectId={currentProjectId}
+            initialTab={studioDrawerTab}
+          />
 
           {/* Global Command Palette (Ctrl+K) (A21-12) */}
           <Dialog.Root open={cmdOpen} onOpenChange={setCmdOpen}>

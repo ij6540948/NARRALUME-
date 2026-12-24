@@ -34,9 +34,9 @@ import {
 import { AppShell } from '@/components/AppShell';
 import { AssetMentionInput } from '@/components/AssetMentionInput';
 import { FlowingNMark } from '@/components/BrandLogo';
+import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
-import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -115,8 +115,10 @@ export const AssistedPage: React.FC = () => {
   const [cloudFlowBusy, setCloudFlowBusy] = useState(false);
   const [flowHandoff, setFlowHandoff] = useState<Record<string, unknown> | null>(null);
   const [realTakes, setRealTakes] = useState<RealTakeItem[]>([]);
-  const [wardrobePreset, setWardrobePreset] = useState('深锈棕色连帽大衣');
+  const [wardrobePreset, setWardrobePreset] = useState('');
   const [selectedTakesByShot, setSelectedTakesByShot] = useState<Record<string, string>>({});
+  const [liveJobs, setLiveJobs] = useState<Array<Record<string, unknown>>>([]);
+  const [aiPaused, setAiPaused] = useState(false);
   const isCoastStarter = !project || project.id === 'coast-light' || project.title.includes('海岸');
   const [continuityLocks, setContinuityLocks] = useState<string[]>(
     isCoastStarter ? ['主角 · 锈棕连帽大衣', '冷调海岸暮色'] : [`风格锁 · ${project?.title || '本片视觉一致'}`, '跨镜人物与服装锁定'],
@@ -132,6 +134,57 @@ export const AssistedPage: React.FC = () => {
   useEffect(() => {
     if (projectId) selectProject(projectId);
   }, [projectId, selectProject]);
+
+  // Real-time job polling for AI Assisted live visual execution dock
+  useEffect(() => {
+    if (!backendOnline || !project?.id) return;
+    let alive = true;
+    const poll = () => {
+      narralumeApi
+        .listJobs(project.id)
+        .then((res) => {
+          if (alive) setLiveJobs((res.items || []) as Array<Record<string, unknown>>);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const timer = window.setInterval(poll, 3500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [backendOnline, project?.id]);
+
+  const activeJobsList = liveJobs.filter((j) =>
+    ['queued', 'running', 'waiting_device', 'dispatched'].includes(String(j.state || '').toLowerCase()),
+  );
+  const failedJobsList = liveJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed');
+  const completedJobsCount = liveJobs.filter((j) => String(j.state || '').toLowerCase() === 'succeeded').length;
+  const aiProgressPct = liveJobs.length > 0 ? Math.round((completedJobsCount / liveJobs.length) * 100) : null;
+
+  const formatAuditEventTitle = (evt: string): string => {
+    const map: Record<string, string> = {
+      director_plan: 'AI 导演生成方案',
+      proposal_applied: '已采纳导演方案',
+      proposal_rejected: '已跳过该方案',
+      auto_organize: '自动整理项目素材',
+      shot_generated: '提交镜头生成任务',
+      batch_dispatch: '批量派发分镜任务',
+    };
+    return map[evt] || evt.replace(/_/g, ' ');
+  };
+
+  const formatAuditPayloadSummary = (payload: unknown): string => {
+    if (!payload || typeof payload !== 'object') return '操作已完成并保存至工程历史';
+    const obj = payload as Record<string, unknown>;
+    const parts: string[] = [];
+    if (obj.prompt) parts.push(`指令：${String(obj.prompt).slice(0, 42)}`);
+    if (obj.shot_id) parts.push(`目标镜头：${String(obj.shot_id).slice(0, 8)}`);
+    if (obj.count !== undefined) parts.push(`处理 ${String(obj.count)} 项`);
+    if (obj.summary) parts.push(String(obj.summary));
+    if (obj.message) parts.push(String(obj.message));
+    return parts.join(' · ') || '已同步更新当前工程状态';
+  };
 
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
@@ -353,7 +406,7 @@ export const AssistedPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex h-full max-w-[1440px] flex-col gap-3.5 px-6 py-4">
+      <div className="mx-auto flex min-h-full max-w-[1440px] flex-col gap-3.5 px-6 pb-24 pt-4">
         {/* Header Bar with Continuity Locks + One-Click Rollback + Manual Handoff */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -364,7 +417,7 @@ export const AssistedPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {['主角 · 锈棕连帽大衣', '冷调海岸暮色'].map((tag) => {
+            {['跨镜角色锁', '全片光影风格锁'].map((tag) => {
               const on = continuityLocks.includes(tag);
               return (
                 <button
@@ -430,7 +483,7 @@ export const AssistedPage: React.FC = () => {
                       className="h-full w-full object-cover"
                     />
                   </button>
-                  <span className="timecode pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                  <span className="timecode pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                   <button
@@ -568,14 +621,14 @@ export const AssistedPage: React.FC = () => {
                     }}
                     className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
                   >
-                    {activeShot.locked ? <Lock className="h-3 w-3 text-[#A7B8F8]" /> : <Unlock className="h-3 w-3" />}
+                    {activeShot.locked ? <Lock className="h-3 w-3 text-[#99F6E4]" /> : <Unlock className="h-3 w-3" />}
                     <span>{activeShot.locked ? '已锁定' : '锁定满意镜'}</span>
                   </button>
                 </div>
               )}
 
               {activeShot?.status === 'waiting_device' && (
-                <div className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/75 px-3 py-1 text-[11px] text-[#C5D0FF] backdrop-blur-sm">
+                <div className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/75 px-3 py-1 text-[11px] text-[#CCFBF1] backdrop-blur-sm">
                   已入队 · 等待算力机上线
                 </div>
               )}
@@ -682,16 +735,13 @@ export const AssistedPage: React.FC = () => {
                     aria-label="镜头画面描述"
                     className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
                   />
-                  <StudioSelect
+                  <input
+                    type="text"
                     value={wardrobePreset}
-                    onValueChange={setWardrobePreset}
-                    ariaLabel="服装换装预设"
-                    className="w-full"
-                    options={[
-                      { value: '深锈棕色连帽大衣', label: '换装：锈棕连帽大衣' },
-                      { value: '藏青防风海岸雨衣', label: '换装：藏青海岸雨衣' },
-                      { value: '浅灰粗针织毛衣', label: '换装：浅灰针织毛衣' },
-                    ]}
+                    onChange={(e) => setWardrobePreset(e.target.value)}
+                    placeholder="输入目标服装/造型（如：黑色风衣、米白针织衫、礼服）"
+                    aria-label="服装换装描述"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1095,10 +1145,10 @@ export const AssistedPage: React.FC = () => {
                       agentAuditLogs.slice(0, 25).map((lg, idx) => (
                         <div key={String(lg.id || idx)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-2.5 text-[11.5px]">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-[var(--text)]">{String(lg.event_type || 'event')}</span>
+                            <span className="font-medium text-[var(--text)]">{formatAuditEventTitle(String(lg.event_type || '操作记录'))}</span>
                             <span className="timecode text-[10px] text-[var(--muted-dim)]">{String(lg.created_at || '').slice(11, 19)}</span>
                           </div>
-                          <div className="mt-1 truncate text-[10.5px] text-[var(--muted)]">{JSON.stringify(lg.payload || {})}</div>
+                          <div className="mt-1 truncate text-[10.5px] text-[var(--muted)]">{formatAuditPayloadSummary(lg.payload)}</div>
                         </div>
                       ))
                     )}
@@ -1244,7 +1294,7 @@ export const AssistedPage: React.FC = () => {
         </Dialog.Root>
 
         {/* Bottom Filmstrip Bar matching 03_AI辅助.png */}
-        <div className="surface-card flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+        <div className="surface-card mb-20 flex flex-wrap items-center justify-between gap-4 px-5 py-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1291,6 +1341,100 @@ export const AssistedPage: React.FC = () => {
             <span>生成当前镜头</span>
           </button>
         </div>
+
+        {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (AI Assisted Mode) */}
+        <LiveExecutionDock
+          visible
+          modeLabel="AI 辅助导演"
+          statusTitle={
+            aiPaused
+              ? '已暂停 AI 批量生成 · 可随时手动调整'
+              : activeJobsList.length > 0
+                ? `正在生成 ${activeJobsList.length} 个镜头任务`
+                : failedJobsList.length > 0
+                  ? `${failedJobsList.length} 项任务需要重试`
+                  : `当前选中：镜头 ${safeIdx + 1}/${shots.length} · ${activeShot?.title || '准备就绪'}`
+          }
+          statusSubtitle={
+            activeJobsList.length > 0
+              ? '生成期间可随时暂停、单镜改词或切入专业手动时间轴接管'
+              : '点击「开始执行」生成当前镜头，或随时暂停 / 人工接管微调'
+          }
+          previewUrl={activeTake?.preview_url || activeShot?.preview_url}
+          progressPct={aiProgressPct}
+          isRunning={activeJobsList.length > 0 && !aiPaused}
+          isPaused={aiPaused}
+          hasFailed={failedJobsList.length > 0}
+          stages={[
+            { id: 'plan', label: '导演构思', state: messages.length > 0 ? 'done' : 'active' },
+            { id: 'shot', label: `分镜确认 (${shots.length}镜)`, state: shots.length > 0 ? 'done' : 'pending' },
+            {
+              id: 'gen',
+              label: '画面/视频生成',
+              state: aiPaused ? 'paused' : activeJobsList.length > 0 ? 'active' : completedJobsCount > 0 ? 'done' : 'pending',
+            },
+            { id: 'edit', label: '精剪成片', state: 'pending' },
+          ]}
+          jobs={liveJobs.slice(0, 6).map((j) => ({
+            id: String(j.id),
+            title:
+              String(j.kind) === 'video.generate'
+                ? 'AI 视频生成'
+                : String(j.kind) === 'image.keyframe' || String(j.kind) === 'image.generate'
+                  ? 'AI 关键帧生图'
+                  : String(j.kind) === 'render.final'
+                    ? '多轨成片渲染'
+                    : String(j.kind || '创作任务'),
+            status:
+              String(j.state) === 'succeeded'
+                ? '已完成'
+                : String(j.state) === 'running'
+                  ? '生成中'
+                  : String(j.state) === 'waiting_device'
+                    ? '等待算力上线'
+                    : String(j.state) === 'failed'
+                      ? '失败'
+                      : String(j.state) === 'canceled'
+                        ? '已停止'
+                        : '排队中',
+            stateRaw: String(j.state || ''),
+          }))}
+          onStartOrResume={() => {
+            setAiPaused(false);
+            if (activeShot) {
+              void submitShotGenerate(project.id, activeShot.id);
+              setToast(`已开始生成镜头 ${safeIdx + 1}「${activeShot.title}」`);
+            }
+          }}
+          onPause={() => {
+            setAiPaused(true);
+            setToast('已暂停 AI 辅助自动续拍，你现在可以自由修改台词、换装或切入精剪');
+          }}
+          onTakeover={() => {
+            setAiPaused(true);
+            setQuickEditOpen(true);
+            setToast('已切换为人工接管：可在上方直接改词/换装，或点击顶部切入专业手动精剪');
+          }}
+          onRetry={async () => {
+            if (!backendOnline) return;
+            await Promise.all(failedJobsList.map((j) => narralumeApi.retryJob(String(j.id)).catch(() => {})));
+            setToast('已重新提交失败任务');
+          }}
+          onStop={async () => {
+            setAiPaused(false);
+            if (backendOnline) {
+              await Promise.all(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id)).catch(() => {})));
+            }
+            setToast('已停止当前队列中的镜头生成任务');
+          }}
+          onOpenSettings={() => setStudioDrawerOpen(true)}
+          onRetryJob={(jid) => {
+            narralumeApi.retryJob(jid).then(() => setToast('已重新提交该任务')).catch(() => {});
+          }}
+          onCancelJob={(jid) => {
+            narralumeApi.cancelJob(jid).then(() => setToast('已取消该任务')).catch(() => {});
+          }}
+        />
       </div>
     </AppShell>
   );
