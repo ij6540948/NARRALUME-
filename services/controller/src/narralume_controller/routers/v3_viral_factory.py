@@ -1260,3 +1260,300 @@ def get_production_feedback(run_id: str, db: Session = Depends(get_db)):
         "observations": run.feedback_records or [],
         "unknown_fields_policy": "null",
     }
+
+
+# 87. Global Multi-Platform Publish Viewership & Retention Monitor (YouTube / Douyin / TikTok / Bilibili / Reels / Vimeo)
+class PublishMonitorCreateReq(BaseModel):
+    url: str
+    platform: str | None = None
+    market: str = "US"
+    title: str | None = None
+    project_id: str | None = None
+    variant_id: str | None = None
+    hook_label: str | None = None
+    auto_poll: bool = True
+    poll_interval_minutes: int = 60
+    initial_views: int | None = None
+    initial_likes: int | None = None
+    retention_3s_pct: float | None = None
+    completion_rate_pct: float | None = None
+
+
+class PublishMonitorSnapshotReq(BaseModel):
+    views: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+    retention_3s_pct: float | None = None
+    completion_rate_pct: float | None = None
+    note: str = "创作者后台手工补录快照"
+
+
+class PublishMonitorImportReq(BaseModel):
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+
+
+def _rollup_monitors(items: list[dict[str, Any]]) -> dict[str, Any]:
+    total_views = 0
+    total_vph = 0.0
+    breakout = 0
+    stalled = 0
+    needs_manual = 0
+    for it in items:
+        an = it.get("analytics") or {}
+        if isinstance(an.get("latest_views"), int):
+            total_views += an["latest_views"]
+        if isinstance(an.get("views_per_hour"), (int, float)) and an["views_per_hour"] > 0:
+            total_vph += float(an["views_per_hour"])
+        lvl = str(an.get("alert_level") or "")
+        if lvl == "breakout":
+            breakout += 1
+        elif lvl == "stalled":
+            stalled += 1
+        elif lvl == "needs_manual_stats":
+            needs_manual += 1
+    return {
+        "total_monitored": len(items),
+        "total_views": total_views,
+        "combined_views_per_hour": round(total_vph, 1),
+        "breakout_count": breakout,
+        "stalled_count": stalled,
+        "needs_manual_count": needs_manual,
+    }
+
+
+@router.get("/publish-monitors")
+def list_publish_monitors_api(market: str | None = None, platform: str | None = None):
+    from adapters.publish_monitor import compute_monitor_analytics, load_publish_monitors, yt_dlp_available
+    from ..config import settings as ctrl_settings
+
+    items = load_publish_monitors(ctrl_settings.resolved_data_dir())
+    for it in items:
+        it["analytics"] = compute_monitor_analytics(it.get("snapshots") or [])
+    if market:
+        items = [x for x in items if str(x.get("market") or "").upper() == market.upper()]
+    if platform:
+        items = [x for x in items if platform.lower() in str(x.get("platform") or "").lower()]
+    return {
+        "items": items,
+        "summary": _rollup_monitors(items),
+        "yt_dlp_available": yt_dlp_available(),
+    }
+
+
+@router.post("/publish-monitors")
+def create_publish_monitor_api(req: PublishMonitorCreateReq):
+    from adapters.publish_monitor import (
+        compute_monitor_analytics,
+        detect_platform_and_id,
+        load_publish_monitors,
+        probe_published_video_metrics,
+        save_publish_monitors,
+    )
+    from ..config import settings as ctrl_settings
+
+    data_dir = ctrl_settings.resolved_data_dir()
+    platform, vid = detect_platform_and_id(req.url, req.platform)
+    snap = probe_published_video_metrics(req.url, platform_hint=platform)
+    if req.initial_views is not None and snap.get("views") is None:
+        snap["views"] = req.initial_views
+        snap["metric_status"] = "CREATOR_REPORTED"
+    if req.initial_likes is not None and snap.get("likes") is None:
+        snap["likes"] = req.initial_likes
+    if req.retention_3s_pct is not None:
+        snap["retention_3s_pct"] = req.retention_3s_pct
+    if req.completion_rate_pct is not None:
+        snap["completion_rate_pct"] = req.completion_rate_pct
+
+    mid = f"mon-{uuid.uuid4().hex[:10]}"
+    now = datetime.now(timezone.utc).isoformat()
+    rec: dict[str, Any] = {
+        "id": mid,
+        "url": req.url.strip(),
+        "platform": snap.get("platform") or platform,
+        "video_id": snap.get("video_id") or vid,
+        "market": (req.market or "US").upper(),
+        "title": (req.title or "").strip() or snap.get("title") or f"{platform} 发布作品 ({vid[:12]})",
+        "title_locked": bool((req.title or "").strip()),
+        "thumbnail_url": snap.get("thumbnail_url"),
+        "project_id": req.project_id,
+        "variant_id": req.variant_id,
+        "hook_label": req.hook_label,
+        "auto_poll": bool(req.auto_poll),
+        "poll_interval_minutes": max(15, int(req.poll_interval_minutes or 60)),
+        "created_at": now,
+        "last_polled_at": snap["observed_at"],
+        "snapshots": [snap],
+    }
+    rec["analytics"] = compute_monitor_analytics(rec["snapshots"])
+    items = load_publish_monitors(data_dir)
+    items.insert(0, rec)
+    save_publish_monitors(data_dir, items)
+    return rec
+
+
+@router.post("/publish-monitors/{monitor_id}/poll")
+def poll_single_publish_monitor_api(monitor_id: str):
+    from adapters.publish_monitor import (
+        compute_monitor_analytics,
+        load_publish_monitors,
+        probe_published_video_metrics,
+        save_publish_monitors,
+    )
+    from ..config import settings as ctrl_settings
+
+    data_dir = ctrl_settings.resolved_data_dir()
+    items = load_publish_monitors(data_dir)
+    target = next((x for x in items if x.get("id") == monitor_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "监控记录不存在"})
+    snap = probe_published_video_metrics(str(target.get("url") or ""), platform_hint=target.get("platform"))
+    target["snapshots"] = [*(target.get("snapshots") or []), snap][-96:]
+    target["last_polled_at"] = snap["observed_at"]
+    if snap.get("title") and not target.get("title_locked"):
+        target["title"] = snap["title"]
+    if snap.get("thumbnail_url"):
+        target["thumbnail_url"] = snap["thumbnail_url"]
+    target["analytics"] = compute_monitor_analytics(target["snapshots"])
+    save_publish_monitors(data_dir, items)
+    return target
+
+
+@router.post("/publish-monitors/poll-all")
+def poll_all_publish_monitors_api():
+    from adapters.publish_monitor import (
+        compute_monitor_analytics,
+        load_publish_monitors,
+        probe_published_video_metrics,
+        save_publish_monitors,
+    )
+    from ..config import settings as ctrl_settings
+
+    data_dir = ctrl_settings.resolved_data_dir()
+    items = load_publish_monitors(data_dir)
+    polled = 0
+    for it in items[:20]:
+        if not str(it.get("url") or "").startswith(("http://", "https://")):
+            continue
+        snap = probe_published_video_metrics(str(it["url"]), platform_hint=it.get("platform"))
+        it["snapshots"] = [*(it.get("snapshots") or []), snap][-96:]
+        it["last_polled_at"] = snap["observed_at"]
+        if snap.get("title") and not it.get("title_locked"):
+            it["title"] = snap["title"]
+        if snap.get("thumbnail_url"):
+            it["thumbnail_url"] = snap["thumbnail_url"]
+        it["analytics"] = compute_monitor_analytics(it["snapshots"])
+        polled += 1
+    save_publish_monitors(data_dir, items)
+    return {"polled_count": polled, "items": items, "summary": _rollup_monitors(items)}
+
+
+@router.post("/publish-monitors/{monitor_id}/snapshot")
+def add_monitor_manual_snapshot_api(monitor_id: str, req: PublishMonitorSnapshotReq):
+    from adapters.publish_monitor import compute_monitor_analytics, load_publish_monitors, save_publish_monitors
+    from ..config import settings as ctrl_settings
+
+    data_dir = ctrl_settings.resolved_data_dir()
+    items = load_publish_monitors(data_dir)
+    target = next((x for x in items if x.get("id") == monitor_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "监控记录不存在"})
+    snap = {
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "platform": target.get("platform"),
+        "video_id": target.get("video_id"),
+        "source": "creator_studio_manual_snapshot",
+        "metric_status": "CREATOR_REPORTED",
+        "views": req.views,
+        "likes": req.likes,
+        "comments": req.comments,
+        "shares": req.shares,
+        "retention_3s_pct": req.retention_3s_pct,
+        "completion_rate_pct": req.completion_rate_pct,
+        "note": req.note,
+    }
+    target["snapshots"] = [*(target.get("snapshots") or []), snap][-96:]
+    target["analytics"] = compute_monitor_analytics(target["snapshots"])
+    save_publish_monitors(data_dir, items)
+    return target
+
+
+@router.post("/publish-monitors/import-csv")
+def import_publish_monitors_csv_api(req: PublishMonitorImportReq):
+    from adapters.publish_monitor import (
+        compute_monitor_analytics,
+        detect_platform_and_id,
+        load_publish_monitors,
+        save_publish_monitors,
+    )
+    from ..config import settings as ctrl_settings
+
+    data_dir = ctrl_settings.resolved_data_dir()
+    items = load_publish_monitors(data_dir)
+    by_url = {str(x.get("url") or "").strip(): x for x in items if x.get("url")}
+    imported = 0
+    now = datetime.now(timezone.utc).isoformat()
+    for row in req.rows[:200]:
+        url = str(row.get("url") or row.get("link") or row.get("publish_id") or "").strip()
+        title = str(row.get("title") or "").strip()
+        if not url and not title:
+            continue
+        platform, vid = detect_platform_and_id(url, str(row.get("platform") or "") or None)
+        snap = {
+            "observed_at": str(row.get("observed_at") or now),
+            "platform": platform,
+            "video_id": vid,
+            "source": "creator_studio_csv_import",
+            "metric_status": "CREATOR_REPORTED",
+            "views": int(float(row["views"])) if row.get("views") not in (None, "") else None,
+            "likes": int(float(row["likes"])) if row.get("likes") not in (None, "") else None,
+            "comments": int(float(row["comments"])) if row.get("comments") not in (None, "") else None,
+            "shares": int(float(row["shares"])) if row.get("shares") not in (None, "") else None,
+            "retention_3s_pct": float(row["retention_3s_pct"]) if row.get("retention_3s_pct") not in (None, "") else None,
+            "completion_rate_pct": float(row["completion_rate_pct"]) if row.get("completion_rate_pct") not in (None, "") else None,
+            "note": "创作者中心 CSV/JSON 报表批量导入",
+        }
+        if url and url in by_url:
+            t = by_url[url]
+            t["snapshots"] = [*(t.get("snapshots") or []), snap][-96:]
+            t["analytics"] = compute_monitor_analytics(t["snapshots"])
+        else:
+            rec = {
+                "id": f"mon-{uuid.uuid4().hex[:10]}",
+                "url": url,
+                "platform": platform,
+                "video_id": vid,
+                "market": str(row.get("market") or "US").upper(),
+                "title": title or f"{platform} 导入作品 ({vid[:12]})",
+                "title_locked": bool(title),
+                "thumbnail_url": None,
+                "project_id": row.get("project_id"),
+                "variant_id": row.get("variant_id"),
+                "hook_label": row.get("hook_label"),
+                "auto_poll": bool(url.startswith(("http://", "https://"))),
+                "poll_interval_minutes": 60,
+                "created_at": now,
+                "last_polled_at": now,
+                "snapshots": [snap],
+            }
+            rec["analytics"] = compute_monitor_analytics(rec["snapshots"])
+            items.insert(0, rec)
+            if url:
+                by_url[url] = rec
+        imported += 1
+    save_publish_monitors(data_dir, items)
+    return {"imported_count": imported, "items": items, "summary": _rollup_monitors(items)}
+
+
+@router.delete("/publish-monitors/{monitor_id}")
+def delete_publish_monitor_api(monitor_id: str):
+    from adapters.publish_monitor import load_publish_monitors, save_publish_monitors
+    from ..config import settings as ctrl_settings
+
+    data_dir = ctrl_settings.resolved_data_dir()
+    items = load_publish_monitors(data_dir)
+    next_items = [x for x in items if x.get("id") != monitor_id]
+    if len(next_items) == len(items):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "监控记录不存在"})
+    save_publish_monitors(data_dir, next_items)
+    return {"deleted": True, "id": monitor_id}

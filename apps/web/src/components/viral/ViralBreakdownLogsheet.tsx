@@ -134,7 +134,7 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
             <div>
               <div className="flex items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
                 <Sparkles className="h-4 w-4 text-[var(--accent)]" />
-                <span>爆款参考双片同步拉片台（rea-video）</span>
+                <span>爆款参考双片同步拉片台</span>
               </div>
               <p className="mt-0.5 text-[12px] text-[var(--muted)]">
                 上传本地参考片或粘贴已获授权的抖音/TikTok/B站/YouTube 链接，自动切镜、提炼音频节拍与黄金 3 秒骨架。
@@ -159,8 +159,8 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
             onUploaded={onAssetUploaded}
           />
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="overflow-hidden rounded-xl bg-[#141413]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="cinema-monitor overflow-hidden rounded-[14px]">
               {refVideoSrc ? (
                 <video
                   ref={refVideoEl}
@@ -174,18 +174,18 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
               ) : (
                 <MediaPreview src={refKeyframeUrl} alt="参考视频画面" className="aspect-[16/9] w-full object-cover" />
               )}
-              <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] text-[#B7BDC8]">
-                <span>参考视频（仅提取骨架）</span>
+              <div className="flex items-center justify-between border-t border-white/10 bg-black/55 px-3 py-1.5 text-[11px] text-white/78">
+                <span>参考视频 · 仅提取节奏骨架</span>
                 {audioFeat && typeof audioFeat.estimated_bpm === 'number' && (
-                  <span className="timecode flex items-center gap-1 text-white/80">
+                  <span className="timecode flex items-center gap-1 text-white">
                     <Volume2 className="h-3 w-3" /> {Math.round(audioFeat.estimated_bpm)} BPM
                   </span>
                 )}
               </div>
             </div>
-            <div className="overflow-hidden rounded-xl bg-[#141413]">
+            <div className="cinema-monitor overflow-hidden rounded-[14px]">
               <MediaPreview src={sourcePreviewUrl} alt="原创分镜预览" className="aspect-[16/9] w-full object-cover" />
-              <div className="px-2.5 py-1.5 text-[11px] text-[#B7BDC8]">我的原创工程对照画面</div>
+              <div className="border-t border-white/10 bg-black/55 px-3 py-1.5 text-[11px] text-white/78">我的原创工程对照画面</div>
             </div>
           </div>
 
@@ -233,7 +233,7 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
                   onChange={(e) => onAutoDownloadChange(e.target.checked)}
                   className="accent-[var(--accent)]"
                 />
-                <span>有权链接自动通过 yt-dlp 拉取本地规范化代理分析（SHA-256 存证）</span>
+                <span>有权链接自动拉取本地画质代理并生成版权存证</span>
               </label>
               <button
                 type="button"
@@ -241,7 +241,7 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
                 onClick={onAnalyze}
                 className="btn-iris rounded-full px-5 py-2 text-[12.5px] font-medium disabled:opacity-60"
               >
-                {busy ? '正在运行 rea-video 拆解…' : '开始逐镜拆解'}
+                {busy ? '正在逐镜拆解…' : '开始逐镜拆解'}
               </button>
             </div>
           </div>

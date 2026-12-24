@@ -2,7 +2,7 @@
 
 > **零静态自证 & 零大杂烩虚报铁律**：本台账由 `scripts/generate_584_matrix.py` 实时读取真实 pytest JUnit XML（`docs/test_evidence/junit_controller.xml` + `junit_worker.xml`）、逐项实机 GPU 证据 JSON 及浏览器端到端实测留档生成。**专项逐条单测（`VERIFIED_EXECUTED_PYTEST`）与多特征集成合同套件（`VERIFIED_CONTRACT_SUITE`）严格分列；SAPI5/FFmpeg 替代项如实标为 `PARTIAL_SHELL`；无实跑证据项自动降级为 `CODE_WIRED_UNEXECUTED`。** 独立第三方复审保持 `0 / 584 NOT_REVIEWED`。
 
-- **JUnit 实跑解析文件**：`docs/test_evidence/junit_controller.xml, docs/test_evidence/junit_worker.xml`（实跑通过 `76` 项，失败 `0` 项）
+- **JUnit 实跑解析文件**：`docs/test_evidence/junit_controller.xml, docs/test_evidence/junit_worker.xml`（实跑通过 `77` 项，失败 `0` 项）
 - **RTX 5070 Ti 实机证据文件**：`docs/LIVE_60S_GPU_EVIDENCE.json, docs/LIVE_WAVES_V32_GPU_EVIDENCE.json, docs/LIVE_CLOSURE_V32_GPU_EVIDENCE.json, docs/LIVE_MULTICHAR_AV_V33_EVIDENCE.json, docs/LIVE_V36_FULL_CLOSURE_EVIDENCE.json, docs/LIVE_INSTALLED_EXE_E2E_EVIDENCE.json`
 
 ## 总体诚实分布（共 584 项 = 516 基线 + 68 增强）

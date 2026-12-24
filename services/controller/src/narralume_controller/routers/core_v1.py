@@ -191,6 +191,39 @@ def _create_default_shots(db: Session, project: ProjectModel, prompt_text: str) 
 
 
 # 1. GET /api/v1/health
+def _detect_lan_access_urls() -> dict[str, Any]:
+    import os
+    import socket
+
+    port = int(os.getenv("NARRALUME_PORT", str(ctrl_config.settings.port or 8000)))
+    bind_host = os.getenv("NARRALUME_HOST", ctrl_config.settings.host or "0.0.0.0")
+    ips: list[str] = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            primary = s.getsockname()[0]
+            if primary and not primary.startswith("127.") and not primary.startswith("169.254."):
+                ips.append(primary)
+    except Exception:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = str(info[4][0])
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254.") and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    urls = [f"http://{ip}:{port}" for ip in ips]
+    return {
+        "bind_host": bind_host,
+        "port": port,
+        "lan_enabled": bind_host in {"0.0.0.0", "::", ""},
+        "lan_ips": ips,
+        "urls": urls,
+        "primary_url": urls[0] if urls else f"http://127.0.0.1:{port}",
+    }
+
+
 @router.get("/health")
 async def get_health(db: Session = Depends(get_db)):
     orch = await probe_orchestrator_health()
@@ -205,10 +238,11 @@ async def get_health(db: Session = Depends(get_db)):
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
-        "version": "3.7.0",
+        "version": "3.8.0",
         "schema_version": ctrl_config.settings.schema_version,
         "offline_mode": ctrl_config.settings.offline_mode,
         "mode": ctrl_config.settings.mode,
+        "lan_access": _detect_lan_access_urls(),
         "orchestrator": orch,
         "cognition": probe_provider_capabilities(active_conn.provider_id if active_conn else None),
         "vendor_engines": vendor_engine_status(),

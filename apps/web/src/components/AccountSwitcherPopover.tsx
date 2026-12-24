@@ -27,7 +27,15 @@ const VENDOR_SHORT: Record<string, string> = {
   google_cloud_gpu: '云端 GPU',
 };
 
-export const AccountSwitcherPopover: React.FC = () => {
+interface AccountSwitcherPopoverProps {
+  compact?: boolean;
+  inverted?: boolean;
+}
+
+export const AccountSwitcherPopover: React.FC<AccountSwitcherPopoverProps> = ({
+  compact = false,
+  inverted = false,
+}) => {
   const navigate = useNavigate();
   const { locale, backendOnline, setToast } = useStudioStore();
   const [open, setOpen] = useState(false);
@@ -93,12 +101,32 @@ export const AccountSwitcherPopover: React.FC = () => {
         type="button"
         data-testid="topbar-account-switcher-btn"
         onClick={() => setOpen((v) => !v)}
-        title="快速切换 AI 订阅账号与 Google 云端额度"
-        className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+        title={anyActive ? `当前 AI 账号：${anyActive.label}（点击切换）` : '快速切换 AI 订阅账号与 Google 云端额度'}
+        aria-label="切换 AI 订阅账号"
+        className={
+          compact
+            ? `relative flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+                inverted
+                  ? 'text-white/75 hover:bg-white/14 hover:text-white'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+              }`
+            : `flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors ${
+                inverted
+                  ? 'text-white/80 hover:bg-white/14 hover:text-white'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+              }`
+        }
       >
-        <Cloud className="h-3.5 w-3.5 text-[var(--accent)]" />
-        <span className="max-w-[112px] truncate">{anyActive ? anyActive.label : tUi(locale, 'account_switch')}</span>
-        <ChevronDown className="h-3 w-3 text-[var(--muted)]" />
+        <Cloud className="h-3.5 w-3.5" />
+        {compact && anyActive && (
+          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+        )}
+        {!compact && (
+          <>
+            <span className="max-w-[112px] truncate">{anyActive ? anyActive.label : tUi(locale, 'account_switch')}</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </>
+        )}
       </button>
 
       {open && (

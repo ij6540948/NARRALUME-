@@ -36,6 +36,24 @@ interface BeatMapperProps {
   onApplyAlternativeHook: (hook: string, label: string) => void;
 }
 
+const BEAT_ROLE_LABELS: Record<string, string> = {
+  golden_3s_hook: '黄金 3 秒钩子',
+  pain_conflict: '痛点 / 冲突',
+  beat_escalation: '节奏推进',
+  plot_reversal: '情绪反转',
+  climax_cta: '高潮 / 结尾引导',
+};
+
+function formatHumanSkeletonText(raw: string): string {
+  return String(raw || '')
+    .replace(/\[golden_3s_hook\]/g, '【黄金 3 秒钩子】')
+    .replace(/\[pain_conflict\]/g, '【痛点冲突】')
+    .replace(/\[beat_escalation\]/g, '【节奏推进】')
+    .replace(/\[plot_reversal\]/g, '【情绪反转】')
+    .replace(/\[climax_cta\]/g, '【高潮收尾】')
+    .replace(/\b(golden_3s_hook|pain_conflict|beat_escalation|plot_reversal|climax_cta)\b/g, (m) => BEAT_ROLE_LABELS[m] || m);
+}
+
 export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
   adaptationId,
   adpRevision,
@@ -154,7 +172,7 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                   <span className="timecode text-[var(--muted)]">{String(sc.estimated_seconds || 10)}s</span>
                 </div>
                 <div className="text-[11px] leading-relaxed text-[var(--muted)]">
-                  {refTrait?.trait ? String(refTrait.trait) : String(sc.purpose || '核心节奏节点')}
+                  {formatHumanSkeletonText(refTrait?.trait ? String(refTrait.trait) : String(sc.purpose || '核心节奏节点'))}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   <button
@@ -190,7 +208,7 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                   disabled={isLocked}
                   value={visualPrompt}
                   onChange={(e) => patchScene({ visual_prompt: e.target.value })}
-                  placeholder={`新画面描述（替换主角/商品/场景，留空将沿用场次目的：${String(sc.purpose || '')}）`}
+                  placeholder={`新画面描述（替换主角/商品/场景，留空将沿用：${formatHumanSkeletonText(String(sc.purpose || '核心节奏节点'))}）`}
                   className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--text)] disabled:opacity-60"
                 />
                 <input

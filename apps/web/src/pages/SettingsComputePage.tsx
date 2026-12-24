@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,11 +10,13 @@ import {
   KeyRound,
   Layers,
   Link2,
+  Monitor,
   Moon,
   Radar,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Sun,
   Upload,
@@ -58,6 +60,7 @@ function loadRadarBudget(): { enabled: boolean; capUsd: number; provider: string
 }
 
 export const SettingsComputePage: React.FC = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { theme, toggleTheme, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
   const validTabs: SettingsSectionTab[] = ['general', 'ai', 'models', 'cluster', 'system'];
@@ -68,6 +71,7 @@ export const SettingsComputePage: React.FC = () => {
   };
   const [pools, setPools] = useState<Array<Record<string, unknown>>>([]);
   const [liveWorkers, setLiveWorkers] = useState<Array<Record<string, unknown>>>([]);
+  const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
   const [activeProvider, setActiveProvider] = useState<Record<string, unknown> | null>(null);
   const [probedCognition, setProbedCognition] = useState<Record<string, unknown> | null>(null);
@@ -123,6 +127,10 @@ export const SettingsComputePage: React.FC = () => {
     if (!backendOnline) return;
     narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(() => {});
     narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(() => {});
+    narralumeApi.getHealth().then((h) => {
+      const urls = (h?.lan_access as { urls?: string[] } | undefined)?.urls;
+      if (Array.isArray(urls)) setLanUrls(urls);
+    }).catch(() => {});
     narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(() => {});
     narralumeApi
       .getTrendBudget()
@@ -255,13 +263,14 @@ export const SettingsComputePage: React.FC = () => {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1280px] space-y-6 px-8 py-6">
+      <div className="mx-auto max-w-[1320px] space-y-6 px-4 py-6 md:px-8">
         {/* Clean Commercial Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
           <div>
-            <h1 className="text-[24px] font-semibold text-[var(--text)]">设置中心</h1>
+            <div className="eyebrow-label">STUDIO PREFERENCES & COMPUTE</div>
+            <h1 className="mt-0.5 text-[24px] font-semibold tracking-tight text-[var(--text)]">设置中心</h1>
             <p className="mt-1 text-[13px] text-[var(--muted)]">
-              按需切换外观主题、出片画质、AI 订阅账号、模型组合与本地算力电脑。
+              按需切换外观主题、出片画质、AI 订阅账号、模型组合、局域网多端访问与本地算力电脑。
             </p>
           </div>
           {liveWorkers.length > 0 && (
@@ -311,48 +320,90 @@ export const SettingsComputePage: React.FC = () => {
         {/* TAB 1: GENERAL & QUALITY PREFERENCES */}
         {activeTab === 'general' && (
           <div className="space-y-5">
-            {/* Visual Theme Switcher Cards */}
-            <section className="surface-card space-y-3 p-6">
-              <div className="flex items-center justify-between">
+            {/* Visual Mini-Studio Theme Switcher Cards (Apple Pro / Linear Precision) */}
+            <section className="surface-card space-y-4 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[15.5px] font-semibold text-[var(--text)]">界面外观皮肤</div>
-                <span className="text-[11.5px] text-[var(--muted)]">内置光学动态光影背景，一键无感切换</span>
+                <span className="text-[11.5px] text-[var(--muted)]">内置建筑光学动态光影背景，一键无感切换</span>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => theme !== 'light' && toggleTheme()}
-                  className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition ${
+                  className={`group flex flex-col gap-3 rounded-2xl border p-4 text-left transition-all ${
                     theme === 'light'
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50 ring-1 ring-[var(--accent)]/35'
                       : 'border-[var(--border-subtle)] bg-[var(--bg)]/50 hover:border-[var(--border)]'
                   }`}
                 >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#F8F7F4] text-[#141413] ring-1 ring-[#DFDCD5]">
-                    <Sun className="h-5 w-5" />
+                  {/* Mini Live Studio Preview: Warm Gallery Alabaster */}
+                  <div className="flex h-24 w-full overflow-hidden rounded-xl border border-[#DDDAD2] bg-[#F8F7F4] p-2 shadow-inner">
+                    <div className="mr-2 flex w-6 flex-col items-center gap-1.5 rounded-lg bg-white/90 py-2">
+                      <span className="h-2 w-2 rounded-full bg-[#141413]" />
+                      <span className="h-1.5 w-3 rounded-full bg-[#DDDAD2]" />
+                      <span className="h-1.5 w-3 rounded-full bg-[#DDDAD2]" />
+                    </div>
+                    <div className="flex flex-1 flex-col gap-1.5">
+                      <div className="h-11 w-full overflow-hidden rounded-lg bg-[#141413] p-2">
+                        <div className="h-1.5 w-14 rounded-full bg-white/75" />
+                        <div className="mt-1.5 h-3.5 w-full rounded bg-white/15" />
+                      </div>
+                      <div className="grid flex-1 grid-cols-3 gap-1.5">
+                        <div className="rounded-md border border-[#E5E2DA] bg-white" />
+                        <div className="rounded-md border border-[#E5E2DA] bg-white" />
+                        <div className="rounded-md border border-[#E5E2DA] bg-white" />
+                      </div>
+                    </div>
                   </div>
-                  <div>
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text)]">
+                      <Sun className="h-4 w-4" />
                       <span>画廊纸白 · 黑曜墨（默认）</span>
                     </div>
-                    <div className="mt-0.5 text-[12px] text-[var(--muted)]">极简画廊暖白搭配哑光黑曜，画面主角突出、高级清爽</div>
+                    {theme === 'light' && (
+                      <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--on-accent)]">当前</span>
+                    )}
                   </div>
+                  <div className="text-[12px] text-[var(--muted)]">极简画廊暖白搭配哑光黑曜，画面主角突出、日间创作高级清爽</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => theme !== 'dark' && toggleTheme()}
-                  className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition ${
+                  className={`group flex flex-col gap-3 rounded-2xl border p-4 text-left transition-all ${
                     theme === 'dark'
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50 ring-1 ring-[var(--accent)]/35'
                       : 'border-[var(--border-subtle)] bg-[var(--bg)]/50 hover:border-[var(--border)]'
                   }`}
                 >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#0D0D0C] text-[#F4F3EF] ring-1 ring-white/15">
-                    <Moon className="h-5 w-5" />
+                  {/* Mini Live Studio Preview: Cinema Darkroom Carbon */}
+                  <div className="flex h-24 w-full overflow-hidden rounded-xl border border-[#2C2B28] bg-[#0D0D0C] p-2 shadow-inner">
+                    <div className="mr-2 flex w-6 flex-col items-center gap-1.5 rounded-lg bg-[#151514] py-2">
+                      <span className="h-2 w-2 rounded-full bg-[#E05A3F]" />
+                      <span className="h-1.5 w-3 rounded-full bg-white/20" />
+                      <span className="h-1.5 w-3 rounded-full bg-white/20" />
+                    </div>
+                    <div className="flex flex-1 flex-col gap-1.5">
+                      <div className="h-11 w-full overflow-hidden rounded-lg border border-white/10 bg-[#1B1B19] p-2">
+                        <div className="h-1.5 w-14 rounded-full bg-[#F4F3EF]/85" />
+                        <div className="mt-1.5 h-3.5 w-full rounded bg-white/10" />
+                      </div>
+                      <div className="grid flex-1 grid-cols-3 gap-1.5">
+                        <div className="rounded-md border border-white/10 bg-[#151514]" />
+                        <div className="rounded-md border border-white/10 bg-[#151514]" />
+                        <div className="rounded-md border border-white/10 bg-[#151514]" />
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="text-[13.5px] font-semibold text-[var(--text)]">电影暗房 · 碳黑象牙</div>
-                    <div className="mt-0.5 text-[12px] text-[var(--muted)]">沉浸式暗室碳灰环境，适合夜间精剪与色彩校对</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text)]">
+                      <Moon className="h-4 w-4" />
+                      <span>电影暗房 · 碳黑象牙</span>
+                    </div>
+                    {theme === 'dark' && (
+                      <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--on-accent)]">当前</span>
+                    )}
                   </div>
+                  <div className="text-[12px] text-[var(--muted)]">沉浸式暗室碳灰环境，适合夜间精剪、色彩校对与 HDR 画面监看</div>
                 </button>
               </div>
             </section>
@@ -543,6 +594,14 @@ export const SettingsComputePage: React.FC = () => {
                 </span>
                 <button
                   type="button"
+                  onClick={() => navigate('/wall?view=cluster')}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  <Monitor className="h-3.5 w-3.5" />
+                  <span>打开算力大屏监看</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleVerifyIsolationRule}
                   className="rounded-full border border-[var(--border)] px-3.5 py-1 text-[12px] hover:border-[var(--accent)]"
                 >
@@ -606,16 +665,65 @@ export const SettingsComputePage: React.FC = () => {
                         ? '主力视频与画面算力组'
                         : String(pool.pool_id) === 'aux_cuda'
                           ? '音频与字幕辅助组'
-                          : `设备组：${String(pool.pool_id)}`}
+                          : String(pool.pool_id) === 'aux_amd'
+                            ? 'AMD 辅助渲染显卡组'
+                            : String(pool.pool_id) === 'cpu'
+                              ? 'CPU 编解码与整理辅助组'
+                              : `辅助算力组：${String(pool.pool_id)}`}
                     </span>
                     <span className="text-[11.5px] text-[var(--warning)]">{pool.hold_reason ? '待接入' : '已就绪'}</span>
                   </div>
                   <div className="mt-1.5 text-[12px] text-[var(--muted)]">
                     规划设备：{Array.isArray(pool.devices_spec) ? pool.devices_spec.join(' / ') : ''}
                   </div>
-                  {Boolean(pool.hold_reason) && <div className="mt-1.5 text-[12px] text-[var(--muted-dim)]">{String(pool.hold_reason)}</div>}
+                  {Boolean(pool.hold_reason) && (
+                    <div className="mt-1.5 text-[12px] text-[var(--muted-dim)]">
+                      {String(pool.hold_reason)
+                        .replace(/^WAITING_DEVICE:\s*/i, '')
+                        .replace(/\baux_cuda\b/g, '音频辅助')
+                        .replace(/\baux_amd\b/g, 'AMD 辅助')
+                        .replace(/\bcpu\b/g, 'CPU 辅助')}
+                    </div>
+                  )}
                 </div>
               ))}
+            </div>
+
+            {/* LAN Multi-Device Access Panel (iPad / Phone / Other PCs on the same Wi-Fi/LAN) */}
+            <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4 text-[12.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-[var(--accent)]" />
+                  <span className="font-semibold text-[var(--text)]">局域网多端访问（iPad / 手机 / 电脑浏览器直连控制）</span>
+                </div>
+                <span className="rounded-full bg-[var(--success)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
+                  已监听 0.0.0.0 全网卡
+                </span>
+              </div>
+              <p className="text-[12px] text-[var(--muted)]">
+                同一局域网 / Wi-Fi 下的 iPad、手机或其他电脑打开下方地址，即可直接预览成片、操控全自动制片暂停/接管、并上传本地相册视频素材：
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(lanUrls.length > 0 ? lanUrls : [typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000']).map((url) => (
+                  <div
+                    key={url}
+                    className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5"
+                  >
+                    <code className="timecode text-[12.5px] font-semibold text-[var(--text)]">{url}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(url).catch(() => {});
+                        setToast(`已复制局域网控制地址：${url}`);
+                      }}
+                      className="flex items-center gap-1 rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>复制</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* Clean Add New Worker Computer Wizard */}

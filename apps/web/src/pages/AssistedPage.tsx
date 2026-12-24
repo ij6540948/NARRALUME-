@@ -477,21 +477,23 @@ export const AssistedPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 3-Column Studio Workspace matching 03_AI辅助.png */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[136px_1fr_386px]">
-          {/* Left Shot List with Per-Shot Lock */}
-          <aside className="surface-card flex flex-col gap-2.5 overflow-y-auto p-3">
-            <div className="flex items-center justify-between text-[12.5px] font-medium text-[var(--muted)]">
+        {/* 3-Column Runway / Frame.io Cinema Director Suite (Responsive for Desktop, iPad & Mobile) */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 lg:grid-cols-[148px_1fr_386px]">
+          {/* Left Shot Filmstrip with Per-Shot Lock */}
+          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
+            <div className="hidden items-center justify-between text-[12px] font-semibold text-[var(--muted)] lg:flex">
               <span>镜头列表</span>
-              <span className="timecode text-[11px]">{shots.length}</span>
+              <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">{shots.length}</span>
             </div>
             {shots.map((shot, idx) => {
               const active = idx === safeIdx;
               return (
                 <div
                   key={shot.id}
-                  className={`relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-xl border bg-[#151515] transition-all ${
-                    active ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)] opacity-85 hover:opacity-100'
+                  className={`relative aspect-[16/10] w-[112px] shrink-0 overflow-hidden rounded-xl border bg-[#0E0E0D] transition-all lg:w-full ${
+                    active
+                      ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/45 shadow-md'
+                      : 'border-[var(--border-subtle)] opacity-80 hover:opacity-100'
                   }`}
                 >
                   <button type="button" onClick={() => jumpToShot(idx)} className="h-full w-full">
@@ -502,7 +504,7 @@ export const AssistedPage: React.FC = () => {
                       className="h-full w-full object-cover"
                     />
                   </button>
-                  <span className="timecode pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                  <span className="timecode pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/72 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-sm">
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                   <button
@@ -513,7 +515,7 @@ export const AssistedPage: React.FC = () => {
                     }}
                     title={shot.locked ? '点击解锁' : '点击锁定防误改'}
                     className={`absolute right-1.5 top-1.5 rounded-full p-1 backdrop-blur-sm ${
-                      shot.locked ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-black/60 text-white/75 hover:bg-black/80'
+                      shot.locked ? 'bg-white text-[#111110]' : 'bg-black/62 text-white/75 hover:bg-black/85'
                     }`}
                   >
                     {shot.locked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
@@ -524,16 +526,16 @@ export const AssistedPage: React.FC = () => {
             <button
               type="button"
               onClick={() => addShot(project.id)}
-              className="mt-auto flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2 text-[12px] text-[var(--text)] hover:border-[var(--accent)]"
+              className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-raised)]/70 px-3 py-2 text-[12px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] lg:mt-auto lg:w-full"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>新增镜头</span>
+              <span className="whitespace-nowrap">新增镜头</span>
             </button>
           </aside>
 
-          {/* Center Neutral Preview Player + Inline Quick-Edit + Multi-Take Comparison */}
+          {/* Center Broadcast Cinema Preview Monitor + Inline Quick-Edit + Multi-Take Comparison */}
           <section className="surface-card flex flex-col overflow-hidden p-3">
-            <div ref={previewWrapRef} className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#151515]">
+            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
               {activeShot && (
                 <MediaPreview
                   src={activeTake?.preview_url || activeShot.preview_url}
@@ -544,7 +546,16 @@ export const AssistedPage: React.FC = () => {
                 />
               )}
 
-              {/* Top-left Flow-Style SceneBuilder Actions: Retake + Extend + Multi-Take + Lock */}
+              {/* Bottom-left Subtle Cinema Slate Caption */}
+              {activeShot && (
+                <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-full border border-white/14 bg-black/62 px-3 py-1 text-[11px] text-white/92 backdrop-blur-md">
+                  <span className="timecode font-semibold text-white">SHOT {String(safeIdx + 1).padStart(2, '0')}</span>
+                  <span className="opacity-40">·</span>
+                  <span className="max-w-[240px] truncate">{activeShot.title}</span>
+                </div>
+              )}
+
+              {/* Top-left Floating Director SceneBuilder Pills */}
               {activeShot && (
                 <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
                   <button
@@ -554,7 +565,7 @@ export const AssistedPage: React.FC = () => {
                       setQuickEditOpen(!quickEditOpen);
                       setTakesOpen(false);
                     }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
+                    className="flex items-center gap-1 rounded-full border border-white/16 bg-black/62 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-md transition hover:border-white/40 hover:bg-black/82"
                   >
                     <Pencil className="h-3 w-3" />
                     <span>改词/换装重拍</span>
@@ -563,7 +574,7 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     disabled={activeShot.locked}
                     onClick={() => submitShotGenerate(project.id, activeShot.id, 'video.extend')}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
+                    className="flex items-center gap-1 rounded-full border border-white/16 bg-black/62 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-md transition hover:border-white hover:bg-white hover:text-[#111110] disabled:opacity-40"
                   >
                     <Sparkles className="h-3 w-3" />
                     <span>末帧续写</span>
@@ -1421,7 +1432,7 @@ export const AssistedPage: React.FC = () => {
                   idx === safeIdx ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)]'
                 }`}
               >
-                <MediaPreview src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
+                <MediaPreview compact src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
                 <span className="timecode absolute bottom-1 left-1.5 text-[10px] text-white drop-shadow">
                   {String(idx + 1).padStart(2, '0')} · {formatShortDuration(shot.duration_frames)}
                 </span>

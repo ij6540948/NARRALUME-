@@ -67,7 +67,7 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
             "pool": w.pool,
             "gpu_name": w.gpu_name,
             "worker_version": w.version,
-            "controller_version": "3.7.0",
+            "controller_version": "3.8.0",
             "compatible": bool(w.version and int(str(w.version).split(".")[0]) >= 1),
             "health": w.health,
         }

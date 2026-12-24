@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clapperboard,
   ExternalLink,
+  Eye,
   EyeOff,
   Film,
   Flame,
@@ -24,6 +25,7 @@ import { MediaPreview } from '@/components/MediaPreview';
 import { ReferencePackPanel } from '@/components/ReferencePackPanel';
 import { type VisualPickerAsset } from '@/components/VisualAssetPicker';
 import { ViralBreakdownLogsheet } from '@/components/viral/ViralBreakdownLogsheet';
+import { PublishMonitorPanel } from '@/components/viral/PublishMonitorPanel';
 import {
   ViralBatchRunPanel,
   ViralBeatMapperCard,
@@ -37,11 +39,11 @@ export const MediaViralPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { projects, backendOnline, createProjectFromPrompt, setToast } = useStudioStore();
-  const validTabs = ['assets', 'packs', 'radar', 'breakdown', 'adapt'] as const;
+  const validTabs = ['assets', 'packs', 'radar', 'breakdown', 'adapt', 'monitor'] as const;
   const qTab = searchParams.get('tab') as (typeof validTabs)[number] | null;
-  const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' =
+  const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor' =
     qTab && validTabs.includes(qTab) ? qTab : 'assets';
-  const setTab = (next: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt') => {
+  const setTab = (next: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor') => {
     setSearchParams({ tab: next }, { replace: true });
   };
   const [uploadedAssets, setUploadedAssets] = useState<Array<Record<string, unknown>>>([]);
@@ -662,23 +664,26 @@ export const MediaViralPage: React.FC = () => {
     radar: { title: '全球热点趋势雷达', subtitle: '实时追踪各地区公开爆款风向，按题材分群提炼高完播率选题灵感。' },
     breakdown: { title: '爆款双片逐镜拆解', subtitle: '同步对照参考视频与原创分镜，只提炼景别与情绪节拍，绝不照搬原画面与台词。' },
     adapt: { title: '跨市场本土化与批量量产', subtitle: '选定蓝本与目标发行地区，自动文化改写、四维原创查重并共享中段镜头批量出片。' },
+    monitor: { title: '全网发布浏览量与观看率监察', subtitle: '持续监控已发布至 YouTube / Shorts / 抖音 / TikTok / B站 / Reels 的真实播放量、小时增速、3秒留存与完播率。' },
   };
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1320px] space-y-6 px-8 py-6">
+      <div className="mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
           <div>
-            <h1 className="text-[24px] font-semibold tracking-tight text-[var(--text)]">{tabMeta[tab].title}</h1>
+            <div className="eyebrow-label">MEDIA & VIRAL STUDIO</div>
+            <h1 className="mt-0.5 text-[24px] font-semibold tracking-tight text-[var(--text)]">{tabMeta[tab].title}</h1>
             <p className="mt-1 text-[13px] text-[var(--muted)]">{tabMeta[tab].subtitle}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-1 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[12px] shadow-2xs">
             {[
               { id: 'assets', label: '素材库', icon: Film },
               { id: 'packs', label: '参考包', icon: Layers },
               { id: 'radar', label: '热点雷达', icon: BarChart3 },
               { id: 'breakdown', label: '逐镜拆解', icon: SplitSquareHorizontal },
               { id: 'adapt', label: '跨市场量产', icon: Globe2 },
+              { id: 'monitor', label: '发布监察', icon: Eye },
             ].map((t) => {
               const Icon = t.icon;
               return (
@@ -686,10 +691,10 @@ export const MediaViralPage: React.FC = () => {
                   key={t.id}
                   type="button"
                   data-testid={`media-tab-${t.id}`}
-                  onClick={() => setTab(t.id as 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt')}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium ${
+                  onClick={() => setTab(t.id as 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor')}
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 font-medium transition-all ${
                     tab === t.id
-                      ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                      ? 'btn-iris'
                       : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                   }`}
                 >
@@ -1243,6 +1248,8 @@ export const MediaViralPage: React.FC = () => {
           />
         )}
 
+        {tab === 'monitor' && <PublishMonitorPanel />}
+
         {tab === 'adapt' && (() => {
           const marketCards = [
             { code: 'US', lang: 'en-US', title: '北美市场', langLabel: '美式英语 · 本土改写', style: '强钩子快节奏 · TikTok / Reels / Shorts' },
@@ -1498,16 +1505,21 @@ export const MediaViralPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Stage A CTA: Generate & Review Localized Script First */}
-                  <button
-                    type="button"
-                    disabled={adaptBusy}
-                    onClick={handleGenerateAdaptationScript}
-                    className="btn-iris flex w-full items-center justify-center gap-2 rounded-full py-2.5 text-[13px] font-medium disabled:opacity-60"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    <span>{adaptBusy ? 'AI 专家团队正在本土化改写与四维查重…' : `① 生成 ${targetMarket} 本土化原创分场剧本与查重报告`}</span>
-                  </button>
+                  {/* Stage A Studio Action Bar (Crisp Sculpted CTA — Zero 1000px Stretched Form Bar) */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 px-4 py-3">
+                    <div className="text-[12px] text-[var(--muted)]">
+                      将按 <strong className="text-[var(--text)]">{targetMarket} · {adaptAspect} · {adaptSeconds} 秒</strong> 规格生成原创分场与四维查重报告
+                    </div>
+                    <button
+                      type="button"
+                      disabled={adaptBusy}
+                      onClick={handleGenerateAdaptationScript}
+                      className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2 text-[12.5px] font-semibold disabled:opacity-60"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>{adaptBusy ? 'AI 专家团队正在改写与查重…' : `① 生成 ${targetMarket} 原创剧本与查重`}</span>
+                    </button>
+                  </div>
 
                   {/* Interactive Left-Skeleton vs Right-New-Shot Beat Mapper (X05-04 / X05-06) */}
                   {adaptedScript && (
@@ -1673,21 +1685,31 @@ export const MediaViralPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={batchBusy || isSimilarityBlocked}
-                    onClick={handleRunAdaptAndBatch}
-                    className="btn-iris flex w-full items-center justify-center gap-2 rounded-full py-3 text-[13.5px] font-medium disabled:opacity-50"
-                  >
-                    <Globe2 className="h-4 w-4" />
-                    <span>
-                      {isSimilarityBlocked
-                        ? '原创查重拦截中：请先改写并保存复检通过'
-                        : batchBusy
-                          ? '正在调用 Hypit 编译多版本拍摄计划并派发算力…'
-                          : `② 批准剧本并展开 ${comboCount} 组 ${targetMarket} 批量生产计划`}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 px-4 py-3">
+                    <div className="text-[12px] text-[var(--muted)]">
+                      {isSimilarityBlocked ? (
+                        <span className="font-medium text-[var(--error)]">原创查重拦截中：请先改写并保存复检通过后再展开批量生产</span>
+                      ) : (
+                        <>
+                          已配置 <strong className="timecode text-[var(--text)]">{comboCount} 组变体</strong> · 预计节省{' '}
+                          <strong className="timecode text-[var(--success)]">{estReusePct}%</strong> 算力
+                        </>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={batchBusy || isSimilarityBlocked}
+                      onClick={handleRunAdaptAndBatch}
+                      className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2 text-[12.5px] font-semibold disabled:opacity-50"
+                    >
+                      <Globe2 className="h-3.5 w-3.5" />
+                      <span>
+                        {batchBusy
+                          ? '正在编译多版本拍摄计划并派发…'
+                          : `② 批准并展开 ${comboCount} 组批量生产`}
+                      </span>
+                    </button>
+                  </div>
 
                   {variants.length > 0 && (
                     <ViralBatchRunPanel

@@ -159,14 +159,16 @@ def adapt_recipe_cross_market(
     else:
         adaptation_status = "NEEDS_AI_HANDOFF_SKELETON"
         s_len = round(max(2.0, seconds / 3.0), 1)
-        logline = f"[{market}/{lang} {mode}] {int(seconds)}s 面向 {audience} 的原创结构骨架（依据抽象节奏：{trait_summary[:48]}；待接入外接 AI 填充本土化台词）"
+        m_lbl = {"US": "北美", "EU": "欧洲", "JP": "日本", "KR": "韩国", "SEA": "东南亚", "CN": "中文"}.get(market, market)
+        mode_lbl = {"structure_borrow": "结构借鉴", "theme_swap": "题材替换", "deep_rewrite": "深度重构", "localize": "跨文化改编", "multi_ref_fusion": "多参考融合", "creative_upgrade": "创意升级"}.get(mode, mode)
+        logline = f"{m_lbl}市场 · {mode_lbl}（{int(seconds)} 秒）— 面向「{audience}」的原创结构骨架（承接节奏：{trait_summary[:44]}，待外接 AI 或人工补全本土台词）"
         scenes = [
-            {"scene_id": "sc-01", "purpose": f"0-3s visual hook ({trait_summary[:32]})", "characters": ["Protagonist"], "dialogue": [], "narration": None, "causal_link": "Establishes inciting stakes", "language": lang, "estimated_seconds": s_len, "needs_localization_handoff": True},
-            {"scene_id": "sc-02", "purpose": "Mid-episode escalation & reversal", "characters": ["Protagonist", "Antagonist"], "dialogue": [], "narration": None, "causal_link": "Flips power balance", "language": lang, "estimated_seconds": s_len, "needs_localization_handoff": True},
-            {"scene_id": "sc-03", "purpose": "Emotional payoff & cliffhanger CTA", "characters": ["Protagonist"], "dialogue": [], "narration": None, "causal_link": "Episode retention hook", "language": lang, "estimated_seconds": max(2.0, round(seconds - 2 * s_len, 1)), "needs_localization_handoff": True},
+            {"scene_id": "sc-01", "purpose": f"前 3 秒黄金视觉钩子（承接：{trait_summary[:28]}）", "characters": ["主角"], "dialogue": [], "narration": None, "causal_link": "快速抛出核心悬念与情绪利益点", "language": lang, "estimated_seconds": s_len, "needs_localization_handoff": True},
+            {"scene_id": "sc-02", "purpose": "中段冲突升级与情绪反转", "characters": ["主角", "对手"], "dialogue": [], "narration": None, "causal_link": "扭转局势并推高观众好奇心", "language": lang, "estimated_seconds": s_len, "needs_localization_handoff": True},
+            {"scene_id": "sc-03", "purpose": "高潮情绪释放与悬念收尾引导", "characters": ["主角"], "dialogue": [], "narration": None, "causal_link": "提升完播率与追剧/转化行动", "language": lang, "estimated_seconds": max(2.0, round(seconds - 2 * s_len, 1)), "needs_localization_handoff": True},
         ]
-        cta = f"[{lang}] 待外接 AI 补全本土化结尾引导"
-        alts = [{"variant": "A", "hook": "Visual crisis cold open"}, {"variant": "B", "hook": "Confrontation dialogue open"}]
+        cta = f"待按 {m_lbl}（{lang}）语境补全本土化结尾引导"
+        alts = [{"variant": "A", "hook": "视觉危机冷开场（首帧直击异常画面与悬念）"}, {"variant": "B", "hook": "强冲突对白开场（前 3 秒台词直接抛出矛盾）"}]
 
     adapted_lines = [line for sc in scenes for line in (sc.get("dialogue") or [])] + [logline]
     sim_report = check_multimodal_originality(

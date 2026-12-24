@@ -96,6 +96,7 @@ def _poll_unattended_overnight_batches(db) -> int:
 
 def _run_scheduler_tick() -> None:
     from adapters.cluster_ops import reap_stale_workers_and_leases
+    from adapters.publish_monitor import poll_due_publish_monitors
     from .routers.studio_ai_v2 import poll_workflow_triggers
 
     with SessionLocal() as db:
@@ -103,6 +104,10 @@ def _run_scheduler_tick() -> None:
         poll_workflow_triggers(db=db)
         _poll_unattended_overnight_batches(db)
         db.commit()
+    try:
+        poll_due_publish_monitors(settings.resolved_data_dir())
+    except Exception:
+        pass
 
 
 async def _background_scheduler_loop(stop_event: asyncio.Event) -> None:
@@ -160,7 +165,7 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="NARRALUME · 叙光 Master Controller",
-        version="3.7.0",
+        version="3.8.0",
         description="86+ REST/SSE contracts, multi-agent AI Director, persistent Auto-Film DAG, unified Series→Episode→Scene→Shot→Take database, hardware route isolation & locked high-star OSS adapters.",
         lifespan=lifespan,
     )
@@ -201,9 +206,11 @@ def create_app() -> FastAPI:
                 if tok is None:
                     return JSONResponse(status_code=401, content={"detail": {"code": "invalid_worker_token", "message": "无效或已吊销的 Worker Token"}})
             elif request.method in {"POST", "PUT", "PATCH", "DELETE"} and not path.startswith("/api/v1/pairing/") and sec_state.get("csrf_guard_enabled", True):
-                origin = request.headers.get("origin") or ""
+                origin = (request.headers.get("origin") or "").rstrip("/")
+                host_hdr = (request.headers.get("host") or "").strip()
+                same_origin = bool(origin and host_hdr and origin in {f"http://{host_hdr}", f"https://{host_hdr}"})
                 has_csrf = bool(request.headers.get("x-narralume-csrf") or request.headers.get("authorization"))
-                if origin and origin not in allowed_origins and not has_csrf:
+                if origin and not same_origin and origin not in allowed_origins and not has_csrf:
                     return JSONResponse(status_code=403, content={"detail": {"code": "csrf_origin_blocked", "message": f"CSRF 防护已拦截未授权跨站来源: {origin}"}})
         return await call_next(request)
 

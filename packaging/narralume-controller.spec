@@ -134,6 +134,7 @@ hiddenimports = [
     "adapters.originality_audit",
     "adapters.playbook_loader",
     "adapters.prefect_bridge",
+    "adapters.publish_monitor",
     "adapters.rea_video_bridge",
     "adapters.route_admission",
     "adapters.run_progression",
@@ -262,6 +263,7 @@ for pkg in (
     "sklearn",
     "videomd",
     "onnxruntime",
+    "yt_dlp",
 ):
     try:
         d = collect_data_files(pkg, include_py_files=True)

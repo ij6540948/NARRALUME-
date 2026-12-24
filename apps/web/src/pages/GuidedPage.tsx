@@ -86,7 +86,7 @@ const DraggableShotCard: React.FC<{
   return (
     <div
       ref={cardRef}
-      className={`overflow-hidden rounded-2xl border bg-[var(--surface)] transition-all ${
+      className={`surface-card-interactive group overflow-hidden rounded-2xl border bg-[var(--surface)] transition-all ${
         over
           ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
           : shot.locked
@@ -94,18 +94,24 @@ const DraggableShotCard: React.FC<{
             : 'border-[var(--border-subtle)]'
       }`}
     >
-      <div className="relative aspect-[16/9] w-full bg-[#151515]">
+      <div className="cinema-monitor relative aspect-[16/9] w-full overflow-hidden">
         <MediaPreview
           src={shot.preview_url}
           alt={shot.title}
-          className="h-full w-full object-cover"
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
         />
+        <span className="timecode pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-white/15 bg-black/62 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-white/92 backdrop-blur-md">
+          SHOT {String(index + 1).padStart(2, '0')}
+        </span>
         {shot.locked && (
-          <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#99F6E4] backdrop-blur-sm">
+          <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/72 px-2.5 py-0.5 text-[10.5px] font-medium text-emerald-200 backdrop-blur-md">
             <Lock className="h-3 w-3" />
             <span>已锁定</span>
           </span>
         )}
+        <span className="timecode pointer-events-none absolute bottom-2 right-2.5 rounded bg-black/68 px-1.5 py-0.5 text-[10px] text-white/88 backdrop-blur-sm">
+          {formatShortDuration(shot.duration_frames)}
+        </span>
       </div>
 
       {editing ? (
@@ -446,9 +452,9 @@ export const GuidedPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1360px] flex-col gap-5 px-6 py-5">
-        {/* 5-Step Horizontal Stepper Bar matching 02_引导制作.png */}
-        <div className="surface-card flex items-center justify-between gap-2 px-8 py-4">
+      <div className="mx-auto flex max-w-[1380px] flex-col gap-5 px-4 py-5 pb-24 md:px-6">
+        {/* Cinema Production-Slate 5-Step Horizontal Stepper Bar */}
+        <div className="surface-card flex items-center justify-between gap-2 overflow-x-auto px-4 py-3.5 md:px-7">
           {STEPS.map((s, idx) => {
             const done = s.num < step;
             const current = s.num === step;
@@ -458,31 +464,31 @@ export const GuidedPage: React.FC = () => {
                   type="button"
                   data-testid={`guided-step-${s.num}`}
                   onClick={() => updateGuidedStep(project.id, s.num)}
-                  className={`flex items-center gap-2.5 rounded-full px-4 py-1.5 text-[14px] font-medium transition-all ${
+                  className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-all ${
                     current
-                      ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-[var(--accent)]'
+                      ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-sm'
                       : done
-                        ? 'text-[var(--text)]'
+                        ? 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
                         : 'text-[var(--muted-dim)] hover:text-[var(--muted)]'
                   }`}
                 >
                   <span
-                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${
+                    className={`timecode flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold ${
                       current
-                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                        ? 'bg-white/20 text-[var(--on-accent)]'
                         : done
-                          ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                          ? 'bg-[var(--success)] text-white'
                           : 'border border-[var(--border)] text-[var(--muted-dim)]'
                     }`}
                   >
-                    {done ? <Check className="h-3.5 w-3.5" /> : s.num}
+                    {done ? <Check className="h-3 w-3" /> : s.num}
                   </span>
-                  <span>{s.label}</span>
+                  <span className="whitespace-nowrap">{s.label}</span>
                 </button>
                 {idx < STEPS.length - 1 && (
                   <div
-                    className={`h-px flex-1 ${
-                      s.num < step ? 'bg-[var(--accent)]/60' : 'bg-[var(--border-subtle)]'
+                    className={`h-[1.5px] min-w-[20px] flex-1 rounded-full transition-colors ${
+                      s.num < step ? 'bg-[var(--accent)]/65' : 'bg-[var(--border-subtle)]'
                     }`}
                   />
                 )}

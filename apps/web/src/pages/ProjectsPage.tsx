@@ -117,12 +117,13 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <AppShell searchValue={searchQuery} onSearchChange={setSearchQuery}>
-      <div className="mx-auto max-w-[1320px] space-y-8 px-8 py-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="mx-auto max-w-[1360px] space-y-7 px-4 py-6 md:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
           <div>
-            <h1 className="text-[24px] font-semibold text-[var(--text)]">项目与多集短剧管理</h1>
+            <div className="eyebrow-label">STUDIO PRODUCTIONS</div>
+            <h1 className="mt-1 text-[24px] font-semibold tracking-tight text-[var(--text)]">项目与多集短剧管理</h1>
             <p className="mt-1 text-[13px] text-[var(--muted)]">
-              原生支持「系列 → 分集 → 场次 → 镜头 → 版本」统一工程结构，全剧继承角色圣经与项目长期创作指令。
+              按「系列 → 分集 → 场次 → 镜头 → 版本」统一管理，全剧自动继承角色圣经与长期创作指令。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

@@ -7,10 +7,10 @@ interface AmbientCinemaBackdropProps {
 }
 
 /**
- * Living Organic Cinema Shadow-Play Canvas ("窗格光影 / 流动暗影")
- * Renders real-time silky-soft dappled architectural window shadows & gentle swaying foliage/louver
- * light ripples drifting over gallery plaster — zero neon colors, zero AI-template gradients,
- * <0.5% CPU via low-res supersampled canvas blur, fully honoring `prefers-reduced-motion`.
+ * Living Architectural Cinema Shadow-Play & Optical Caustics Canvas ("窗格光影 · 流动暗影")
+ * Renders organic drifting cinema studio gobo/cucoloris silhouettes, angled skylight louver shadows,
+ * and subtle projector dust/caustic ribbons across gallery plaster or darkroom walls.
+ * Strictly monochrome light & shadow — zero neon AI gradients, <1% CPU, honors prefers-reduced-motion.
  */
 export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ variant = 'hero' }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -28,8 +28,8 @@ export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ va
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const W = 420;
-    const H = isHero ? 210 : 110;
+    const W = 540;
+    const H = isHero ? 300 : 150;
     canvas.width = W;
     canvas.height = H;
 
@@ -40,64 +40,67 @@ export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ va
       ctx.clearRect(0, 0, W, H);
       const isDark = theme === 'dark';
 
-      // Subtle base warmth / projector atmosphere
-      const baseGrad = ctx.createLinearGradient(0, 0, W, H);
+      // 1. Ambient optical skylight base wash
+      const baseGrad = ctx.createLinearGradient(0, 0, W * 0.85, H);
       if (isDark) {
-        baseGrad.addColorStop(0, 'rgba(255, 249, 238, 0.035)');
-        baseGrad.addColorStop(0.55, 'rgba(244, 243, 239, 0.012)');
+        baseGrad.addColorStop(0, 'rgba(248, 245, 238, 0.065)');
+        baseGrad.addColorStop(0.45, 'rgba(244, 243, 239, 0.024)');
         baseGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       } else {
-        baseGrad.addColorStop(0, 'rgba(255, 252, 245, 0.55)');
-        baseGrad.addColorStop(0.5, 'rgba(232, 228, 220, 0.16)');
+        baseGrad.addColorStop(0, 'rgba(255, 253, 248, 0.72)');
+        baseGrad.addColorStop(0.5, 'rgba(224, 219, 208, 0.26)');
         baseGrad.addColorStop(1, 'rgba(248, 247, 244, 0)');
       }
       ctx.fillStyle = baseGrad;
       ctx.fillRect(0, 0, W, H);
 
       ctx.save();
-      // Gently swaying cinema studio window-louver & dappled organic shadows
-      const shadowRgb = isDark ? '245, 242, 235' : '28, 26, 23';
-      const baseAlpha = isHero ? (isDark ? 0.055 : 0.068) : isDark ? 0.035 : 0.042;
+      // Calibrated high-taste shadow/light contrast so the organic shadow motion is genuinely felt
+      const shadowRgb = isDark ? '246, 243, 236' : '22, 20, 18';
+      const primaryAlpha = isHero ? (isDark ? 0.095 : 0.115) : isDark ? 0.058 : 0.072;
 
-      // 1. Diagonal architectural Venetian/studio louver shadow bars swaying like slow afternoon wind
-      const barCount = 7;
+      // 2. Diagonal cinema soundstage skylight louver shadows swaying softly with slow breeze
+      const barCount = 8;
       for (let i = 0; i < barCount; i++) {
-        const phase = tSec * 0.24 + i * 0.72;
-        const swayX = Math.sin(phase) * 18 + Math.cos(tSec * 0.15 + i) * 9;
-        const swayAngle = -0.34 + Math.sin(tSec * 0.18 + i * 0.5) * 0.035;
-        const x = (i / (barCount - 1)) * (W + 120) - 60 + swayX;
-        const barW = 24 + Math.sin(tSec * 0.2 + i * 1.3) * 8;
+        const phase = tSec * 0.28 + i * 0.68;
+        const swayX = Math.sin(phase) * 26 + Math.cos(tSec * 0.16 + i * 1.1) * 12;
+        const swayAngle = -0.42 + Math.sin(tSec * 0.2 + i * 0.45) * 0.04;
+        const x = (i / (barCount - 1)) * (W + 170) - 85 + swayX;
+        const barW = 28 + Math.sin(tSec * 0.22 + i * 1.25) * 10;
 
         ctx.save();
-        ctx.translate(x, -30);
+        ctx.translate(x, -45);
         ctx.rotate(swayAngle);
         const grad = ctx.createLinearGradient(0, 0, barW, 0);
+        const peak = primaryAlpha * (0.68 + 0.32 * Math.sin(phase * 0.9));
         grad.addColorStop(0, `rgba(${shadowRgb}, 0)`);
-        grad.addColorStop(0.5, `rgba(${shadowRgb}, ${baseAlpha * (0.7 + 0.3 * Math.sin(phase))})`);
+        grad.addColorStop(0.35, `rgba(${shadowRgb}, ${peak * 0.85})`);
+        grad.addColorStop(0.55, `rgba(${shadowRgb}, ${peak})`);
         grad.addColorStop(1, `rgba(${shadowRgb}, 0)`);
         ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, barW, H * 2.1);
+        ctx.fillRect(0, 0, barW, H * 2.4);
         ctx.restore();
       }
 
-      // 2. Soft organic drifting shadow silhouettes (like swaying branch / film reel bokeh)
-      const silhouettes = [
-        { cx: 0.22, cy: 0.28, rx: 95, ry: 28, spd: 0.31, amp: 24, rot: -0.25 },
-        { cx: 0.58, cy: 0.22, rx: 120, ry: 34, spd: 0.23, amp: 30, rot: -0.18 },
-        { cx: 0.84, cy: 0.38, rx: 88, ry: 26, spd: 0.27, amp: 22, rot: -0.32 },
-        { cx: 0.41, cy: 0.52, rx: 105, ry: 22, spd: 0.19, amp: 26, rot: -0.12 },
+      // 3. Organic drifting gobo / botanical & cinema-reel shadow silhouettes (multi-harmonic sway)
+      const goboShapes = [
+        { cx: 0.16, cy: 0.28, rx: 118, ry: 30, spd: 0.33, amp: 34, rot: -0.32 },
+        { cx: 0.48, cy: 0.20, rx: 150, ry: 38, spd: 0.24, amp: 42, rot: -0.22 },
+        { cx: 0.80, cy: 0.34, rx: 116, ry: 32, spd: 0.29, amp: 30, rot: -0.38 },
+        { cx: 0.33, cy: 0.62, rx: 132, ry: 26, spd: 0.21, amp: 38, rot: -0.16 },
+        { cx: 0.68, cy: 0.58, rx: 110, ry: 24, spd: 0.26, amp: 28, rot: -0.28 },
       ];
-      for (let i = 0; i < silhouettes.length; i++) {
-        const s = silhouettes[i];
-        const px = s.cx * W + Math.sin(tSec * s.spd + i * 1.9) * s.amp;
-        const py = s.cy * H + Math.cos(tSec * (s.spd * 0.8) + i * 1.4) * (s.amp * 0.45);
-        const rot = s.rot + Math.sin(tSec * 0.22 + i) * 0.08;
+      for (let i = 0; i < goboShapes.length; i++) {
+        const s = goboShapes[i];
+        const px = s.cx * W + Math.sin(tSec * s.spd + i * 1.85) * s.amp + Math.cos(tSec * 0.14 + i) * 10;
+        const py = s.cy * H + Math.cos(tSec * (s.spd * 0.78) + i * 1.35) * (s.amp * 0.42);
+        const rot = s.rot + Math.sin(tSec * 0.25 + i * 0.9) * 0.11;
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate(rot);
         const rad = ctx.createRadialGradient(0, 0, 2, 0, 0, s.rx);
-        rad.addColorStop(0, `rgba(${shadowRgb}, ${baseAlpha * 0.95})`);
-        rad.addColorStop(0.55, `rgba(${shadowRgb}, ${baseAlpha * 0.32})`);
+        rad.addColorStop(0, `rgba(${shadowRgb}, ${primaryAlpha * 1.05})`);
+        rad.addColorStop(0.5, `rgba(${shadowRgb}, ${primaryAlpha * 0.38})`);
         rad.addColorStop(1, `rgba(${shadowRgb}, 0)`);
         ctx.fillStyle = rad;
         ctx.scale(1, s.ry / s.rx);
@@ -107,10 +110,25 @@ export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ va
         ctx.restore();
       }
 
+      // 4. Slow optical aperture caustic shimmer ribbon (subtle living film-projector sweep)
+      if (isHero) {
+        const sweepX = ((Math.sin(tSec * 0.16) + 1) * 0.5) * W;
+        const caustic = ctx.createRadialGradient(sweepX, H * 0.25, 4, sweepX, H * 0.25, 190);
+        if (isDark) {
+          caustic.addColorStop(0, 'rgba(255, 250, 240, 0.08)');
+          caustic.addColorStop(1, 'rgba(255, 250, 240, 0)');
+        } else {
+          caustic.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+          caustic.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        }
+        ctx.fillStyle = caustic;
+        ctx.fillRect(0, 0, W, H);
+      }
+
       ctx.restore();
     };
 
-    drawFrame(1.4);
+    drawFrame(1.8);
     if (prefersReduced) return;
 
     const loop = (now: number) => {
@@ -128,20 +146,19 @@ export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ va
     <div
       aria-hidden="true"
       className={`pointer-events-none absolute inset-x-0 top-0 overflow-hidden select-none ${
-        isHero ? 'h-[460px]' : 'h-[190px]'
+        isHero ? 'h-[640px]' : 'h-[260px]'
       }`}
     >
       <canvas
         ref={canvasRef}
         className="h-full w-full scale-105 opacity-100"
-        style={{ filter: isHero ? 'blur(18px)' : 'blur(14px)' }}
+        style={{ filter: isHero ? 'blur(11px)' : 'blur(10px)' }}
       />
-      {/* Seamless architectural fade into page surface */}
+      {/* Seamless architectural dissolve into canvas surface */}
       <div
         className="absolute inset-0"
         style={{
-          background:
-            'linear-gradient(180deg, transparent 0%, transparent 45%, var(--bg) 100%)',
+          background: 'linear-gradient(180deg, transparent 0%, transparent 48%, var(--bg) 100%)',
         }}
       />
     </div>

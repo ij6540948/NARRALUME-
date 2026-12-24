@@ -1,68 +1,78 @@
 @import "tailwindcss";
 
 /*
- * NARRALUME · 叙光 — Flagship Cinema Studio Design System
- * Pure monochrome editorial architecture inspired by Runway / Kling / Dreamina / Luma.
- * Zero purple/indigo/teal SaaS dashboard clutter. Media & cinema frames take center stage.
- * Default: Warm Gallery Alabaster + Matte Obsidian Ink. Darkroom: Matte Carbon + Crisp Ivory.
+ * NARRALUME · 叙光 — Flagship Cinema Studio Design System (v3.8)
+ * Architectural monochrome editorial craft inspired by Runway Studio / Kling Omni / Apple Pro / Frame.io v4.
+ * Zero purple/neon SaaS clichés, zero decorative gold. Moving film imagery & optical light-shadow lead the canvas.
+ * Default: Warm Gallery Alabaster (#F8F7F4) + Matte Obsidian Ink.
+ * Darkroom: Leica Matte Carbon (#0D0D0C) + Crisp Ivory.
  */
 :root,
 [data-theme="light"] {
   --bg: #F8F7F4;
   --surface: #FFFFFF;
-  --surface-raised: #F1EFEA;
-  --surface-hover: #E8E5DE;
-  --text: #141413;
-  --muted: #64625D;
-  --muted-dim: #96938C;
-  --border: #DFDCD5;
-  --border-subtle: rgba(20, 20, 19, 0.075);
+  --surface-raised: #F2F0EB;
+  --surface-hover: #E7E4DC;
+  --text: #131312;
+  --muted: #5F5D57;
+  --muted-dim: #928F87;
+  --border: #DDDAD2;
+  --border-subtle: rgba(19, 19, 18, 0.08);
   --accent: #141413;
   --accent-strong: #000000;
-  --accent-soft: rgba(20, 20, 19, 0.065);
+  --accent-soft: rgba(20, 20, 19, 0.068);
   --on-accent: #FFFFFF;
   --cinema-mark: #C84B31;
-  --preview: #111110;
-  --success: #2A7A55;
-  --warning: #B66B1D;
-  --error: #C23D3D;
+  --preview: #0E0E0D;
+  --success: #227850;
+  --warning: #B5691A;
+  --error: #C03B3B;
   --info: #141413;
-  --rail-bg: rgba(255, 255, 255, 0.72);
-  --shadow-card: 0 1px 2px rgba(20, 20, 19, 0.03), 0 16px 38px -22px rgba(20, 20, 19, 0.13);
-  --shadow-float: 0 18px 50px -14px rgba(20, 20, 19, 0.22), 0 1px 3px rgba(20, 20, 19, 0.06);
-  --glass-bg: rgba(255, 255, 255, 0.86);
+  --rail-bg: rgba(252, 251, 248, 0.78);
+  --header-bg: rgba(248, 247, 244, 0.84);
+  --shadow-card: 0 1px 2px rgba(19, 19, 18, 0.035), 0 18px 42px -24px rgba(19, 19, 18, 0.14);
+  --shadow-card-hover: 0 2px 6px rgba(19, 19, 18, 0.05), 0 24px 48px -20px rgba(19, 19, 18, 0.22);
+  --shadow-float: 0 22px 60px -16px rgba(19, 19, 18, 0.28), 0 1px 3px rgba(19, 19, 18, 0.07);
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-dark: rgba(16, 16, 15, 0.82);
+  --specular-edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   color-scheme: light;
 }
 
 [data-theme="dark"] {
   --bg: #0D0D0C;
   --surface: #151514;
-  --surface-raised: #1F1F1D;
-  --surface-hover: #292926;
+  --surface-raised: #1E1E1C;
+  --surface-hover: #282825;
   --text: #F4F3EF;
-  --muted: #9D9A93;
+  --muted: #A19E96;
   --muted-dim: #686660;
   --border: #2C2B28;
-  --border-subtle: rgba(244, 243, 239, 0.085);
+  --border-subtle: rgba(244, 243, 239, 0.09);
   --accent: #F4F3EF;
   --accent-strong: #FFFFFF;
-  --accent-soft: rgba(244, 243, 239, 0.10);
+  --accent-soft: rgba(244, 243, 239, 0.11);
   --on-accent: #111110;
   --cinema-mark: #E05A3F;
-  --preview: #090908;
+  --preview: #080807;
   --success: #3EA676;
   --warning: #D89448;
   --error: #DF6666;
   --info: #F4F3EF;
-  --rail-bg: rgba(17, 17, 16, 0.82);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 18px 42px -20px rgba(0, 0, 0, 0.62);
-  --shadow-float: 0 20px 54px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(244, 243, 239, 0.08);
-  --glass-bg: rgba(20, 20, 19, 0.86);
+  --rail-bg: rgba(16, 16, 15, 0.86);
+  --header-bg: rgba(13, 13, 12, 0.86);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), 0 20px 46px -22px rgba(0, 0, 0, 0.68);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.82);
+  --shadow-float: 0 24px 64px -14px rgba(0, 0, 0, 0.84), 0 0 0 1px rgba(244, 243, 239, 0.09);
+  --glass-bg: rgba(20, 20, 19, 0.88);
+  --glass-dark: rgba(14, 14, 13, 0.86);
+  --specular-edge: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -77,16 +87,24 @@ body,
   font-family: "Inter", "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  letter-spacing: -0.008em;
+  letter-spacing: -0.01em;
 }
 
 .timecode {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
-  letter-spacing: 0.02em;
+  letter-spacing: 0.025em;
 }
 
-/* Ultra-refined minimal scrollbars */
+.eyebrow-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Precision cinema scrollbars */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -97,12 +115,12 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 98, 93, 0.24);
+  background: rgba(100, 98, 93, 0.22);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 98, 93, 0.45);
+  background: rgba(100, 98, 93, 0.48);
 }
 
 /* Signature Flagship Monochrome Primary Action (Obsidian in Light / Matte Ivory in Dark) */
@@ -110,17 +128,18 @@ body,
   background-color: var(--accent);
   color: var(--on-accent) !important;
   border: 1px solid transparent;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
-  transition: background-color 140ms ease, transform 120ms ease, opacity 140ms ease, box-shadow 140ms ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms ease, opacity 140ms ease, box-shadow 180ms ease;
 }
 
 .btn-iris:hover:not(:disabled) {
   background-color: var(--accent-strong);
-  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transform: translateY(-0.5px);
 }
 
 .btn-iris:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.985) translateY(0);
 }
 
 .btn-iris:focus-visible,
@@ -137,28 +156,72 @@ select:focus-visible {
   outline: none !important;
 }
 
+/* Architectural Studio Surface with Hairline Border & Specular Top Rim */
 .surface-card {
   background-color: var(--surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  box-shadow: var(--shadow-card);
-  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  border-radius: 18px;
+  box-shadow: var(--specular-edge), var(--shadow-card);
+  transition: border-color 180ms ease, box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.surface-card-interactive:hover {
+  border-color: var(--border);
+  box-shadow: var(--specular-edge), var(--shadow-card-hover);
+  transform: translateY(-1px);
+}
+
+/* Broadcast Cinema Monitor Bezel */
+.cinema-monitor {
+  background-color: var(--preview);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), 0 18px 46px -22px rgba(0, 0, 0, 0.72);
+}
+
+/* Ultra-fine 35mm Optical Film Grain Overlay for Editorial Cinema Stages */
+.cinema-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  opacity: 0.075;
 }
 
 .mode-card-active {
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 1.5px var(--accent), 0 16px 36px -18px rgba(20, 20, 19, 0.26) !important;
+  box-shadow: 0 0 0 1.5px var(--accent), 0 18px 38px -18px rgba(20, 20, 19, 0.28) !important;
 }
 
 @keyframes cinemaHeroPan {
-  0% { transform: scale(1.015) translate3d(0, 0, 0); }
-  50% { transform: scale(1.075) translate3d(-1.4%, -0.8%, 0); }
-  100% { transform: scale(1.015) translate3d(0, 0, 0); }
+  0% { transform: scale(1.02) translate3d(0, 0, 0); }
+  50% { transform: scale(1.085) translate3d(-1.6%, -0.9%, 0); }
+  100% { transform: scale(1.02) translate3d(0, 0, 0); }
 }
 
 .cinema-hero-pan {
-  animation: cinemaHeroPan 30s ease-in-out infinite;
+  animation: cinemaHeroPan 28s ease-in-out infinite;
   will-change: transform;
+}
+
+@keyframes cinemaLightSweep {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(260%); }
+}
+
+.cinema-sweep {
+  position: relative;
+  overflow: hidden;
+}
+
+.cinema-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: cinemaLightSweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.safe-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 @media (prefers-reduced-motion: reduce) {

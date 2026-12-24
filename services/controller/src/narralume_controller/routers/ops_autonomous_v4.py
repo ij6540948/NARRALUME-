@@ -144,7 +144,7 @@ def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)
 @router.get("/system/updates")
 def check_software_updates():
     """Check latest GitHub Release when online (strictly skipped when offline_mode=True) + local rollback metadata (A19-13, A24-12)."""
-    current = "3.7.0"
+    current = "3.8.0"
     if ctrl_config.settings.offline_mode:
         return {"current_version": current, "offline_mode": True, "update_available": False, "latest_version": current, "rollback_supported": True, "notice": "纯本地离线模式已跳过外网版本检查"}
     try:

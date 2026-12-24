@@ -1180,5 +1180,108 @@ def test_p1_24_dynamic_capability_registry_composable_presets_and_zero_hardcoded
     assert rst_r.status_code == 200
 
 
+def test_v38_lan_access_and_global_publish_viewership_monitor(audit_client: TestClient, monkeypatch):
+    """Verify v3.8.0 LAN multi-device health discovery + global YouTube/Douyin/TikTok/Bilibili viewership monitor."""
+    import adapters.publish_monitor as pm
+
+    # 1. Health reports v3.8.0 and LAN bind availability for iPad / phone / LAN PCs
+    hl = audit_client.get("/api/v1/health")
+    assert hl.status_code == 200
+    hb = hl.json()
+    assert hb["version"] == "3.8.0"
+    assert hb["lan_access"]["lan_enabled"] is True
+    assert isinstance(hb["lan_access"]["urls"], list)
+
+    # 2. Platform auto-detection across global video networks
+    assert pm.detect_platform_and_id("https://www.youtube.com/shorts/dQw4w9WgXcQ") == ("YouTube Shorts", "dQw4w9WgXcQ")
+    assert pm.detect_platform_and_id("https://www.bilibili.com/video/BV1xx411c7mD") == ("Bilibili", "BV1xx411c7mD")
+    assert pm.detect_platform_and_id("https://www.douyin.com/video/7321987654321")[0] == "抖音"
+    assert pm.detect_platform_and_id("https://www.tiktok.com/@studio/video/7321987654321")[0] == "TikTok"
+
+    # 3. Mock deterministic live probe (zero flaky internet dependency in CI) & verify velocity + breakout alert
+    calls = {"n": 0}
+
+    def _fake_probe(url: str, *, platform_hint=None, timeout_s: float = 10.0):
+        calls["n"] += 1
+        plat, vid = pm.detect_platform_and_id(url, platform_hint)
+        return {
+            "observed_at": f"2026-12-24T0{calls['n']}:00:00+00:00",
+            "platform": plat,
+            "video_id": vid,
+            "source": "yt_dlp_metadata",
+            "metric_status": "LIVE_OBSERVED",
+            "title": "海岸灯塔短剧 Ep01",
+            "thumbnail_url": None,
+            "duration_s": 60,
+            "views": 12000 if calls["n"] == 1 else 28500,
+            "likes": 950 if calls["n"] == 1 else 2400,
+            "comments": 120,
+            "shares": 85,
+            "favorites": None,
+            "retention_3s_pct": None,
+            "completion_rate_pct": None,
+            "note": "live probe ok",
+        }
+
+    monkeypatch.setattr(pm, "probe_published_video_metrics", _fake_probe)
+
+    created = audit_client.post(
+        "/api/v3/publish-monitors",
+        json={"url": "https://www.youtube.com/shorts/abc12345678", "market": "US", "hook_label": "V01 视觉悬念开场"},
+    )
+    assert created.status_code == 200
+    mon = created.json()
+    mid = mon["id"]
+    assert mon["platform"] == "YouTube Shorts"
+    assert mon["analytics"]["latest_views"] == 12000
+
+    # Poll second snapshot -> +16500 views/h -> triggers breakout alert!
+    polled = audit_client.post(f"/api/v3/publish-monitors/{mid}/poll")
+    assert polled.status_code == 200
+    an2 = polled.json()["analytics"]
+    assert an2["latest_views"] == 28500
+    assert an2["delta_views"] == 16500
+    assert an2["views_per_hour"] == 16500.0
+    assert an2["alert_level"] == "breakout"
+
+    # Creator Studio private metrics supplement (3s retention + completion rate)
+    snap_r = audit_client.post(
+        f"/api/v3/publish-monitors/{mid}/snapshot",
+        json={"retention_3s_pct": 71.5, "completion_rate_pct": 49.2},
+    )
+    assert snap_r.status_code == 200
+    an3 = snap_r.json()["analytics"]
+    assert an3["retention_3s_pct"] == 71.5
+    assert an3["completion_rate_pct"] == 49.2
+
+    # CSV batch import (Douyin / TikTok creator export)
+    imp = audit_client.post(
+        "/api/v3/publish-monitors/import-csv",
+        json={
+            "rows": [
+                {
+                    "url": "https://www.douyin.com/video/739900112233",
+                    "title": "抖音反转短剧 Ep01",
+                    "market": "CN",
+                    "views": 64000,
+                    "likes": 5100,
+                    "retention_3s_pct": 66.0,
+                    "completion_rate_pct": 44.5,
+                }
+            ]
+        },
+    )
+    assert imp.status_code == 200 and imp.json()["imported_count"] == 1
+    assert imp.json()["summary"]["total_monitored"] >= 2
+    assert imp.json()["summary"]["total_views"] >= 92500
+
+    # List & Delete cleanup
+    lst = audit_client.get("/api/v3/publish-monitors")
+    assert lst.status_code == 200 and len(lst.json()["items"]) >= 2
+    dl = audit_client.delete(f"/api/v3/publish-monitors/{mid}")
+    assert dl.status_code == 200 and dl.json()["deleted"] is True
+
+
+
 
 

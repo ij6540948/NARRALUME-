@@ -485,8 +485,8 @@ export const AutoProducePage: React.FC = () => {
             {/* Top Row: Hero Pipeline Status + Production Settings matching 05_自动成片.png */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_312px]">
               <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.15fr_1fr]">
-                {/* Interactive Shot-by-Shot Preview Player (Replaces static w-1/4 bar) */}
-                <div ref={previewWrapRef} className="relative overflow-hidden rounded-xl bg-[#151515]">
+                {/* Interactive Shot-by-Shot Broadcast Monitor */}
+                <div ref={previewWrapRef} className="cinema-monitor relative overflow-hidden rounded-[14px]">
                   <MediaPreview
                     src={run?.outputs?.download_url || activePreviewShot?.preview_url}
                     alt={activePreviewShot?.title || '成片预览'}
@@ -495,11 +495,14 @@ export const AutoProducePage: React.FC = () => {
                     className="aspect-[16/9] h-full w-full object-cover"
                   />
                   <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-white backdrop-blur-sm">
-                      镜头 {activePreviewIdx + 1}/{shots.length} · {activePreviewShot?.title}
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/68 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                      {run && !isPaused && (
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--cinema-mark)]" />
+                      )}
+                      <span>镜头 {activePreviewIdx + 1}/{shots.length} · {activePreviewShot?.title}</span>
                     </span>
                     {lockedCount > 0 && (
-                      <span className="flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] text-[#99F6E4] backdrop-blur-sm">
+                      <span className="flex items-center gap-1 rounded-full border border-emerald-400/25 bg-black/68 px-2.5 py-0.5 text-[11px] text-emerald-200 backdrop-blur-md">
                         <Lock className="h-3 w-3" />
                         <span>已锁定 {lockedCount} 镜</span>
                       </span>
@@ -567,8 +570,8 @@ export const AutoProducePage: React.FC = () => {
                     <div className="mt-3 flex items-center gap-3">
                       <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
                         <div
-                          style={{ width: `${realProgressPct}%` }}
-                          className="h-full rounded-full bg-[var(--accent)] transition-all"
+                          style={{ width: `${Math.max(run && !isPaused ? 8 : 0, realProgressPct)}%` }}
+                          className={`h-full rounded-full bg-[var(--accent)] transition-all duration-500 ${run && !isPaused ? 'cinema-sweep' : ''}`}
                         />
                       </div>
                       <span className="timecode text-[15px] font-semibold text-[var(--text)]">
@@ -702,7 +705,7 @@ export const AutoProducePage: React.FC = () => {
                         })
                       }
                       options={[
-                        { value: 'fast_draft_then_upscale', label: '极速低清生成 + 后期放大（默认）' },
+                        { value: 'fast_draft_then_upscale', label: '极速草稿 + 后期超分' },
                         { value: 'standard_480p', label: '标准 480p 生成' },
                         { value: 'direct_hd', label: '直接高清直出（高耗时）' },
                       ]}
@@ -784,29 +787,32 @@ export const AutoProducePage: React.FC = () => {
                 return (
                   <div
                     key={st.step_id}
-                    className={`surface-card flex flex-col overflow-hidden p-3.5 transition-all ${
+                    className={`surface-card surface-card-interactive flex flex-col overflow-hidden p-3.5 transition-all ${
                       selected || active ? 'mode-card-active bg-[var(--surface-raised)]' : ''
                     }`}
                   >
-                    <div className="mb-2.5 flex items-center gap-2 text-[14.5px] font-semibold text-[var(--text)]">
-                      <span
-                        className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${
-                          done
-                            ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                            : active
-                              ? 'border-2 border-[var(--accent)] text-[var(--accent)]'
-                              : 'border border-[var(--border)] text-[var(--muted-dim)]'
-                        }`}
-                      >
-                        {done ? '✓' : idx + 1}
-                      </span>
-                      <span>{st.title}</span>
+                    <div className="mb-2.5 flex items-center justify-between gap-2 text-[14px] font-semibold text-[var(--text)]">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`timecode flex h-5 w-5 items-center justify-center rounded-full text-[10.5px] ${
+                            done
+                              ? 'bg-[var(--success)] text-white'
+                              : active
+                                ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                                : 'border border-[var(--border)] text-[var(--muted-dim)]'
+                          }`}
+                        >
+                          {done ? '✓' : idx + 1}
+                        </span>
+                        <span>{st.title}</span>
+                      </div>
+                      <span className="timecode text-[10px] font-medium text-[var(--muted-dim)]">0{idx + 1}</span>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => setInspectedStageId(selected ? null : st.step_id)}
-                      className="mb-3 aspect-[16/9.5] overflow-hidden rounded-lg bg-[#151515]"
+                      className="cinema-monitor mb-3 aspect-[16/9.5] overflow-hidden rounded-xl"
                     >
                       <MediaPreview
                         src={shots[idx]?.preview_url}
@@ -829,7 +835,7 @@ export const AutoProducePage: React.FC = () => {
                     <button
                       type="button"
                       data-testid={`auto-stage-${st.step_id}`}
-                      onClick={() => setInspectedStageId(selected ? null : st.step_id)}
+                      onClick={() => setInspectedStageId(st.step_id)}
                       className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
                     >
                       <span className="flex items-center gap-1.5">
@@ -1292,10 +1298,12 @@ export const AutoProducePage: React.FC = () => {
 
             {batchPlan && (
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4">
-                {batchPlan.variants.map((v) => (
+                {batchPlan.variants.map((v, vIdx) => (
                   <div key={v.variant_id} className="surface-card space-y-2 p-4 text-[12.5px]">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[var(--text)]">变体 {v.variant_id}</span>
+                      <span className="font-semibold text-[var(--text)]" title={v.variant_id}>
+                        变体 V{String(vIdx + 1).padStart(2, '0')}
+                      </span>
                       <span className="timecode rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] text-[var(--accent)]">
                         复用 {v.reuse_pct}%
                       </span>

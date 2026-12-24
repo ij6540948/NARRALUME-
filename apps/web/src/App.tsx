@@ -14,6 +14,7 @@ const MediaViralPage = lazy(() => import('./pages/MediaViralPage').then((m) => (
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const SettingsComputePage = lazy(() => import('./pages/SettingsComputePage').then((m) => ({ default: m.SettingsComputePage })));
 const StandalonePreviewPage = lazy(() => import('./pages/StandalonePreviewPage').then((m) => ({ default: m.StandalonePreviewPage })));
+const StudioWallPage = lazy(() => import('./pages/StudioWallPage').then((m) => ({ default: m.StudioWallPage })));
 
 const queryClient = new QueryClient();
 
@@ -57,6 +58,7 @@ export const App: React.FC = () => (
             <Route path="/projects/:projectId/auto" element={<AutoProducePage />} />
             <Route path="/media" element={<MediaViralPage />} />
             <Route path="/preview/:assetId" element={<StandalonePreviewPage />} />
+            <Route path="/wall" element={<StudioWallPage />} />
             <Route path="/settings" element={<SettingsComputePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

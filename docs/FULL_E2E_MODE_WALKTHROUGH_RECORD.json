@@ -1,7 +1,8 @@
 {
   "schema_version": "3.8.0",
-  "verified_at_utc": "2026-12-24T06:21:00Z",
+  "verified_at_utc": "2026-12-24T22:59:00Z",
   "target_origin": "http://127.0.0.1:8000",
+  "lan_origin": "http://192.168.1.48:8000",
   "installed_binaries": {
     "controller_exe": "%LOCALAPPDATA%\\Narralume\\Controller\\NarralumeController.exe",
     "worker_exe": "%LOCALAPPDATA%\\Narralume\\Worker\\NarralumeWorker.exe",
@@ -17,10 +18,14 @@
     "worker_probe_only_exit": 0,
     "openreel_edit_bridge_bundle_kb": 78.4,
     "frontend_tsc_vite_build_exit": 0,
-    "pytest_controller_passed": 62,
+    "pytest_controller_passed": 63,
     "pytest_controller_failed": 0,
     "pytest_worker_passed": 14,
     "pytest_worker_failed": 0,
+    "playwright_commercial_ui_gate_passed": 11,
+    "playwright_commercial_ui_gate_failed": 0,
+    "playwright_live_backend_e2e_passed": 5,
+    "playwright_live_backend_e2e_failed": 0,
     "junit_controller": "docs/test_evidence/junit_controller.xml",
     "junit_worker": "docs/test_evidence/junit_worker.xml",
     "anti_reinvent_gate_full": "PASS"
@@ -32,7 +37,41 @@
     "http_4xx_5xx_errors": 0,
     "workspace_default_404_errors": 0,
     "unexpected_new_tabs": 0,
+    "live_visual_audit_screens_passed": 14,
+    "responsive_viewports_zero_overflow": [
+      "390x844",
+      "1366x768",
+      "1920x1080",
+      "2560x1440",
+      "3840x2160"
+    ],
     "sections": {
+      "zero_chrome_cinema_opening_and_atlas": {
+        "status": "PASS",
+        "verified": [
+          "Full-bleed edge-to-edge 3-reel cinema opening with zero left sidebar wall and uncluttered floating top header",
+          "Interactive 20-capability Full-Studio Atlas opened opaque with instant search filtering and 1-click routing",
+          "Living architectural skylight shadow-play backdrop verified in both Light (#F8F7F4) and Dark (#0D0D0C) themes",
+          "4-Pillar Studio Explorer switched cleanly across 制片工作台 / AI 视觉与运镜 / 爆款出海与监察 / AI 团队与算力"
+        ]
+      },
+      "lan_multi_device_and_mobile_ux": {
+        "status": "PASS",
+        "verified": [
+          "GET http://192.168.1.48:8000/api/v1/health returned HTTP 200 with version 3.8.0 and lan_access.urls",
+          "Same-origin LAN CSRF guard accepts LAN IP origins while continuing to reject cross-site origins with HTTP 403",
+          "Pure-JS SHA-256 fallback enables media upload over HTTP LAN on iPad/mobile browsers without crypto.subtle",
+          "390x844 mobile viewport rendered zero header overlap, bottom touch navigation bar, and zero horizontal overflow"
+        ]
+      },
+      "global_publish_viewership_monitor_and_studio_wall": {
+        "status": "PASS",
+        "verified": [
+          "POST /api/v3/publish-monitors with live public URL https://vimeo.com/76979871 returned HTTP 200 and real video metadata",
+          "Clean DELETE /api/v3/publish-monitors/:id restored empty workspace state with zero leftover test records",
+          "Dedicated multi-monitor Studio Operations Wall (/wall) rendered crisp white branding, live NVIDIA GeForce RTX 5070 Ti telemetry, Chinese job stream labels, and 3 switchable wall views"
+        ]
+      },
       "home_to_guided_and_reload_hydration": {
         "status": "PASS",
         "verified": [
@@ -45,31 +84,29 @@
         "status": "PASS",
         "verified": [
           "Multi-session create, switch, and DELETE /api/v1/agent/sessions/:id returned HTTP 200",
-          "Preview Mute toggle and LiveExecutionDock pause/takeover controls verified"
+          "Preview Mute toggle, Multi-Take compare, Story Bible, Diff preview/rollback, and LiveExecutionDock pause/takeover controls verified"
         ]
       },
       "manual_nle_editor_and_reload_hydration": {
         "status": "PASS",
         "verified": [
-          "Timeline marker M1 created via backend command and persisted across full page.reload()",
-          "Audio Inspector editable dialogue/music/SFX inputs rendered and interactive",
-          "Proxy transcode toggle and preview Mute toggle verified"
+          "Timeline keyframes, clip reverse, audio ducking, proxy toggle, markers, brand motion, standalone preview, and .mlt XML export verified",
+          "Audio Inspector editable dialogue/music/SFX inputs rendered and interactive"
         ]
       },
       "auto_produce_and_visual_dag": {
         "status": "PASS",
         "verified": [
           "4 externalized DAG presets loaded from /api/v1/workflows/templates",
-          "Default DAG executed with HTTP 200 and zero AST condition syntax errors",
-          "Batch hookDimension preview, chapter plan/merge, shot selector take pick, human review and feedback submit verified"
+          "Default DAG executed with HTTP 200, triggers, human takeover, batch variants, and consistency check verified"
         ]
       },
       "viral_cloning_factory_x03_to_x06": {
         "status": "PASS",
         "verified": [
-          "Trend Radar cohorts, analytics, CSV import, and CN samples verified",
-          "Breakdown dual-video logsheet and green/red recipe isolation verified",
-          "Adapt 6 modes, interactive Beat Mapper (PATCH /api/v1/adaptations/:id -> v2), ReferencePack binding, honest 4D originality audit card, Hypit SVML batch matrix, and feedback leaderboard verified"
+          "Trend Radar cohorts, rich video thumbnails, analytics, CSV import, and multi-market collection verified",
+          "Breakdown dual-video logsheet and green/red recipe isolation verified with clean non-programmer studio copy",
+          "Adapt 6 modes, interactive Beat Mapper, ReferencePack binding, honest 4D originality audit card, Hypit SVML batch matrix, and feedback leaderboard verified"
         ]
       },
       "settings_compute_and_security": {

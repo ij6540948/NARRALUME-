@@ -1,0 +1,501 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Activity,
+  ArrowLeft,
+  Cpu,
+  Eye,
+  Flame,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  RefreshCw,
+  TrendingUp,
+} from 'lucide-react';
+
+import { BrandLogo } from '@/components/BrandLogo';
+import { narralumeApi } from '@/lib/api';
+import type { PublishMonitorRecord } from '@/components/viral/PublishMonitorPanel';
+
+function fmtCompact(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '—';
+  if (n >= 100000000) return `${(n / 100000000).toFixed(2)}亿`;
+  if (n >= 10000) return `${(n / 10000).toFixed(1)}万`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return n.toLocaleString();
+}
+
+const WallSparkline: React.FC<{ points: Array<{ t: string; v: number }> }> = ({ points }) => {
+  if (!points || points.length < 2) {
+    return <span className="text-[11px] text-white/35">等待下轮采样</span>;
+  }
+  const vals = points.map((p) => p.v);
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = Math.max(1, maxV - minV);
+  const w = 136;
+  const h = 40;
+  const coords = points.map((p, idx) => {
+    const x = (idx / Math.max(1, points.length - 1)) * (w - 8) + 4;
+    const y = h - 4 - ((p.v - minV) / span) * (h - 8);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const last = coords[coords.length - 1].split(',');
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+      <polyline
+        fill="none"
+        stroke="#F4F3EF"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={coords.join(' ')}
+      />
+      <circle cx={last[0]} cy={last[1]} r="3" fill="#E05A3F" />
+    </svg>
+  );
+};
+
+/**
+ * Dedicated Full-Screen Multi-Monitor Studio Operations Wall (/wall)
+ * Engineered specifically for commercial studios dedicating a 2nd/3rd monitor or iPad stand to live telemetry:
+ *  - Panoramic Command (GPU Cluster + Live Render Queue + Global Publish Viewership)
+ *  - Global Publish Viewership Monitor Wall (YouTube / Shorts / Douyin / TikTok / Bilibili / Reels)
+ *  - GPU Cluster & Active Jobs Wall (6×50xx Video Pool + Aux Pool + Thermal/VRAM Telemetry)
+ */
+export const StudioWallPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const qView = searchParams.get('view');
+  const view: 'all' | 'monitor' | 'cluster' =
+    qView === 'monitor' || qView === 'cluster' ? qView : 'all';
+  const setView = (next: 'all' | 'monitor' | 'cluster') => {
+    setSearchParams({ view: next }, { replace: true });
+  };
+
+  const [refreshSec, setRefreshSec] = useState(30);
+  const [clock, setClock] = useState(() => new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [workers, setWorkers] = useState<Array<Record<string, unknown>>>([]);
+  const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
+  const [monitors, setMonitors] = useState<PublishMonitorRecord[]>([]);
+  const [monitorSummary, setMonitorSummary] = useState<Record<string, number>>({});
+  const [lanUrl, setLanUrl] = useState<string>('');
+
+  const loadAll = async () => {
+    setRefreshing(true);
+    try {
+      const [cl, jb, mn, hl] = await Promise.all([
+        narralumeApi.getCluster().catch(() => ({ workers: [] })),
+        narralumeApi.listJobs().catch(() => ({ items: [] })),
+        narralumeApi.listPublishMonitors().catch(() => ({ items: [], summary: {} })),
+        narralumeApi.getHealth().catch(() => ({})),
+      ]);
+      setWorkers(((cl as Record<string, unknown>).workers as Array<Record<string, unknown>>) || []);
+      setJobs(((jb as Record<string, unknown>).items as Array<Record<string, unknown>>) || []);
+      setMonitors(((mn as Record<string, unknown>).items as PublishMonitorRecord[]) || []);
+      setMonitorSummary(((mn as Record<string, unknown>).summary as Record<string, number>) || {});
+      const primaryLan = ((hl as Record<string, unknown>)?.lan_access as { primary_url?: string } | undefined)?.primary_url;
+      if (primaryLan) setLanUrl(primaryLan);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAll();
+    const t = window.setInterval(() => {
+      void loadAll();
+    }, refreshSec * 1000);
+    return () => window.clearInterval(t);
+  }, [refreshSec]);
+
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      setClock(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+    }, 1000);
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('fullscreenchange', onFs);
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const activeJobs = jobs.filter((j) =>
+    ['queued', 'running', 'leased', 'waiting_device', 'dispatched'].includes(String(j.state || '').toLowerCase()),
+  );
+  const completedJobs = jobs.filter((j) => String(j.state || '').toLowerCase() === 'succeeded');
+  const onlineWorkers = workers.filter((w) => String(w.health || '').toLowerCase() === 'online');
+
+  return (
+    <div
+      data-testid="studio-ops-wall"
+      className="flex min-h-screen w-full flex-col bg-[#0A0A09] text-[#F4F3EF] selection:bg-white selection:text-black"
+    >
+      {/* Broadcast Control Room Minimal Top Header */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#111110]/90 px-5 py-3 backdrop-blur-xl">
+        <div className="flex items-center gap-3.5">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3 py-1 text-[12px] text-white/80 transition hover:border-white/35 hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>返回工作台</span>
+          </button>
+          <BrandLogo inverted />
+          <span className="hidden h-4 w-px bg-white/14 sm:inline-block" />
+          <div className="hidden items-center gap-2 sm:flex">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#E05A3F]" />
+            <span className="text-[12px] font-semibold tracking-[0.14em] text-white/85 uppercase">
+              STUDIO OPERATIONS WALL · 专业副屏监看
+            </span>
+          </div>
+        </div>
+
+        {/* Dedicated Display Mode Switcher */}
+        <div className="flex items-center gap-1 rounded-full border border-white/12 bg-white/[0.05] p-0.5 text-[12px]">
+          {(
+            [
+              { id: 'all', label: '全景指挥屏', icon: Monitor },
+              { id: 'monitor', label: '全网浏览量屏', icon: Eye },
+              { id: 'cluster', label: 'GPU 算力与队列屏', icon: Cpu },
+            ] as const
+          ).map((m) => {
+            const Icon = m.icon;
+            const act = view === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setView(m.id)}
+                className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition ${
+                  act ? 'bg-white text-[#0D0D0C]' : 'text-white/65 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{m.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right Broadcast Clock + Auto-Refresh + Fullscreen */}
+        <div className="flex items-center gap-2.5 text-[12px]">
+          {lanUrl && (
+            <span className="timecode hidden rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] text-white/65 xl:inline">
+              LAN: {lanUrl}/wall
+            </span>
+          )}
+          <select
+            value={refreshSec}
+            onChange={(e) => setRefreshSec(Number(e.target.value))}
+            className="rounded-full border border-white/14 bg-[#161615] px-2.5 py-1 text-[11.5px] text-white/85"
+          >
+            <option value={15}>每 15 秒刷新</option>
+            <option value={30}>每 30 秒刷新</option>
+            <option value={60}>每 60 秒刷新</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/14 bg-white/[0.06] text-white/80 hover:border-white/35 hover:text-white"
+            title="立即刷新"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 font-semibold text-[#0D0D0C] transition hover:bg-[#EAE7DF]"
+          >
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            <span>{isFullscreen ? '退出全屏' : '全屏上墙'}</span>
+          </button>
+          <span className="timecode min-w-[74px] text-right text-[15px] font-semibold tracking-wider text-white">
+            {clock}
+          </span>
+        </div>
+      </header>
+
+      {/* Main Broadcast Wall Grid */}
+      <main className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-5 p-5 md:p-7">
+        {/* Global Live Telemetry Strip */}
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="rounded-2xl border border-white/10 bg-[#141413] p-5">
+            <div className="flex items-center justify-between text-[11.5px] tracking-wider text-white/55 uppercase">
+              <span>ONLINE GPUS · 在线算力</span>
+              <Cpu className="h-4 w-4 text-emerald-400" />
+            </div>
+            <div className="timecode mt-2 text-[34px] font-semibold leading-none text-white">
+              {onlineWorkers.length}
+              <span className="ml-2 text-[14px] font-normal text-white/45">/ {Math.max(1, workers.length)} 节点</span>
+            </div>
+            <div className="mt-2 truncate text-[12px] text-emerald-300/90">
+              {onlineWorkers[0] ? String(onlineWorkers[0].gpu_name || 'GPU 在线') : '等待算力节点注册'}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-[#141413] p-5">
+            <div className="flex items-center justify-between text-[11.5px] tracking-wider text-white/55 uppercase">
+              <span>RENDER QUEUE · 生产队列</span>
+              <Activity className="h-4 w-4 text-white/75" />
+            </div>
+            <div className="timecode mt-2 text-[34px] font-semibold leading-none text-white">
+              {activeJobs.length}
+              <span className="ml-2 text-[14px] font-normal text-white/45">运行中 · 已成片 {completedJobs.length}</span>
+            </div>
+            <div className="mt-2 text-[12px] text-white/55">Temporal 耐久任务调度与断点恢复保护</div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-[#141413] p-5">
+            <div className="flex items-center justify-between text-[11.5px] tracking-wider text-white/55 uppercase">
+              <span>GLOBAL VIEWS · 全网播放</span>
+              <TrendingUp className="h-4 w-4 text-emerald-400" />
+            </div>
+            <div className="timecode mt-2 text-[34px] font-semibold leading-none text-white">
+              {fmtCompact(monitorSummary.total_views || 0)}
+            </div>
+            <div className="mt-2 text-[12px] text-emerald-300/90">
+              当前合计增速 +{fmtCompact(Math.round(monitorSummary.combined_views_per_hour || 0))}/h · 在监 {monitors.length} 条
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-[#141413] p-5">
+            <div className="flex items-center justify-between text-[11.5px] tracking-wider text-white/55 uppercase">
+              <span>ALERTS · 爆款与停滞雷达</span>
+              <Flame className="h-4 w-4 text-[#E05A3F]" />
+            </div>
+            <div className="timecode mt-2 flex items-baseline gap-3 text-[34px] font-semibold leading-none">
+              <span className="text-[#E05A3F]">{monitorSummary.breakout_count || 0}</span>
+              <span className="text-[13px] font-normal text-white/45">起量爆款</span>
+              <span className="text-amber-400">{monitorSummary.stalled_count || 0}</span>
+              <span className="text-[13px] font-normal text-white/45">停滞预警</span>
+            </div>
+            <div className="mt-2 text-[12px] text-white/55">多国主流视频平台实测观看率持续监看</div>
+          </div>
+        </section>
+
+        <div className={`grid flex-1 grid-cols-1 gap-5 ${view === 'all' ? 'xl:grid-cols-[1.35fr_1fr]' : ''}`}>
+          {/* Global Publish Viewership Monitor Wall */}
+          {(view === 'all' || view === 'monitor') && (
+            <section className="flex flex-col rounded-2xl border border-white/10 bg-[#131312] p-5">
+              <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <Eye className="h-4.5 w-4.5 text-white/80" />
+                  <h2 className="text-[16px] font-semibold text-white">全网发布视频浏览量与增速实时大屏</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/media?tab=monitor')}
+                  className="rounded-full border border-white/14 bg-white/[0.06] px-3 py-1 text-[11.5px] text-white/80 hover:border-white/35 hover:text-white"
+                >
+                  管理监控清单 →
+                </button>
+              </div>
+
+              {monitors.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center text-white/50">
+                  <Eye className="h-8 w-8 opacity-60" />
+                  <div className="text-[14px] font-medium text-white/80">暂无在监发布作品</div>
+                  <p className="max-w-md text-[12px]">
+                    前往「爆款与出海 → 发布监察」粘贴 YouTube / Shorts / 抖音 / TikTok / B站 链接后，此大屏将自动实时刷新播放曲线与增速。
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3 overflow-y-auto pr-1">
+                  {monitors.map((m) => {
+                    const an = m.analytics;
+                    const isBreakout = an?.alert_level === 'breakout';
+                    const isStalled = an?.alert_level === 'stalled';
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4 ${
+                          isBreakout
+                            ? 'border-[#E05A3F]/50 bg-[#E05A3F]/10'
+                            : isStalled
+                              ? 'border-amber-400/35 bg-amber-400/[0.06]'
+                              : 'border-white/10 bg-white/[0.03]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-white px-2.5 py-0.5 text-[10.5px] font-semibold text-[#0D0D0C]">
+                              {m.platform}
+                            </span>
+                            <span className="timecode rounded-full bg-white/12 px-2 py-0.5 text-[10.5px] text-white/80">
+                              {m.market}
+                            </span>
+                            {isBreakout && (
+                              <span className="rounded-full bg-[#E05A3F] px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
+                                起量爆款
+                              </span>
+                            )}
+                            {isStalled && (
+                              <span className="rounded-full bg-amber-400/25 px-2.5 py-0.5 text-[10.5px] font-medium text-amber-200">
+                                停滞预警
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 truncate text-[15px] font-semibold text-white">{m.title}</div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-5">
+                          <div className="text-right">
+                            <div className="text-[10.5px] text-white/45">播放量</div>
+                            <div className="timecode text-[22px] font-semibold text-white">{fmtCompact(an?.latest_views)}</div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10.5px] text-white/45">小时增速</div>
+                            <div className="timecode text-[16px] font-semibold text-emerald-300">
+                              {an?.views_per_hour !== null && an?.views_per_hour !== undefined ? `+${fmtCompact(Math.round(an.views_per_hour))}/h` : '—'}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10.5px] text-white/45">完播 / 3秒留存</div>
+                            <div className="timecode text-[14px] font-medium text-white/85">
+                              {an?.completion_rate_pct != null ? `${an.completion_rate_pct}%` : '—'} /{' '}
+                              {an?.retention_3s_pct != null ? `${an.retention_3s_pct}%` : '—'}
+                            </div>
+                          </div>
+                          <WallSparkline points={an?.sparkline || []} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* GPU Cluster Hardware & Render Queue Wall */}
+          {(view === 'all' || view === 'cluster') && (
+            <section className="flex flex-col gap-5">
+              <div className="rounded-2xl border border-white/10 bg-[#131312] p-5">
+                <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <Cpu className="h-4.5 w-4.5 text-emerald-400" />
+                    <h2 className="text-[16px] font-semibold text-white">GPU 算力集群实时遥测</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/settings?tab=cluster')}
+                    className="rounded-full border border-white/14 bg-white/[0.06] px-3 py-1 text-[11.5px] text-white/80 hover:border-white/35 hover:text-white"
+                  >
+                    多机配对 →
+                  </button>
+                </div>
+
+                {workers.length === 0 ? (
+                  <div className="py-10 text-center text-[13px] text-white/50">
+                    暂未检测到局域网 GPU 算力机在线
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {workers.map((w) => {
+                      const m = (w.metrics as Record<string, unknown>) || {};
+                      const vramTotal = w.vram_bytes ? Number(w.vram_bytes) / 1024 ** 3 : 0;
+                      const tempC = m.temp_celsius != null ? Number(m.temp_celsius) : null;
+                      const utilPct = m.gpu_util_pct != null ? Number(m.gpu_util_pct) : null;
+                      const isOnline = String(w.health || '').toLowerCase() === 'online';
+                      return (
+                        <div key={String(w.id)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className={`h-2.5 w-2.5 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-white/30'}`} />
+                              <span className="text-[14.5px] font-semibold text-white">{String(w.gpu_name || w.id)}</span>
+                            </div>
+                            <span className="timecode rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-white/80">
+                              {String(w.pool) === 'video' ? '50系主力视频池' : String(w.pool || '通用节点')}
+                            </span>
+                          </div>
+                          <div className="timecode mt-3 flex flex-wrap items-center gap-5 text-[12.5px] text-white/75">
+                            <span>显存容量：{vramTotal > 0 ? `${vramTotal.toFixed(1)} GB` : '—'}</span>
+                            {tempC !== null && (
+                              <span className={tempC >= 80 ? 'text-[#E05A3F]' : 'text-emerald-300'}>温度：{tempC}°C</span>
+                            )}
+                            {utilPct !== null && <span>负载：{utilPct}%</span>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 rounded-2xl border border-white/10 bg-[#131312] p-5">
+                <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <Activity className="h-4.5 w-4.5 text-white/80" />
+                    <h2 className="text-[16px] font-semibold text-white">最近渲染与生成任务流</h2>
+                  </div>
+                  <span className="timecode text-[11.5px] text-white/50">共 {jobs.length} 条记录</span>
+                </div>
+                <div className="max-h-[300px] space-y-2 overflow-y-auto pr-1 text-[12.5px]">
+                  {jobs.slice(0, 12).map((jb) => {
+                    const st = String(jb.state || '').toLowerCase();
+                    const kindRaw = String(jb.kind || jb.id);
+                    const kindLabel =
+                      kindRaw === 'video.generate'
+                        ? '视频镜头生成'
+                        : kindRaw === 'render.final'
+                          ? '成片渲染导出'
+                          : kindRaw === 'image.generate'
+                            ? '关键帧画面生成'
+                            : kindRaw === 'audio.tts'
+                              ? '角色配音合成'
+                              : kindRaw === 'video.upscale'
+                                ? '画面超分增强'
+                                : kindRaw;
+                    const stLabel =
+                      st === 'succeeded'
+                        ? '已完成'
+                        : st === 'failed'
+                          ? '需重试'
+                          : st === 'running' || st === 'leased'
+                            ? '执行中'
+                            : st === 'queued'
+                              ? '排队中'
+                              : st === 'cancelled'
+                                ? '已取消'
+                                : '调度中';
+                    return (
+                      <div key={String(jb.id)} className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-white/[0.025] px-3.5 py-2.5">
+                        <span className="truncate font-medium text-white/90">{kindLabel}</span>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${
+                            st === 'succeeded'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : st === 'failed'
+                                ? 'bg-red-500/20 text-red-300'
+                                : 'bg-white/12 text-white/80'
+                          }`}
+                        >
+                          {stLabel}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {jobs.length === 0 && (
+                    <div className="py-8 text-center text-white/45">当前无排队或进行中任务</div>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+};

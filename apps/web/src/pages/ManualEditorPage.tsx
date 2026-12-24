@@ -86,7 +86,7 @@ const DraggableBinClip: React.FC<{
     >
       <div className="relative flex h-12 w-18 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#151515]">
         {clip.thumb ? (
-          <MediaPreview src={clip.thumb} alt={clip.label} className="h-full w-full object-cover" />
+          <MediaPreview compact src={clip.thumb} alt={clip.label} className="h-full w-full object-cover" />
         ) : (
           <Music className="h-4.5 w-4.5 text-[var(--accent)]" />
         )}
@@ -211,7 +211,7 @@ const DropTrackLane: React.FC<{
 
       <div
         style={{ left: `${playheadLeftPx}px` }}
-        className="pointer-events-none absolute top-0 bottom-0 z-10 w-0.5 bg-[var(--accent)]/85"
+        className="pointer-events-none absolute top-0 bottom-0 z-10 w-[1.5px] bg-[var(--cinema-mark)] shadow-[0_0_8px_rgba(200,75,49,0.55)]"
       />
     </div>
   );
@@ -537,9 +537,9 @@ export const ManualEditorPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="flex h-[calc(100vh-100px)] flex-col gap-2.5 overflow-hidden px-4 py-2.5">
-        {/* Top Half: 3-Column Professional NLE Workspace — strictly viewport-fitted so Timeline is ALWAYS visible above the fold */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[240px_1fr_284px]">
+      <div className="flex min-h-[calc(100vh-96px)] flex-col gap-2.5 px-3.5 py-2.5 lg:h-[calc(100vh-92px)] lg:overflow-hidden lg:px-4">
+        {/* Top Half: DaVinci / Final Cut Pro 3-Column NLE Workspace */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[244px_1fr_290px]">
           {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
             <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
@@ -615,9 +615,9 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </aside>
 
-          {/* Center Neutral Preview Monitor (16:9 ratio locked + synced to playheadFrame + live T1 subtitles) */}
+          {/* Center Broadcast Preview Monitor (16:9 ratio locked + synced to playheadFrame + live T1 subtitles) */}
           <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
-            <div ref={previewMonitorRef} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-[var(--preview)]">
+            <div ref={previewMonitorRef} className="cinema-monitor relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
               {previsOpen === 'none' ? (
                 <div className="relative flex aspect-[16/9] h-full max-h-full w-full max-w-full items-center justify-center overflow-hidden">
                   <MediaPreview
@@ -831,8 +831,8 @@ export const ManualEditorPage: React.FC = () => {
             {inspectorTab === 'video' ? (
               <div className="space-y-4 text-[12px]">
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between font-medium text-[var(--text)]">
-                    <span className="truncate">变换 · {selectedClip?.label || '未选片段'}</span>
+                  <div className="flex items-center justify-between gap-2 font-medium text-[var(--text)]">
+                    <span className="min-w-0 truncate">变换 · {selectedClip?.label || '未选片段'}</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -841,7 +841,7 @@ export const ManualEditorPage: React.FC = () => {
                           transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
                         })
                       }
-                      className="text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
+                      className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
                     >
                       重置
                     </button>
