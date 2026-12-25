@@ -9,6 +9,7 @@ interface MediaPreviewProps {
   playing?: boolean;
   muted?: boolean;
   controls?: boolean;
+  seekTimeSec?: number;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -27,6 +28,7 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
   playing = false,
   muted = true,
   controls = false,
+  seekTimeSec,
   className = 'h-full w-full object-cover',
   style,
 }) => {
@@ -52,6 +54,30 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
       el.pause();
     }
   }, [playing, url]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || typeof seekTimeSec !== 'number' || !Number.isFinite(seekTimeSec) || seekTimeSec < 0) return;
+    // Sync paused scrub immediately; when playing, only re-seek if drift exceeds 0.45s
+    const applySeek = () => {
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : undefined;
+      const target = dur ? Math.min(Math.max(0, seekTimeSec), Math.max(0, dur - 0.04)) : Math.max(0, seekTimeSec);
+      const threshold = playing ? 0.45 : 0.06;
+      if (Math.abs(el.currentTime - target) > threshold) {
+        try {
+          el.currentTime = target;
+        } catch {
+          // ignore if video metadata not ready yet
+        }
+      }
+    };
+    if (el.readyState >= 1) {
+      applySeek();
+    } else {
+      el.addEventListener('loadedmetadata', applySeek, { once: true });
+      return () => el.removeEventListener('loadedmetadata', applySeek);
+    }
+  }, [seekTimeSec, playing, url]);
 
   if (!url || imgFailed) {
     return (

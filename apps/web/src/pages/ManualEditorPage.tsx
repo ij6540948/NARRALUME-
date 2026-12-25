@@ -12,6 +12,7 @@ import {
   Lock,
   Magnet,
   Maximize2,
+  Minimize2,
   MousePointer2,
   Music,
   Pause,
@@ -297,6 +298,10 @@ export const ManualEditorPage: React.FC = () => {
   const [audioLang, setAudioLang] = useState('zh-CN');
   const [audioEmotion, setAudioEmotion] = useState('warm');
   const previewMonitorRef = useRef<HTMLDivElement | null>(null);
+  const monitorViewportRef = useRef<HTMLDivElement | null>(null);
+  const [monitorViewportSize, setMonitorViewportSize] = useState<{ w: number; h: number }>({ w: 640, h: 360 });
+  const [monitorZoom, setMonitorZoom] = useState<number>(1);
+  const [isMonitorFullscreen, setIsMonitorFullscreen] = useState<boolean>(false);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const handPanRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({ active: false, startX: 0, scrollLeft: 0 });
 
@@ -473,6 +478,18 @@ export const ManualEditorPage: React.FC = () => {
   const allClips = safeTracks.flatMap((t) => (t.clips ?? []).map((c) => ({ track: t, clip: c })));
   const selectedEntry = allClips.find((e) => e.clip.id === selectedClipId) || (activeVideoClip && v1Track ? { track: v1Track, clip: activeVideoClip } : allClips[0]);
   const selectedClip = selectedEntry?.clip;
+
+  // Keep V1 inspector selection synced to the active V1 clip under playhead when scrubbing/playing
+  useEffect(() => {
+    if (!activeVideoClip) return;
+    const selTrack = allClips.find((e) => e.clip.id === selectedClipId)?.track;
+    if (!selectedClipId || !selTrack || selTrack.id === 'V1') {
+      if (selectedClipId !== activeVideoClip.id) {
+        setSelectedClipId(activeVideoClip.id);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeVideoClip?.id]);
   const activeAudioClip =
     selectedEntry?.track.kind === 'audio'
       ? selectedEntry.clip
@@ -484,6 +501,48 @@ export const ManualEditorPage: React.FC = () => {
       )
     : undefined;
 
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsMonitorFullscreen(Boolean(previewMonitorRef.current && document.fullscreenElement === previewMonitorRef.current));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    const el = monitorViewportRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      const w = Math.max(160, Math.floor(el.clientWidth));
+      const h = Math.max(100, Math.floor(el.clientHeight));
+      setMonitorViewportSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    const rafSync = () => requestAnimationFrame(syncSize);
+    syncSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(rafSync) : null;
+    if (ro) ro.observe(el);
+    window.addEventListener('resize', rafSync);
+    document.addEventListener('fullscreenchange', rafSync);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', rafSync);
+      document.removeEventListener('fullscreenchange', rafSync);
+    };
+  }, [previsOpen, nativeOpenReelMode, isMonitorFullscreen]);
+
+  const toggleMonitorFullscreen = () => {
+    const el = previewMonitorRef.current;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      return;
+    }
+    if (el && el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    } else if (activeVideoClip?.asset_id) {
+      window.open(`/preview/${activeVideoClip.asset_id}`, '_blank', 'noopener');
+    }
+  };
+
   // Real persisted clip & audio mix values (zero dead local state!)
   const clipTransform = selectedClip?.transform ?? {};
   const posX = Number(clipTransform.x ?? 0);
@@ -491,6 +550,37 @@ export const ManualEditorPage: React.FC = () => {
   const scalePct = Math.round(Number(clipTransform.scale ?? 1) * 100);
   const rotation = Number(clipTransform.rotation ?? 0);
   const clipOpacity = Math.round(Number(clipTransform.opacity ?? 1) * 100);
+  // Active V1 clip applies its own persisted transform on the Broadcast Monitor (never leaks another clip's transform!)
+  const activeV1Transform = activeVideoClip?.transform ?? {};
+  const activeV1PosX = Number(activeV1Transform.x ?? 0);
+  const activeV1PosY = Number(activeV1Transform.y ?? 0);
+  const activeV1Scale = Number(activeV1Transform.scale ?? 1);
+  const activeV1Rotation = Number(activeV1Transform.rotation ?? 0);
+  const activeV1Opacity = Number(activeV1Transform.opacity ?? 1);
+  const projectAspectRatio = (() => {
+    const raw = String(project.settings.aspect || '16:9');
+    const m = raw.match(/(\d+(?:\.\d+)?)\s*[:/]\s*(\d+(?:\.\d+)?)/);
+    if (m) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      if (a > 0 && b > 0) return a / b;
+    }
+    return 16 / 9;
+  })();
+  const monitorPad = isMonitorFullscreen ? 12 : 8;
+  const availMonW = Math.max(120, monitorViewportSize.w - monitorPad * 2);
+  const availMonH = Math.max(80, monitorViewportSize.h - monitorPad * 2);
+  const baseFrameW = Math.min(availMonW, availMonH * projectAspectRatio);
+  const baseFrameH = baseFrameW / projectAspectRatio;
+  const displayFrameW = Math.round(baseFrameW * monitorZoom);
+  const displayFrameH = Math.round(baseFrameH * monitorZoom);
+  const tlFps = tl?.fps ? tl.fps.num / Math.max(1, tl.fps.den) : 24;
+  const activeClipSeekSec = activeVideoClip
+    ? Math.max(0, (playheadFrame - activeVideoClip.timeline_start_frame) / tlFps)
+    : 0;
+  const activeClipPrevisThumb = activeVideoClip?.asset_id
+    ? `/api/v1/assets/${activeVideoClip.asset_id}/thumbnail`
+    : (activeVideoClip?.preview_url || undefined);
   const clipTransition = selectedClip?.transitions?.[0] ?? 'none';
   const clipSpeedVal = selectedClip?.speed ? Number((selectedClip.speed.num / Math.max(1, selectedClip.speed.den)).toFixed(2)) : 1;
   const clipReverse = Boolean(selectedClip?.speed?.reverse);
@@ -918,19 +1008,132 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </aside>
 
-          {/* Center Broadcast Preview Monitor (16:9 ratio locked + synced to playheadFrame + live T1 subtitles) */}
+          {/* Center Broadcast Preview Monitor (aspect-ratio locked + dynamic 2D/3D/Map + fullscreen ready) */}
           <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
             <div
               ref={previewMonitorRef}
-              className={`cinema-monitor relative flex min-h-[140px] flex-1 rounded-[14px] ${
-                previsOpen === 'none'
-                  ? 'items-center justify-center overflow-hidden'
-                  : 'items-stretch justify-start overflow-y-auto pt-12'
+              className={`cinema-monitor relative flex min-h-[160px] flex-1 flex-col overflow-hidden ${
+                isMonitorFullscreen ? 'h-screen w-screen rounded-none bg-[#090A0D]' : 'rounded-[14px]'
               }`}
             >
+              {/* Clean Dedicated Monitor Top Header Bar (NEVER overlaps video, 2D, 3D, or Map!) */}
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0B0C0F]/95 px-2.5 py-1.5 text-[11px] text-[#E5E7EB]">
+                <div className="flex min-w-0 items-center gap-2">
+                  {previsOpen === 'none' ? (
+                    <>
+                      <span className="max-w-[200px] truncate rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/90">
+                        {activeVideoClip
+                          ? formatFriendlyAssetName({ original_name: activeVideoClip.label || 'V1 主画面' })
+                          : '主画面监看'}
+                        {activeLut !== 'none' ? ' · LUT' : ''}
+                      </span>
+                      <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/40 px-1.5 py-0.5 text-[10.5px]">
+                        <button
+                          type="button"
+                          onClick={() => setMonitorZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                          className="px-1 text-white/75 hover:text-white"
+                          title="缩小监看画面"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="monitor-zoom-reset"
+                          onClick={() => setMonitorZoom(1)}
+                          className="timecode px-1 text-white hover:text-[var(--accent)]"
+                          title="复位至适应窗口"
+                        >
+                          {monitorZoom === 1 ? '适应' : `${Math.round(monitorZoom * 100)}%`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMonitorZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                          className="px-1 text-white/75 hover:text-white"
+                          title="放大监看画面"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <span className="truncate text-[11px] text-white/75">
+                      {previsOpen === '2d'
+                        ? '2D 遮罩与构图画布（滚轮可缩放）'
+                        : previsOpen === '3d'
+                          ? '3D 机位与走位预演（拖拽旋转 · 滚轮缩放）'
+                          : '外景与世界观动线地图（拖拽平移 · 滚轮缩放）'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex items-center gap-0.5 rounded-full bg-white/10 p-0.5 text-[11px] text-[#F2F4F8]">
+                    {[
+                      { id: 'none', label: '画面' },
+                      { id: '2d', label: '2D 蒙版' },
+                      { id: '3d', label: '3D 机位' },
+                      { id: 'map', label: '外景图' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setPrevisOpen(m.id as 'none' | '2d' | '3d' | 'map')}
+                        className={`whitespace-nowrap rounded-full px-2.5 py-0.5 transition-colors ${
+                          previsOpen === m.id ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[#B7BDC8] hover:text-white'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleMonitorFullscreen}
+                    title={isMonitorFullscreen ? '退出全屏 (Esc)' : '全屏监看预览'}
+                    aria-label={isMonitorFullscreen ? '退出全屏' : '全屏监看预览'}
+                    className="flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-2 py-0.5 text-[10.5px] text-white/85 hover:border-white/35 hover:text-white"
+                  >
+                    {isMonitorFullscreen ? (
+                      <>
+                        <Minimize2 className="h-3 w-3" />
+                        <span>退出全屏</span>
+                      </>
+                    ) : (
+                      <Maximize2 className="h-3 w-3" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Dynamic Viewport Stage — 100% responsive in normal view, layout presets, divider drag & Fullscreen */}
+              <div
+                ref={monitorViewportRef}
+                onWheel={(e) => {
+                  if (previsOpen !== 'none') return;
+                  if (e.ctrlKey || e.metaKey || monitorZoom !== 1) {
+                    e.preventDefault();
+                    const delta = e.deltaY > 0 ? -0.15 : 0.15;
+                    setMonitorZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
+                  }
+                }}
+                onDoubleClick={() => {
+                  if (previsOpen === 'none') setMonitorZoom(1);
+                }}
+                className={`relative flex min-h-0 flex-1 w-full ${
+                  previsOpen === 'none'
+                    ? monitorZoom > 1
+                      ? 'items-center justify-center overflow-auto'
+                      : 'items-center justify-center overflow-hidden'
+                    : 'items-stretch justify-stretch overflow-hidden'
+                }`}
+              >
               {previsOpen === 'none' ? (
                 activeVideoClip ? (
-                  <div className="relative flex aspect-[16/9] h-full max-h-full w-full max-w-full items-center justify-center overflow-hidden">
+                  <div
+                    data-testid="manual-video-stage-frame"
+                    style={{ width: `${displayFrameW}px`, height: `${displayFrameH}px` }}
+                    className="relative shrink-0 overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(255,255,255,0.12)]"
+                  >
                     <MediaPreview
                       src={
                         useProxyMode && activeVideoClip.preview_url && /\/api\/v1\/assets\/[^/?#]+\/content$/i.test(activeVideoClip.preview_url)
@@ -940,17 +1143,15 @@ export const ManualEditorPage: React.FC = () => {
                       alt={activeVideoClip.label || '主画面预览'}
                       playing={playing}
                       muted={previewMuted}
+                      seekTimeSec={activeClipSeekSec}
                       style={{
                         filter: previewFilter,
-                        opacity: clipOpacity / 100,
-                        transform: `translate(${posX}px, ${posY}px) scale(${scalePct / 100}) rotate(${rotation}deg)`,
+                        opacity: activeV1Opacity,
+                        transformOrigin: 'center center',
+                        transform: `translate(${activeV1PosX}px, ${activeV1PosY}px) scale(${activeV1Scale}) rotate(${activeV1Rotation}deg)`,
                       }}
                       className="h-full w-full object-contain transition-transform duration-100"
                     />
-                    <div className="pointer-events-none absolute left-3 top-3 max-w-[260px] truncate rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
-                      {formatFriendlyAssetName({ original_name: activeVideoClip.label || 'V1 主画面' })}
-                      {activeLut !== 'none' ? ` · LUT` : ''}
-                    </div>
                     {activeOverlayClip && (
                       <div
                         data-testid="manual-v2-overlay"
@@ -984,10 +1185,21 @@ export const ManualEditorPage: React.FC = () => {
                     {activeSubtitle?.text && (
                       <div
                         data-testid="manual-live-subtitle"
-                        style={{ fontSize: `${subtitleFontSize}px` }}
-                        className="pointer-events-none absolute bottom-5 left-1/2 max-w-[82%] -translate-x-1/2 rounded-lg bg-black/65 px-4 py-1.5 text-center font-medium text-white backdrop-blur-sm"
+                        style={{ fontSize: `${Math.max(12, Math.round(subtitleFontSize * Math.min(1.5, Math.max(0.75, displayFrameH / 320))))}px` }}
+                        className="pointer-events-none absolute bottom-[6%] left-1/2 max-w-[84%] -translate-x-1/2 rounded-lg bg-black/65 px-3.5 py-1 text-center font-medium text-white backdrop-blur-sm"
                       >
                         {activeSubtitle.text}
+                      </div>
+                    )}
+                    {showSafeArea && (
+                      <div
+                        data-testid="manual-safe-area-guide"
+                        className="pointer-events-none absolute inset-[5%] rounded-sm border border-dashed border-white/65"
+                      >
+                        <div className="absolute inset-[5%] border border-dotted border-white/40" />
+                        <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
+                          字幕安全区 90% / 80%
+                        </span>
                       </div>
                     )}
                   </div>
@@ -1028,10 +1240,12 @@ export const ManualEditorPage: React.FC = () => {
                   </div>
                 )
               ) : (
-                <div className="w-full p-2">
+                <div className="h-full min-h-0 w-full">
                   <StudioPrevisTools
                     activeTool={previsOpen}
-                    sourceImageUrl={activeVideoClip?.preview_url || undefined}
+                    fillHeight
+                    aspectRatio={projectAspectRatio}
+                    sourceImageUrl={activeClipPrevisThumb}
                     onAnchorChange={(anchor) => {
                       const sid = activeVideoClip?.shot_id;
                       if (sid) {
@@ -1051,38 +1265,39 @@ export const ManualEditorPage: React.FC = () => {
                   />
                 </div>
               )}
+              </div>
 
-              {showSafeArea && (
-                <div
-                  data-testid="manual-safe-area-guide"
-                  className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-white/65"
-                >
-                  <div className="absolute inset-[6%] border border-dotted border-white/40" />
-                  <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
-                    字幕安全区 90% / 80%
+              {/* Compact Transport Bar inside Fullscreen Video Mode */}
+              {isMonitorFullscreen && previsOpen === 'none' && (
+                <div className="flex shrink-0 items-center gap-3 border-t border-white/10 bg-[#0B0C0F]/95 px-4 py-2 text-[12px] text-white">
+                  <button
+                    type="button"
+                    onClick={() => setPlaying(!playing)}
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                  >
+                    {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  </button>
+                  <span className="timecode whitespace-nowrap text-white/85">
+                    {formatTimecode(playheadFrame)} / {formatTimecode(totalFrames)}
                   </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={totalFrames}
+                    value={playheadFrame}
+                    onChange={(e) => setPlayheadFrame(snapFrameIfEnabled(Number(e.target.value)))}
+                    aria-label="全屏播放头帧位置"
+                    className="h-1.5 flex-1 cursor-pointer accent-[var(--accent)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMuted((m) => !m)}
+                    className="rounded p-1 text-white/75 hover:text-white"
+                  >
+                    {previewMuted ? <VolumeX className="h-4 w-4 text-[var(--accent)]" /> : <Volume2 className="h-4 w-4" />}
+                  </button>
                 </div>
               )}
-
-              <div className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/65 p-1 text-[11px] text-[#F2F4F8] backdrop-blur-sm">
-                {[
-                  { id: 'none', label: '画面' },
-                  { id: '2d', label: '2D 蒙版' },
-                  { id: '3d', label: '3D 机位' },
-                  { id: 'map', label: '外景图' },
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setPrevisOpen(m.id as 'none' | '2d' | '3d' | 'map')}
-                    className={`rounded-full px-2.5 py-0.5 transition-colors ${
-                      previsOpen === m.id ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'text-[#B7BDC8] hover:text-white'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
             </div>
 
             <div className="mt-2.5 space-y-2">
@@ -1173,14 +1388,7 @@ export const ManualEditorPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const el = previewMonitorRef.current;
-                      if (el && el.requestFullscreen) {
-                        el.requestFullscreen().catch(() => {});
-                      } else if (activeVideoClip?.asset_id) {
-                        window.open(`/preview/${activeVideoClip.asset_id}`, '_blank', 'noopener');
-                      }
-                    }}
+                    onClick={toggleMonitorFullscreen}
                     title="全屏监看预览"
                     aria-label="全屏监看预览"
                     className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
@@ -1280,8 +1488,8 @@ export const ManualEditorPage: React.FC = () => {
                     <span className="text-[var(--muted)]">缩放</span>
                     <input
                       type="range"
-                      min={50}
-                      max={150}
+                      min={10}
+                      max={300}
                       value={scalePct}
                       onChange={(e) =>
                         selectedClip &&

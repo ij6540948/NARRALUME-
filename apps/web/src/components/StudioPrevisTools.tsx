@@ -144,7 +144,7 @@ const ActorMannequin: React.FC<{
   );
 };
 
-const OrbitControlsBridge: React.FC<{ onInteractStart?: () => void }> = ({ onInteractStart }) => {
+const OrbitControlsBridge: React.FC<{ onInteractStart?: () => void; resetSignal?: number }> = ({ onInteractStart, resetSignal = 0 }) => {
   const { camera, gl } = useThree();
   const controlsRef = useRef<OrbitControls | null>(null);
 
@@ -152,9 +152,10 @@ const OrbitControlsBridge: React.FC<{ onInteractStart?: () => void }> = ({ onInt
     const controls = new OrbitControls(camera, gl.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
+    controls.zoomSpeed = 0.9;
     controls.target.set(0, 1.05, 0);
-    controls.minDistance = 1.4;
-    controls.maxDistance = 14;
+    controls.minDistance = 1.2;
+    controls.maxDistance = 18;
     controls.maxPolarAngle = Math.PI * 0.49;
     const handleStart = () => onInteractStart?.();
     controls.addEventListener('start', handleStart);
@@ -167,9 +168,48 @@ const OrbitControlsBridge: React.FC<{ onInteractStart?: () => void }> = ({ onInt
     };
   }, [camera, gl, onInteractStart]);
 
+  useEffect(() => {
+    if (resetSignal <= 0 || !controlsRef.current) return;
+    controlsRef.current.target.set(0, 1.05, 0);
+    controlsRef.current.update();
+  }, [resetSignal]);
+
   useFrame(() => {
     controlsRef.current?.update();
   });
+
+  return null;
+};
+
+const ThreeViewportResizeBridge: React.FC<{ containerRef: React.RefObject<HTMLDivElement | null> }> = ({ containerRef }) => {
+  const { gl, camera, setSize } = useThree();
+
+  useEffect(() => {
+    const sync = () => {
+      const el = containerRef.current;
+      if (!el) return;
+      const w = Math.max(120, Math.floor(el.clientWidth));
+      const h = Math.max(100, Math.floor(el.clientHeight));
+      setSize(w, h);
+      gl.setSize(w, h, false);
+      if ('aspect' in camera) {
+        (camera as { aspect: number; updateProjectionMatrix: () => void }).aspect = w / h;
+        (camera as { aspect: number; updateProjectionMatrix: () => void }).updateProjectionMatrix();
+      }
+    };
+    const rafSync = () => requestAnimationFrame(sync);
+    rafSync();
+    const el = containerRef.current;
+    const ro = typeof ResizeObserver !== 'undefined' && el ? new ResizeObserver(rafSync) : null;
+    if (ro && el) ro.observe(el);
+    window.addEventListener('resize', rafSync);
+    document.addEventListener('fullscreenchange', rafSync);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', rafSync);
+      document.removeEventListener('fullscreenchange', rafSync);
+    };
+  }, [containerRef, gl, camera, setSize]);
 
   return null;
 };
@@ -250,6 +290,8 @@ const CameraRig: React.FC<{
 export const StudioPrevisTools: React.FC<{
   activeTool: '2d' | '3d' | 'map';
   sourceImageUrl?: string;
+  fillHeight?: boolean;
+  aspectRatio?: number;
   onAnchorChange?: (anchor: { x: number; y: number }) => void;
   onCameraPresetChange?: (preset: string, config?: Camera3DConfig) => void;
   onExportMaskPng?: (dataUrl: string, bbox: { x: number; y: number; w: number; h: number }) => void;
@@ -258,6 +300,8 @@ export const StudioPrevisTools: React.FC<{
 }> = ({
   activeTool,
   sourceImageUrl,
+  fillHeight = false,
+  aspectRatio = 16 / 9,
   onAnchorChange,
   onCameraPresetChange,
   onExportMaskPng,
@@ -267,16 +311,18 @@ export const StudioPrevisTools: React.FC<{
   const [drawMode, setDrawMode] = useState<'brush' | 'eraser' | 'rect' | 'crop' | 'track'>('brush');
   const [brushSize, setBrushSize] = useState(24);
   const [strokes, setStrokes] = useState<Array<{ points: number[]; size: number; erase?: boolean }>>([]);
-  const [rectBox, setRectBox] = useState<{ x: number; y: number; w: number; h: number }>({ x: 140, y: 60, w: 220, h: 120 });
+  const [rectBox, setRectBox] = useState<{ x: number; y: number; w: number; h: number }>({ x: 120, y: 50, w: 220, h: 120 });
   const [trackPts, setTrackPts] = useState<Array<{ x: number; y: number }>>([]);
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
-  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 560, h: 280 });
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 640, h: 360 });
+  const [zoom2d, setZoom2d] = useState<number>(1);
   const [camPreset, setCamPreset] = useState<string>('medium');
   const [movement, setMovement] = useState<string>('push_in');
   const [lensMm, setLensMm] = useState<number>(35);
   const [dof, setDof] = useState<'shallow' | 'medium' | 'deep'>('medium');
   const [camSpeed, setCamSpeed] = useState<number>(1.0);
   const [motionPreviewOn, setMotionPreviewOn] = useState<boolean>(true);
+  const [reset3dTick, setReset3dTick] = useState<number>(0);
   const [actorPose, setActorPose] = useState<'standing' | 'walking' | 'confrontation' | 'seated'>('confrontation');
   const [lightPreset, setLightPreset] = useState<string>('studio_3point');
   const [actorYaw, setActorYaw] = useState<number>(0.25);
@@ -285,6 +331,7 @@ export const StudioPrevisTools: React.FC<{
   const isDrawingRef = useRef(false);
   const rectStartRef = useRef<{ x: number; y: number } | null>(null);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const threeContainerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const maskLayerRef = useRef<Konva.Layer | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -295,33 +342,65 @@ export const StudioPrevisTools: React.FC<{
     if (activeTool !== '2d' || !stageContainerRef.current) return;
     const el = stageContainerRef.current;
     const updateSize = () => {
-      const cw = Math.max(320, Math.min(760, Math.floor(el.clientWidth || 560)));
-      const ch = Math.max(200, Math.min(360, Math.round(cw * 0.5)));
+      const cw = Math.max(240, Math.floor(el.clientWidth || 640));
+      const ch = fillHeight
+        ? Math.max(140, Math.floor(el.clientHeight || Math.round(cw / Math.max(0.5, aspectRatio))))
+        : Math.max(220, Math.min(480, Math.round(cw / Math.max(0.5, aspectRatio))));
       setStageSize((prev) => (prev.w === cw && prev.h === ch ? prev : { w: cw, h: ch }));
     };
+    const rafUpdate = () => requestAnimationFrame(updateSize);
     updateSize();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(updateSize);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [activeTool]);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(rafUpdate) : null;
+    if (ro) ro.observe(el);
+    window.addEventListener('resize', rafUpdate);
+    document.addEventListener('fullscreenchange', rafUpdate);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', rafUpdate);
+      document.removeEventListener('fullscreenchange', rafUpdate);
+    };
+  }, [activeTool, fillHeight, aspectRatio]);
 
   useEffect(() => {
     if (!sourceImageUrl) {
       setBgImage(null);
       return;
     }
-    const img = new window.Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => setBgImage(img);
-    img.src = sourceImageUrl;
+    let cancelled = false;
+    const loadUrl = (url: string, fallbackUrl?: string) => {
+      const img = new window.Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (!cancelled) setBgImage(img);
+      };
+      img.onerror = () => {
+        if (cancelled) return;
+        if (fallbackUrl) {
+          loadUrl(fallbackUrl);
+        } else {
+          setBgImage(null);
+        }
+      };
+      img.src = url;
+    };
+    const isContentEndpoint = /\/api\/v1\/assets\/[^/?#]+\/content(\?.*)?$/i.test(sourceImageUrl);
+    if (isContentEndpoint) {
+      const thumbUrl = sourceImageUrl.replace(/\/content(\?.*)?$/i, '/thumbnail');
+      loadUrl(thumbUrl, sourceImageUrl);
+    } else {
+      loadUrl(sourceImageUrl);
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [sourceImageUrl]);
 
   // Initialize MapLibre ONCE when entering 'map' mode — NEVER destroy & recreate on click!
   useEffect(() => {
     if (activeTool !== 'map' || !mapContainerRef.current) return;
+    const containerEl = mapContainerRef.current;
     const map = new maplibregl.Map({
-      container: mapContainerRef.current,
+      container: containerEl,
       style: {
         version: 8,
         sources: {
@@ -337,6 +416,9 @@ export const StudioPrevisTools: React.FC<{
       },
       center: [mapCoord.lng, mapCoord.lat],
       zoom: 2.2,
+      minZoom: 0.8,
+      maxZoom: 14,
+      renderWorldCopies: true,
       attributionControl: false,
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -356,7 +438,26 @@ export const StudioPrevisTools: React.FC<{
     });
     mapInstanceRef.current = map;
     mapMarkerRef.current = marker;
+
+    const triggerResize = () => {
+      requestAnimationFrame(() => {
+        try {
+          map.resize();
+        } catch {
+          // ignore if map disposed
+        }
+      });
+    };
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(triggerResize) : null;
+    if (ro) ro.observe(containerEl);
+    window.addEventListener('resize', triggerResize);
+    document.addEventListener('fullscreenchange', triggerResize);
+    map.once('load', triggerResize);
+
     return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', triggerResize);
+      document.removeEventListener('fullscreenchange', triggerResize);
       marker.remove();
       map.remove();
       mapInstanceRef.current = null;
@@ -387,17 +488,52 @@ export const StudioPrevisTools: React.FC<{
     });
   };
 
+  // Compute centered aspect-locked artboard inside Stage so 2D canvas scales crisply at any size & fullscreen
+  const effectiveAr =
+    bgImage && bgImage.naturalWidth > 0 && bgImage.naturalHeight > 0
+      ? bgImage.naturalWidth / bgImage.naturalHeight
+      : Math.max(0.4, aspectRatio || 16 / 9);
+  const pad2d = 8;
+  const avail2dW = Math.max(160, stageSize.w - pad2d * 2);
+  const avail2dH = Math.max(100, stageSize.h - pad2d * 2);
+  const fit2dW = Math.min(avail2dW, avail2dH * effectiveAr);
+  const fit2dH = fit2dW / effectiveAr;
+  // Logical drawing space stays stable (960 x 960/ar) so strokes/boxes never shift when resizing or toggling fullscreen!
+  const logicalW = 960;
+  const logicalH = Math.round(logicalW / effectiveAr);
+  const baseScale2d = fit2dW / logicalW;
+  const renderScale2d = baseScale2d * zoom2d;
+  const offsetX2d = (stageSize.w - logicalW * renderScale2d) / 2;
+  const offsetY2d = (stageSize.h - logicalH * renderScale2d) / 2;
+
+  const getLogicalPointer = (stage: Konva.Stage | null): { x: number; y: number } | null => {
+    const pos = stage?.getPointerPosition();
+    if (!pos) return null;
+    const lx = (pos.x - offsetX2d) / renderScale2d;
+    const ly = (pos.y - offsetY2d) / renderScale2d;
+    return {
+      x: Math.max(0, Math.min(logicalW, lx)),
+      y: Math.max(0, Math.min(logicalH, ly)),
+    };
+  };
+
   const handleExportMask = () => {
     const canvas = document.createElement('canvas');
-    canvas.width = stageSize.w;
-    canvas.height = stageSize.h;
+    canvas.width = logicalW;
+    canvas.height = logicalH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (maskLayerRef.current && strokes.length > 0) {
-      // Render directly from Konva's own mask layer canvas so eraser/strokes match 1:1
-      const layerCanvas = maskLayerRef.current.toCanvas({ pixelRatio: 1 });
+      // Export directly from the logical artboard crop region so zoom/viewport resize never distorts mask alignment
+      const layerCanvas = maskLayerRef.current.toCanvas({
+        x: offsetX2d,
+        y: offsetY2d,
+        width: logicalW * renderScale2d,
+        height: logicalH * renderScale2d,
+        pixelRatio: 1 / Math.max(0.1, renderScale2d),
+      });
       const tmp = document.createElement('canvas');
       tmp.width = canvas.width;
       tmp.height = canvas.height;
@@ -424,8 +560,15 @@ export const StudioPrevisTools: React.FC<{
 
   if (activeTool === '2d') {
     return (
-      <div data-testid="konva-mask-studio" className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
+      <div
+        data-testid="konva-mask-studio"
+        className={
+          fillHeight
+            ? 'flex h-full min-h-0 w-full flex-col gap-2 bg-[#141518] p-2.5'
+            : 'space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3'
+        }
+      >
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
           <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5">
             {(
               [
@@ -449,20 +592,46 @@ export const StudioPrevisTools: React.FC<{
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(drawMode === 'brush' || drawMode === 'eraser') && (
               <label className="flex items-center gap-1 text-[11px]">
                 <span>{drawMode === 'eraser' ? '擦除' : '笔刷'}</span>
                 <input
                   type="range"
                   min={8}
-                  max={56}
+                  max={64}
                   value={brushSize}
                   onChange={(e) => setBrushSize(Number(e.target.value))}
                   className="w-16 accent-[var(--accent)]"
                 />
               </label>
             )}
+            <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-1.5 py-0.5 text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setZoom2d((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                className="px-1 hover:text-[var(--text)]"
+                title="缩小画布"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom2d(1)}
+                className="timecode px-1 text-[var(--text)] hover:text-[var(--accent)]"
+                title="复位至适应窗口"
+              >
+                {zoom2d === 1 ? '适应' : `${Math.round(zoom2d * 100)}%`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom2d((z) => Math.min(3.5, Number((z + 0.25).toFixed(2))))}
+                className="px-1 hover:text-[var(--text)]"
+                title="放大画布"
+              >
+                +
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -506,14 +675,26 @@ export const StudioPrevisTools: React.FC<{
           </div>
         </div>
 
-        <div ref={stageContainerRef} className="w-full">
+        <div
+          ref={stageContainerRef}
+          className={
+            fillHeight
+              ? 'relative min-h-[120px] w-full flex-1 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#0F1116]'
+              : 'relative w-full overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#0F1116]'
+          }
+        >
         <Stage
           ref={stageRef}
           width={stageSize.w}
           height={stageSize.h}
-          className="mx-auto overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#181B22]"
+          className="block h-full w-full"
+          onWheel={(e) => {
+            e.evt.preventDefault();
+            const delta = e.evt.deltaY > 0 ? -0.15 : 0.15;
+            setZoom2d((z) => Math.max(0.5, Math.min(3.5, Number((z + delta).toFixed(2)))));
+          }}
           onMouseDown={(e) => {
-            const pos = e.target.getStage()?.getPointerPosition();
+            const pos = getLogicalPointer(e.target.getStage());
             if (!pos) return;
             onAnchorChange?.({ x: Math.round(pos.x), y: Math.round(pos.y) });
             if (drawMode === 'brush' || drawMode === 'eraser') {
@@ -531,7 +712,7 @@ export const StudioPrevisTools: React.FC<{
           }}
           onMouseMove={(e) => {
             if (!isDrawingRef.current) return;
-            const pos = e.target.getStage()?.getPointerPosition();
+            const pos = getLogicalPointer(e.target.getStage());
             if (!pos) return;
             if (drawMode === 'brush' || drawMode === 'eraser') {
               setStrokes((prev) => {
@@ -555,15 +736,15 @@ export const StudioPrevisTools: React.FC<{
             rectStartRef.current = null;
           }}
         >
-          <Layer>
-            <Rect x={0} y={0} width={stageSize.w} height={stageSize.h} fill="#181B22" />
-            {bgImage && <KonvaImage image={bgImage} x={0} y={0} width={stageSize.w} height={stageSize.h} opacity={0.85} />}
-            <Line points={[stageSize.w / 3, 0, stageSize.w / 3, stageSize.h]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[(stageSize.w * 2) / 3, 0, (stageSize.w * 2) / 3, stageSize.h]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[0, stageSize.h / 3, stageSize.w, stageSize.h / 3]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[0, (stageSize.h * 2) / 3, stageSize.w, (stageSize.h * 2) / 3]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+          <Layer x={offsetX2d} y={offsetY2d} scaleX={renderScale2d} scaleY={renderScale2d}>
+            <Rect x={0} y={0} width={logicalW} height={logicalH} fill="#181B22" stroke="#2D3442" strokeWidth={1.5 / Math.max(0.2, renderScale2d)} />
+            {bgImage && <KonvaImage image={bgImage} x={0} y={0} width={logicalW} height={logicalH} opacity={0.92} />}
+            <Line points={[logicalW / 3, 0, logicalW / 3, logicalH]} stroke="#4B5565" strokeWidth={1 / Math.max(0.2, renderScale2d)} dash={[6, 6]} />
+            <Line points={[(logicalW * 2) / 3, 0, (logicalW * 2) / 3, logicalH]} stroke="#4B5565" strokeWidth={1 / Math.max(0.2, renderScale2d)} dash={[6, 6]} />
+            <Line points={[0, logicalH / 3, logicalW, logicalH / 3]} stroke="#4B5565" strokeWidth={1 / Math.max(0.2, renderScale2d)} dash={[6, 6]} />
+            <Line points={[0, (logicalH * 2) / 3, logicalW, (logicalH * 2) / 3]} stroke="#4B5565" strokeWidth={1 / Math.max(0.2, renderScale2d)} dash={[6, 6]} />
           </Layer>
-          <Layer ref={maskLayerRef}>
+          <Layer ref={maskLayerRef} x={offsetX2d} y={offsetY2d} scaleX={renderScale2d} scaleY={renderScale2d}>
             {strokes.map((st, idx) => (
               <Line
                 key={idx}
@@ -584,15 +765,15 @@ export const StudioPrevisTools: React.FC<{
                   width={rectBox.w}
                   height={rectBox.h}
                   stroke={drawMode === 'crop' ? '#16805B' : '#0E746D'}
-                  strokeWidth={2}
-                  dash={drawMode === 'crop' ? [6, 4] : undefined}
+                  strokeWidth={2 / Math.max(0.2, renderScale2d)}
+                  dash={drawMode === 'crop' ? [8, 5] : undefined}
                   fill={drawMode === 'crop' ? 'rgba(52,211,153,0.12)' : 'rgba(130,149,232,0.18)'}
                 />
                 <KonvaText
-                  x={rectBox.x + 4}
-                  y={Math.max(4, rectBox.y - 16)}
+                  x={rectBox.x + 6}
+                  y={Math.max(6, rectBox.y - 20 / Math.max(0.4, renderScale2d))}
                   text={drawMode === 'crop' ? `裁剪 ${rectBox.w}×${rectBox.h}` : `编辑选区 ${rectBox.w}×${rectBox.h}`}
-                  fontSize={11}
+                  fontSize={Math.max(12, Math.round(13 / Math.max(0.5, renderScale2d)))}
                   fill="#F2F4F8"
                 />
               </>
@@ -601,13 +782,13 @@ export const StudioPrevisTools: React.FC<{
               <Line
                 points={trackPts.flatMap((p) => [p.x, p.y])}
                 stroke="#34D399"
-                strokeWidth={3}
+                strokeWidth={4}
                 lineCap="round"
                 lineJoin="round"
               />
             )}
             {trackPts.map((pt, idx) => (
-              <Circle key={idx} x={pt.x} y={pt.y} radius={5} fill="#34D399" stroke="#17181B" strokeWidth={1.5} />
+              <Circle key={idx} x={pt.x} y={pt.y} radius={6} fill="#34D399" stroke="#17181B" strokeWidth={2} />
             ))}
           </Layer>
         </Stage>
@@ -622,9 +803,16 @@ export const StudioPrevisTools: React.FC<{
     const lighting = LIGHTING_PRESETS[lightPreset] ?? LIGHTING_PRESETS.studio_3point;
     const fov = lensMm <= 24 ? 65 : lensMm <= 35 ? 48 : lensMm <= 50 ? 36 : 24;
     return (
-      <div data-testid="three-camera-previs" className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
-          <div className="flex items-center gap-2">
+      <div
+        data-testid="three-camera-previs"
+        className={
+          fillHeight
+            ? 'flex h-full min-h-0 w-full flex-col gap-1.5 bg-[#141518] p-2.5'
+            : 'space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3'
+        }
+      >
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
+          <div className="flex flex-wrap items-center gap-2">
             <span>3D 影视导演走位预演 · {active.label} · {lensMm}mm</span>
             <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
               {mvObj?.structural ? '精确机位驱动' : '语义运镜引导'}
@@ -639,6 +827,18 @@ export const StudioPrevisTools: React.FC<{
               }`}
             >
               {motionPreviewOn ? '动态预演中 · 暂停' : '▶ 动态预演运镜'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCamPreset('medium');
+                setLensMm(35);
+                setReset3dTick((t) => t + 1);
+                emitCamera('medium', movement, 35, dof, camSpeed);
+              }}
+              className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+            >
+              复位视角
             </button>
           </div>
           <div className="flex flex-wrap gap-1">
@@ -661,7 +861,7 @@ export const StudioPrevisTools: React.FC<{
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px]">
           <select
             value={movement}
             aria-label="运镜方式"
@@ -772,7 +972,14 @@ export const StudioPrevisTools: React.FC<{
           </label>
         </div>
 
-        <div className="relative h-[250px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]">
+        <div
+          ref={threeContainerRef}
+          className={
+            fillHeight
+              ? 'relative min-h-[140px] w-full flex-1 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#10131A]'
+              : 'relative h-[280px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#10131A]'
+          }
+        >
           {/* Rule-of-thirds viewfinder safe-frame HUD */}
           <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3 grid-rows-3 opacity-25">
             <div className="border-r border-b border-white/40" />
@@ -785,8 +992,9 @@ export const StudioPrevisTools: React.FC<{
             <div className="border-r border-white/40" />
             <div />
           </div>
-          <Canvas camera={{ position: active.pos, fov }}>
-            <OrbitControlsBridge onInteractStart={() => setMotionPreviewOn(false)} />
+          <Canvas resize={{ scroll: false, debounce: { scroll: 50, resize: 0 } }} camera={{ position: active.pos, fov }}>
+            <ThreeViewportResizeBridge containerRef={threeContainerRef} />
+            <OrbitControlsBridge onInteractStart={() => setMotionPreviewOn(false)} resetSignal={reset3dTick} />
             <CameraRig position={active.pos} fov={fov} movement={movement} speed={camSpeed} playing={motionPreviewOn} />
             <ambientLight intensity={lighting.ambient} />
             <directionalLight position={lighting.keyPos} intensity={lighting.keyIntensity} color={lighting.keyColor} />
@@ -820,14 +1028,32 @@ export const StudioPrevisTools: React.FC<{
   }
 
   return (
-    <div data-testid="maplibre-location-scout" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
-        <span>离线世界观与外景动线地图（支持拖拽/缩放/点击落点 · {mapLabel}）</span>
-        <span className="timecode text-[var(--accent)]">
-          LNG:{mapCoord.lng} LAT:{mapCoord.lat}
-        </span>
+    <div
+      data-testid="maplibre-location-scout"
+      className={
+        fillHeight
+          ? 'flex h-full min-h-0 w-full flex-col gap-1.5 bg-[#141518] p-2.5'
+          : 'space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3'
+      }
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
+        <span>离线世界观与外景动线地图（支持拖拽/滚轮缩放/点击落点 · {mapLabel}）</span>
+        <div className="flex items-center gap-2">
+          <span className="timecode text-[var(--accent)]">
+            LNG:{mapCoord.lng} LAT:{mapCoord.lat}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              mapInstanceRef.current?.flyTo({ center: [105, 28], zoom: 1.5, duration: 500 });
+            }}
+            className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+          >
+            复位全球
+          </button>
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px]">
         {SCOUT_LOCATION_PRESETS.map((loc) => (
           <button
             key={loc.label}
@@ -848,7 +1074,14 @@ export const StudioPrevisTools: React.FC<{
           </button>
         ))}
       </div>
-      <div ref={mapContainerRef} className="h-[236px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]" />
+      <div
+        ref={mapContainerRef}
+        className={
+          fillHeight
+            ? 'min-h-[140px] w-full flex-1 overflow-hidden rounded-lg border border-[var(--border-subtle)]'
+            : 'h-[280px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]'
+        }
+      />
     </div>
   );
 };

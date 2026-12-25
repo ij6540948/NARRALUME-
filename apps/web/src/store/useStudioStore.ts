@@ -228,6 +228,11 @@ interface StudioState {
 
 const initialProjects: ProjectRecord[] = [createEmptyWorkspaceShell()];
 
+const clipUpdateTimers = new Map<
+  string,
+  { timer: ReturnType<typeof setTimeout>; patch: Partial<TimelineClip>; seq: number }
+>();
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
   locale: loadInitialLocale(),
@@ -966,16 +971,38 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
     }));
     if (get().backendOnline && isBackendProjectId(projectId)) {
-      narralumeApi
-        .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, ...patch } })
-        .then((res) => {
-          set((s) => ({
-            projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
-          }));
-        })
-        .catch((err) => {
-          set({ toastMessage: `保存片段属性失败：${formatApiError(err)}` });
-        });
+      const key = `${projectId}:${clipId}`;
+      const existing = clipUpdateTimers.get(key);
+      if (existing) clearTimeout(existing.timer);
+      const mergedPatch: Partial<TimelineClip> = {
+        ...(existing?.patch ?? {}),
+        ...patch,
+        ...(existing?.patch?.transform || patch.transform
+          ? { transform: { ...(existing?.patch?.transform ?? {}), ...(patch.transform ?? {}) } }
+          : {}),
+      };
+      const seq = (existing?.seq ?? 0) + 1;
+      const timer = setTimeout(() => {
+        const cur = clipUpdateTimers.get(key);
+        if (!cur || cur.seq !== seq) return;
+        narralumeApi
+          .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, ...cur.patch } })
+          .then((res) => {
+            // Only apply server timeline if no newer local drag edit occurred while in flight
+            const latest = clipUpdateTimers.get(key);
+            if (latest && latest.seq !== seq) return;
+            clipUpdateTimers.delete(key);
+            set((s) => ({
+              projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
+            }));
+          })
+          .catch((err) => {
+            const latest = clipUpdateTimers.get(key);
+            if (!latest || latest.seq === seq) clipUpdateTimers.delete(key);
+            set({ toastMessage: `保存片段属性失败：${formatApiError(err)}` });
+          });
+      }, 180);
+      clipUpdateTimers.set(key, { timer, patch: mergedPatch, seq });
     }
   },
 
