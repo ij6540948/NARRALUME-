@@ -9,6 +9,7 @@ import {
   FileCode2,
   FileText,
   Film,
+  FolderArchive,
   Globe2,
   Info,
   Layers,
@@ -25,7 +26,7 @@ import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
-type ExportFormatId =
+export type ExportFormatId =
   | 'mp4_1080p'
   | 'mp4_4k'
   | 'mp4_9x16'
@@ -33,6 +34,7 @@ type ExportFormatId =
   | 'webm_alpha'
   | 'audio_wav'
   | 'otio'
+  | 'jianying'
   | 'mlt'
   | 'srt'
   | 'vtt'
@@ -81,6 +83,13 @@ const PRIMARY_EXPORT_FORMATS: ExportFormatOption[] = [
     desc: '无损保留全部轨道、切点与转场结构，方便导入主流专业剪辑软件继续二次精修',
     badge: '后期二剪',
     icon: <FileCode2 className="h-4 w-4 text-[var(--success)]" />,
+  },
+  {
+    id: 'jianying',
+    title: '剪映专业版草稿 (.zip)',
+    desc: '一键打包剪映专业版草稿目录（保留多轨视频、配音、字幕与兼容清单），解压即可用剪映继续精修',
+    badge: '剪映直开',
+    icon: <FolderArchive className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
     id: 'batch_all',
@@ -246,6 +255,21 @@ export const ExportModal: React.FC<{
     dlUrl?: string;
     mime?: string;
     deliverables?: Array<{ format?: string; preset?: string; filename?: string; download_url?: string; status?: string }>;
+    jianyingReport?: {
+      tracks_exported: Record<string, number> | string[];
+      clips_exported?: number;
+      subtitles_exported?: number;
+      compatibility_report: {
+        library?: string;
+        library_version?: string;
+        tested_jianying_versions?: string[];
+        supported_items?: string[];
+        unsupported_effects_list?: string[];
+        clips_exported?: number;
+        subtitles_exported?: number;
+        [key: string]: unknown;
+      };
+    };
     summary: string;
   } | null>(null);
 
@@ -256,7 +280,7 @@ export const ExportModal: React.FC<{
       setLastResult(null);
       setInlineError(null);
     }
-  }, [open, defaultFormat]);
+  }, [open, resolvedDefaultFormat]);
 
   const totalShots = project.shots?.length ?? 0;
   const generatedVideoShots = useMemo(
@@ -286,6 +310,7 @@ export const ExportModal: React.FC<{
       audio_wav: '48khz_audio_master_wav',
       batch_all: 'batch_multi_delivery',
       otio: `otio_${colorSpace.toLowerCase().replace('.', '')}`,
+      jianying: 'jianying_draft_zip',
       mlt: `mlt_${colorSpace.toLowerCase().replace('.', '')}`,
       srt: 'bilingual_srt',
       vtt: 'webvtt_subtitles',
@@ -299,6 +324,45 @@ export const ExportModal: React.FC<{
           : format;
 
     try {
+      if (backendOnline && format === 'jianying') {
+        const res = await narralumeApi.exportJianyingDraft(project.id, {
+          aspect: String(project.settings?.aspect || '16:9'),
+        });
+        const rawRes = res as unknown as Record<string, unknown>;
+        const safeTitleJy = (project.title || project.id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
+        const dlName =
+          (typeof res.filename === 'string' && res.filename) ||
+          (typeof rawRes.download_filename === 'string' && rawRes.download_filename) ||
+          `${safeTitleJy}_jianying_draft.zip`;
+        const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
+        if (dlUrl) {
+          const a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = dlName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+        const msg = `已打包剪映专业版草稿包：${dlName}`;
+        const rawTracks = rawRes.tracks_exported;
+        const tracksExported: Record<string, number> | string[] = Array.isArray(rawTracks)
+          ? rawTracks.map((t) => String(t))
+          : (res.tracks_exported || {});
+        setLastResult({
+          filename: dlName,
+          dlUrl,
+          mime: 'application/zip',
+          summary: msg,
+          jianyingReport: {
+            tracks_exported: tracksExported,
+            clips_exported: typeof rawRes.clips_exported === 'number' ? rawRes.clips_exported : undefined,
+            subtitles_exported: typeof rawRes.subtitles_exported === 'number' ? rawRes.subtitles_exported : undefined,
+            compatibility_report: res.compatibility_report || {},
+          },
+        });
+        setToast(msg, 'success');
+        return;
+      }
       if (backendOnline && format === 'audio_wav') {
         const firstAsset =
           project.timeline_data?.tracks?.find((t) => t.kind === 'audio')?.clips?.[0]?.asset_id ||
@@ -343,6 +407,7 @@ export const ExportModal: React.FC<{
           audio_wav: 'wav',
           batch_all: 'zip',
           otio: 'otio',
+          jianying: 'zip',
           mlt: 'mlt',
           srt: 'srt',
           vtt: 'vtt',
@@ -513,6 +578,8 @@ export const ExportModal: React.FC<{
                       data-testid={`export-opt-${opt.id}`}
                       onClick={() => setFormat(opt.id)}
                       className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                        opt.id === 'batch_all' ? 'sm:col-span-2' : ''
+                      } ${
                         selected
                           ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                           : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--border)]'
@@ -690,9 +757,11 @@ export const ExportModal: React.FC<{
                     <a
                       href={lastResult.dlUrl}
                       download={lastResult.filename || `${project.id}.mp4`}
-                      className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] hover:border-[var(--accent)]"
+                      data-testid={lastResult.jianyingReport ? 'export-jianying-download' : undefined}
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
                     >
-                      重新下载
+                      <Download className="h-3 w-3 text-[var(--accent)]" />
+                      <span>{lastResult.jianyingReport ? `下载 ${lastResult.filename || '草稿包 (.zip)'}` : '重新下载'}</span>
                     </a>
                   ) : lastResult.filename && lastResult.content ? (
                     <button
@@ -704,6 +773,128 @@ export const ExportModal: React.FC<{
                     </button>
                   ) : null}
                 </div>
+                {lastResult.jianyingReport && (() => {
+                  const report = lastResult.jianyingReport.compatibility_report || {};
+                  const tracks = lastResult.jianyingReport.tracks_exported;
+                  const isTrackList = Array.isArray(tracks);
+                  const trackEntries = isTrackList ? [] : Object.entries(tracks || {});
+                  const clipsExported =
+                    typeof lastResult.jianyingReport.clips_exported === 'number'
+                      ? lastResult.jianyingReport.clips_exported
+                      : typeof report.clips_exported === 'number'
+                        ? report.clips_exported
+                        : undefined;
+                  const subtitlesExported =
+                    typeof lastResult.jianyingReport.subtitles_exported === 'number'
+                      ? lastResult.jianyingReport.subtitles_exported
+                      : typeof report.subtitles_exported === 'number'
+                        ? report.subtitles_exported
+                        : undefined;
+                  const trackLabelMap: Record<string, string> = {
+                    video: '视频轨',
+                    video_clips: '视频片段',
+                    overlay: '叠加轨',
+                    audio: '音频轨',
+                    audio_clips: '音频片段',
+                    text: '字幕轨',
+                    subtitle: '字幕轨',
+                    subtitle_clips: '字幕条目',
+                    subtitles: '字幕条目',
+                    V1: 'V1 视频轨',
+                    V2: 'V2 叠加轨',
+                    A1: 'A1 对白轨',
+                    A2: 'A2 配乐轨',
+                    A3: 'A3 音效轨',
+                    T1: 'T1 字幕轨',
+                  };
+                  const testedVersions = Array.isArray(report.tested_jianying_versions)
+                    ? report.tested_jianying_versions.filter(Boolean)
+                    : [];
+                  const supportedItems = Array.isArray(report.supported_items)
+                    ? report.supported_items.filter(Boolean)
+                    : [];
+                  const unsupportedList = Array.isArray(report.unsupported_effects_list)
+                    ? report.unsupported_effects_list.filter(Boolean)
+                    : [];
+                  return (
+                    <div
+                      data-testid="export-jianying-report"
+                      className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-[11.5px] text-[var(--text)]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text)]">剪映专业版草稿兼容清单</span>
+                        <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                          {report.library || 'pyJianYingDraft'}
+                          {report.library_version ? ` v${report.library_version}` : ''}
+                        </span>
+                      </div>
+                      {testedVersions.length > 0 && (
+                        <div className="text-[11px] text-[var(--muted)]">
+                          <span className="font-medium text-[var(--text)]">已实测剪映版本：</span>
+                          {testedVersions.join(' / ')}
+                        </div>
+                      )}
+                      {(isTrackList ? tracks.length > 0 || clipsExported !== undefined || subtitlesExported !== undefined : trackEntries.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-[var(--muted)]">导出轨道统计：</span>
+                          {isTrackList
+                            ? tracks.map((tid) => (
+                                <span
+                                  key={tid}
+                                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--text)]"
+                                >
+                                  {trackLabelMap[tid] || tid}
+                                </span>
+                              ))
+                            : trackEntries.map(([k, count]) => (
+                                <span
+                                  key={k}
+                                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--text)]"
+                                >
+                                  {trackLabelMap[k] || k}：{count}
+                                </span>
+                              ))}
+                          {typeof clipsExported === 'number' && (
+                            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">
+                              音视频片段：{clipsExported}
+                            </span>
+                          )}
+                          {typeof subtitlesExported === 'number' && (
+                            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">
+                              字幕条目：{subtitlesExported}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {supportedItems.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[11px] font-medium text-[var(--success)]">已保留项目结构</div>
+                          <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--muted)]">
+                            {supportedItems.map((item, i) => (
+                              <li key={`sup-${i}`}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      <div className="space-y-1 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/8 px-2.5 py-2">
+                        <div className="text-[11px] font-semibold text-[var(--warning)]">
+                          未直接映射清单（{unsupportedList.length} 项）
+                        </div>
+                        {unsupportedList.length > 0 ? (
+                          <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--text)]">
+                            {unsupportedList.map((item, i) => (
+                              <li key={`unsup-${i}`}>{item}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="text-[11px] text-[var(--muted)]">
+                            当前工程无未映射特效，所有轨道剪辑元素均已直接写入剪映草稿目录。
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {lastResult.deliverables && lastResult.deliverables.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {lastResult.deliverables.map((d, idx) =>

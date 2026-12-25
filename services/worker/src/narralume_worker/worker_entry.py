@@ -46,6 +46,11 @@ from adapters.comfy_advanced import (
     interrupt_and_free_comfyui,
     validate_workflow_against_object_info,
 )
+from adapters.comfy_reinforce import (
+    execute_digital_human_talking_head,
+    execute_element_swap_remake,
+    execute_image_decompose_layers,
+)
 from adapters.comfy_runner import (
     build_live_image_workflow,
     build_live_video_workflow,
@@ -531,6 +536,29 @@ class NarralumeWorkerAgent:
                         model_used = "ostris/ai-toolkit"
                     elif kind == "enhance.video":
                         artifacts, model_used = execute_visual_enhance(comfy, input_files, params, work_dir)
+                    elif (
+                        (kind == "image.generate" and params.get("operation") == "decompose_layers")
+                        or (kind == "video.generate" and params.get("operation") == "digital_human")
+                        or (kind == "video.retake" and params.get("operation") == "element_swap")
+                    ):
+                        if not comfy["reachable"]:
+                            seq += 1
+                            self._emit_event(client, lease, seq, "retry_wait", None, f"ComfyUI ({comfy['url']}) 未就绪，等待本地推理引擎上线执行 {params.get('operation')}")
+                            return {"lease": lease, "engine_status": {"comfyui": comfy, "wangp": wangp}}
+                        op = str(params.get("operation"))
+                        op_fn = (
+                            execute_image_decompose_layers
+                            if op == "decompose_layers"
+                            else (execute_digital_human_talking_head if op == "digital_human" else execute_element_swap_remake)
+                        )
+                        artifacts, model_used = op_fn(
+                            comfy,
+                            input_files,
+                            {**params, "prompt": prompt_text, "seed": seed},
+                            work_dir,
+                            on_progress=_progress,
+                            cancel_event=cancelled_flag,
+                        )
                     elif kind == "video.retake" and any(p.suffix.lower() in {".mp4", ".mov", ".webm"} for p in input_files) and comfy["reachable"]:
                         artifacts, model_used = execute_localized_video_retake(
                             comfy,

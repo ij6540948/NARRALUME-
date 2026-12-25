@@ -21,11 +21,13 @@ import {
   Play,
   Plus,
   Radar,
+  Scissors,
   Search,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
   SplitSquareHorizontal,
+  UserSquare2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -293,6 +295,7 @@ export const HomePage: React.FC = () => {
   const openGlobalStudio = (tab: 'image' | 'video' | 'audio' | 'camera', ctx?: { assetId?: string; previewUrl?: string; prompt?: string; subMode?: string }) => {
     openStudioDrawer(tab, ctx || (prompt.trim() ? { prompt: prompt.trim() } : null));
   };
+  const targetPid = activeProjectId || projects[0]?.id || 'workspace-default';
 
   const ensureAttachedAssetId = async (): Promise<string | undefined> => {
     if (selectedVaultAssetId) return selectedVaultAssetId;
@@ -1596,6 +1599,69 @@ export const HomePage: React.FC = () => {
                           </button>
                         );
                       })}
+                  </div>
+
+                  {/* Wave 4 Novice High-Frequency Single-Task Quick Tools Row */}
+                  <div
+                    data-testid="home-quick-tools-row"
+                    className="mt-3.5 border-t border-[var(--border-subtle)] pt-3"
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold text-[var(--text)]">高频单点快用工具</span>
+                      <span className="text-[10.5px] text-[var(--muted)]">一键直达 · 零参数门槛</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="home-quick-tool-rough-cut"
+                        onClick={() => navigate(`/projects/${targetPid}/manual?tool=rough_cut`)}
+                        title="自动剔除停顿气口与废镜头，快速拼出可继续精剪的粗剪时间线"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/75 px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                      >
+                        <Scissors className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>智能粗剪</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="home-quick-tool-transcript"
+                        onClick={() => navigate(`/projects/${targetPid}/manual?tool=transcript`)}
+                        title="像改文档一样删掉多余台词，对应视频片段与字幕同步剪掉"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/75 px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>按文字剪视频</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="home-quick-tool-long-to-shorts"
+                        onClick={() => navigate('/viral?view=shorts')}
+                        title="把长视频或直播回放自动切成多条 9:16 竖屏高光短视频"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/75 px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                      >
+                        <SplitSquareHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>长视频切短</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="home-quick-tool-digital-human"
+                        onClick={() => openGlobalStudio('video', { subMode: 'digital_human' })}
+                        title="1 张授权正面照片 + 口播文案或音频，生成自然对口型数字人口播视频"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/75 px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                      >
+                        <UserSquare2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>数字人口播</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="home-quick-tool-layer-decompose"
+                        onClick={() => openGlobalStudio('image', { subMode: 'image_layers' })}
+                        title="把一张图片拆成人物、主体、文字、背景等独立透明 PNG 图层并支持拖拽拼装"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/75 px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                      >
+                        <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>图片拆图层</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

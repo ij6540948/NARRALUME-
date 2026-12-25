@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {
   Box,
@@ -27,6 +27,7 @@ import {
   SkipBack,
   SkipForward,
   Sliders,
+  Sparkles,
   Trash2,
   Undo2,
   Unlock,
@@ -40,8 +41,9 @@ import {
 import { AppShell } from '@/components/AppShell';
 import { BrandMotionPanel } from '@/components/BrandMotionPanel';
 import { ContextualActionBar } from '@/components/ContextualActionBar';
-import { ExportModal } from '@/components/ExportModal';
+import { ExportModal, type ExportFormatId } from '@/components/ExportModal';
 import { MediaPreview } from '@/components/MediaPreview';
+import { ReinforceEditingPanels, type ReinforceSectionId } from '@/components/nle/ReinforceEditingPanels';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
@@ -56,7 +58,7 @@ import {
   removeTrackGapsWithOpenReel,
 } from '@/lib/nleCore';
 import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
-import type { TimelineTrack } from '@/lib/types';
+import type { TimelineState, TimelineTrack } from '@/lib/types';
 
 interface BinItem {
   id: string;
@@ -260,6 +262,7 @@ const DropTrackLane: React.FC<{
 
 export const ManualEditorPage: React.FC = () => {
   const { projectId } = useParams<{ projectId?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     projects,
     activeProjectId,
@@ -394,7 +397,48 @@ export const ManualEditorPage: React.FC = () => {
 
   // Shared Commercial ExportModal
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportDefaultFormat, setExportDefaultFormat] = useState<'otio' | 'mlt' | 'mp4_1080p' | 'srt'>('mp4_1080p');
+  const [exportDefaultFormat, setExportDefaultFormat] = useState<ExportFormatId>('mp4_1080p');
+
+  // Wave 4 Reinforce Editing & Previs Drawer (?tool=transcript|rough_cut|previs)
+  const [reinforceTool, setReinforceTool] = useState<ReinforceSectionId | null>(() => {
+    const raw = searchParams.get('tool');
+    return raw === 'transcript' || raw === 'rough_cut' || raw === 'previs' ? raw : null;
+  });
+
+  useEffect(() => {
+    const raw = searchParams.get('tool');
+    if (raw === 'transcript' || raw === 'rough_cut' || raw === 'previs') {
+      setReinforceTool(raw);
+      setNativeOpenReelMode(false);
+    }
+  }, [searchParams]);
+
+  const openReinforceTool = (next: ReinforceSectionId) => {
+    setReinforceTool(next);
+    setNativeOpenReelMode(false);
+    if (searchParams.get('tool') !== next) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.set('tool', next);
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
+  const closeReinforceTool = () => {
+    setReinforceTool(null);
+    if (searchParams.get('tool')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tool');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
+  const toggleReinforceTool = (next: ReinforceSectionId) => {
+    if (reinforceTool === next) {
+      closeReinforceTool();
+    } else {
+      openReinforceTool(next);
+    }
+  };
 
   useEffect(() => {
     const el = monitorViewportRef.current;
@@ -489,28 +533,34 @@ export const ManualEditorPage: React.FC = () => {
       .catch(() => {});
   }, [backendOnline]);
 
+  const refreshLibraryAssets = async (targetProjectId: string) => {
+    if (!backendOnline || !targetProjectId) return;
+    try {
+      const res = await narralumeApi.listAssets(targetProjectId);
+      const mapped: BinItem[] = (res.items || []).map((a) => {
+        const mime = String(a.mime || a.media_type || 'media');
+        const id = String(a.id);
+        return {
+          id,
+          label: String(a.original_name || a.filename || id),
+          meta: `${mime} · 已入库`,
+          tc: '00:00:06:00',
+          dur: '00:06',
+          frames: 144,
+          thumb: `/api/v1/assets/${id}/content`,
+          targetTrack: mime.startsWith('audio') ? 'A2' : 'V1',
+        };
+      });
+      setUploadedAssets(mapped);
+    } catch {
+      // keep existing assets list
+    }
+  };
+
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
-    narralumeApi
-      .listAssets(project.id)
-      .then((res) => {
-        const mapped: BinItem[] = (res.items || []).map((a) => {
-          const mime = String(a.mime || a.media_type || 'media');
-          const id = String(a.id);
-          return {
-            id,
-            label: String(a.original_name || a.filename || id),
-            meta: `${mime} · 已入库`,
-            tc: '00:00:06:00',
-            dur: '00:06',
-            frames: 144,
-            thumb: `/api/v1/assets/${id}/content`,
-            targetTrack: mime.startsWith('audio') ? 'A2' : 'V1',
-          };
-        });
-        setUploadedAssets(mapped);
-      })
-      .catch(() => {});
+    void refreshLibraryAssets(project.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendOnline, project?.id]);
 
   useEffect(() => {
@@ -594,8 +644,14 @@ export const ManualEditorPage: React.FC = () => {
   useEffect(() => {
     if (!project) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return;
+      if (e.key === 'Escape' && reinforceTool) {
+        e.preventDefault();
+        closeReinforceTool();
+        return;
+      }
       const lower = e.key.toLowerCase();
       if (e.code === 'Space') {
         e.preventDefault();
@@ -645,7 +701,7 @@ export const ManualEditorPage: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [project, selectedClipId, playheadFrame, totalFrames, splitClip, undoTimeline, redoTimeline]);
+  }, [project, selectedClipId, playheadFrame, totalFrames, splitClip, undoTimeline, redoTimeline, reinforceTool]);
 
   const [layoutPreset, setLayoutPreset] = useState<'standard' | 'review' | 'timeline' | 'color'>(() => {
     try {
@@ -1283,6 +1339,32 @@ export const ManualEditorPage: React.FC = () => {
         ? 'lg:grid-cols-[176px_1fr_420px]'
         : 'lg:grid-cols-[248px_1fr_304px]';
 
+  const handleReinforceTimelineUpdated = (rawTimeline: Record<string, unknown>, revisionId?: string) => {
+    const prevTl = project.timeline_data;
+    const nextTl = rawTimeline as unknown as TimelineState;
+    useStudioStore.setState((s) => ({
+      timelineUndoStack: prevTl ? [...s.timelineUndoStack.slice(-24), prevTl] : s.timelineUndoStack,
+      timelineRedoStack: [],
+      projects: s.projects.map((p) =>
+        p.id === project.id
+          ? {
+              ...p,
+              current_revision: revisionId || nextTl?.revision_id || p.current_revision,
+              timeline_data: nextTl,
+            }
+          : p,
+      ),
+    }));
+    if (backendOnline && isBackendProjectId(project.id)) {
+      void selectProject(project.id);
+    }
+  };
+
+  const handleReinforceProjectRefresh = async () => {
+    await selectProject(project.id);
+    await refreshLibraryAssets(project.id);
+  };
+
   return (
     <AppShell inWorkspace>
       <style>{`
@@ -1395,13 +1477,49 @@ export const ManualEditorPage: React.FC = () => {
               </button>
             )}
           </div>
-          <span className="hidden text-[11px] text-[var(--muted-dim)] sm:inline">
-            {nativeOpenReelMode
-              ? '当前运行上游原版 OpenReel Video 引擎（WebGPU · OCIO/LUT · 关键帧曲线 · 示波器 · 多轨剪辑）'
-              : layoutPreset === 'color'
-                ? '调色 · 音画专属工作区已展开（右侧聚焦色彩 LUT、风格圣经与多轨混音）'
-                : `可拖动下方分隔条自由拉伸时间线高度（当前 ${timelineHeightPx}px · 时间线区域支持滚轮缩放）`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              data-testid="manual-reinforce-strip"
+              className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-1.5 py-0.5"
+            >
+              <span className="hidden pl-1.5 pr-0.5 text-[11px] font-medium text-[var(--muted)] md:inline">
+                智能剪辑与预演
+              </span>
+              {(
+                [
+                  { id: 'transcript', label: '文字剪辑', icon: FileText, testId: 'manual-tool-transcript' },
+                  { id: 'rough_cut', label: '智能粗剪', icon: Sparkles, testId: 'manual-tool-rough-cut' },
+                  { id: 'previs', label: '三维预演', icon: Box, testId: 'manual-tool-previs' },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = !nativeOpenReelMode && reinforceTool === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={item.testId}
+                    onClick={() => toggleReinforceTool(item.id)}
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                        : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="hidden text-[11px] text-[var(--muted-dim)] 2xl:inline">
+              {nativeOpenReelMode
+                ? '当前运行上游原版 OpenReel Video 引擎'
+                : layoutPreset === 'color'
+                  ? '调色 · 音画专属工作区'
+                  : `时间线 ${timelineHeightPx}px · 支持滚轮缩放`}
+            </span>
+          </div>
         </div>
 
         <input
@@ -1473,7 +1591,8 @@ export const ManualEditorPage: React.FC = () => {
         ) : (
         <>
         {/* Top Half: DaVinci / Final Cut Pro Adaptable 3-Column NLE Workspace */}
-        <div className={`grid min-h-0 flex-1 grid-cols-1 gap-2.5 ${gridColsClass}`}>
+        <div className="relative min-h-0 flex-1">
+        <div className={`grid h-full min-h-0 grid-cols-1 gap-2.5 ${gridColsClass}`}>
           {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
             <input
@@ -3175,6 +3294,26 @@ export const ManualEditorPage: React.FC = () => {
               />
             )}
           </aside>
+        </div>
+
+        {/* Slide-Over Reinforce Editing & Previs Panel (keeps bottom multi-track timeline live & visible!) */}
+        {reinforceTool && (
+          <div
+            data-testid="manual-reinforce-drawer"
+            className="fixed inset-x-3 bottom-3 top-[96px] z-40 flex flex-col lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:top-0 lg:bottom-0 lg:z-30 lg:w-[min(580px,calc(100vw-48px))]"
+          >
+            <ReinforceEditingPanels
+              project={project}
+              libraryAssets={uploadedAssets}
+              initialSection={reinforceTool}
+              activeSection={reinforceTool}
+              onSectionChange={openReinforceTool}
+              onTimelineUpdated={handleReinforceTimelineUpdated}
+              onProjectRefresh={handleReinforceProjectRefresh}
+              onClose={closeReinforceTool}
+            />
+          </div>
+        )}
         </div>
 
         {/* Interactive Draggable Workspace Splitter (Audit §3.4) */}

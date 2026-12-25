@@ -307,11 +307,19 @@ def patch_adaptation_incremental(adaptation_id: str, req: AdaptationPatchReq, db
     for ref_id in (rec.analysis_revision_ids or []) if rec else []:
         r_obj = db.get(ReferenceModel, ref_id)
         if r_obj and isinstance(r_obj.analysis_data, dict):
-            src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []) if e.get("kind") != "unknown")
+            src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []) if isinstance(e, dict) and e.get("kind") != "unknown")
+            for sh_item in (r_obj.analysis_data.get("shots") or []):
+                if isinstance(sh_item, dict):
+                    src_texts.extend(str(ln.get("text") if isinstance(ln, dict) else ln) for ln in (sh_item.get("asr_lines") or []) if ln)
+                    src_texts.extend(str(ln.get("text") if isinstance(ln, dict) else ln) for ln in (sh_item.get("ocr_lines") or []) if ln)
             src_dhashes.extend(r_obj.analysis_data.get("keyframe_dhashes") or [])
             if not src_audio and r_obj.analysis_data.get("audio_features"):
                 src_audio = r_obj.analysis_data["audio_features"]
-    adapted_lines = [line for sc in scenes for line in (sc.get("dialogue") or [])] + [str(script.get("logline") or "")]
+    adapted_lines = (
+        [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if line]
+        + [str(sc.get("new_story_beat") or "") for sc in scenes if sc.get("new_story_beat") and not sc.get("needs_localization_handoff")]
+        + ([str(script.get("logline") or "")] if script.get("logline") else [])
+    )
     sim = check_multimodal_originality(
         src_texts,
         adapted_lines,
@@ -320,6 +328,7 @@ def patch_adaptation_incremental(adaptation_id: str, req: AdaptationPatchReq, db
         source_dhashes=src_dhashes,
         source_audio=src_audio,
         required_dimensions=("text_tfidf", "plot_structure"),
+        reconstruction_matrix=script.get("reconstruction_matrix"),
     )
     if sim["status"] == "WARN_HIGH_OVERLAP":
         adp.qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
@@ -327,7 +336,8 @@ def patch_adaptation_incremental(adaptation_id: str, req: AdaptationPatchReq, db
         adp.qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
     else:
         adp.qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
-    adp.brief = {**(adp.brief or {}), "originality_similarity": sim}
+    anti_reskin = (sim.get("dimensions") or {}).get("anti_reskin")
+    adp.brief = {**(adp.brief or {}), "originality_similarity": sim, "anti_reskin_audit": anti_reskin}
     adp.revision = int(adp.revision or 1) + 1
     db.commit()
-    return {"adaptation_id": adp.id, "revision": adp.revision, "script": adp.script, "qa_state": adp.qa_state, "originality_similarity": sim}
+    return {"adaptation_id": adp.id, "revision": adp.revision, "script": adp.script, "qa_state": adp.qa_state, "originality_similarity": sim, "anti_reskin_audit": anti_reskin}

@@ -30,6 +30,12 @@ from adapters.viral_breakdown import (
     render_video_md_blueprint,
 )
 from adapters.viral_cohorts_io import analyze_cross_platform_and_contrast
+from adapters.viral_deep_adapt import (
+    load_element_swap_config,
+    promote_adaptation_to_project,
+    rewrite_single_adaptation_scene,
+    run_deep_viral_adaptation,
+)
 from adapters.viral_factory_exec import dispatch_batch_factory_jobs, estimate_plan_gpu_cost
 from adapters.viral_series_breakdown import (
     aggregate_series_references,
@@ -1132,6 +1138,86 @@ def revoke_reference_authorization_api(reference_id: str, req: RevokeAuthorizati
     return res
 
 
+# 69d. POST /api/v3/references/{reference_id}/element-swap (补11 元素替换式复刻)
+class ReferenceElementSwapReq(BaseModel):
+    swap_target: str = "character"
+    target_asset_id: str | None = None
+    prompt: str = ""
+    portrait_brand_authorized: bool = False
+    consent_holder: str = ""
+    project_id: str | None = None
+    use_fallback_workflow: bool = False
+    workflow_variant: str | None = None
+
+
+@router.post("/references/{reference_id}/element-swap")
+def element_swap_reference_api(reference_id: str, req: ReferenceElementSwapReq, db: Session = Depends(get_db)):
+    ref = db.get(ReferenceModel, reference_id)
+    if not ref:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考视频不存在"})
+    _guard_reference_permission(ref.permission, "remake", revoked=is_reference_revoked(ref))
+    consent_holder = str(req.consent_holder or "").strip()
+    if not req.portrait_brand_authorized or not consent_holder:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "CONSENT_REQUIRED",
+                "message": "元素替换式复刻必须提供明确授权确认（portrait_brand_authorized=True 且 consent_holder 非空）",
+            },
+        )
+    es_cfg = load_element_swap_config()
+    use_scail = bool(req.use_fallback_workflow) or str(req.workflow_variant or "").strip().lower() in {"wan21_scail2", "scail2", "wan21-scail2"}
+    workflow_file = str((es_cfg.get("fallback_workflow_file") if use_scail else es_cfg.get("workflow_file")) or "")
+    pool = str(es_cfg.get("pool") or "video")
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all()
+    j_state = "queued" if workers else "WAITING_DEVICE"
+    input_assets = [a for a in (ref.source_asset_id, req.target_asset_id) if a]
+    params = {
+        "operation": "element_swap",
+        "workflow_file": workflow_file,
+        "workflow_variant": "wan21_scail2" if use_scail else "wan_animate2",
+        "fallback_workflow_file": es_cfg.get("fallback_workflow_file"),
+        "pool": pool,
+        "swap_target": req.swap_target,
+        "reference_id": ref.id,
+        "source_asset_id": ref.source_asset_id,
+        "target_asset_id": req.target_asset_id,
+        "prompt": req.prompt,
+        "portrait_brand_authorized": True,
+        "consent_holder": consent_holder,
+        "upstream_source": es_cfg.get("upstream_source"),
+    }
+    job = JobModel(
+        project_id=req.project_id or ref.project_id,
+        kind="video.retake",
+        input_digest=canonical_sha256({"operation": "element_swap", "reference_id": ref.id, "swap_target": req.swap_target, "target_asset_id": req.target_asset_id, "workflow_file": workflow_file, "prompt": req.prompt}),
+        input_assets=input_assets,
+        model_ids=["default"],
+        params=params,
+        state=j_state,
+        wait_reason=None if workers else f"等待 {pool} (50xx) 主力算力机执行元素替换式复刻 ({workflow_file})",
+        idempotency_key=f"elem-swap-{ref.id[:8]}-{uuid.uuid4().hex[:8]}",
+    )
+    db.add(job)
+    db.flush()
+    emit_event(db, "reference.element_swap.queued", {"reference_id": ref.id, "job_id": job.id, "workflow_file": workflow_file, "swap_target": req.swap_target}, project_id=job.project_id)
+    db.commit()
+    return {
+        "job_id": job.id,
+        "kind": job.kind,
+        "state": job.state,
+        "pool": pool,
+        "workflow_file": workflow_file,
+        "workflow_variant": params["workflow_variant"],
+        "reference_id": ref.id,
+        "swap_target": req.swap_target,
+        "consent_recorded": True,
+        "portrait_brand_authorized": True,
+        "consent_holder": consent_holder,
+        "params": job.params,
+    }
+
+
 # 70. GET /api/v3/references/{reference_id}/analysis
 @router.get("/references/{reference_id}/analysis")
 def get_reference_analysis(reference_id: str, revision: int | None = None, db: Session = Depends(get_db)):
@@ -1399,6 +1485,14 @@ class RecipeAdaptReq(BaseModel):
     consent_id: str | None = None
     seconds: float = 60.0
     aspect: str = "9:16"
+    user_story_brief: str = ""
+    new_theme_or_product: str = ""
+    new_world_setting: str = ""
+    new_characters_hint: str = ""
+    reconstruct_axes: list[str] = Field(default_factory=list)
+    rewrite_depth: str = "deep_reconstruct"
+    preserve_elements: list[str] = Field(default_factory=list)
+    auto_rewrite_on_reskin: bool = True
 
 
 @router.post("/recipes/{recipe_id}/adapt")
@@ -1406,7 +1500,7 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
     rec = db.get(RecipeModel, recipe_id)
     if not rec:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "配方不存在"})
-    brief = {
+    core_brief = {
         "recipe_id": rec.id,
         "recipe_revision": rec.revision,
         "target_market": req.target_market,
@@ -1422,9 +1516,20 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         "excluded_assets": [],
         "consent_id": req.consent_id,
     }
-    errs = validate_domain_def("AdaptationBrief", brief)
+    errs = validate_domain_def("AdaptationBrief", core_brief)
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
+    brief = {
+        **core_brief,
+        "user_story_brief": req.user_story_brief,
+        "new_theme_or_product": req.new_theme_or_product,
+        "new_world_setting": req.new_world_setting,
+        "new_characters_hint": req.new_characters_hint,
+        "reconstruct_axes": list(req.reconstruct_axes or []),
+        "rewrite_depth": req.rewrite_depth,
+        "preserve_elements": list(req.preserve_elements or []),
+        "auto_rewrite_on_reskin": bool(req.auto_rewrite_on_reskin),
+    }
 
     adapt_id = str(uuid.uuid4())
     active_dict = resolve_active_cognition_provider(db, role="adaptation")
@@ -1445,16 +1550,25 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
             src_dhashes.extend(r_obj.analysis_data.get("keyframe_dhashes") or [])
             if not src_audio and r_obj.analysis_data.get("audio_features"):
                 src_audio = r_obj.analysis_data["audio_features"]
-    adapted = adapt_recipe_cross_market(rec.traits or [], src_texts, brief, active_provider=active_dict, source_dhashes=src_dhashes, source_audio=src_audio)
+    adapted = run_deep_viral_adaptation(rec.traits or [], src_texts, brief, active_provider=active_dict, source_dhashes=src_dhashes, source_audio=src_audio, db=db)
     script = {
         "script_id": f"scr-{adapt_id[:8]}",
         "revision": 1,
         "brief_id": adapt_id,
+        "title": adapted["title"],
         "logline": adapted["logline"],
+        "world_bible": adapted["world_bible"],
+        "reconstruction_matrix": adapted["reconstruction_matrix"],
+        "characters": adapted["characters"],
+        "cultural_notes": adapted["cultural_notes"],
         "scenes": adapted["scenes"],
         "source_evidence_ids": rec.analysis_revision_ids,
         "inferred_claims": [f"route={adapted['route_source']}", f"skills={','.join(adapted['skill_refs'])}"],
         "cta": adapted["cta"],
+        "adaptation_status": adapted["adaptation_status"],
+        "anti_reskin_audit": adapted["anti_reskin_audit"],
+        "auto_rewritten": adapted["auto_rewritten"],
+        **({"handoff_envelope": adapted["handoff_envelope"]} if adapted.get("handoff_envelope") else {}),
     }
     sim = adapted["similarity"]
     if sim["status"] == "WARN_HIGH_OVERLAP":
@@ -1467,7 +1581,14 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         id=adapt_id,
         recipe_id=rec.id,
         project_id=rec.project_id,
-        brief={**brief, "originality_similarity": sim, "route_source": adapted["route_source"], "constraint_directives": adapted.get("constraint_directives") or {}},
+        brief={
+            **brief,
+            "originality_similarity": sim,
+            "anti_reskin_audit": adapted["anti_reskin_audit"],
+            "auto_rewritten": adapted["auto_rewritten"],
+            "route_source": adapted["route_source"],
+            "constraint_directives": adapted.get("constraint_directives") or {},
+        },
         script=script,
         alternatives=adapted["alternatives"],
         qa_state=qa_state,
@@ -1477,6 +1598,15 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
     return {
         "adaptation_id": adapt.id,
         "run_id": f"adp-{adapt.id[:8]}",
+        "title": adapted["title"],
+        "world_bible": adapted["world_bible"],
+        "reconstruction_matrix": adapted["reconstruction_matrix"],
+        "characters": adapted["characters"],
+        "cultural_notes": adapted["cultural_notes"],
+        "anti_reskin_audit": adapted["anti_reskin_audit"],
+        "auto_rewritten": adapted["auto_rewritten"],
+        "adaptation_status": adapted["adaptation_status"],
+        **({"handoff_envelope": adapted["handoff_envelope"]} if adapted.get("handoff_envelope") else {}),
         "script": adapt.script,
         "alternatives": adapt.alternatives,
         "originality_similarity": sim,
@@ -1521,7 +1651,11 @@ def _recompute_adaptation_originality(db: Session, adapt: AdaptationModel) -> di
     script = adapt.script if isinstance(adapt.script, dict) else {}
     scenes = [s for s in (script.get("scenes") or []) if isinstance(s, dict)]
     logline = str(script.get("logline") or "")
-    adapted_lines = [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if line] + ([logline] if logline else [])
+    adapted_lines = (
+        [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if line]
+        + [str(sc.get("new_story_beat") or "") for sc in scenes if sc.get("new_story_beat") and not sc.get("needs_localization_handoff")]
+        + ([logline] if logline else [])
+    )
     sim = check_multimodal_originality(
         src_texts,
         adapted_lines,
@@ -1530,6 +1664,7 @@ def _recompute_adaptation_originality(db: Session, adapt: AdaptationModel) -> di
         source_dhashes=src_dhashes,
         source_audio=src_audio,
         required_dimensions=("text_tfidf", "plot_structure"),
+        reconstruction_matrix=script.get("reconstruction_matrix"),
     )
     if sim["status"] == "WARN_HIGH_OVERLAP":
         adapt.qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
@@ -1537,7 +1672,7 @@ def _recompute_adaptation_originality(db: Session, adapt: AdaptationModel) -> di
         adapt.qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
     else:
         adapt.qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
-    adapt.brief = {**(adapt.brief or {}), "originality_similarity": sim}
+    adapt.brief = {**(adapt.brief or {}), "originality_similarity": sim, "anti_reskin_audit": (sim.get("dimensions") or {}).get("anti_reskin")}
     flag_modified(adapt, "brief")
     return sim
 
@@ -1569,6 +1704,46 @@ def adaptation_commands(adaptation_id: str, req: AdaptCmdReq, db: Session = Depe
         "originality_similarity": sim if sim is not None else (adapt.brief or {}).get("originality_similarity"),
         "invalidated_nodes": ["production_preview", "video_gen"],
     }
+
+
+# 77b. POST /api/v3/adaptations/{adaptation_id}/rewrite-scene
+class AdaptRewriteSceneReq(BaseModel):
+    scene_index: int = 0
+    instruction: str
+    preserve_beat_role: bool = True
+
+
+@router.post("/adaptations/{adaptation_id}/rewrite-scene")
+def rewrite_adaptation_scene_api(adaptation_id: str, req: AdaptRewriteSceneReq, db: Session = Depends(get_db)):
+    adapt = db.get(AdaptationModel, adaptation_id)
+    if not adapt:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "改编方案不存在"})
+    instr = str(req.instruction or "").strip()
+    if not instr:
+        raise HTTPException(status_code=422, detail={"code": "empty_instruction", "message": "单场重写指令不能为空"})
+    active_dict = resolve_active_cognition_provider(db, role="adaptation")
+    try:
+        res = rewrite_single_adaptation_scene(db, adapt, req.scene_index, instr, preserve_beat_role=req.preserve_beat_role, active_provider=active_dict)
+    except (IndexError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_scene_index", "message": str(exc)}) from exc
+    db.commit()
+    return res
+
+
+# 77c. POST /api/v3/adaptations/{adaptation_id}/promote-project
+class AdaptPromoteProjectReq(BaseModel):
+    target_mode: str = "guided"
+    title: str | None = None
+
+
+@router.post("/adaptations/{adaptation_id}/promote-project")
+def promote_adaptation_project_api(adaptation_id: str, req: AdaptPromoteProjectReq, db: Session = Depends(get_db)):
+    adapt = db.get(AdaptationModel, adaptation_id)
+    if not adapt:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "改编方案不存在"})
+    res = promote_adaptation_to_project(db, adapt, target_mode=req.target_mode, title=req.title)
+    db.commit()
+    return res
 
 
 # 78. POST /api/v3/adaptations/{adaptation_id}/approve

@@ -25,14 +25,20 @@ import {
   Sparkles,
   SplitSquareHorizontal,
   TrendingUp,
+  Wand2,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { AssetLibraryPanel, type LibraryAsset } from '@/components/AssetLibraryPanel';
 import { MediaPreview } from '@/components/MediaPreview';
 import { ReferencePackPanel } from '@/components/ReferencePackPanel';
-import { formatFriendlyAssetName, type VisualPickerAsset } from '@/components/VisualAssetPicker';
+import {
+  formatFriendlyAssetName,
+  VisualAssetPicker,
+  type VisualPickerAsset,
+} from '@/components/VisualAssetPicker';
 import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
+import { LongToShortsPanel } from '@/components/viral/LongToShortsPanel';
 import { ViralBreakdownLogsheet } from '@/components/viral/ViralBreakdownLogsheet';
 import { PublishMonitorPanel } from '@/components/viral/PublishMonitorPanel';
 import {
@@ -53,7 +59,15 @@ export interface MediaViralPageProps {
   zoneMode?: 'assets' | 'viral';
 }
 
-const LEGACY_VIRAL_TABS = new Set(['radar', 'breakdown', 'adapt', 'monitor']);
+const LEGACY_VIRAL_TABS = new Set(['radar', 'breakdown', 'adapt', 'monitor', 'shorts']);
+const DEEP_RECONSTRUCT_AXES: Array<{ id: string; label: string }> = [
+  { id: 'world_setting', label: '世界观舞台' },
+  { id: 'character_archetypes', label: '人物身份与缺陷' },
+  { id: 'core_conflict_and_motif', label: '核心冲突与道具' },
+  { id: 'twist_mechanism', label: '意想不到的新反转' },
+  { id: 'cultural_transcreation', label: '本土文化语境' },
+  { id: 'visual_audio_grammar', label: '镜头与声画语法' },
+];
 const GOAL_PROFILE_META: Record<ReferenceBreakdownProfileKey, { shortLabel: string; label: string; desc: string }> = {
   structure_study: {
     shortLabel: '结构节奏研究',
@@ -84,15 +98,24 @@ function formatCleanRefAssetTitle(a: { original_name?: string; mime?: string; id
 export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'assets' }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { projects, backendOnline, viralCampaign, setViralCampaign, createProjectFromPrompt, setToast } = useStudioStore();
+  const {
+    projects,
+    backendOnline,
+    viralCampaign,
+    setViralCampaign,
+    createProjectFromPrompt,
+    bootstrap,
+    selectProject,
+    setToast,
+  } = useStudioStore();
   const rawTab = searchParams.get('tab');
   const rawView = searchParams.get('view') || rawTab;
   const isLegacyViralRedirect = zoneMode === 'assets' && Boolean(rawTab && LEGACY_VIRAL_TABS.has(rawTab));
   const validAssetsTabs = ['assets', 'packs'] as const;
-  const validViralTabs = ['radar', 'breakdown', 'adapt', 'monitor'] as const;
+  const validViralTabs = ['radar', 'breakdown', 'adapt', 'monitor', 'shorts'] as const;
   const normalizedAssetsTab = (rawTab === 'refs' ? 'packs' : rawTab) as (typeof validAssetsTabs)[number] | null;
   const normalizedViralTab = rawView as (typeof validViralTabs)[number] | null;
-  const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor' =
+  const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor' | 'shorts' =
     zoneMode === 'viral'
       ? normalizedViralTab && validViralTabs.includes(normalizedViralTab)
         ? normalizedViralTab
@@ -100,7 +123,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       : normalizedAssetsTab && validAssetsTabs.includes(normalizedAssetsTab)
         ? normalizedAssetsTab
         : 'assets';
-  const setTab = (next: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor') => {
+  const setTab = (next: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor' | 'shorts') => {
     if (zoneMode === 'viral') {
       if (next === 'assets' || next === 'packs') {
         navigate(`/media?tab=${next}`, { replace: true });
@@ -230,6 +253,39 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     subject: string;
     verdict: string;
     findings: Array<Record<string, string>>;
+  } | null>(null);
+
+  // Wave 4 Deep Reconstruction Brief, Anti-Reskin & Scene Rewrite / Promote state
+  const [userStoryBrief, setUserStoryBrief] = useState('');
+  const [newThemeOrProduct, setNewThemeOrProduct] = useState('');
+  const [newWorldSetting, setNewWorldSetting] = useState('');
+  const [newCharactersHint, setNewCharactersHint] = useState('');
+  const [reconstructAxes, setReconstructAxes] = useState<string[]>(() =>
+    DEEP_RECONSTRUCT_AXES.map((a) => a.id),
+  );
+  const [autoRewriteOnReskin, setAutoRewriteOnReskin] = useState<boolean>(true);
+  const [worldBible, setWorldBible] = useState<Record<string, unknown> | null>(null);
+  const [reconstructionMatrix, setReconstructionMatrix] = useState<Record<string, unknown> | null>(null);
+  const [adaptedCharacters, setAdaptedCharacters] = useState<Array<Record<string, unknown>>>([]);
+  const [antiReskinAudit, setAntiReskinAudit] = useState<Record<string, unknown> | null>(null);
+  const [autoRewritten, setAutoRewritten] = useState<boolean>(false);
+  const [rewritingSceneIdx, setRewritingSceneIdx] = useState<number | null>(null);
+  const [promotingMode, setPromotingMode] = useState<string | null>(null);
+
+  // Wave 4 Element-Swap Remake state (preserve motion/camera, swap character/product/scene with consent)
+  const [showElementSwapPanel, setShowElementSwapPanel] = useState(false);
+  const [swapTarget, setSwapTarget] = useState<'character' | 'product' | 'scene'>('character');
+  const [swapTargetAssetId, setSwapTargetAssetId] = useState('');
+  const [swapPrompt, setSwapPrompt] = useState('');
+  const [swapAuthorized, setSwapAuthorized] = useState(false);
+  const [swapConsentHolder, setSwapConsentHolder] = useState('');
+  const [swapVariant, setSwapVariant] = useState<'wan_animate2' | 'wan21_scail2'>('wan_animate2');
+  const [swapBusy, setSwapBusy] = useState(false);
+  const [swapReceipt, setSwapReceipt] = useState<{
+    job_id: string;
+    state: string;
+    workflow_file: string;
+    consent_recorded: boolean;
   } | null>(null);
 
   const pid = selectedSourceProjectId || projects[0]?.id || 'coast-light';
@@ -1003,6 +1059,12 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setAdaptScenesDraft([]);
       setAdaptAlternatives([]);
       setSimilarityReport(null);
+      setWorldBible(null);
+      setReconstructionMatrix(null);
+      setAdaptedCharacters([]);
+      setAntiReskinAudit(null);
+      setAutoRewritten(false);
+      setSwapReceipt(null);
       setSeriesAggregateResult(null);
       setForeshadowResult(null);
       const msg = `已撤回参考 ${revokedId.slice(0, 8)} 授权（后续下载/拆解/翻拍派发已阻断${res.historical_projects_preserved ? '，既有合法历史项目完整保留' : ''}）`;
@@ -1132,7 +1194,97 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     }
   };
 
-  // Stage A: Generate full localized original script + A/B hook alternatives + 4D originality check
+  const handleDispatchElementSwap = async () => {
+    if (!backendOnline) {
+      setToast('请先启动主控端服务后再派发元素替换式复刻', 'warning');
+      return;
+    }
+    if (!refId) {
+      setToast('请先在下方导入并完成至少一次参考视频拆解后再执行元素替换', 'warning');
+      return;
+    }
+    if (!swapTargetAssetId) {
+      setToast('请先选择或上传要替换进去的新人物 / 商品 / 场景参考图', 'warning');
+      return;
+    }
+    if (!swapAuthorized || !swapConsentHolder.trim()) {
+      setToast('请先勾选合法商用授权确认并填写授权主体/备注后再提交', 'warning');
+      return;
+    }
+    setSwapBusy(true);
+    setSwapReceipt(null);
+    try {
+      const res = await narralumeApi.dispatchElementSwapRemake(refId, {
+        project_id: pid,
+        swap_target: swapTarget,
+        target_asset_id: swapTargetAssetId,
+        prompt: swapPrompt.trim() || undefined,
+        portrait_brand_authorized: swapAuthorized,
+        consent_holder: swapConsentHolder.trim(),
+        workflow_variant: swapVariant,
+      });
+      setSwapReceipt(res);
+      setToast(`已提交元素替换式复刻任务（编号 ${res.job_id.slice(0, 8)} · 状态：${res.state}）`, 'success');
+    } catch (err) {
+      setToast(`元素替换式复刻派发失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setSwapBusy(false);
+    }
+  };
+
+  const buildAdaptationPayload = () => ({
+    target_market: targetMarket,
+    language: targetLang,
+    audience: adaptAudience.trim() || '18-35 短剧与影视核心观众',
+    goal: adaptGoal,
+    mode: adaptMode,
+    constraints: adaptConstraints,
+    aspect: adaptAspect,
+    seconds: adaptSeconds,
+    ...(userStoryBrief.trim() ? { user_story_brief: userStoryBrief.trim() } : {}),
+    ...(newThemeOrProduct.trim() ? { new_theme_or_product: newThemeOrProduct.trim() } : {}),
+    ...(newWorldSetting.trim() ? { new_world_setting: newWorldSetting.trim() } : {}),
+    ...(newCharactersHint.trim() ? { new_characters_hint: newCharactersHint.trim() } : {}),
+    reconstruct_axes: reconstructAxes,
+    auto_rewrite_on_reskin: autoRewriteOnReskin,
+  });
+
+  const applyAdaptationResponse = (adp: Awaited<ReturnType<typeof narralumeApi.adaptRecipe>>) => {
+    const scObj = (adp.script as Record<string, unknown> | undefined) || undefined;
+    setAdaptationId(adp.adaptation_id);
+    setAdpRevision(1);
+    setAdpQaState(adp.QA_state || '');
+    setAdaptedScript(scObj || null);
+    setEditLogline(String(scObj?.logline || ''));
+    setAdaptScenesDraft(
+      Array.isArray(scObj?.scenes) ? (scObj.scenes as Array<Record<string, unknown>>) : [],
+    );
+    setAdaptAlternatives(
+      Array.isArray(adp.alternatives) ? (adp.alternatives as Array<{ variant?: string; hook?: string }>) : [],
+    );
+    setSimilarityReport(adp.originality_similarity || null);
+    setWorldBible(
+      (adp.world_bible as Record<string, unknown> | undefined) ||
+        (scObj?.world_bible as Record<string, unknown> | undefined) ||
+        null,
+    );
+    setReconstructionMatrix(
+      (adp.reconstruction_matrix as Record<string, unknown> | undefined) ||
+        (scObj?.reconstruction_matrix as Record<string, unknown> | undefined) ||
+        null,
+    );
+    setAdaptedCharacters(
+      Array.isArray(adp.characters)
+        ? adp.characters
+        : Array.isArray(scObj?.characters)
+          ? (scObj.characters as Array<Record<string, unknown>>)
+          : [],
+    );
+    setAntiReskinAudit((adp.anti_reskin_audit as Record<string, unknown> | undefined) || null);
+    setAutoRewritten(Boolean(adp.auto_rewritten));
+  };
+
+  // Stage A: Generate full localized original script + 6-axis deep reconstruction + anti-reskin check
   const handleGenerateAdaptationScript = async () => {
     if (adaptBusy) return;
     if (backendOnline) {
@@ -1153,34 +1305,14 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           rid = rec.recipe_id;
           setRecipeId(rid);
         }
-        const adp = await narralumeApi.adaptRecipe(rid, {
-          target_market: targetMarket,
-          language: targetLang,
-          audience: adaptAudience.trim() || '18-35 短剧与影视核心观众',
-          goal: adaptGoal,
-          mode: adaptMode,
-          constraints: adaptConstraints,
-          aspect: adaptAspect,
-          seconds: adaptSeconds,
-        });
-        setAdaptationId(adp.adaptation_id);
-        setAdpRevision(1);
-        setAdpQaState(adp.QA_state || '');
-        setAdaptedScript(adp.script || null);
-        setEditLogline(String((adp.script as Record<string, unknown> | undefined)?.logline || ''));
-        setAdaptScenesDraft(
-          Array.isArray((adp.script as Record<string, unknown> | undefined)?.scenes)
-            ? ((adp.script as Record<string, unknown>).scenes as Array<Record<string, unknown>>)
-            : [],
-        );
-        setAdaptAlternatives(
-          Array.isArray(adp.alternatives) ? (adp.alternatives as Array<{ variant?: string; hook?: string }>) : [],
-        );
-        setSimilarityReport(adp.originality_similarity || null);
+        const adp = await narralumeApi.adaptRecipe(rid, buildAdaptationPayload());
+        applyAdaptationResponse(adp);
         if (adp.QA_state === 'SIMILARITY_WARNING_REQUIRES_REWRITE' || adp.QA_state === 'BLOCKED_SIMILARITY') {
-          setToast('原创查重拦截：当前改编与参考相似度偏高，请先在下方微调故事主线或分场台词并保存复检后再批准投产');
+          setToast('原创查重拦截：当前改编与参考相似度偏高，请先在下方微调故事主线或使用「AI 深度重写本场」并保存复检后再批准投产');
+        } else if (adp.auto_rewritten) {
+          setToast(`已自动完成二轮深度重构并通过 ${targetMarket} (${targetLang}) 反换名洗稿与原创查重`);
         } else {
-          setToast(`已生成 ${targetMarket} (${targetLang}) 原创本土化剧本并完成四维查重，请审阅后批准批量投产`);
+          setToast(`已生成 ${targetMarket} (${targetLang}) 全新原创剧本并完成反换名洗稿查重，请审阅后开拍或批量投产`);
         }
         return;
       } catch (err) {
@@ -1191,7 +1323,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       }
     }
     setAdaptedScript({
-      logline: `[${targetMarket}/${targetLang}] ${sourceProject?.title || '原创短剧'} 文化本土化改编版`,
+      logline: `[${targetMarket}/${targetLang}] ${newThemeOrProduct.trim() || sourceProject?.title || '原创短剧'} 深度重构原创版`,
       cta: '关注追更下一集',
       scenes: [
         { scene_id: 'sc-01', purpose: '0-3s 强冲突开场钩子', dialogue: ['这封寄自十年前的信，为什么写着你的名字？'], estimated_seconds: Math.round(adaptSeconds / 3) },
@@ -1199,7 +1331,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         { scene_id: 'sc-03', purpose: '高潮定格与留白引导', dialogue: ['灯塔突然亮了——可里面根本没有人。'], estimated_seconds: Math.round(adaptSeconds / 3) },
       ],
     });
-    setEditLogline(`[${targetMarket}/${targetLang}] ${sourceProject?.title || '原创短剧'} 文化本土化改编版`);
+    setEditLogline(`[${targetMarket}/${targetLang}] ${newThemeOrProduct.trim() || sourceProject?.title || '原创短剧'} 深度重构原创版`);
     setAdaptScenesDraft([
       { scene_id: 'sc-01', purpose: '0-3s 强冲突开场钩子', dialogue: ['这封寄自十年前的信，为什么写着你的名字？'], estimated_seconds: Math.round(adaptSeconds / 3) },
       { scene_id: 'sc-02', purpose: '中段反转与情感推进', dialogue: ['如果今晚潮水退去前找不到钥匙，真相就会彻底消失。'], estimated_seconds: Math.round(adaptSeconds / 3) },
@@ -1210,6 +1342,91 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       { variant: 'B', hook: '台词冲突开场：人物正面质问引爆悬念' },
     ]);
     setToast('已生成跨市场本土化剧本草案');
+  };
+
+  const handleRewriteAdaptationScene = async (sceneIdx: number, instruction: string) => {
+    if (!adaptationId || !backendOnline || rewritingSceneIdx !== null) return;
+    const trimmed = instruction.trim();
+    if (!trimmed) return;
+    setRewritingSceneIdx(sceneIdx);
+    try {
+      const res = await narralumeApi.rewriteAdaptationScene(adaptationId, {
+        scene_index: sceneIdx,
+        instruction: trimmed,
+        preserve_beat_role: true,
+      });
+      setAdpRevision(res.revision);
+      setAdpQaState(res.QA_state || '');
+      if (res.originality_similarity) setSimilarityReport(res.originality_similarity);
+      const nextReskin =
+        res.anti_reskin_audit ||
+        ((res.originality_similarity?.dimensions as Record<string, unknown> | undefined)?.anti_reskin as
+          | Record<string, unknown>
+          | undefined);
+      if (nextReskin) setAntiReskinAudit(nextReskin);
+      if (res.script) {
+        setAdaptedScript(res.script);
+        if (Array.isArray(res.script.scenes)) {
+          setAdaptScenesDraft(res.script.scenes as Array<Record<string, unknown>>);
+        } else if (res.scene) {
+          setAdaptScenesDraft((prev) =>
+            prev.map((item, idx) => (idx === sceneIdx ? { ...item, ...res.scene } : item)),
+          );
+        }
+      } else if (res.scene) {
+        setAdaptScenesDraft((prev) =>
+          prev.map((item, idx) => (idx === sceneIdx ? { ...item, ...res.scene } : item)),
+        );
+      }
+      setToast(`已完成第 ${sceneIdx + 1} 场 AI 深度重写并刷新原创查重（v${res.revision}）`, 'success');
+    } catch (err) {
+      setToast(`第 ${sceneIdx + 1} 场深度重写失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setRewritingSceneIdx(null);
+    }
+  };
+
+  const handlePromoteAdaptationToProject = async (mode: 'guided' | 'auto' | 'assisted' | 'manual') => {
+    if (!adaptationId || !backendOnline || promotingMode) return;
+    setPromotingMode(mode);
+    try {
+      if (adaptScenesDraft.length > 0) {
+        try {
+          const saved = await narralumeApi.patchAdaptation(adaptationId, {
+            logline: editLogline,
+            scenes: adaptScenesDraft,
+          });
+          setAdpRevision(saved.revision);
+          setAdpQaState(saved.qa_state || '');
+          if (saved.originality_similarity) setSimilarityReport(saved.originality_similarity);
+          const savedReskin =
+            saved.anti_reskin_audit ||
+            ((saved.originality_similarity?.dimensions as Record<string, unknown> | undefined)?.anti_reskin as
+              | Record<string, unknown>
+              | undefined);
+          if (savedReskin) setAntiReskinAudit(savedReskin);
+        } catch {
+          // proceed with server's persisted revision if patch is skipped
+        }
+      }
+      const scriptTitle = String(
+        (adaptedScript as Record<string, unknown> | null)?.title || newThemeOrProduct.trim() || '',
+      ).trim();
+      const res = await narralumeApi.promoteAdaptationToProject(adaptationId, {
+        target_mode: mode,
+        ...(scriptTitle ? { title: scriptTitle } : {}),
+      });
+      void bootstrap().then(() => selectProject(res.project_id)).catch(() => {});
+      setToast(
+        `已转成独立影视工程《${res.title}》（${res.characters_created} 位角色 · ${res.shots_created} 个镜头）`,
+        'success',
+      );
+      navigate(res.route || `/projects/${res.project_id}/${mode}`);
+    } catch (err) {
+      setToast(`转成独立影视工程失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setPromotingMode(null);
+    }
   };
 
   const handleSaveAllAdaptationEdits = async () => {
@@ -1223,6 +1440,12 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setAdpRevision(res.revision);
       setAdpQaState(res.qa_state || '');
       if (res.originality_similarity) setSimilarityReport(res.originality_similarity);
+      const patchedReskin =
+        res.anti_reskin_audit ||
+        ((res.originality_similarity?.dimensions as Record<string, unknown> | undefined)?.anti_reskin as
+          | Record<string, unknown>
+          | undefined);
+      if (patchedReskin) setAntiReskinAudit(patchedReskin);
       setAdaptedScript(res.script || adaptedScript);
       setToast(`已保存全部逐镜修改（修订 v${res.revision}）并实时完成原创度复检`);
     } catch (err) {
@@ -1258,32 +1481,10 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
             setRecipeId(rid);
             setRecipeTraits(rec.traits || []);
           }
-          const adp = await narralumeApi.adaptRecipe(rid, {
-            target_market: targetMarket,
-            language: targetLang,
-            audience: adaptAudience.trim() || '18-35 短剧与影视核心观众',
-            goal: adaptGoal,
-            mode: adaptMode,
-            constraints: adaptConstraints,
-            aspect: adaptAspect,
-            seconds: adaptSeconds,
-          });
+          const adp = await narralumeApi.adaptRecipe(rid, buildAdaptationPayload());
           adpId = adp.adaptation_id;
           liveRev = 1;
-          setAdaptationId(adpId);
-          setAdpRevision(1);
-          setAdpQaState(adp.QA_state || '');
-          setAdaptedScript(adp.script || null);
-          setEditLogline(String((adp.script as Record<string, unknown> | undefined)?.logline || ''));
-          setAdaptScenesDraft(
-            Array.isArray((adp.script as Record<string, unknown> | undefined)?.scenes)
-              ? ((adp.script as Record<string, unknown>).scenes as Array<Record<string, unknown>>)
-              : [],
-          );
-          setAdaptAlternatives(
-            Array.isArray(adp.alternatives) ? (adp.alternatives as Array<{ variant?: string; hook?: string }>) : [],
-          );
-          setSimilarityReport(adp.originality_similarity || null);
+          applyAdaptationResponse(adp);
         } else if (adaptScenesDraft.length > 0) {
           // Persist latest inline edits before approval so zero edits are lost and revision matches
           const saved = await narralumeApi.patchAdaptation(adpId, { logline: editLogline, scenes: adaptScenesDraft });
@@ -1291,6 +1492,12 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           setAdpRevision(saved.revision);
           setAdpQaState(saved.qa_state || '');
           if (saved.originality_similarity) setSimilarityReport(saved.originality_similarity);
+          const savedReskin =
+            saved.anti_reskin_audit ||
+            ((saved.originality_similarity?.dimensions as Record<string, unknown> | undefined)?.anti_reskin as
+              | Record<string, unknown>
+              | undefined);
+          if (savedReskin) setAntiReskinAudit(savedReskin);
         }
         const appv = await narralumeApi.approveAdaptation(adpId, liveRev);
         const variantFactors: Record<string, unknown[]> = { hook: hooks, ending: endings };
@@ -1413,6 +1620,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     breakdown: { title: '爆款双片逐镜拆解', subtitle: '同步对照参考视频与原创分镜，只提炼景别与情绪节拍，绝不照搬原画面与台词。' },
     adapt: { title: '跨市场本土化与批量量产', subtitle: '选定蓝本与目标发行地区，自动文化改写、四维原创查重并共享中段镜头批量出片。' },
     monitor: { title: '全网发布浏览量与观看率监察', subtitle: '持续监控已发布至 YouTube / Shorts / 抖音 / TikTok / B站 / Reels 的真实播放量、小时增速、3秒留存与完播率。' },
+    shorts: { title: '长片智能切短', subtitle: '自动识别长视频高光片段，坚持整句边界不断句并智能追踪人脸转为 9:16 独立短视频工程。' },
   };
 
   if (isLegacyViralRedirect && rawTab) {
@@ -2830,6 +3038,190 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
               )}
             </section>
 
+            {/* Collapsible Element-Swap Remake Card (Preserve Motion/Camera · Swap Character/Product/Scene) */}
+            <section
+              data-testid="viral-element-swap-card"
+              className="surface-card overflow-hidden text-[12px]"
+            >
+              <button
+                type="button"
+                data-testid="viral-element-swap-toggle-btn"
+                onClick={() => setShowElementSwapPanel((v) => !v)}
+                className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-[var(--surface-raised)]/50"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <Wand2 className="h-4 w-4 text-[var(--accent)]" />
+                  <span className="text-[13.5px] font-semibold text-[var(--text)]">
+                    元素替换式复刻（保留原片动作运镜 · 替换主角/商品/场景）
+                  </span>
+                  <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[10.5px] text-[var(--muted)]">
+                    须签署商用授权确认
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
+                  <span>{showElementSwapPanel ? '收起' : '展开配置'}</span>
+                  {showElementSwapPanel ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                </div>
+              </button>
+
+              {showElementSwapPanel && (
+                <div className="space-y-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4">
+                  {!refId && (
+                    <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-[11.5px] text-[var(--text)]">
+                      提示：请先在下方导入并完成至少一次参考视频拆解，绑定参考原片后即可一键派发元素替换式复刻。
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <div className="font-medium text-[var(--text)]">替换目标类型</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'character', label: '替换人物' },
+                            { id: 'product', label: '替换商品' },
+                            { id: 'scene', label: '替换场景' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSwapTarget(opt.id)}
+                            className={`rounded-lg border py-1.5 text-[11.5px] font-medium transition ${
+                              swapTarget === opt.id
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="font-medium text-[var(--text)]">动作迁移模式</div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            { id: 'wan_animate2', label: '动作运镜精准驱动（推荐）' },
+                            { id: 'wan21_scail2', label: '人物姿态深度替换' },
+                          ] as const
+                        ).map((vOpt) => (
+                          <button
+                            key={vOpt.id}
+                            type="button"
+                            onClick={() => setSwapVariant(vOpt.id)}
+                            className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                              swapVariant === vOpt.id
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            {vOpt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="font-medium text-[var(--text)]">
+                      选择要替换进去的{swapTarget === 'character' ? '人物' : swapTarget === 'product' ? '商品' : '场景'}参考图
+                    </div>
+                    <VisualAssetPicker
+                      assets={libraryAssets as unknown as VisualPickerAsset[]}
+                      selectedIds={swapTargetAssetId ? [swapTargetAssetId] : []}
+                      onChange={(ids) => setSwapTargetAssetId(ids[0] || '')}
+                      mode="single"
+                      filterMime="image/"
+                      projectId={pid}
+                      allowUpload
+                      compact
+                      maxItems={12}
+                      uploadLabel="上传替换参考图"
+                      emptyHint="拖入或点选用于替换原片主角/商品/场景的高清参考图"
+                      onUploaded={(created) => {
+                        const lib = created as unknown as LibraryAsset;
+                        setLibraryAssets((prev) => [lib, ...prev.filter((x) => x.id !== lib.id)]);
+                        setUploadedAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                        setSwapTargetAssetId(created.id);
+                      }}
+                    />
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--muted)]">画面替换引导描述（选填）</span>
+                    <input
+                      type="text"
+                      value={swapPrompt}
+                      onChange={(e) => setSwapPrompt(e.target.value)}
+                      placeholder="例如：完整保留原片运镜与肢体节奏，将主体自然替换为身穿新中式外套的新主角，光影与背景无缝贴合…"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px] text-[var(--text)]"
+                    />
+                  </label>
+
+                  {/* Mandatory Legal Consent Gate */}
+                  <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                    <label className="flex cursor-pointer items-start gap-2 text-[12px] text-[var(--text)]">
+                      <input
+                        type="checkbox"
+                        data-testid="element-swap-consent-checkbox"
+                        checked={swapAuthorized}
+                        onChange={(e) => setSwapAuthorized(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+                      />
+                      <span className="font-medium leading-snug">
+                        我确认已获得原片与替换人物/品牌肖像的合法商用授权
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      data-testid="element-swap-consent-holder"
+                      value={swapConsentHolder}
+                      onChange={(e) => setSwapConsentHolder(e.target.value)}
+                      placeholder="必填：授权主体 / 书面授权备注（如：品牌方授权函 #2026-08 / 自有出镜演员肖像授权）"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-[var(--muted)]">
+                      {!swapAuthorized || !swapConsentHolder.trim()
+                        ? '勾选上方合法授权确认并填写授权主体后方可派发任务'
+                        : '授权信息将随任务一同留痕归档'}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="element-swap-submit-btn"
+                      disabled={
+                        swapBusy || !refId || !swapTargetAssetId || !swapAuthorized || !swapConsentHolder.trim()
+                      }
+                      onClick={() => void handleDispatchElementSwap()}
+                      className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-semibold disabled:opacity-45"
+                    >
+                      {swapBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
+                      <span>{swapBusy ? '正在派发替换任务…' : '派发元素替换式复刻任务'}</span>
+                    </button>
+                  </div>
+
+                  {swapReceipt && (
+                    <div
+                      data-testid="element-swap-receipt"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 px-3.5 py-2 text-[11.5px] text-[var(--text)]"
+                    >
+                      <span className="font-medium">
+                        任务已入队：{swapReceipt.job_id.slice(0, 12)} · 状态 {swapReceipt.state}
+                      </span>
+                      <span className="text-[var(--success)]">
+                        {swapReceipt.consent_recorded ? '✓ 商用授权声明已留痕' : '授权待核验'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
             <ViralBreakdownLogsheet
               projectId={pid}
               libraryAssets={libraryAssets}
@@ -2872,6 +3264,18 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         )}
 
         {tab === 'monitor' && <PublishMonitorPanel />}
+
+        {tab === 'shorts' && (
+          <LongToShortsPanel
+            projectId={pid}
+            libraryAssets={libraryAssets}
+            backendOnline={backendOnline}
+            onAssetUploaded={(created) => {
+              setLibraryAssets((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
+              setUploadedAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+            }}
+          />
+        )}
 
         {tab === 'adapt' && (() => {
           const marketCards = [
@@ -3202,6 +3606,116 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     </div>
                   </div>
 
+                  {/* Deep Story / Theme / Worldview / Character Reconstruction Brief (Rejects Lazy Name-Swap) */}
+                  <div
+                    data-testid="viral-deep-brief-card"
+                    className="space-y-3.5 rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/25 p-4 text-[12px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+                        <span className="text-[13.5px] font-semibold text-[var(--text)]">
+                          全新原创题材与重构指令（拒绝改名换皮）
+                        </span>
+                      </div>
+                      <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--muted)]">
+                        只借爆款节奏引擎 · 六维脱胎换骨重建
+                      </span>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="font-medium text-[var(--text)]">新故事 / 新产品核心构想</span>
+                      <textarea
+                        rows={3}
+                        data-testid="viral-user-story-brief-input"
+                        value={userStoryBrief}
+                        onChange={(e) => setUserStoryBrief(e.target.value)}
+                        placeholder="例如：不要照搬原片都市豪门，改为赛博夜市里的旧钟表匠用一块倒走的怀表揭穿记忆黑市阴谋..."
+                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--text)]"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <label className="space-y-1">
+                        <span className="font-medium text-[var(--muted)]">新题材 / 新行业或主打商品</span>
+                        <input
+                          type="text"
+                          data-testid="viral-new-theme-input"
+                          value={newThemeOrProduct}
+                          onChange={(e) => setNewThemeOrProduct(e.target.value)}
+                          placeholder="如：民国悬疑医馆 / 新中式茶饮品牌 / 科幻微短剧"
+                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-medium text-[var(--muted)]">全新时空舞台与世界观</span>
+                        <input
+                          type="text"
+                          data-testid="viral-new-world-input"
+                          value={newWorldSetting}
+                          onChange={(e) => setNewWorldSetting(e.target.value)}
+                          placeholder="如：雨夜重庆老缆车站 / 东京深夜拉面馆"
+                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-medium text-[var(--muted)]">新主角与对手关系提示（选填）</span>
+                        <input
+                          type="text"
+                          data-testid="viral-new-characters-input"
+                          value={newCharactersHint}
+                          onChange={(e) => setNewCharactersHint(e.target.value)}
+                          placeholder="如：失语的古董修复师 vs 笑面拍卖行女总裁"
+                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11.5px] font-medium text-[var(--muted)]">
+                        必须彻底重构的维度（已选 {reconstructAxes.length} / {DEEP_RECONSTRUCT_AXES.length} 维）
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {DEEP_RECONSTRUCT_AXES.map((axis) => {
+                          const on = reconstructAxes.includes(axis.id);
+                          return (
+                            <button
+                              key={axis.id}
+                              type="button"
+                              onClick={() =>
+                                setReconstructAxes((prev) =>
+                                  prev.includes(axis.id)
+                                    ? prev.length > 1
+                                      ? prev.filter((x) => x !== axis.id)
+                                      : prev
+                                    : [...prev, axis.id],
+                                )
+                              }
+                              className={`rounded-full border px-3 py-1 text-[11.5px] transition-colors ${
+                                on
+                                  ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                              }`}
+                            >
+                              {on ? '✓ ' : '+ '}
+                              {axis.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11.5px] text-[var(--text)]">
+                      <input
+                        type="checkbox"
+                        checked={autoRewriteOnReskin}
+                        onChange={(e) => setAutoRewriteOnReskin(e.target.checked)}
+                        className="accent-[var(--accent)]"
+                      />
+                      <span>检测到换名洗稿风险时自动触发二轮深度重构</span>
+                    </label>
+                  </div>
+
                   {/* Stage A Studio Action Bar (Crisp Sculpted CTA — Zero 1000px Stretched Form Bar) */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 px-4 py-3">
                     <div className="text-[12px] text-[var(--muted)]">
@@ -3231,9 +3745,18 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                       referencePacks={referencePacks}
                       backendOnline={backendOnline}
                       savingScript={savingScript}
+                      worldBible={worldBible}
+                      reconstructionMatrix={reconstructionMatrix}
+                      adaptedCharacters={adaptedCharacters}
+                      antiReskinAudit={antiReskinAudit}
+                      autoRewritten={autoRewritten}
+                      rewritingSceneIdx={rewritingSceneIdx}
+                      promotingMode={promotingMode}
                       onEditLogline={setEditLogline}
                       onScenesChange={setAdaptScenesDraft}
                       onSaveAllChanges={handleSaveAllAdaptationEdits}
+                      onRewriteScene={handleRewriteAdaptationScene}
+                      onPromoteToProject={handlePromoteAdaptationToProject}
                       onApplyAlternativeHook={(nextHook, label) => {
                         setAdaptScenesDraft((prev) =>
                           prev.map((sc, idx) => (idx === 0 ? { ...sc, purpose: nextHook } : sc)),

@@ -31,7 +31,7 @@ from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal, init_db
 from .models import IdempotencyModel, LanSessionModel, PairingTokenModel, ProjectModel, WorkerModel, WorkflowRunModel
-from .routers import accounts_cloud_v2, brand_pro_v3, core_v1, lineage_export_ops_v3, nle_models_v4, ops_autonomous_v4, series_automation_v5, studio_ai_v2, studio_media_v3, system_viral_v3, v3_cluster_cognition, v3_viral_factory, workbench_v3
+from .routers import accounts_cloud_v2, brand_pro_v3, core_v1, lineage_export_ops_v3, nle_models_v4, ops_autonomous_v4, previs_reinforce_v6, reinforce_v6, series_automation_v5, studio_ai_v2, studio_media_v3, system_viral_v3, v3_cluster_cognition, v3_viral_factory, workbench_v3
 
 
 def _poll_unattended_overnight_batches(db) -> int:
@@ -328,6 +328,8 @@ def create_app() -> FastAPI:
     app.include_router(system_viral_v3.router)
     app.include_router(nle_models_v4.router)
     app.include_router(ops_autonomous_v4.router)
+    app.include_router(reinforce_v6.router)
+    app.include_router(previs_reinforce_v6.router)
 
     from .paths import find_openreel_static_dir, find_static_dir
 

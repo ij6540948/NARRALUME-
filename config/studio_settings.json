@@ -416,5 +416,26 @@
     "short_drama": ["sw-truby-anatomy", "sw-chinese-series-practice", "sw-series-structure", "sw-scene-craft"],
     "cinema_short": ["chekhov-dramaturgy", "sw-truby-anatomy", "sw-scene-craft"],
     "sitcom": ["sw-sitcom-comedy", "sw-dialogue"]
+  },
+  "previs_bridges": {
+    "toonflow_url": "http://127.0.0.1:3000",
+    "toonflow_launch_hint": "在本地原样启动 HBAI-Ltd/Toonflow-app（严禁修改其源码），在三维预演台导出 exportBundle 后一键回写至当前项目",
+    "blender_mcp_endpoint": "http://127.0.0.1:9876",
+    "blender_mcp_hint": "需要外部 AI 全自动搭景或导入 Blender 工程时，连接原生 ahujasid/mcp-for-blender 服务",
+    "bundle_watch_dir": ""
+  },
+  "viral_adaptation_policy": {
+    "anti_reskin_skeleton_threshold": 0.48,
+    "anti_reskin_tfidf_threshold": 0.35,
+    "auto_rewrite_on_high_reskin": true,
+    "default_rewrite_depth": "deep_reconstruct",
+    "mandatory_reconstruct_axes": [
+      "world_setting",
+      "character_archetypes",
+      "core_conflict_and_motif",
+      "twist_mechanism",
+      "cultural_transcreation",
+      "visual_audio_grammar"
+    ]
   }
 }

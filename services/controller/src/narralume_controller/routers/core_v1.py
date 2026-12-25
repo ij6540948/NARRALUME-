@@ -1813,11 +1813,14 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
                 in_asset = db.get(AssetModel, first_aid) if first_aid else None
                 if in_asset and str(in_asset.mime or "").lower().startswith("image/"):
                     effective_model_sha = "upscayl-vulkan"
+        op_name = str((job.params or {}).get("operation") or "")
         if (
             (w.pool, job.kind, job.workflow_sha, effective_model_sha) not in q_set
             and (w.pool, job.kind, job.workflow_sha, "default") in q_set
-            and isinstance(eng_spec, dict)
-            and (w.pool != "aux_amd" or str(eng_spec.get("pool") or "") == w.pool)
+            and (
+                (isinstance(eng_spec, dict) and (w.pool != "aux_amd" or str(eng_spec.get("pool") or "") == w.pool))
+                or (w.pool == "video" and op_name in {"decompose_layers", "digital_human", "element_swap"})
+            )
         ):
             effective_model_sha = "default"
         try:
@@ -2289,16 +2292,18 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                             t1_trk["clips"] = t1_clips
                             updated = True
             elif not job.kind.startswith(("asr.", "ocr.")):
-                for trk in tl.get("tracks", []):
-                    if trk.get("kind") == "video":
-                        for clip in trk.get("clips", []):
-                            if (shot_id and clip.get("shot_id") == shot_id) or (not shot_id and not updated):
-                                clip["asset_id"] = first_asset_id
-                                clip["preview_url"] = preview_url
-                                if probed_dur_s is not None:
-                                    clip["actual_duration_s"] = probed_dur_s
-                                updated = True
-                                break
+                op_name = str((job.params or {}).get("operation") or "")
+                if op_name != "decompose_layers" and not (op_name in {"digital_human", "element_swap"} and not shot_id):
+                    for trk in tl.get("tracks", []):
+                        if trk.get("kind") == "video":
+                            for clip in trk.get("clips", []):
+                                if (shot_id and clip.get("shot_id") == shot_id) or (not shot_id and not updated):
+                                    clip["asset_id"] = first_asset_id
+                                    clip["preview_url"] = preview_url
+                                    if probed_dur_s is not None:
+                                        clip["actual_duration_s"] = probed_dur_s
+                                    updated = True
+                                    break
             if updated:
                 tl["render_hash"] = canonical_sha256(tl)
                 proj.timeline_data = tl
@@ -2874,6 +2879,46 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         payload["download_mime"] = "application/xml;charset=utf-8"
         payload["download_content"] = mlt_text
         payload["missing_assets"] = missing_mlt
+        return payload
+    if fmt in {"jianying", "capcut", "jianying_zip"}:
+        from adapters.jianying_exporter import export_jianying_draft_zip
+
+        assets = _project_authorized_assets(db, proj)
+        resolver = {a.id: vault.object_path(a.sha256) for a in assets}
+        meta = {a.id: {"original_name": a.original_name, "mime": a.mime} for a in assets}
+        aspect = str((proj.settings or {}).get("aspect") or "16:9")
+        out_zip = vault.exports_dir / f"{project_id}_{uuid.uuid4().hex[:8]}_jianying.zip"
+        jy_res = export_jianying_draft_zip(proj.title, proj.timeline_data or {}, resolver, meta, out_zip, aspect=aspect)
+        _, sz, digest = vault.store_bytes(out_zip.read_bytes())
+        download_filename = f"{safe_filename_part(proj.title, project_id)}_jianying_draft.zip"
+        a = AssetModel(
+            project_id=project_id,
+            sha256=digest,
+            size=sz,
+            mime="application/zip",
+            media_info={"draft_name": jy_res["draft_name"], "compatibility_report": jy_res["compatibility_report"]},
+            source={"kind": "export.jianying", "library": "pyJianYingDraft"},
+            original_name=download_filename,
+        )
+        db.add(a)
+        db.flush()
+        job = JobModel(
+            project_id=project_id,
+            kind="render.final",
+            params={"format": fmt, "preset": req.preset, "draft_name": jy_res["draft_name"], "compatibility_report": jy_res["compatibility_report"]},
+            state="succeeded",
+            progress=1.0,
+            outputs=[a.id],
+            idempotency_key=req.idempotency_key or str(uuid.uuid4()),
+        )
+        db.add(job)
+        db.commit()
+        payload = _serialize_job(job)
+        payload["asset_id"] = a.id
+        payload["download_url"] = f"/api/v1/assets/{a.id}/content"
+        payload["download_filename"] = download_filename
+        payload["download_mime"] = "application/zip"
+        payload["compatibility_report"] = jy_res["compatibility_report"]
         return payload
     container = fmt if fmt in {"mp4", "mov", "webm"} else "mp4"
     return await create_render(

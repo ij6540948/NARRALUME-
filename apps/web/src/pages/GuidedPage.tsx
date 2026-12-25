@@ -3,10 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  Box,
   Check,
   Clock,
   Download,
   Film,
+  FolderArchive,
   GripHorizontal,
   Lock,
   MessageSquarePlus,
@@ -25,7 +27,7 @@ import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-d
 
 import { AppShell } from '@/components/AppShell';
 import { ContextualActionBar } from '@/components/ContextualActionBar';
-import { ExportModal } from '@/components/ExportModal';
+import { ExportModal, type ExportFormatId } from '@/components/ExportModal';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaPreview } from '@/components/MediaPreview';
@@ -425,6 +427,7 @@ export const GuidedPage: React.FC = () => {
   const [genre, setGenre] = useState(String(project?.settings?.genre || 'cinema_short'));
   const [mood, setMood] = useState(String(project?.settings?.style_mood || '冷调电影感'));
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportDefaultFormat, setExportDefaultFormat] = useState<ExportFormatId>('mp4_1080p');
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewFrame, setPreviewFrame] = useState(0);
   const [step1ChangedForScript, setStep1ChangedForScript] = useState(false);
@@ -786,6 +789,11 @@ export const GuidedPage: React.FC = () => {
     const [moved] = next.splice(fi, 1);
     next.splice(ti, 0, moved);
     reorderShots(project.id, next);
+  };
+
+  const openExportWithFormat = (fmt: ExportFormatId) => {
+    setExportDefaultFormat(fmt);
+    setExportOpen(true);
   };
 
   const handleAiIdeate = async () => {
@@ -2188,6 +2196,17 @@ export const GuidedPage: React.FC = () => {
                 <span>添加镜头</span>
               </button>
 
+              <button
+                type="button"
+                data-testid="guided-open-previs-btn"
+                title="进入 Toonflow 三维白模预演工作台：先用 3D 白模摆位与机位走位验证构图，再批量生成正式分镜"
+                onClick={() => navigate(`/projects/${project.id}/manual?tool=previs`)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+              >
+                <Box className="h-4 w-4 text-[var(--accent)]" />
+                <span>三维白模预演</span>
+              </button>
+
               <div className="mt-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5 text-[12px] text-[var(--muted)]">
                 <div className="font-medium text-[var(--text)]">当前阶段：{STEPS[step - 1]?.label}</div>
                 <p className="mt-1 leading-relaxed">
@@ -2466,7 +2485,7 @@ export const GuidedPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setExportOpen(true)}
+                            onClick={() => openExportWithFormat('mp4_1080p')}
                             className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] text-[var(--text)] hover:border-[var(--accent)]"
                           >
                             <Download className="h-4 w-4" />
@@ -2476,13 +2495,23 @@ export const GuidedPage: React.FC = () => {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setExportOpen(true)}
+                          onClick={() => openExportWithFormat('mp4_1080p')}
                           className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
                         >
                           <Download className="h-4 w-4" />
                           <span>打开商业级导出面板</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        data-testid="guided-export-jianying-btn"
+                        title="打开导出面板并预选剪映专业版草稿 (.zip)，支持多轨时间线与字幕兼容打包"
+                        onClick={() => openExportWithFormat('jianying')}
+                        className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+                      >
+                        <FolderArchive className="h-4 w-4 text-[var(--accent)]" />
+                        <span>导出剪映草稿 (.zip)</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => navigate(`/projects/${project.id}/manual`)}
@@ -2541,7 +2570,12 @@ export const GuidedPage: React.FC = () => {
           </button>
         </div>
 
-        <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />
+        <ExportModal
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          project={project}
+          defaultFormat={exportDefaultFormat}
+        />
 
         {/* Live Visual Execution Dock on Step 4 (Generation) for effortless Start / Pause / Takeover */}
         <LiveExecutionDock

@@ -37,6 +37,8 @@ dependencies = [
   "python-docx>=1.1.2",
   "pypdf>=5.0.0",
   "screenplain>=0.10.0",
+  "pyJianYingDraft>=0.3.1",
+  "auto-editor>=26.0.0",
 ]
 
 [project.optional-dependencies]

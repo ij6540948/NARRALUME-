@@ -1,0 +1,112 @@
+{
+  "schema_version": "narralume-smart-editing-presets/v1",
+  "smart_rough_cut_modes": {
+    "talking_head": {
+      "label": "口播精简粗剪",
+      "description": "自动切除气口停顿、卡壳静音与重复口误，保留核心口播节奏并自动对齐字幕",
+      "upstream_reference": "OpenMontage/talking-head + WyattBlue/auto-editor + faster-whisper",
+      "silence_threshold_db": -32.0,
+      "min_silence_duration_s": 0.45,
+      "margin_s": 0.12,
+      "min_clip_s": 0.6,
+      "prefer_auto_editor": true,
+      "detect_scenes": false,
+      "auto_transcribe": true
+    },
+    "montage_mix": {
+      "label": "高燃混剪快切",
+      "description": "基于 PySceneDetect 自动切镜并按高节奏节拍删减冗长镜头，写入可编辑时间线",
+      "upstream_reference": "OpenMontage/documentary-montage + PySceneDetect",
+      "silence_threshold_db": -36.0,
+      "min_silence_duration_s": 0.65,
+      "margin_s": 0.08,
+      "min_clip_s": 0.8,
+      "max_clip_s": 3.5,
+      "prefer_auto_editor": false,
+      "detect_scenes": true,
+      "auto_transcribe": true
+    },
+    "movie_recap": {
+      "label": "影视解说粗剪",
+      "description": "切分镜头并过滤空白过场，按叙事推进自动匹配解说字幕轨，保留全部剪辑点可微调",
+      "upstream_reference": "OpenMontage/hybrid + NarratoAI + PySceneDetect + faster-whisper",
+      "silence_threshold_db": -34.0,
+      "min_silence_duration_s": 0.55,
+      "margin_s": 0.1,
+      "min_clip_s": 1.0,
+      "max_clip_s": 5.0,
+      "prefer_auto_editor": true,
+      "detect_scenes": true,
+      "auto_transcribe": true
+    },
+    "batch_ad": {
+      "label": "批量带货广告粗剪",
+      "description": "前 3 秒强动作开场 + 快切产品卖点 + 去停顿口播字幕，输出可继续替换镜头的广告时间线",
+      "upstream_reference": "OpenMontage/clip-factory + WyattBlue/auto-editor",
+      "silence_threshold_db": -30.0,
+      "min_silence_duration_s": 0.35,
+      "margin_s": 0.08,
+      "min_clip_s": 0.5,
+      "max_clip_s": 2.8,
+      "prefer_auto_editor": true,
+      "detect_scenes": true,
+      "auto_transcribe": true
+    }
+  },
+  "long_to_shorts": {
+    "upstream_primary": "mutonby/openshorts",
+    "upstream_fallback": "OpenMontage/clip-factory + auto_reframe + PySceneDetect + faster-whisper + OpenCV",
+    "openshorts_cli": "",
+    "openshorts_mcp_url": "",
+    "default_clip_count": 3,
+    "min_short_seconds": 12.0,
+    "max_short_seconds": 60.0,
+    "target_aspect": "9:16",
+    "never_cut_mid_sentence": true,
+    "face_track_reframe": true,
+    "score_disclaimer": "参考评分（仅基于节奏密度、语音能量与钩子特征综合估算，非平台真实播放预测）"
+  },
+  "jianying_export": {
+    "upstream_library": "GuanYixuan/pyJianYingDraft",
+    "tested_library_version": "0.3.1",
+    "tested_jianying_versions": ["剪映专业版 5.9", "剪映专业版 6.0 (兼容草稿结构)"],
+    "default_canvas_16x9": [1920, 1080],
+    "default_canvas_9x16": [1080, 1920],
+    "default_fps": 24,
+    "supported_features": [
+      "主视频轨 (V1) 片段、入出点与时间线位置",
+      "叠加画中画轨 (V2) 视频/图片素材",
+      "多轨音频 (A1 对白 / A2 配乐 / A3 音效) 与音量增益",
+      "文本字幕轨 (T1) 时间码与字幕文案",
+      "常见淡入淡出 / 叠化基础转场"
+    ],
+    "unsupported_features_template": [
+      "ComfyUI 实时生成节点参数与 AI 提示词元信息",
+      "OpenReel / MLT 自定义复杂滤镜链（导出后请在剪映内按需重配滤镜）",
+      "多机位 3D 运镜关键帧路径（已导出为平展渲染片段）"
+    ]
+  },
+  "comfy_reinforce_workflows": {
+    "image_decompose_layers": {
+      "workflow_file": "image_qwen_image_layered.json",
+      "control_workflow_file": "image_qwen_image_layered_control.json",
+      "default_layers": 4,
+      "default_steps": 20,
+      "pool": "video",
+      "upstream_source": "Comfy-Org/workflow_templates"
+    },
+    "digital_human": {
+      "workflow_file": "video_wan2_1_infinitetalk.json",
+      "pool": "video",
+      "require_portrait_voice_authorization": true,
+      "upstream_source": "Comfy-Org/workflow_templates"
+    },
+    "element_swap": {
+      "workflow_file": "video_wan_animate2_distilled.json",
+      "fallback_workflow_file": "video_wan21_scail2_character_replacement_int8.json",
+      "pool": "video",
+      "require_portrait_brand_authorization": true,
+      "upstream_source": "Comfy-Org/workflow_templates"
+    }
+  }
+}

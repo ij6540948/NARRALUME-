@@ -208,6 +208,9 @@ def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -
 
 
 def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
+    if (job.params or {}).get("downstream_digital_human_job_id"):
+        from narralume_controller.routers.previs_reinforce_v6 import unlock_downstream_digital_human_on_tts
+        unlock_downstream_digital_human_on_tts(db, job)
     vault = AssetVault(settings.resolved_data_dir() / "vault")
     if (wf_run_id := (job.params or {}).get("workflow_run_id")) and (run := db.get(WorkflowRunModel, wf_run_id)) and run.state not in {"CANCELED", "SUCCEEDED"}:
         if job.id in set((run.outputs or {}).get("superseded_job_ids") or []):

@@ -20,6 +20,7 @@ hiddenimports = [
     "adapters.comfy_http",
     "adapters.comfy_runner",
     "adapters.comfy_advanced",
+    "adapters.comfy_reinforce",
     "adapters.wangp_runner",
     "adapters.video_retake",
     "adapters.visual_enhance",
@@ -52,6 +53,10 @@ if (CONFIG_DIR / "studio_settings.json").is_file():
     datas.append((str(CONFIG_DIR / "studio_settings.json"), "config"))
 if (CONFIG_DIR / "workflow_templates").is_dir():
     datas.append((str(CONFIG_DIR / "workflow_templates"), "config/workflow_templates"))
+if (CONFIG_DIR / "comfy_workflows").is_dir():
+    datas.append((str(CONFIG_DIR / "comfy_workflows"), "config/comfy_workflows"))
+if (CONFIG_DIR / "smart_editing_presets.json").is_file():
+    datas.append((str(CONFIG_DIR / "smart_editing_presets.json"), "config"))
 
 for pkg in ("temporalio", "certifi", "imageio_ffmpeg", "av", "PIL", "websockets"):
     try:

@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Globe2,
+  Scissors,
   SplitSquareHorizontal,
   TrendingUp,
 } from 'lucide-react';
@@ -13,7 +14,7 @@ import {
 import { AppShell } from '@/components/AppShell';
 import { MediaViralPage } from '@/pages/MediaViralPage';
 
-type ViralZoneView = 'radar' | 'breakdown' | 'adapt' | 'monitor';
+type ViralZoneView = 'radar' | 'breakdown' | 'adapt' | 'monitor' | 'shorts';
 
 const VIRAL_ENTRIES: Array<{
   id: ViralZoneView;
@@ -36,7 +37,7 @@ const VIRAL_ENTRIES: Array<{
   {
     id: 'adapt',
     label: '翻拍改编与多语变体',
-    desc: '四维原创查重 · 共享镜头复用 · 多语批量量产',
+    desc: '六维原创重构 · 反洗稿查重 · 多语批量量产',
     icon: Globe2,
   },
   {
@@ -44,6 +45,12 @@ const VIRAL_ENTRIES: Array<{
     label: '发布回流与配方迭代',
     desc: '播放增速监测 · 完播回流 · 胜率因子学习',
     icon: Activity,
+  },
+  {
+    id: 'shorts',
+    label: '长片智能切短',
+    desc: '长视频自动挑高光 · 不断句 · 跟人脸转 9:16',
+    icon: Scissors,
   },
 ];
 
@@ -119,8 +126,8 @@ export const ViralRemakeZonePage: React.FC = () => {
             </div>
           )}
 
-          {/* 4-Entry Goal-Direct Navigation Bar */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {/* 5-Entry Goal-Direct Navigation Bar */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
             {VIRAL_ENTRIES.map((entry) => {
               const Icon = entry.icon;
               const active = activeView === entry.id;
@@ -130,14 +137,14 @@ export const ViralRemakeZonePage: React.FC = () => {
                   type="button"
                   data-testid={`media-tab-${entry.id}`}
                   onClick={() => selectView(entry.id)}
-                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-all ${
+                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-3 text-left transition-all ${
                     active
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)]/55 text-[var(--text)] shadow-xs'
                       : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
                   }`}
                 >
                   <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                         : 'bg-[var(--surface-raised)] text-[var(--muted)]'
@@ -146,8 +153,8 @@ export const ViralRemakeZonePage: React.FC = () => {
                     <Icon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-semibold leading-snug text-[var(--text)]">{entry.label}</div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{entry.desc}</div>
+                    <div className="truncate text-[12.5px] font-semibold leading-snug text-[var(--text)]">{entry.label}</div>
+                    <div className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-[var(--muted)]">{entry.desc}</div>
                   </div>
                 </button>
               );

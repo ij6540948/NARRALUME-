@@ -963,6 +963,7 @@ export const narralumeApi = {
       script: Record<string, unknown>;
       qa_state: string;
       originality_similarity?: Record<string, unknown>;
+      anti_reskin_audit?: Record<string, unknown>;
     }>(`/api/v1/adaptations/${adaptationId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -1344,9 +1345,69 @@ export const narralumeApi = {
       alternatives: unknown[];
       QA_state: string;
       script?: Record<string, unknown>;
+      world_bible?: Record<string, unknown>;
+      reconstruction_matrix?: Record<string, unknown>;
+      characters?: Array<Record<string, unknown>>;
+      anti_reskin_audit?: Record<string, unknown>;
+      auto_rewritten?: boolean;
       originality_similarity?: Record<string, unknown>;
       route_source?: string;
     }>(`/api/v3/recipes/${recipeId}/adapt`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  rewriteAdaptationScene: (
+    adaptationId: string,
+    payload: { scene_index: number; instruction: string; preserve_beat_role?: boolean },
+  ) =>
+    apiFetch<{
+      adaptation_id: string;
+      revision: number;
+      scene_index: number;
+      scene: Record<string, unknown>;
+      script: Record<string, unknown>;
+      QA_state: string;
+      originality_similarity: Record<string, unknown>;
+      anti_reskin_audit?: Record<string, unknown>;
+      route_source?: string;
+    }>(`/api/v3/adaptations/${encodeURIComponent(adaptationId)}/rewrite-scene`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  promoteAdaptationToProject: (
+    adaptationId: string,
+    payload: { target_mode?: 'guided' | 'auto' | 'assisted' | 'manual'; title?: string },
+  ) =>
+    apiFetch<{
+      project_id: string;
+      title: string;
+      active_mode: string;
+      route: string;
+      characters_created: number;
+      shots_created: number;
+    }>(`/api/v3/adaptations/${encodeURIComponent(adaptationId)}/promote-project`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  dispatchElementSwapRemake: (
+    referenceId: string,
+    payload: {
+      project_id: string;
+      swap_target: 'character' | 'product' | 'scene';
+      target_asset_id: string;
+      prompt?: string;
+      portrait_brand_authorized: boolean;
+      consent_holder: string;
+      workflow_variant?: 'wan_animate2' | 'wan21_scail2';
+    },
+  ) =>
+    apiFetch<{
+      job_id: string;
+      state: string;
+      reference_id: string;
+      workflow_file: string;
+      consent_recorded: boolean;
+    }>(`/api/v3/references/${encodeURIComponent(referenceId)}/element-swap`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -1957,4 +2018,216 @@ export const narralumeApi = {
       method: 'POST',
       body: '{}',
     }),
+
+  // Wave 4 Reinforcement APIs (补24 Jianying, 补18 Transcript Edit, 补17 Smart Rough Cut, 补19 Long-to-Shorts, 补15 Layers, 补21 Digital Human, 补02 Previs)
+  exportJianyingDraft: (projectId: string, payload: { aspect?: string } = {}) =>
+    apiFetch<{
+      project_id: string;
+      asset_id: string;
+      filename: string;
+      download_url: string;
+      tracks_exported: Record<string, number>;
+      compatibility_report: {
+        library?: string;
+        library_version?: string;
+        tested_jianying_versions?: string[];
+        supported_items?: string[];
+        unsupported_effects_list?: string[];
+        [key: string]: unknown;
+      };
+    }>(`/api/v6/reinforce/projects/${encodeURIComponent(projectId)}/export-jianying`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  extractProjectTranscript: (projectId: string, payload: { asset_id?: string; language?: string } = {}) =>
+    apiFetch<{
+      project_id: string;
+      asset_id?: string | null;
+      engine: string;
+      duration_s: number;
+      segments: Array<{
+        segment_id: string;
+        start_s: number;
+        end_s: number;
+        text: string;
+        is_silence?: boolean;
+        confidence?: number | null;
+      }>;
+    }>(`/api/v6/reinforce/projects/${encodeURIComponent(projectId)}/transcript/extract`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  applyTranscriptCuts: (
+    projectId: string,
+    payload: {
+      asset_id?: string;
+      segments: Array<Record<string, unknown>>;
+      deleted_segment_ids: string[];
+      ripple_subtitles?: boolean;
+    },
+  ) =>
+    apiFetch<{
+      project_id: string;
+      revision_id: string;
+      undo_revision_id?: string | null;
+      kept_intervals: Array<{ start_s: number; end_s: number }>;
+      timeline_data: Record<string, unknown>;
+    }>(`/api/v6/reinforce/projects/${encodeURIComponent(projectId)}/transcript/apply-cuts`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getSmartRoughCutPresets: () =>
+    apiFetch<{ modes: Record<string, { label: string; description: string; upstream_reference?: string }> }>(
+      '/api/v6/reinforce/smart-rough-cut/presets',
+    ),
+  runSmartRoughCut: (
+    projectId: string,
+    payload: {
+      mode: 'talking_head' | 'montage_mix' | 'movie_recap' | 'batch_ad';
+      asset_ids: string[];
+      apply_to_timeline?: boolean;
+    },
+  ) =>
+    apiFetch<{
+      project_id: string;
+      mode: string;
+      revision_id?: string;
+      clips_created: number;
+      removed_silence_s: number;
+      original_duration_s: number;
+      rough_cut_duration_s: number;
+      engine: string;
+      editable: boolean;
+      timeline_data: Record<string, unknown>;
+    }>(`/api/v6/reinforce/projects/${encodeURIComponent(projectId)}/smart-rough-cut`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  analyzeLongToShorts: (
+    projectId: string,
+    payload: { asset_id: string; clip_count?: number; min_s?: number; max_s?: number; target_aspect?: string },
+  ) =>
+    apiFetch<{
+      project_id: string;
+      asset_id: string;
+      engine: string;
+      disclaimer: string;
+      clips: Array<{
+        clip_id: string;
+        start_s: number;
+        end_s: number;
+        duration_s: number;
+        title: string;
+        transcript_excerpt: string;
+        score: number;
+        score_label: string;
+        sentence_boundary_aligned: boolean;
+        face_crop_box?: Record<string, unknown>;
+      }>;
+    }>(`/api/v6/reinforce/projects/${encodeURIComponent(projectId)}/long-to-shorts/analyze`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createLongToShortsProjects: (
+    projectId: string,
+    payload: {
+      asset_id: string;
+      selected_clips: Array<Record<string, unknown>>;
+      target_aspect?: string;
+      create_child_projects?: boolean;
+      render_reframed?: boolean;
+    },
+  ) =>
+    apiFetch<{
+      project_id: string;
+      clips_count: number;
+      created_projects: Array<{ project_id: string; title: string; route: string; reframed_asset_id?: string | null }>;
+    }>(`/api/v6/reinforce/projects/${encodeURIComponent(projectId)}/long-to-shorts/create`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  decomposeImageLayers: (
+    projectId: string,
+    payload: { source_asset_id: string; layer_count?: number; prompt?: string; use_control?: boolean },
+  ) =>
+    apiFetch<{ job_id: string; state: string; workflow_file: string; layer_count: number }>(
+      `/api/v6/visual/projects/${encodeURIComponent(projectId)}/decompose-layers`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  createDigitalHumanTalkingHead: (
+    projectId: string,
+    payload: {
+      portrait_asset_id: string;
+      audio_asset_id?: string;
+      script_text?: string;
+      speaker?: string;
+      language?: string;
+      portrait_voice_authorized: boolean;
+      consent_holder: string;
+      consent_note?: string;
+    },
+  ) =>
+    apiFetch<{
+      job_id: string;
+      tts_job_id?: string | null;
+      state: string;
+      workflow_file: string;
+      consent_recorded: boolean;
+    }>(`/api/v6/visual/projects/${encodeURIComponent(projectId)}/digital-human`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getPrevisBridgeStatus: () =>
+    apiFetch<{
+      toonflow: { url: string; reachable: boolean; launch_hint: string; upstream_repo: string };
+      blender_mcp: { endpoint: string; reachable: boolean; launch_hint: string; upstream_repo: string };
+    }>('/api/v6/visual/previs/status'),
+  exportPrevisScriptPacket: (projectId: string) =>
+    apiFetch<{
+      project_id: string;
+      asset_id?: string;
+      download_url?: string;
+      packet: Record<string, unknown>;
+    }>(`/api/v6/visual/projects/${encodeURIComponent(projectId)}/previs/export-script`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  importPrevisBundleDir: (
+    projectId: string,
+    payload: { bundle_dir: string; shot_mapping?: Record<string, string> },
+  ) =>
+    apiFetch<{
+      project_id: string;
+      imported_count: number;
+      assets: Array<Record<string, unknown>>;
+      bound_shots: number;
+      revision_id?: string;
+    }>(`/api/v6/visual/projects/${encodeURIComponent(projectId)}/previs/import-bundle`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadPrevisBundleZip: async (
+    projectId: string,
+    file: File,
+  ): Promise<{
+    project_id: string;
+    imported_count: number;
+    assets: Array<Record<string, unknown>>;
+    bound_shots: number;
+    revision_id?: string;
+  }> => {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    const res = await fetch(`${API_BASE}/api/v6/visual/projects/${encodeURIComponent(projectId)}/previs/upload-bundle`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Narralume-Csrf': '1' },
+      body: fd,
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`HTTP ${res.status}: ${txt}`);
+    }
+    return res.json();
+  },
 };

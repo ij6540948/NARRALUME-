@@ -25,6 +25,8 @@ import {
 import { AssetMentionInput } from './AssetMentionInput';
 import { BeforeAfterCompare } from './BeforeAfterCompare';
 import { ContextualActionBar } from './ContextualActionBar';
+import { DigitalHumanPanel } from './DigitalHumanPanel';
+import { LayerDecomposePanel } from './LayerDecomposePanel';
 import { MediaPreview } from './MediaPreview';
 import { StudioPrevisTools, type Camera3DConfig, type CropBoxPayload } from './StudioPrevisTools';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
@@ -40,6 +42,7 @@ interface MediaCreationDrawerProps {
   projectId: string;
   activeShot?: ShotItem;
   initialTab?: 'image' | 'video' | 'audio' | 'camera';
+  initialSubMode?: string;
   onCameraApplied?: (cam: Camera3DConfig) => void;
 }
 
@@ -213,6 +216,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   projectId,
   activeShot,
   initialTab,
+  initialSubMode,
   onCameraApplied,
 }) => {
   const { backendOnline, setToast, studioDrawerContext, liveAvailability, projects } = useStudioStore();
@@ -230,8 +234,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [cleanMediaAssetId, setCleanMediaAssetId] = useState('');
   const [recentOutputs, setRecentOutputs] = useState<StudioOutputItem[]>([]);
   const [cameraSubView, setCameraSubView] = useState<'3d' | 'track'>('3d');
-  const [imageMode, setImageMode] = useState<'generate' | 'edit'>('generate');
-  const [videoMode, setVideoMode] = useState<'generate' | 'edit' | 'enhance'>('generate');
+  const [imageMode, setImageMode] = useState<'generate' | 'edit' | 'layers'>('generate');
+  const [videoMode, setVideoMode] = useState<'generate' | 'edit' | 'enhance' | 'digital_human'>('generate');
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [optimizingPrompt, setOptimizingPrompt] = useState(false);
@@ -348,10 +352,13 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     setInlineError(null);
     setAspect(projectAspect || '16:9');
     if (initialTab) setStudioTab(initialTab);
-    if (studioDrawerContext) {
-      const sub = studioDrawerContext.subMode;
-      const ctxAid = studioDrawerContext.assetId;
-      if (sub === 'image_edit') {
+    const sub = studioDrawerContext?.subMode || initialSubMode;
+    const ctxAid = studioDrawerContext?.assetId;
+    if (sub || ctxAid) {
+      if (sub === 'image_layers' || sub === 'layers' || sub === 'decompose_layers') {
+        setStudioTab('image');
+        setImageMode('layers');
+      } else if (sub === 'image_edit') {
         setStudioTab('image');
         setImageMode('edit');
         setImageOp('wardrobe');
@@ -359,6 +366,12 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         setStudioTab('image');
         setImageMode('edit');
         setImageOp('upscale');
+      } else if (sub === 'image') {
+        setStudioTab('image');
+        setImageMode('generate');
+      } else if (sub === 'digital_human' || sub === 'video_digital_human' || sub === 'talking_head') {
+        setStudioTab('video');
+        setVideoMode('digital_human');
       } else if (sub === 'video_enhance' || sub === 'enhance_video' || sub === 'video_upscale') {
         setStudioTab('video');
         setVideoMode('enhance');
@@ -381,7 +394,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       if (ctxAid) {
         const matched = projectAssets.find((a) => String(a.id) === ctxAid);
         const mime = String(matched?.mime || '');
-        if (sub?.startsWith('image') || initialTab === 'image') {
+        if (sub?.startsWith('image') || sub === 'layers' || sub === 'decompose_layers' || initialTab === 'image') {
           setSourceImageAssetId(ctxAid);
         } else if (
           sub === 'video_edit' ||
@@ -405,9 +418,15 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         } else if (initialTab === 'video') {
           if (mime.startsWith('video/')) {
             setSourceVideoAssetId(ctxAid);
+          } else if (mime.startsWith('audio/')) {
+            setLipAudioAssetId(ctxAid);
           } else {
-            setVideoMode('generate');
-            setFirstFrameId(ctxAid);
+            if (sub === 'digital_human' || sub === 'video_digital_human' || sub === 'talking_head') {
+              setSourceImageAssetId(ctxAid);
+            } else {
+              setVideoMode('generate');
+              setFirstFrameId(ctxAid);
+            }
           }
         } else {
           setSourceVideoAssetId(ctxAid);
@@ -415,7 +434,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialTab, studioDrawerContext, projectAspect]);
+  }, [open, initialTab, initialSubMode, studioDrawerContext, projectAspect]);
 
   // Prevent cross-project prompt leakage when opened from HomePage or standalone quick tools
   useEffect(() => {
@@ -1291,9 +1310,26 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     };
   })();
 
+  const isSelfContainedSubPanel =
+    (studioTab === 'image' && imageMode === 'layers') ||
+    (studioTab === 'video' && videoMode === 'digital_human');
+
+  const handleSubPanelAssetsChanged = (created?: VisualPickerAsset) => {
+    if (created) {
+      setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+      return;
+    }
+    if (!backendOnline) return;
+    narralumeApi
+      .listAssets(projectId)
+      .then((asts) => setProjectAssets(asts.items || []))
+      .catch(() => {});
+  };
+
   const showRefPacksBar =
     refPacks.length > 0 &&
     studioTab !== 'audio' &&
+    !isSelfContainedSubPanel &&
     !(studioTab === 'video' && videoMode === 'enhance');
 
   return (
@@ -1368,7 +1404,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           {/* Scrollable Body */}
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-[12.5px]">
             {/* Shared Input Area (Adapts title & placeholder cleanly to each tab!) */}
-            {studioTab !== 'camera' && (
+            {studioTab !== 'camera' && !isSelfContainedSubPanel && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
                   <span className="font-medium text-[var(--text)]">{inputGuide.title}</span>
@@ -1499,7 +1535,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             )}
 
             {/* Workstation Multi-Agent Specialist Strip (Tailored per Tab) */}
-            {studioTab === 'image' && (
+            {studioTab === 'image' && imageMode !== 'layers' && (
               <WorkstationAgentStrip
                 compact
                 station="media_studio_image"
@@ -1538,7 +1574,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               />
             )}
 
-            {studioTab === 'video' && (
+            {studioTab === 'video' && videoMode !== 'digital_human' && (
               <WorkstationAgentStrip
                 compact
                 station="media_studio_video"
@@ -1679,11 +1715,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               />
             )}
 
-            {/* TAB 1: IMAGE GENERATION & EDITING (A04 & A05) */}
+            {/* TAB 1: IMAGE GENERATION, EDITING & LAYER DECOMPOSITION (A04, A05 & 补15) */}
             {studioTab === 'image' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px]">
+                  <div className="flex flex-wrap items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px]">
                     <button
                       type="button"
                       onClick={() => {
@@ -1704,32 +1740,54 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     >
                       图像精修（局部涂抹 / 换装 / 扩图 / 裁剪）
                     </button>
+                    <button
+                      type="button"
+                      data-testid="drawer-image-submode-layers"
+                      onClick={() => {
+                        setImageMode('layers');
+                        setInlineError(null);
+                      }}
+                      className={`rounded-full px-3 py-1 ${imageMode === 'layers' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}
+                    >
+                      图片拆图层
+                    </button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select value={aspect} onChange={(e) => setAspect(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
-                      <option value="16:9">16:9 横屏</option>
-                      <option value="9:16">9:16 竖屏短剧</option>
-                      <option value="1:1">1:1 方图</option>
-                      <option value="4:3">4:3 复古电影</option>
-                    </select>
-                    <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
-                      <option value="draft">标准草稿 (768p)</option>
-                      <option value="hd">高清 1080p</option>
-                      <option value="4k">超清 2K / 4K</option>
-                    </select>
-                    <select value={qualityTier} onChange={(e) => setQualityTier(e.target.value as 'quality' | 'fast')} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
-                      <option value="quality">高画质档</option>
-                      <option value="fast">极速预览档</option>
-                    </select>
-                    <select value={batchCount} onChange={(e) => setBatchCount(Number(e.target.value))} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
-                      {[1, 2, 3, 4].map((n) => (
-                        <option key={n} value={n}>
-                          批量 {n} 张
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {imageMode !== 'layers' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select value={aspect} onChange={(e) => setAspect(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
+                        <option value="16:9">16:9 横屏</option>
+                        <option value="9:16">9:16 竖屏短剧</option>
+                        <option value="1:1">1:1 方图</option>
+                        <option value="4:3">4:3 复古电影</option>
+                      </select>
+                      <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
+                        <option value="draft">标准草稿 (768p)</option>
+                        <option value="hd">高清 1080p</option>
+                        <option value="4k">超清 2K / 4K</option>
+                      </select>
+                      <select value={qualityTier} onChange={(e) => setQualityTier(e.target.value as 'quality' | 'fast')} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
+                        <option value="quality">高画质档</option>
+                        <option value="fast">极速预览档</option>
+                      </select>
+                      <select value={batchCount} onChange={(e) => setBatchCount(Number(e.target.value))} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px]">
+                        {[1, 2, 3, 4].map((n) => (
+                          <option key={n} value={n}>
+                            批量 {n} 张
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
+
+                {imageMode === 'layers' && (
+                  <LayerDecomposePanel
+                    projectId={projectId}
+                    libraryAssets={projectAssets as unknown as VisualPickerAsset[]}
+                    initialSourceAssetId={sourceImageAssetId || undefined}
+                    onAssetsChanged={handleSubPanelAssetsChanged}
+                  />
+                )}
 
                 {imageMode === 'edit' && (
                   <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
@@ -1853,7 +1911,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               </div>
             )}
 
-            {/* TAB 2: VIDEO GENERATION, EDITING & DIRECT ENHANCE (A06 & A07) */}
+            {/* TAB 2: VIDEO GENERATION, EDITING, ENHANCE & DIGITAL HUMAN (A06, A07 & 补21) */}
             {studioTab === 'video' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1889,10 +1947,29 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     >
                       4K 超分 / 60fps 补帧（直传视频）
                     </button>
+                    <button
+                      type="button"
+                      data-testid="drawer-video-submode-digital-human"
+                      onClick={() => {
+                        setVideoMode('digital_human');
+                        setInlineError(null);
+                      }}
+                      className={`rounded-full px-3 py-1 ${videoMode === 'digital_human' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}
+                    >
+                      数字人口播
+                    </button>
                   </div>
                 </div>
 
-                {videoMode === 'enhance' ? (
+                {videoMode === 'digital_human' ? (
+                  <DigitalHumanPanel
+                    projectId={projectId}
+                    libraryAssets={projectAssets as unknown as VisualPickerAsset[]}
+                    initialPortraitAssetId={sourceImageAssetId || firstFrameId || undefined}
+                    initialAudioAssetId={lipAudioAssetId || undefined}
+                    onAssetsChanged={handleSubPanelAssetsChanged}
+                  />
+                ) : videoMode === 'enhance' ? (
                   <div className="space-y-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4">
                     <div className="space-y-1">
                       <div className="text-[13px] font-semibold text-[var(--text)]">上传或选择已有视频，一键变高清 / 变流畅</div>
@@ -2814,7 +2891,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             )}
 
             {/* Progressive Disclosure Professional Parameters & Presets */}
-            {studioTab !== 'camera' && (
+            {studioTab !== 'camera' && !isSelfContainedSubPanel && (
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/40 p-3">
                 <button
                   type="button"
@@ -2887,7 +2964,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               <button type="button" onClick={() => onOpenChange(false)} className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]">
                 关闭
               </button>
-              {studioTab !== 'camera' ? (
+              {isSelfContainedSubPanel ? null : studioTab !== 'camera' ? (
                 <button
                   type="button"
                   disabled={busy}
