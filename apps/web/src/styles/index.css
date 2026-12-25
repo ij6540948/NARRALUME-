@@ -104,6 +104,13 @@ body,
   color: var(--muted);
 }
 
+/* Instantaneous zero-flash theme swap (prevents mid-transition gray-on-gray header/icon frames) */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 /* Precision cinema scrollbars */
 ::-webkit-scrollbar {
   width: 5px;

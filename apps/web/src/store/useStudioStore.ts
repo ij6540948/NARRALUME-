@@ -32,8 +32,15 @@ function loadInitialTheme(): ThemeMode {
 
 export function applyThemeToDom(theme: ThemeMode): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.dataset.theme = theme;
+  const root = document.documentElement;
+  root.classList.add('theme-switching');
+  root.dataset.theme = theme;
   document.body.style.backgroundColor = theme === 'dark' ? '#0D0D0C' : '#F8F7F4';
+  // Force synchronous style flush while transitions are suspended so header/icons/buttons flip in 1 clean frame
+  void root.offsetHeight;
+  window.requestAnimationFrame(() => {
+    root.classList.remove('theme-switching');
+  });
 }
 
 function createEmptyWorkspaceShell(id = 'workspace-default', title = '新建叙光项目', prompt = '', mode: CreationMode = 'guided'): ProjectRecord {
