@@ -20,9 +20,9 @@ import { toHotkeysHookBinding } from '@/lib/shortcuts';
 import type { ProjectRecord, TouchupTool } from '@/lib/types';
 import { JOB_ENDED, RUN_ENDED, useStudioStore } from '@/store/useStudioStore';
 
-const ROUND = 'relative flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]';
+const ROUND = 'relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]';
 const PANEL = 'z-[70] rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)] shadow-[var(--shadow-elevated)]';
-const ROW = 'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[13.5px] text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]';
+const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-[13px] text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]';
 
 const FEATURED_REFINE_IDS = ['redo_part', 'new_camera', 'erase_video', 'upscale_video', 'talk', 'clothes', 'layers', 'by_words'] as const;
 const FEATURED_AUDIO_IDS = ['voices', 'denoise', 'dub', 'loudness'] as const;
@@ -53,12 +53,12 @@ export const StudioHealthLight: React.FC<{ compact?: boolean }> = ({ compact = f
       aria-label={tip}
       title={titleText}
       onClick={() => navigate('/floor')}
-      className={compact ? `${ROUND} shrink-0` : 'flex h-8 w-8 shrink-0 xl:w-auto xl:px-3 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium whitespace-nowrap text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]'}
+      className={compact ? `${ROUND} shrink-0` : 'flex h-8 w-8 shrink-0 cursor-pointer xl:w-auto xl:px-2.5 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'}
     >
       <Activity className={`h-3.5 w-3.5 shrink-0 ${iconTone}`} aria-hidden="true" />
       {!compact && <span className="hidden xl:inline">{t('topbar.floorLabel', { defaultValue: '算力状态' })}</span>}
       {!compact && activeJobs > 0 && (
-        <span className="metric-num hidden xl:inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-soft)] px-1 text-[10.5px] font-medium text-[var(--accent)]">{activeJobs}</span>
+        <span className="metric-num hidden xl:inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-strong)] px-1 text-[10.5px] font-medium text-[var(--on-accent)]">{activeJobs}</span>
       )}
     </button>
   );
@@ -203,10 +203,17 @@ export const GlobalSearch: React.FC<{ small?: boolean }> = ({ small }) => {
         data-testid="global-search"
         aria-label={t('search.ariaLabel')}
         onClick={() => setOpen(true)}
-        className={small ? ROUND : 'flex h-8 w-[248px] xl:w-[280px] items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 text-[12.5px] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]'}
+        className={small ? ROUND : 'flex h-8 w-[228px] cursor-pointer xl:w-[264px] items-center justify-between gap-2 rounded-full bg-[var(--surface-well)] px-3.5 text-[12.5px] text-[var(--muted)] ring-1 ring-[var(--border-subtle)] transition-colors hover:ring-[var(--border)] hover:text-[var(--text)]'}
       >
-        <Search className="h-3.5 w-3.5 shrink-0" />
-        {!small && <span className="truncate">{t('search.placeholder')}</span>}
+        <span className="flex min-w-0 items-center gap-2">
+          <Search className="h-3.5 w-3.5 shrink-0" />
+          {!small && <span className="truncate">{t('search.placeholder')}</span>}
+        </span>
+        {!small && (
+          <kbd aria-hidden="true" className="hidden rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--muted-dim)] ring-1 ring-[var(--border-subtle)] xl:inline-block">
+            ⌘K
+          </kbd>
+        )}
       </button>
       <Command.Dialog open={open} onOpenChange={setOpen} shouldFilter={false} label={t('search.dialogLabel')} overlayClassName="fixed inset-0 z-[90] bg-black/55 backdrop-blur-[2px]" contentClassName="fixed left-1/2 top-[10vh] z-[91] w-[min(700px,92vw)] -translate-x-1/2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-elevated)]">
         <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-5">

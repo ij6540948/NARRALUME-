@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 export interface NextStepAction {
   id: string;
@@ -30,39 +30,39 @@ export const NextStepRail: React.FC<NextStepRailProps> = ({
     <section
       data-testid={testId}
       aria-label={title}
-      className="surface-card space-y-3.5 p-5"
+      className="space-y-3.5 border-t border-[var(--border-subtle)] pt-6"
     >
       <div className="min-w-0">
-        <h2 className="text-[15.5px] font-semibold text-[var(--text)]">{title}</h2>
+        <h2 className="text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--text)]">{title}</h2>
         {subtitle && (
           <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted)]">{subtitle}</p>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(210px,1fr))]">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
         {actions.map((action) => (
           <button
             key={action.id}
             type="button"
             data-testid={action.testId}
             onClick={action.onClick}
-            className={`group flex min-w-0 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
+            className={`group flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl px-4 py-3 text-left transition-colors ${
               action.primary
-                ? 'border-[var(--accent)]/60 bg-[var(--accent-soft)] text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]'
-                : 'border-[var(--border-subtle)] bg-[var(--surface-raised)]/65 text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)]'
+                ? 'bg-[var(--accent-soft)] text-[var(--text)] hover:bg-[var(--surface-raised)]'
+                : 'bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-raised)]'
             }`}
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13.5px] font-medium text-[var(--text)]">
                 {action.label}
               </span>
-              <span className="mt-0.5 block line-clamp-2 text-[12px] leading-relaxed text-[var(--muted)]">
+              <span className={`mt-0.5 block line-clamp-2 text-[12px] leading-relaxed ${action.primary ? 'text-[var(--text)]/75' : 'text-[var(--muted)]'}`}>
                 {action.hint}
               </span>
             </span>
-            <ArrowRight
+            <ChevronRight
               aria-hidden="true"
-              className={`h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 ${
+              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 ${
                 action.primary ? 'text-[var(--accent)]' : 'text-[var(--muted)] group-hover:text-[var(--text)]'
               }`}
             />

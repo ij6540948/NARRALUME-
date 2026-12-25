@@ -5,10 +5,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { monitorForExternal } from '@atlaskit/pragmatic-drag-and-drop/external/adapter';
 import { containsFiles } from '@atlaskit/pragmatic-drag-and-drop/external/file';
-import { AlertTriangle, AudioLines, BookOpen, Box, Eye, History, Images, Layers2, ListChecks, Loader2, Lock, Palette, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Plus, RefreshCw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, Users, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, AudioLines, BookOpen, Eye, History, Images, Layers2, ListChecks, Loader2, Lock, Palette, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Plus, RefreshCw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, Users, X } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { Better } from '@/components/Better';
 import { AppShell } from '@/components/AppShell';
@@ -57,7 +57,9 @@ interface PreviewOnlyMedia {
 }
 
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
-const PILL = 'flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)]/85 px-3 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:opacity-40';
+const PILL = 'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-raised)]/80 px-2.5 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:opacity-40';
+const GHOST_BTN = 'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40';
+const DOCK_BTN = 'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] aria-expanded:bg-[var(--accent-soft)] aria-expanded:text-[var(--text)] disabled:opacity-40';
 const Spin = () => <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />;
 
 /** 用一句话改这个镜头：导演给出改好的样子，用户点了才换。 */
@@ -98,7 +100,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
     onClose();
   };
   return (
-    <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3.5">
+    <div className="space-y-2.5">
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -108,7 +110,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
       >
         <input value={request} onChange={(e) => setRequest(e.target.value)} aria-label="想怎么改" placeholder="想怎么改？比如：换成深蓝雨衣，镜头再近一点" className={FIELD} />
         <button type="submit" disabled={asking || !request.trim()} className={`${PILL} shrink-0`}>
-          {asking ? <Spin /> : <Sparkles className="h-3.5 w-3.5" />}
+          {asking ? <Spin /> : <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />}
           <span>{asking ? '导演在改' : '让导演改'}</span>
         </button>
       </form>
@@ -116,11 +118,9 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
       <ShotWords project={project} prompt={prompt} references={references} onChange={(p, r) => (setPrompt(p), setReferences(r))} />
       <ShotClips projectId={project.id} shot={shot} />
       <Better kind="video" text={prompt} shotId={shot.id} onChange={setPrompt} />
-      <details data-testid="advanced-settings" className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3 py-2 text-[12.5px]">
-        <summary className="cursor-pointer select-none font-medium text-[var(--muted)] hover:text-[var(--text)]">
-          {t('assisted.advancedSettings', { defaultValue: '高级设置：随机种子与模型工作流' })}
-        </summary>
-        <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-2.5">
+      <details data-testid="advanced-settings" className="studio-disclosure text-[12.5px]">
+        <summary>{t('assisted.advancedSettings', { defaultValue: '高级设置：随机种子与模型工作流' })}</summary>
+        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] px-3.5 py-2.5">
           <label className="inline-flex items-center gap-2 text-[12px] text-[var(--muted)]">
             <span>{t('assisted.seedLabel', { defaultValue: '随机种子' })}</span>
             <input
@@ -131,7 +131,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
               value={seedInput}
               onChange={(e) => setSeedInput(e.target.value)}
               placeholder={t('assisted.seedPlaceholder', { defaultValue: '留空自动随机' })}
-              className="w-36 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+              className="metric-num w-36 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
             />
             <PlainHint why={t('assisted.seedWhy', { defaultValue: '填入固定数字可在相同设置下尽量复现结果，留空则每次随机生成' })} label="随机种子说明" />
           </label>
@@ -139,6 +139,9 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
         </div>
       </details>
       <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={GHOST_BTN}>
+          收起
+        </button>
         <button type="button" onClick={() => void save(false)} className={PILL}>
           只保存
         </button>
@@ -268,7 +271,6 @@ const TABS = [
 
 export const AssistedPage: React.FC = () => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const cache = useQueryClient();
   const project = useProject();
   const { backendOnline, addShot, updateShot, submitShotGenerate, putAssetOnShot, useOwnMedia, rollbackProjectRevision, setTouching, setToast, jobs, shortcuts } = useStudioStore();
@@ -405,47 +407,63 @@ export const AssistedPage: React.FC = () => {
     const next = shots[Math.min(shots.length - 1, Math.max(0, i))];
     if (next) (clearPreviewOnly(), setShotId(next.id));
   };
-  const strip = (s: ShotItem, i: number, className: string, time: boolean) => (
-    <button key={s.id} type="button" aria-label={`第 ${i + 1} 个镜头，${s.title}`} aria-current={i === at} onClick={() => (clearPreviewOnly(), setShotId(s.id))} className={`relative shrink-0 overflow-hidden rounded-lg border ${className} ${i === at ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}>
+  const strip = (s: ShotItem, i: number, className: string, showTime: boolean) => (
+    <button
+      key={s.id}
+      type="button"
+      aria-label={`第 ${i + 1} 个镜头，${s.title}`}
+      aria-current={i === at}
+      onClick={() => (clearPreviewOnly(), setShotId(s.id))}
+      className={`relative shrink-0 overflow-hidden rounded-lg border transition-colors ${className} ${
+        i === at ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'
+      }`}
+    >
       <Frame src={s.preview_url} alt={s.title} empty="" className="h-full w-full object-cover" />
-      <span className="timecode absolute bottom-1 left-1.5 rounded bg-black/55 px-1.5 text-[11px] text-white">
+      <span className="timecode absolute bottom-0.5 left-1 rounded bg-black/65 px-1 text-[10.5px] leading-tight text-white">
         {String(i + 1).padStart(2, '0')}
-        {time && <span className="ml-2">{formatShortDuration(s.duration_frames, fps)}</span>}
+        {showTime && <span className="ml-1 opacity-85">{formatShortDuration(s.duration_frames, fps)}</span>}
       </span>
     </button>
   );
 
   return (
     <AppShell inWorkspace actions={<ColorAndMotionButton project={project} />}>
-      <div className="mx-auto flex h-full min-h-[620px] max-w-[1440px] flex-col gap-3.5 px-6 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-[22px] font-semibold text-[var(--text)]">{t('assisted.title', { defaultValue: 'AI 导演，对话式创作' })}</h1>
-            <p className="mt-0.5 text-[13px] text-[var(--muted)]">基于项目《{project.title}》，与 AI 导演协作，延续故事并生成下一镜头。</p>
+      <div className="mx-auto flex h-full min-h-[600px] max-w-[1600px] flex-col gap-2.5 px-4 py-2.5">
+        <div className="flex min-h-[38px] shrink-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--text)]">
+              {project.title}
+            </h1>
+            {shots.length > 0 && (
+              <span className="metric-num shrink-0 rounded-md bg-[var(--surface-well)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--muted)]">
+                第 {at + 1} / {shots.length} 镜
+              </span>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1">
             <DirectorConsoleButton project={project} activeShot={shot} />
-            <button type="button" data-testid="assisted-look-chapters-btn" onClick={() => setLookChaptersOpen(true)} className={PILL}>
-              <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <button type="button" data-testid="assisted-look-chapters-btn" onClick={() => setLookChaptersOpen(true)} className={GHOST_BTN}>
+              <Palette className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               <span>全片气质与分章</span>
             </button>
-            <button type="button" data-testid="assisted-ai-review" title="让已连接的 AI 通看全片已出画面，指出哪里不对以及如何调整" disabled={reviewing || !shots.some((s) => s.selected_take_id)} onClick={() => void runAiReview()} className={PILL}>
-              {reviewing ? <Spin /> : <Eye className="h-3.5 w-3.5 text-[var(--accent)]" />}
+            <button type="button" data-testid="assisted-ai-review" title="让已连接的 AI 通看全片已出画面，指出哪里不对以及如何调整" disabled={reviewing || !shots.some((s) => s.selected_take_id)} onClick={() => void runAiReview()} className={GHOST_BTN}>
+              {reviewing ? <Spin /> : <Eye className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />}
               <span>{reviewing ? 'AI 正在审片' : 'AI 审片'}</span>
             </button>
-            <button type="button" data-testid="toggle-left-panel" onClick={() => togglePanel(leftPanelRef, setLeftCollapsed)} className={PILL}>
-              {leftCollapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+            <button type="button" data-testid="toggle-left-panel" onClick={() => togglePanel(leftPanelRef, setLeftCollapsed)} className={GHOST_BTN}>
+              {leftCollapsed ? <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" /> : <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />}
               <span>{leftCollapsed ? t('assisted.showShots', { defaultValue: '显示镜头栏' }) : t('assisted.hideShots', { defaultValue: '收起镜头栏' })}</span>
             </button>
-            <button type="button" data-testid="toggle-right-panel" onClick={() => togglePanel(rightPanelRef, setRightCollapsed)} className={PILL}>
-              {rightCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
+            <button type="button" data-testid="toggle-right-panel" onClick={() => togglePanel(rightPanelRef, setRightCollapsed)} className={GHOST_BTN}>
+              {rightCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" /> : <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />}
               <span>{rightCollapsed ? t('assisted.showDirector', { defaultValue: '显示导演栏' }) : t('assisted.hideDirector', { defaultValue: '收起导演栏' })}</span>
             </button>
           </div>
         </div>
 
         {reviewText && (
-          <div role="status" data-testid="assisted-ai-review-result" className="surface-card flex items-start justify-between gap-3 px-4 py-3 text-[13px] text-[var(--text)]">
+          <div role="status" data-testid="assisted-ai-review-result" className="flex shrink-0 items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-2.5 text-[13px] text-[var(--text)]">
             <p className="leading-relaxed">{reviewText}</p>
             <button type="button" aria-label="收起审片结论" onClick={() => setReviewText('')} className="shrink-0 rounded-full p-1 text-[var(--muted)] hover:text-[var(--text)]"><X className="h-4 w-4" /></button>
           </div>
@@ -457,139 +475,181 @@ export const AssistedPage: React.FC = () => {
         <OutOfDate project={project} />
 
         <ResizableGroup orientation="horizontal" storageId="narralume-assisted-3pane" className="min-h-0 flex-1">
-          <ResizablePanel id="assisted-left" panelRef={leftPanelRef} collapsible collapsedSize={0} defaultSize={148} minSize={112} maxSize={260} onResize={(s) => setLeftCollapsed(s.inPixels <= 24)} className="pr-1.5">
-            <aside className="surface-card flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto p-3">
-              <h2 className="text-[13px] font-medium text-[var(--text)]">镜头列表</h2>
-              {shots.map((s, i) => strip(s, i, 'aspect-video w-full', false))}
-              <button type="button" onClick={() => void addShot(project.id)} className={`${PILL} justify-center`}>
-                <Plus className="h-3.5 w-3.5" />
-                <span>新增镜头</span>
-              </button>
+          <ResizablePanel id="assisted-left" panelRef={leftPanelRef} collapsible collapsedSize={0} defaultSize={148} minSize={112} maxSize={260} onResize={(s) => setLeftCollapsed(s.inPixels <= 24)} className="pr-1">
+            <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]">
+              <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
+                <h2 className="text-[12.5px] font-medium text-[var(--text)]">镜头列表</h2>
+                <span className="metric-num text-[11.5px] text-[var(--muted)]">{shots.length}</span>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
+                {shots.map((s, i) => strip(s, i, 'aspect-video w-full', false))}
+                <button type="button" onClick={() => void addShot(project.id)} className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--border)] text-[12px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>新增镜头</span>
+                </button>
+              </div>
             </aside>
           </ResizablePanel>
           <ResizableHandle orientation="horizontal" label="调整镜头条宽度" />
 
-          <ResizablePanel id="assisted-center" minSize={360} className="px-1.5">
-            <section className="surface-card flex h-full min-h-0 flex-col overflow-y-auto p-3">
+          <ResizablePanel id="assisted-center" minSize={360} className="px-1">
+            <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]">
               {currentStale && (
-                <div data-testid="stale-asset-banner" className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/60 bg-[var(--warning)]/10 px-3 py-2 text-[12.5px] text-[var(--warning)]">
+                <div data-testid="stale-asset-banner" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--warning)]/40 bg-[var(--warning-soft)] px-3.5 py-2 text-[12px] text-[var(--warning)]">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate">{t('assisted.staleBanner', { reason: currentStale.stale?.reason || '上游参考已变化，当前镜头画面可能已过期', defaultValue: '素材已过期：{{reason}}' })}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
-                    <button type="button" data-testid="ack-stale-asset-btn" disabled={ackingStale} onClick={() => void acknowledgeStale(currentStale.id)} className="rounded-full border border-[var(--warning)]/50 bg-[var(--surface)] px-2.5 py-0.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40">{t('assisted.ackStale', { defaultValue: '确认已阅' })}</button>
+                    <button type="button" data-testid="ack-stale-asset-btn" disabled={ackingStale} onClick={() => void acknowledgeStale(currentStale.id)} className="rounded-md border border-[var(--warning)]/40 bg-[var(--surface)] px-2 py-0.5 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40">{t('assisted.ackStale', { defaultValue: '确认已阅' })}</button>
                     {shot && (
-                      <button type="button" data-testid="reshoot-stale-asset-btn" disabled={shot.locked || Boolean(job)} onClick={() => void submitShotGenerate(project.id, shot.id)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-strong)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--on-accent)] disabled:opacity-40">
-                        <RefreshCw className="h-3 w-3" />
+                      <button type="button" data-testid="reshoot-stale-asset-btn" disabled={shot.locked || Boolean(job)} onClick={() => void submitShotGenerate(project.id, shot.id)} className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-strong)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--on-accent)] disabled:opacity-40">
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
                         <span>{t('assisted.reshootStale', { defaultValue: '重拍' })}</span>
                       </button>
                     )}
                   </span>
                 </div>
               )}
+
               {previewOnly && (
-                <div data-testid="temp-preview-bar" className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1.5 text-[12.5px] text-[var(--text)]">
+                <div data-testid="temp-preview-bar" className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3.5 py-1.5 text-[12px] text-[var(--text)]">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <Eye className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    <Eye className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
                     <span className="truncate">{t('assisted.previewOnlyBar', { name: previewOnly.label, defaultValue: '临时预览：{{name}}（未修改镜头数据）' })}</span>
                   </span>
-                  <button type="button" onClick={clearPreviewOnly} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[12px] hover:border-[var(--accent)]">
-                    <X className="h-3 w-3" />
+                  <button type="button" onClick={clearPreviewOnly} className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11.5px] hover:border-[var(--accent)]">
+                    <X className="h-3 w-3" aria-hidden="true" />
                     <span>{t('assisted.exitPreview', { defaultValue: '回到镜头画面' })}</span>
                   </button>
                 </div>
               )}
-              {shot && drawer === 'takes' && <CompareTakes project={project} shot={shot} />}
-              <div data-testid="ai-stage" className={`relative flex min-h-[260px] flex-1 rounded-xl ${draggingMedia ? 'ring-2 ring-[var(--accent)]' : ''} ${drawer === 'takes' ? 'hidden' : ''}`}>
+
+              {shot && drawer === 'takes' && (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3.5">
+                  <CompareTakes project={project} shot={shot} />
+                </div>
+              )}
+
+              <div data-testid="ai-stage" className={`relative flex min-h-[260px] flex-1 bg-[var(--stage-bg)] ${draggingMedia ? 'ring-2 ring-inset ring-[var(--accent)]' : ''} ${drawer === 'takes' ? 'hidden' : ''}`}>
                 {previewOnly ? (
-                  previewOnly.isVideo ? <video key={previewOnly.url} data-testid="temp-preview-video" src={previewOnly.url} controls autoPlay className="min-h-[260px] w-full flex-1 rounded-xl bg-black object-contain" /> : <img data-testid="temp-preview-image" src={previewOnly.url} alt={previewOnly.label} className="min-h-[260px] w-full flex-1 rounded-xl bg-black object-contain" />
+                  previewOnly.isVideo ? (
+                    <video key={previewOnly.url} data-testid="temp-preview-video" src={previewOnly.url} controls autoPlay className="h-full min-h-[260px] w-full flex-1 bg-[var(--stage-bg)] object-contain" />
+                  ) : (
+                    <img data-testid="temp-preview-image" src={previewOnly.url} alt={previewOnly.label} className="h-full min-h-[260px] w-full flex-1 bg-[var(--stage-bg)] object-contain" />
+                  )
                 ) : (
-                  <ShotPlayer shot={shot} autoPlay={rolling} onEnded={() => (rolling && at < shots.length - 1 ? go(at + 1) : setRolling(false))} empty={shot ? (job ? (job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线' : '正在出片') : '这个镜头还没有画面') : '还没有镜头，跟导演说说想拍什么'} className="min-h-[260px] w-full flex-1 rounded-xl" />
+                  <ShotPlayer
+                    shot={shot}
+                    autoPlay={rolling}
+                    onEnded={() => (rolling && at < shots.length - 1 ? go(at + 1) : setRolling(false))}
+                    empty={shot ? (job ? (job.state === 'WAITING_DEVICE' ? '已排队，等显卡机上线' : '正在出片') : '这个镜头还没有画面') : '还没有镜头，跟导演说说想拍什么'}
+                    className="h-full min-h-[260px] w-full flex-1"
+                  />
                 )}
                 <ShotLive item={activity?.items.find((i) => i.shot_id === shot?.id)} />
-                <div className={`absolute inset-2 z-20 grid grid-cols-2 gap-3 transition-opacity ${draggingMedia ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'}`}>
+                <div className={`absolute inset-2.5 z-20 grid grid-cols-2 gap-3 transition-opacity ${draggingMedia ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'}`}>
                   <div ref={previewDropRef} data-testid="drop-zone-preview" className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center backdrop-blur-sm ${overPreview ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border)] bg-[var(--bg)]/85'} text-[var(--text)]`}>
-                    <Eye className="h-5 w-5 text-[var(--accent)]" />
+                    <Eye className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
                     <span className="text-[13.5px] font-semibold">{t('assisted.dropPreviewOnly', { defaultValue: '仅在此预览' })}</span>
                     <span className="text-[11.5px] text-[var(--muted)]">{t('assisted.dropPreviewDesc', { defaultValue: '临时查看素材，不改镜头数据' })}</span>
                   </div>
                   <div ref={replaceDropRef} data-testid="drop-zone-replace" className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center backdrop-blur-sm ${shot?.locked ? 'border-[var(--warning)] bg-[var(--bg)]/90 text-[var(--warning)]' : overReplace ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]' : 'border-[var(--border)] bg-[var(--bg)]/85 text-[var(--text)]'}`}>
-                    {shot?.locked ? <Lock className="h-5 w-5" /> : <Sparkles className="h-5 w-5 text-[var(--accent)]" />}
+                    {shot?.locked ? <Lock className="h-5 w-5" aria-hidden="true" /> : <Sparkles className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />}
                     <span className="text-[13.5px] font-semibold">{t('assisted.dropReplaceShot', { defaultValue: '替换当前镜头画面' })}</span>
                     <span className="text-[11.5px] text-[var(--muted)]">{shot?.locked ? t('assisted.dropReplaceLocked', { defaultValue: '镜头已锁定，放下将提示拒绝替换' }) : t('assisted.dropReplaceDesc', { defaultValue: '把拖入素材应用为当前镜头画面' })}</span>
                   </div>
                 </div>
               </div>
+
               {shot && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] pt-3">
-                  <div className="min-w-0">
-                    <div className="truncate text-[14px] font-semibold text-[var(--text)]">{shot.title}</div>
-                    <p className="line-clamp-1 max-w-[520px] text-[12px] text-[var(--muted)]">{String(shot.camera.summary ?? shot.prompt)}</p>
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2">
+                  <div className="min-w-[140px] flex-1">
+                    <div className="truncate text-[13.5px] font-semibold leading-snug text-[var(--text)]">{shot.title}</div>
+                    <p className="line-clamp-1 text-[12px] leading-snug text-[var(--muted)]">{String(shot.camera.summary ?? shot.prompt)}</p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <StageKit stage="video.generate" projectId={project.id} />
-                    <button type="button" data-testid="ai-quick-edit-btn" aria-expanded={drawer === 'edit'} disabled={shot.locked} onClick={() => setDrawer(drawer === 'edit' ? null : 'edit')} className={PILL}>
-                      <Pencil className="h-3.5 w-3.5" />
+                  <div className="flex flex-wrap items-center gap-0.5">
+                    <StageKit stage="video.generate" projectId={project.id} className={DOCK_BTN} />
+                    <button type="button" data-testid="ai-quick-edit-btn" aria-expanded={drawer === 'edit'} disabled={shot.locked} onClick={() => setDrawer(drawer === 'edit' ? null : 'edit')} className={DOCK_BTN}>
+                      <Pencil className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                       <span>改这个镜头</span>
                     </button>
                     {shot.preview_url && !shot.locked && (
-                      <button type="button" data-testid="ai-touchup" title="变清楚、补帧、擦掉东西、换人演、去停顿、转文字" onClick={() => setTouching({ title: shot.title, assets: [{ id: shot.preview_url!.split('/').at(-2)!, mime: shot.preview_mime ?? 'image/png' }], projectId: project.id, shotId: shot.id })} className={PILL}>
-                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <button type="button" data-testid="ai-touchup" title="变清楚、补帧、擦掉东西、换人演、去停顿、转文字" onClick={() => setTouching({ title: shot.title, assets: [{ id: shot.preview_url!.split('/').at(-2)!, mime: shot.preview_mime ?? 'image/png' }], projectId: project.id, shotId: shot.id })} className={DOCK_BTN}>
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                         <span>处理画面</span>
                       </button>
                     )}
-                    <Link to={`/projects/${project.id}/sound`} data-testid="ai-sound" title="对白配音、音效、配乐" className={PILL}>
-                      <AudioLines className="h-3.5 w-3.5" />
+                    <Link to={`/projects/${project.id}/sound`} data-testid="ai-sound" title="对白配音、音效、配乐" className={DOCK_BTN}>
+                      <AudioLines className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                       <span>配声音</span>
                     </Link>
-                    {shot.preview_url && !shot.locked && (
-                      <Link to={`/projects/${project.id}/canvas?shot=${shot.id}`} data-testid="ai-retouch" title="抠掉、替换、重画一块，换背景、调光、变速、去字幕" className={PILL}>
-                        <WandSparkles className="h-3.5 w-3.5" />
-                        <span>到画布上改</span>
-                      </Link>
-                    )}
-                    <Link to={`/projects/${project.id}/stage?shot=${shot.id}`} data-testid="assisted-open-stage" title="在三维预演舞台拖拽机位、布光并拍下关键帧" className={PILL}>
-                      <Box className="h-3.5 w-3.5" />
-                      <span>三维机位预演</span>
-                    </Link>
-                    <button type="button" data-testid="ai-takes-compare-btn" aria-expanded={drawer === 'takes'} onClick={() => setDrawer(drawer === 'takes' ? null : 'takes')} className={PILL}>
-                      <Layers2 className="h-3.5 w-3.5" />
+                    <button type="button" data-testid="ai-takes-compare-btn" aria-expanded={drawer === 'takes'} onClick={() => setDrawer(drawer === 'takes' ? null : 'takes')} className={DOCK_BTN}>
+                      <Layers2 className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                       <span>对比各版</span>
                     </button>
                     {platform && !shot.locked && (
                       <StudioSelect
                         ariaLabel="这个镜头的清晰度"
                         testId="shot-size"
+                        className="h-7 min-w-[84px] border-transparent bg-[var(--surface-well)] px-2 text-[12px]"
                         value={String(shot.camera.size ?? platform.shot_size_unset.id)}
                         onValueChange={(size) => void updateShot(project.id, shot.id, { camera: { ...shot.camera, size: size === platform.shot_size_unset.id ? undefined : size } })}
                         options={[platform.shot_size_unset, ...platform.shot_sizes].map((x) => ({ value: x.id, label: x.name }))}
                       />
                     )}
-                    <button type="button" aria-pressed={shot.locked} onClick={() => void updateShot(project.id, shot.id, { locked: !shot.locked })} className={PILL}>
-                      {shot.locked ? <Lock className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Unlock className="h-3.5 w-3.5" />}
-                      <span>{shot.locked ? '已锁定' : '锁定'}</span>
+                    <button
+                      type="button"
+                      aria-pressed={shot.locked}
+                      aria-label={shot.locked ? '解锁当前镜头' : '锁定当前镜头'}
+                      title={shot.locked ? '已锁定，点击解锁' : '锁定当前镜头'}
+                      onClick={() => void updateShot(project.id, shot.id, { locked: !shot.locked })}
+                      className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] ${shot.locked ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}
+                    >
+                      {shot.locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Unlock className="h-3.5 w-3.5" aria-hidden="true" />}
                     </button>
+                    {!shot.locked && (
+                      <>
+                        <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
+                        <ShotActionDock
+                          compact
+                          variant="popover"
+                          projectId={project.id}
+                          shotId={shot.id}
+                          assetId={currentShotAssetId || null}
+                          assetName={shot.title}
+                          mime={shot.preview_mime ?? null}
+                          retouchHref={shot.preview_url ? `/projects/${project.id}/canvas?shot=${shot.id}` : undefined}
+                          stageHref={`/projects/${project.id}/stage?shot=${shot.id}`}
+                          onOpenColorMotion={openColorMotion}
+                        />
+                      </>
+                    )}
                   </div>
                 </div>
               )}
-              {shot && !shot.locked && (
-                <div className="mt-2.5 border-t border-[var(--border-subtle)] pt-2.5">
-                  <ShotActionDock compact projectId={project.id} shotId={shot.id} assetId={currentShotAssetId || null} assetName={shot.title} mime={shot.preview_mime ?? null} onOpenStage={() => navigate(`/projects/${project.id}/stage?shot=${shot.id}`)} onOpenSound={() => navigate(`/projects/${project.id}/sound`)} onOpenColorMotion={openColorMotion} />
+
+              {shot && drawer === 'edit' && (
+                <div className="max-h-[46%] shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--surface-well)]/75 px-3.5 py-3">
+                  <EditShot key={shot.id} project={project} shot={shot} onClose={() => setDrawer(null)} />
                 </div>
               )}
-              {shot && drawer === 'edit' && <EditShot key={shot.id} project={project} shot={shot} onClose={() => setDrawer(null)} />}
             </section>
           </ResizablePanel>
           <ResizableHandle orientation="horizontal" label="调整导演栏宽度" />
 
-          <ResizablePanel id="assisted-right" panelRef={rightPanelRef} collapsible collapsedSize={0} defaultSize={386} minSize={280} maxSize={560} onResize={(s) => setRightCollapsed(s.inPixels <= 24)} className="pl-1.5">
-            <aside className="surface-card flex h-full min-h-0 flex-col overflow-hidden p-4">
+          <ResizablePanel id="assisted-right" panelRef={rightPanelRef} collapsible collapsedSize={0} defaultSize={376} minSize={280} maxSize={560} onResize={(s) => setRightCollapsed(s.inPixels <= 24)} className="pl-1">
+            <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
               <Tabs.Root value={tab} onValueChange={(v) => setTab(v as (typeof TABS)[number]['id'])} className="flex min-h-0 flex-1 flex-col">
-                <Tabs.List className="mb-3 flex shrink-0 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12px]">
+                <Tabs.List className="mb-3 flex shrink-0 items-center gap-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-well)] p-1 text-[11.5px]">
                   {TABS.map(({ id, label, icon: Icon }) => (
-                    <Tabs.Trigger key={id} value={id} data-testid={`ai-right-tab-${id}`} className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] data-[state=active]:bg-[var(--surface-raised)] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[var(--shadow-tab-active)] data-[state=active]:ring-1 data-[state=active]:ring-[var(--border)]">
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <Tabs.Trigger
+                      key={id}
+                      value={id}
+                      data-testid={`ai-right-tab-${id}`}
+                      className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] data-[state=active]:bg-[var(--surface)] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[var(--shadow-tab-active)]"
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>{label}</span>
                     </Tabs.Trigger>
                   ))}
@@ -603,8 +663,8 @@ export const AssistedPage: React.FC = () => {
                 <Tabs.Content value="match" className="flex min-h-0 flex-1 flex-col gap-3">
                   <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5 text-[12px] text-[var(--muted)]">
                     <span>统一全片气质锁或按章节分段拍摄与导出</span>
-                    <button type="button" onClick={() => setLookChaptersOpen(true)} className={`${PILL} shrink-0`}>
-                      <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <button type="button" onClick={() => setLookChaptersOpen(true)} className={`${PILL} h-7 shrink-0`}>
+                      <Palette className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                       <span>全片气质与分章</span>
                     </button>
                   </div>
@@ -622,22 +682,26 @@ export const AssistedPage: React.FC = () => {
           </ResizablePanel>
         </ResizableGroup>
 
-        <div className="surface-card flex flex-wrap items-center gap-4 px-5 py-3">
-          <div className="flex items-center gap-3">
-            <button type="button" data-testid="ai-play-btn" aria-label="从这里连着看" disabled={!shot} onClick={() => setRolling(!rolling)} className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40">
-              <Play className={`h-4 w-4 ${rolling ? 'text-[var(--accent)]' : ''}`} />
+        <div className="flex h-[54px] shrink-0 items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5">
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" data-testid="ai-play-btn" aria-label="从这里连着看" disabled={!shot} onClick={() => setRolling(!rolling)} className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)] transition-colors hover:border-[var(--accent)] disabled:opacity-40">
+              <Play className={`h-3.5 w-3.5 ${rolling ? 'text-[var(--accent)]' : ''}`} aria-hidden="true" />
             </button>
-            <button type="button" aria-label="上一个镜头" onClick={() => go(at - 1)} className="text-[var(--muted)] hover:text-[var(--text)]">
-              <SkipBack className="h-4 w-4" />
+            <button type="button" aria-label="上一个镜头" onClick={() => go(at - 1)} className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]">
+              <SkipBack className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            <button type="button" aria-label="下一个镜头" onClick={() => go(at + 1)} className="text-[var(--muted)] hover:text-[var(--text)]">
-              <SkipForward className="h-4 w-4" />
+            <button type="button" aria-label="下一个镜头" onClick={() => go(at + 1)} className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]">
+              <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            <span data-testid="ai-total" className="timecode text-[12.5px] text-[var(--muted)]">共 {formatShortDuration(total, fps)}</span>
+            <span data-testid="ai-total" className="timecode whitespace-nowrap pl-1 text-[12px] text-[var(--muted)]">
+              共 {formatShortDuration(total, fps)}
+            </span>
           </div>
-          <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto p-1">{shots.map((s, i) => strip(s, i, 'h-[60px] w-[112px]', true))}</div>
-          <button type="button" data-testid="ai-generate" disabled={!shot || shot.locked || Boolean(job)} onClick={() => shot && void submitShotGenerate(project.id, shot.id)} className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2.5 text-[13.5px] font-medium disabled:opacity-50">
-            <Sparkles className="h-4 w-4" />
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+            {shots.map((s, i) => strip(s, i, 'h-[38px] w-[72px]', true))}
+          </div>
+          <button type="button" data-testid="ai-generate" disabled={!shot || shot.locked || Boolean(job)} onClick={() => shot && void submitShotGenerate(project.id, shot.id)} className="btn-iris flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-[13px] font-medium disabled:opacity-50">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{job ? '正在出片' : '生成当前镜头'}</span>
           </button>
         </div>

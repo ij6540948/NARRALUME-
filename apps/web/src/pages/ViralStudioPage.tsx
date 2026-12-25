@@ -32,6 +32,9 @@ const VIRAL_TABS = [
 
 type ViralTabId = (typeof VIRAL_TABS)[number][0];
 
+const SHORTCUT_LINK =
+  'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]';
+
 /** Independent commercial top-level Viral Remake & Full-Series Production Studio (/viral). */
 export const ViralStudioPage: React.FC = () => {
   const { t } = useTranslation();
@@ -59,45 +62,38 @@ export const ViralStudioPage: React.FC = () => {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1600px] space-y-6 px-6 py-6 xl:px-8">
-        <header className="flex flex-wrap items-center justify-between gap-4">
+      <div className="mx-auto max-w-[1600px] px-6 py-6 xl:px-8">
+        <header className="flex flex-wrap items-end justify-between gap-4 pb-5">
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2.5 text-[22px] font-semibold tracking-tight text-[var(--text)]">
-              <Flame className="h-5 w-5 shrink-0 text-[var(--accent)]" />
+            <h1 className="flex items-center gap-2 text-[21px] font-semibold tracking-[-0.02em] text-[var(--text)]">
+              <Flame className="h-[19px] w-[19px] shrink-0 text-[var(--accent)]" aria-hidden="true" />
               <span>{t('viral.title', { defaultValue: '爆款复刻与整剧连拍专区' })}</span>
             </h1>
-            <p className="mt-1 text-[13px] text-[var(--muted)]">
+            <p className="mt-1 max-w-[56rem] text-[13px] leading-[1.5] text-[var(--muted)]">
               {t('viral.subtitle', {
                 defaultValue: '从国内外爆款采集、结构改编到长篇小说拆集连拍、实时接管与非破坏时间线派生，一站直通。',
               })}
             </p>
           </div>
 
-          <nav aria-label={t('viral.sharedShortcuts', { defaultValue: '共享资产快捷入口' })} className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/media?at=cast"
-              data-testid="viral-shortcut-cast"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
-            >
-              <Users className="h-3.5 w-3.5 text-[var(--accent)]" />
+          <nav aria-label={t('viral.sharedShortcuts', { defaultValue: '共享资产快捷入口' })} className="flex flex-wrap items-center gap-1">
+            <Link to="/media?at=cast" data-testid="viral-shortcut-cast" className={SHORTCUT_LINK}>
+              <Users className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               <span>{t('viral.shortcutCast', { defaultValue: '共享造型室' })}</span>
             </Link>
-            <Link
-              to="/media?at=library"
-              data-testid="viral-shortcut-library"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
-            >
-              <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span className="h-3.5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+            <Link to="/media?at=library" data-testid="viral-shortcut-library" className={SHORTCUT_LINK}>
+              <Layers className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               <span>{t('viral.shortcutLibrary', { defaultValue: '共享素材与配方库' })}</span>
             </Link>
           </nav>
         </header>
 
         <Tabs.Root value={activeTab} onValueChange={(v) => switchTab(v)}>
-          <Tabs.List aria-label={t('viral.tabsLabel', { defaultValue: '爆款专区功能切换' })} className="studio-tabs-list">
+          <Tabs.List aria-label={t('viral.tabsLabel', { defaultValue: '爆款专区功能切换' })} className="studio-underline-tabs">
             {VIRAL_TABS.map(([id, key, fallback, Icon]) => (
-              <Tabs.Trigger key={id} value={id} data-testid={`viral-tab-${id}`} className="studio-tab-trigger">
-                <Icon className="h-3.5 w-3.5 shrink-0" />
+              <Tabs.Trigger key={id} value={id} data-testid={`viral-tab-${id}`} className="studio-underline-tab">
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{t(key, { defaultValue: fallback })}</span>
               </Tabs.Trigger>
             ))}
@@ -105,16 +101,16 @@ export const ViralStudioPage: React.FC = () => {
 
           <Tabs.Content value="radar" className="mt-6 focus:outline-none">
             {error && (
-              <p role="alert" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[13px] text-[var(--warning)]">
+              <p role="alert" className="mb-4 rounded-xl bg-[var(--warning-soft)] px-4 py-3 text-[13px] leading-[1.5] text-[var(--warning)]">
                 {sanitizeVisibleText((error as Error).message)}
               </p>
             )}
             {options ? (
               <Radar options={options} onOpen={setSeed} />
             ) : (
-              <p className="py-12 text-center text-[13.5px] text-[var(--muted)]">
+              <div className="surface-card py-14 text-center text-[13.5px] text-[var(--muted)]">
                 {t('viral.radarOfflineHint', { defaultValue: '连接主控后将加载国内外热榜与爆款采集通道。' })}
-              </p>
+              </div>
             )}
           </Tabs.Content>
 

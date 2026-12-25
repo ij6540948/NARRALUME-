@@ -9,7 +9,10 @@ import { PILL } from '@/pages/media/ui';
 import type { CreationSource, ProductionScope } from './workbenchPresets';
 
 const FIELD =
-  'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:border-[var(--accent)] focus:outline-none';
+  'studio-well w-full px-3.5 py-2.5 text-[13.5px] leading-[1.5] text-[var(--text)] placeholder:text-[var(--muted)] transition-colors focus:border-[var(--accent)] focus:outline-none';
+
+const INLINE_ACTION =
+  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--surface-well)] px-2.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-50';
 
 export interface WorkbenchSourceCardProps {
   scope: ProductionScope;
@@ -55,41 +58,41 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
   const seriesOptions = [{ value: '__new__', label: '新建一部剧集' }, ...p.seriesList.map((s) => ({ value: s.id, label: s.title }))];
 
   return (
-    <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+    <div className="space-y-5 border-t border-[var(--border-subtle)] pt-5">
       {(p.isSeriesScope || p.source === 'novel_split' || p.source === 'reference_series' || p.source === 'overseas_localize') && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <span className="block text-[12.5px] text-[var(--muted)]">归属剧集</span>
+            <span className="block text-[12.5px] font-medium text-[var(--muted)]">归属剧集</span>
             <StudioSelect testId="workbench-series-select" ariaLabel="归属剧集" value={p.selectedSeriesId} onValueChange={p.onSeriesChange} options={seriesOptions} className="w-full" />
           </div>
           {p.selectedSeriesId === '__new__' && (
             <label className="block space-y-1.5">
-              <span className="block text-[12.5px] text-[var(--muted)]">新剧集名称</span>
-              <input data-testid="workbench-series-title" value={p.newSeriesTitle} onChange={(e) => p.onNewSeriesTitle(e.target.value)} placeholder="例如：雨夜渡口奇谭" className={FIELD} />
+              <span className="block text-[12.5px] font-medium text-[var(--muted)]">新剧集名称</span>
+              <input data-testid="workbench-series-title" value={p.newSeriesTitle} onChange={(e) => p.onNewSeriesTitle(e.target.value)} placeholder="例如：雨夜渡口奇谭" className={`${FIELD} h-9 py-1.5`} />
             </label>
           )}
         </div>
       )}
 
       {p.source === 'novel_split' ? (
-        <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-4">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-[13.5px] font-medium text-[var(--text)]">
-              <FileText className="h-4 w-4 text-[var(--accent)]" />
+              <FileText className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
               <span>长篇小说原文拆集</span>
             </span>
             <input ref={fileRef} type="file" hidden accept=".txt,.md" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then(p.onNovelText); }} />
-            <button type="button" onClick={() => fileRef.current?.click()} className={PILL}><Plus className="h-3.5 w-3.5" /><span>导入文本文件</span></button>
+            <button type="button" onClick={() => fileRef.current?.click()} className={INLINE_ACTION}><Plus className="h-3.5 w-3.5" aria-hidden="true" /><span>导入文本文件</span></button>
           </div>
           <textarea data-testid="workbench-novel-input" rows={5} value={p.novelText} onChange={(e) => p.onNovelText(e.target.value)} placeholder="粘贴带章节标题的小说正文（如：第一章 雾中来客 … 第二章 渡口密信 …），系统将按章节自动拆分并建立分集工程。" className={FIELD} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
               <span>最多拆出</span>
-              <input type="number" min={1} max={200} value={p.maxEpisodes} onChange={(e) => p.onMaxEpisodes(Math.max(1, Number(e.target.value) || 1))} aria-label="最大拆集数量" className="metric-num h-8 w-20 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-right text-[13px] text-[var(--text)]" />
+              <input type="number" min={1} max={200} value={p.maxEpisodes} onChange={(e) => p.onMaxEpisodes(Math.max(1, Number(e.target.value) || 1))} aria-label="最大拆集数量" className="studio-well metric-num h-8 w-20 px-2.5 text-right text-[13px] text-[var(--text)] focus:border-[var(--accent)] focus:outline-none" />
               <span>集</span>
             </label>
             <button type="button" data-testid="workbench-split-novel-btn" disabled={p.splitting || !p.novelText.trim()} onClick={p.onSplitNovel} className={PILL}>
-              {p.splitting ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" />}
+              {p.splitting ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />}
               <span>{p.splitting ? '正在拆章建集…' : '按章节自动拆分成多集'}</span>
             </button>
           </div>
@@ -101,7 +104,7 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
               {p.splitResult.projects.length > 0 && (
                 <ul className="flex flex-wrap gap-1.5">
                   {p.splitResult.projects.slice(0, 10).map((ep) => (
-                    <li key={ep.project_id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--text)]">第 {ep.episode_number} 集 {ep.title}</li>
+                    <li key={ep.project_id} className="rounded-lg bg-[var(--surface-well)] px-2.5 py-1 text-[12px] text-[var(--text)]">第 {ep.episode_number} 集 {ep.title}</li>
                   ))}
                 </ul>
               )}
@@ -109,9 +112,9 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
           )}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           <label className="block space-y-1.5">
-            <span className="block text-[12.5px] text-[var(--muted)]">
+            <span className="block text-[12.5px] font-medium text-[var(--muted)]">
               {p.source === 'existing_script'
                 ? '粘贴已有完整剧本或分场大纲'
                 : p.source === 'unfinished_script'
@@ -122,26 +125,26 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
                       ? '改编目标与原创诉求（保留节奏，换故事与人物）'
                       : '创作梗概、卖点或剧集核心冲突'}
             </span>
-            <textarea data-testid="workbench-brief-input" rows={4} value={p.brief} onChange={(e) => p.onBrief(e.target.value)} placeholder="写清楚你想讲的故事、核心反转或品牌卖点；未完成剧本可直接粘贴已有段落与期望走向。" className={FIELD} />
+            <textarea data-testid="workbench-brief-input" rows={5} value={p.brief} onChange={(e) => p.onBrief(e.target.value)} placeholder="写清楚你想讲的故事、核心反转或品牌卖点；未完成剧本可直接粘贴已有段落与期望走向。" className={FIELD} />
           </label>
           {p.selectedSeriesId === '__new__' && p.isSeriesScope && (
             <label className="block space-y-1.5">
-              <span className="block text-[12.5px] text-[var(--muted)]">剧集核心定位（写入全剧设定档案）</span>
-              <input value={p.newSeriesLogline} onChange={(e) => p.onNewSeriesLogline(e.target.value)} placeholder="例如：民国雨夜渡口悬疑短剧，每集 90 秒" className={FIELD} />
+              <span className="block text-[12.5px] font-medium text-[var(--muted)]">剧集核心定位（写入全剧设定档案）</span>
+              <input value={p.newSeriesLogline} onChange={(e) => p.onNewSeriesLogline(e.target.value)} placeholder="例如：民国雨夜渡口悬疑短剧，每集 90 秒" className={`${FIELD} h-9 py-1.5`} />
             </label>
           )}
         </div>
       )}
 
       {p.source === 'existing_project_recipe' && (
-        <div data-testid="workbench-recipe-picker" className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-4">
+        <div data-testid="workbench-recipe-picker" className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text)]">
-              <Award className="h-4 w-4 text-[var(--accent)]" />
+              <Award className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
               <span>选择已有黄金配方或既有工程</span>
             </span>
             {p.onSwitchTab && (
-              <button type="button" onClick={() => p.onSwitchTab!('recipes')} className={PILL}>前往黄金配方库</button>
+              <button type="button" onClick={() => p.onSwitchTab!('recipes')} className="text-[12.5px] font-medium text-[var(--accent)] hover:underline underline-offset-4">前往黄金配方库</button>
             )}
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -175,19 +178,19 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
       )}
 
       {(p.source === 'reference_series' || p.source === 'overseas_localize') && p.onSwitchTab && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-4 py-3 text-[12.5px]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--surface-well)] px-4 py-3 text-[12.5px]">
           <span className="flex items-center gap-2 text-[var(--muted)]">
-            {p.source === 'reference_series' ? <Layers className="h-4 w-4 text-[var(--accent)]" /> : <Globe2 className="h-4 w-4 text-[var(--accent)]" />}
+            {p.source === 'reference_series' ? <Layers className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" /> : <Globe2 className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />}
             <span>{p.source === 'reference_series' ? '整部参考剧建议先在专属解析台批量导入各集，自动汇总全剧风格参考档案。' : '多语种批量配音、全剧术语表注入与双工具盲测可在海外批量译制台一键发起。'}</span>
           </span>
-          <button type="button" onClick={() => p.onSwitchTab!(p.source === 'reference_series' ? 'series-ref' : 'overseas')} className={PILL}>
+          <button type="button" onClick={() => p.onSwitchTab!(p.source === 'reference_series' ? 'series-ref' : 'overseas')} className="shrink-0 font-medium text-[var(--accent)] hover:underline underline-offset-4">
             {p.source === 'reference_series' ? '打开整部参考剧解析台' : '打开海外批量译制台'}
           </button>
         </div>
       )}
 
       {p.isReferenceSource && (
-        <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-4">
+        <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
           <div className="flex items-center justify-between gap-2 text-[12.5px]">
             <span className="font-medium text-[var(--text)]">选择已入库参考作品（已选 {p.selectedRefIds.length} 条）</span>
             <span className="text-[var(--muted)]">{p.source === 'multi_reference' ? '支持多选融合长处' : '点击选取参考来源'}</span>
@@ -200,13 +203,13 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
                 const picked = p.selectedRefIds.includes(ref.id);
                 return (
                   <li key={ref.id}>
-                    <button type="button" aria-pressed={picked} onClick={() => p.onToggleRef(ref.id)} className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition-colors ${picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border-strong)]'}`}>
+                    <button type="button" aria-pressed={picked} onClick={() => p.onToggleRef(ref.id)} className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition-colors ${picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-transparent bg-[var(--surface-well)] hover:bg-[var(--surface-raised)]'}`}>
                       <Frame src={ref.cover ? `/api/v1/assets/${ref.cover}/content` : null} alt={ref.title} empty="" className="h-10 w-16 shrink-0 rounded-lg object-cover" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[12.5px] font-medium text-[var(--text)]">{ref.title}</span>
                         <span className="block text-[11.5px] text-[var(--muted)]">{ref.ready ? '拆解完成' : '待拆解'}</span>
                       </span>
-                      {picked && <Check className="h-4 w-4 shrink-0 text-[var(--accent)]" />}
+                      {picked && <Check className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />}
                     </button>
                   </li>
                 );
@@ -217,9 +220,9 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
       )}
 
       {p.scope === 'selected_episodes' && p.existingEpisodes.length > 0 && (
-        <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-4">
+        <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
           <span className="block text-[13px] font-medium text-[var(--text)]">勾选本次拍摄分集（不选默认全剧，已选 {p.selectedEpisodeNums.length} 集）</span>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {p.existingEpisodes.map((ep) => {
               const num = ep.episode_number || 1;
               return <button key={ep.id} type="button" aria-pressed={p.selectedEpisodeNums.includes(num)} onClick={() => p.onToggleEpisode(num)} className={PILL}>第 {num} 集 {ep.title}</button>;
@@ -229,9 +232,9 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
       )}
 
       {p.scope === 'multi_series_queue' && p.seriesList.length > 0 && (
-        <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-4">
+        <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
           <span className="block text-[13px] font-medium text-[var(--text)]">后续排队剧集（主剧完成后顺序衔接，已选 {p.queuedSeriesIds.length} 部）</span>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {p.seriesList.filter((s) => s.id !== p.selectedSeriesId).map((s) => (
               <button key={s.id} type="button" aria-pressed={p.queuedSeriesIds.includes(s.id)} onClick={() => p.onToggleQueuedSeries(s.id)} className={PILL}>{s.title}</button>
             ))}

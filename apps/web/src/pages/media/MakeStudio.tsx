@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, ChevronDown, ExternalLink, ListChecks, Lock, LockOpen, MessageSquareShare, Plus, RotateCcw, ScanSearch, ShieldAlert, Sparkles, Square, Undo2, WandSparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, ListChecks, Lock, LockOpen, MessageSquareShare, Plus, RotateCcw, ScanSearch, ShieldAlert, Sparkles, Square, Undo2, WandSparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
@@ -71,10 +71,10 @@ const Waiting: React.FC<{ item?: ReferenceVideo; url?: string; title: string; on
 const Verdict: React.FC<{ variant: Variant; picked: string; busy: boolean; onImprove: () => void }> = ({ variant, picked, busy, onImprove }) => {
   const j = variant.judge!;
   return (
-    <div data-testid="verdict" className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3 text-[13.5px] leading-relaxed text-[var(--text)]">
-      <p className="flex items-baseline gap-3">
-        <strong className="text-[20px] font-semibold">{j.total}</strong>
-        <span className="text-[13px] text-[var(--muted)]">满分 5 分{picked && `。审稿人会先拍这个：${picked}`}</span>
+    <div data-testid="verdict" className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3 text-[13px] leading-[1.55] text-[var(--text)]">
+      <p className="flex items-baseline gap-2.5">
+        <strong className="metric-num text-[19px] font-semibold">{j.total}</strong>
+        <span className="text-[12.5px] text-[var(--muted)]">满分 5 分{picked && `。审稿人会先拍这个：${picked}`}</span>
       </p>
       <p>
         <span className="text-[var(--muted)]">最弱的地方：</span>
@@ -87,23 +87,25 @@ const Verdict: React.FC<{ variant: Variant; picked: string; busy: boolean; onImp
       {j.close && (
         <p className="text-[var(--warning)]">和参考片撞了：{j.close}</p>
       )}
-      <details>
-        <summary className="cursor-pointer text-[13px] text-[var(--muted)]">每一项的分数</summary>
-        <table className="mt-2 w-full text-left text-[13px]">
-          <tbody>
-            {j.scores.map((s) => (
-              <tr key={s.item} className="border-t border-[var(--border-subtle)] align-baseline">
-                <th scope="row" className="w-[34%] py-1.5 pr-3 font-normal text-[var(--muted)]">{s.item}</th>
-                <td className={`w-8 py-1.5 font-semibold ${s.score < 3 ? 'text-[var(--warning)]' : ''}`}>{s.score}</td>
-                <td className="py-1.5">{s.why}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-2 text-[13px]"><span className="text-[var(--muted)]">最值得留的：</span>{j.best}</p>
+      <details className="studio-disclosure">
+        <summary>每一项的分数</summary>
+        <div className="border-t border-[var(--border-subtle)] px-3.5 pb-3 pt-2">
+          <table className="w-full text-left text-[12.5px]">
+            <tbody>
+              {j.scores.map((s) => (
+                <tr key={s.item} className="border-t border-[var(--border-subtle)] first:border-t-0 align-baseline">
+                  <th scope="row" className="w-[34%] py-1.5 pr-3 font-normal text-[var(--muted)]">{s.item}</th>
+                  <td className={`metric-num w-8 py-1.5 font-semibold ${s.score < 3 ? 'text-[var(--warning)]' : ''}`}>{s.score}</td>
+                  <td className="py-1.5">{s.why}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[12.5px]"><span className="text-[var(--muted)]">最值得留的：</span>{j.best}</p>
+        </div>
       </details>
       <button type="button" data-testid="improve" disabled={busy} onClick={onImprove} className={PILL}>
-        <WandSparkles className="h-3.5 w-3.5" />
+        <WandSparkles className="h-3.5 w-3.5" aria-hidden="true" />
         照这个意见改
       </button>
     </div>
@@ -126,7 +128,6 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const [mode, setMode] = useState(seed.references.length > 1 ? 'multi_reference' : options.modes[0].id);
   const [market, setMarket] = useState(options.markets[0].id);
   const [aspect, setAspect] = useState(options.start.aspect);
-  const aspectMeta = aspects.find((a) => a.id === aspect);
   const [seconds, setSeconds] = useState(options.start.seconds);
   const [quantity, setQuantity] = useState(options.start.quantity);
   const [vary, setVary] = useState<string[]>([options.vary[0].id]);
@@ -168,7 +169,6 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const watching = Boolean(candidate || ids.length);
   const title = current?.title ?? candidate?.title ?? '写一条新的';
   const place = options.markets.find((m) => m.id === market)!;
-  const manner = options.modes.find((m) => m.id === mode)!;
   const before = useQuery({ queryKey: ['drafts', ids], queryFn: () => narralumeApi.listDrafts(ids), enabled: !(candidate && !ids.length) }).data?.items ?? [];
   const allAuthorizedRemake = refs.length > 0 && refs.every((r) => r.permission === 'owned' || r.permission === 'licensed');
   const needsOriginalityGate = ids.length > 0 && !allAuthorizedRemake;
@@ -483,11 +483,17 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
             )}
             <section aria-label="写你的" className={`flex min-h-0 flex-col ${watching ? 'border-l border-[var(--border-subtle)] bg-[var(--surface)]' : 'mx-auto w-full max-w-[820px]'}`}>
               <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-                <div data-speak className="space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 focus-within:border-[var(--accent)]">
+                <div data-speak className="space-y-4">
                   {watching && (
-                    <div className="space-y-3 border-b border-[var(--border-subtle)] pb-3.5">
-                      <div className="space-y-1.5">
-                        <span className="block text-[12px] font-medium text-[var(--muted)]">第 1 步：选改编深度与目标题材</span>
+                    <div className="space-y-3 border-b border-[var(--border-subtle)] pb-4">
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[12.5px] font-medium text-[var(--muted)]">改编深度</span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[12px] text-[var(--muted)]">目标题材</span>
+                            <StudioSelect testId="adapt-target-genre" ariaLabel="跨题材移植目标题材" value={targetGenre} onValueChange={setTargetGenre} options={genreOpts} className="min-w-[168px]" />
+                          </div>
+                        </div>
                         <div role="group" aria-label="改编深度" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                           {options.modes.map((m) => {
                             const needMore = (m.needs ?? 1) > Math.max(1, ids.length);
@@ -495,7 +501,18 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                             const disabled = needMore || needAuth;
                             const on = m.id === mode;
                             return (
-                              <button key={m.id} type="button" aria-pressed={on} disabled={disabled} onClick={() => setMode(m.id)} className={`rounded-xl border px-3 py-2 text-left transition-colors disabled:opacity-45 ${on ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border-strong)]'}`}>
+                              <button
+                                key={m.id}
+                                type="button"
+                                aria-pressed={on}
+                                disabled={disabled}
+                                onClick={() => setMode(m.id)}
+                                className={`rounded-xl border px-3 py-2 text-left transition-colors disabled:opacity-45 ${
+                                  on
+                                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                                    : 'border-transparent bg-[var(--surface-well)] hover:bg-[var(--surface-hover)]'
+                                }`}
+                              >
                                 <span className="block text-[12.5px] font-semibold text-[var(--text)]">{m.name}</span>
                                 <span className="mt-0.5 line-clamp-1 block text-[11.5px] text-[var(--muted)]">{needAuth ? '仅限自有或正式授权素材' : needMore ? `需先选 ${m.needs} 条参考` : m.hint}</span>
                               </button>
@@ -503,22 +520,15 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                           })}
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="text-[12px] text-[var(--muted)]">跨题材移植</span>
-                        <StudioSelect testId="adapt-target-genre" ariaLabel="跨题材移植目标题材" value={targetGenre} onValueChange={setTargetGenre} options={genreOpts} className="min-w-[180px]" />
-                      </div>
-                      <details data-testid="adapt-bone-skin-details" className="rounded-xl bg-[var(--surface)] px-3 py-2 text-[12.5px]">
-                        <summary className="flex cursor-pointer items-center justify-between gap-2 font-medium text-[var(--muted)] hover:text-[var(--text)]">
-                          <span>第 2 步（可选）：微调「留骨换肉」规则（默认已锁强防洗稿）</span>
-                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                        </summary>
-                        <div className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                      <details data-testid="adapt-bone-skin-details" className="studio-disclosure">
+                        <summary>微调「留骨换肉」规则（默认已锁强防洗稿）</summary>
+                        <div className="space-y-2.5 border-t border-[var(--border-subtle)] px-3.5 py-3">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11.5px] text-[var(--muted)]">留「骨」</span>
+                            <span className="text-[12px] font-medium text-[var(--muted)]">留「骨」</span>
                             {keepOpts.map((item) => <button key={item.id} type="button" aria-pressed={keepLocks.includes(item.id)} onClick={() => setKeepLocks((cur) => toggle(cur, item.id))} className={PILL}>{item.name}</button>)}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11.5px] text-[var(--muted)]">换「肉」</span>
+                            <span className="text-[12px] font-medium text-[var(--muted)]">换「肉」</span>
                             {reinventOpts.map((item) => <button key={item.id} type="button" aria-pressed={reinventTargets.includes(item.id)} onClick={() => setReinventTargets((cur) => toggle(cur, item.id))} className={PILL}>{item.name}</button>)}
                           </div>
                           {refs.length > 1 && refs.map((r) => (
@@ -531,31 +541,43 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                       </details>
                     </div>
                   )}
-                  <label htmlFor="make-request" className="sr-only">
-                    你想拍什么
-                  </label>
-                  <textarea id="make-request" data-testid="make-request" rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder={watching ? '照着它的路子，你想讲什么、卖什么？比如：我家的手冲咖啡壶，想让上班族觉得早上也能很从容' : '想讲什么、卖什么、想让看的人有什么感觉？'} className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Mic />
-                    <span className="inline-flex items-center gap-1">
+
+                  <div className="space-y-3">
+                    <label htmlFor="make-request" className="sr-only">
+                      你想拍什么
+                    </label>
+                    <textarea
+                      id="make-request"
+                      data-testid="make-request"
+                      rows={4}
+                      value={request}
+                      onChange={(e) => setRequest(e.target.value)}
+                      placeholder={watching ? '照着它的路子，你想讲什么、卖什么？比如：我家的手冲咖啡壶，想让上班族觉得早上也能很从容' : '想讲什么、卖什么、想让看的人有什么感觉？'}
+                      className="studio-well w-full resize-none px-4 py-3 text-[14px] leading-[1.55] text-[var(--text)] placeholder:text-[var(--muted)] transition-colors focus:border-[var(--accent)] focus:outline-none"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Mic />
                       <Choice label={t('makeStudio.market', { defaultValue: '给谁看' })} value={place.name}>
-                        {(close) =>
-                          options.markets.map((m) => (
-                            <Option key={m.id} on={m.id === market} onClick={() => (setMarket(m.id), close())}>
-                              {m.name}
-                            </Option>
-                          ))
-                        }
+                        {(close) => (
+                          <>
+                            <p className="px-3 pb-1.5 pt-1 text-[11.5px] leading-[1.45] text-[var(--muted)]">
+                              {t('makeStudio.marketHint', { defaultValue: '按观众所在地区自动定语言习惯与表达节奏。' })}
+                            </p>
+                            {options.markets.map((m) => (
+                              <Option key={m.id} on={m.id === market} onClick={() => (setMarket(m.id), close())}>
+                                {m.name}
+                              </Option>
+                            ))}
+                          </>
+                        )}
                       </Choice>
-                      <PlainHint why={t('makeStudio.marketHint', { defaultValue: '按观众所在地区自动定语言习惯与表达节奏。' })} label={t('makeStudio.market', { defaultValue: '给谁看' })} />
-                    </span>
-                    <span className="inline-flex items-center gap-1">
                       <Choice label={t('makeStudio.aspect', { defaultValue: '画面' })} value={aspect}>
                         {(close) =>
                           aspects.map((a) => (
                             <Option key={a.id} on={a.id === aspect} hint={a.why} onClick={() => (setAspect(a.id), close())}>
-                              <span className="flex h-8 w-9 items-center justify-center">
-                                <span className="rounded-[3px] border-2 border-[var(--muted)]" style={{ aspectRatio: `${a.width}/${a.height}`, [a.width >= a.height ? 'width' : 'height']: '30px' }} />
+                              <span className="flex h-7 w-8 items-center justify-center">
+                                <span className="rounded-[3px] border-2 border-[var(--muted)]" style={{ aspectRatio: `${a.width}/${a.height}`, [a.width >= a.height ? 'width' : 'height']: '26px' }} />
                               </span>
                               <span>{a.id}</span>
                               {a.recommended && <PlainHint recommended />}
@@ -563,73 +585,82 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                           ))
                         }
                       </Choice>
-                      <PlainHint why={aspectMeta?.why ?? platformOpts?.setting_hints?.aspect?.why ?? t('makeStudio.aspectHint', { defaultValue: '竖屏适合手机短视频，横屏适合宽屏观看。' })} recommended={Boolean(aspectMeta?.recommended)} label={t('makeStudio.aspect', { defaultValue: '画面' })} />
-                    </span>
-                    <span className="inline-flex items-center gap-1">
                       <Choice label={t('makeStudio.duration', { defaultValue: '多长' })} value={seconds < 60 ? `${seconds} 秒` : `${seconds / 60} 分钟`}>
-                        {(close) =>
-                          options.start.lengths.map((n) => (
-                            <Option key={n} on={n === seconds} onClick={() => (setSeconds(n), close())}>
-                              <span>{n < 60 ? `${n} 秒` : `${n / 60} 分钟`}</span>
-                              {n === options.start.seconds && <PlainHint recommended />}
-                            </Option>
-                          ))
-                        }
-                      </Choice>
-                      <PlainHint why={t('makeStudio.durationHint', { defaultValue: '越短越容易完播，也出片更快；先按推荐时长试跑最稳。' })} recommended={seconds === options.start.seconds} label={t('makeStudio.duration', { defaultValue: '多长' })} />
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Amount label={t('makeStudio.quantity', { defaultValue: '写几个版本' })} unit="个" value={quantity} max={options.max_variants} onPick={setQuantity} />
-                      <PlainHint why={t('makeStudio.quantityHint', { defaultValue: '一次写多个版本，方便挑最好的一条或整批同时做出来比效果。' })} recommended={quantity === options.start.quantity} label={t('makeStudio.quantity', { defaultValue: '写几个版本' })} />
-                    </span>
-                    {quantity > 1 && (
-                      <span className="inline-flex items-center gap-1">
-                        <Choice label={t('makeStudio.vary', { defaultValue: '版本之间换' })} value={options.vary.filter((v) => vary.includes(v.id)).map((v) => v.name).join('、') || '由 AI 决定'}>
-                          {() =>
-                            options.vary.map((v) => (
-                              <Option key={v.id} on={vary.includes(v.id)} onClick={() => setVary(toggle(vary, v.id))}>
-                                {v.name}
+                        {(close) => (
+                          <>
+                            <p className="px-3 pb-1.5 pt-1 text-[11.5px] leading-[1.45] text-[var(--muted)]">
+                              {t('makeStudio.durationHint', { defaultValue: '越短越容易完播，也出片更快；先按推荐时长试跑最稳。' })}
+                            </p>
+                            {options.start.lengths.map((n) => (
+                              <Option key={n} on={n === seconds} onClick={() => (setSeconds(n), close())}>
+                                <span>{n < 60 ? `${n} 秒` : `${n / 60} 分钟`}</span>
+                                {n === options.start.seconds && <PlainHint recommended />}
                               </Option>
-                            ))
-                          }
-                        </Choice>
-                        <PlainHint why={t('makeStudio.varyHint', { defaultValue: '决定几个版本主要拉开哪些差别，例如开头钩子、节奏或结尾。' })} label={t('makeStudio.vary', { defaultValue: '版本之间换' })} />
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <StageKit stage="adapt" name="写稿" className={PILL} />
-                    <StageKit stage="judge" name="审稿" className={PILL} />
-                    <StageKit stage="improve" name="改稿" className={PILL} />
-                    {watching && <StageKit stage="original" name="原创检查" className={PILL} />}
-                    {ids.length > 1 && <StageKit stage="blend" name="取舍" className={PILL} />}
-                    {before.length > 0 && (
-                      <Choice label="以前写的" value={`${before.length} 份`} wide>
-                        {(close) =>
-                          before.map((d) => (
-                            <Option key={d.adaptation_id} on={d.adaptation_id === draft?.id} disabled={busy} hint={new Date(d.created_at).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })} onClick={() => (void reopen(d.adaptation_id), close())}>
-                              {d.alternatives.map((v) => v.title).join('、')}
-                            </Option>
-                          ))
-                        }
+                            ))}
+                          </>
+                        )}
                       </Choice>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <button type="button" data-testid="make-elsewhere" disabled={busy || (ids.length > 0 && !ready)} title={ids.length > 0 && !ready ? '拆完才能拿去问' : undefined} onClick={() => void ask()} className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50">
-                      <MessageSquareShare className="h-3.5 w-3.5" />
-                      {t('makeStudio.askElsewhere', { defaultValue: '我自己找 AI 写' })}
-                    </button>
-                    {watching && (
-                      <button type="button" data-testid="make-recipe" disabled={busy} onClick={() => (recipe && recipe.references.length ? setShowRecipe(!showRecipe) : void begin('recipe'))} className={`${PILL} ml-auto`} aria-pressed={showRecipe}>
-                        <ListChecks className="h-3.5 w-3.5" />
-                        {t('makeStudio.recipe', { defaultValue: '能学什么' })}
+                      <Amount label={t('makeStudio.quantity', { defaultValue: '写几个版本' })} unit="个" value={quantity} max={options.max_variants} onPick={setQuantity} />
+                      {quantity > 1 && (
+                        <Choice label={t('makeStudio.vary', { defaultValue: '版本之间换' })} value={options.vary.filter((v) => vary.includes(v.id)).map((v) => v.name).join('、') || '由 AI 决定'}>
+                          {() => (
+                            <>
+                              <p className="px-3 pb-1.5 pt-1 text-[11.5px] leading-[1.45] text-[var(--muted)]">
+                                {t('makeStudio.varyHint', { defaultValue: '决定几个版本主要拉开哪些差别，例如开头钩子、节奏或结尾。' })}
+                              </p>
+                              {options.vary.map((v) => (
+                                <Option key={v.id} on={vary.includes(v.id)} onClick={() => setVary(toggle(vary, v.id))}>
+                                  {v.name}
+                                </Option>
+                              ))}
+                            </>
+                          )}
+                        </Choice>
+                      )}
+                    </div>
+
+                    <details className="studio-disclosure">
+                      <summary>
+                        各环节 AI 与历史版本（默认自动{before.length > 0 ? `，含 ${before.length} 份历史稿` : ''}）
+                      </summary>
+                      <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] px-3.5 py-3">
+                        <StageKit stage="adapt" name="写稿" className={PILL} />
+                        <StageKit stage="judge" name="审稿" className={PILL} />
+                        <StageKit stage="improve" name="改稿" className={PILL} />
+                        {watching && <StageKit stage="original" name="原创检查" className={PILL} />}
+                        {ids.length > 1 && <StageKit stage="blend" name="取舍" className={PILL} />}
+                        {before.length > 0 && (
+                          <Choice label="以前写的" value={`${before.length} 份`} wide>
+                            {(close) =>
+                              before.map((d) => (
+                                <Option key={d.adaptation_id} on={d.adaptation_id === draft?.id} disabled={busy} hint={new Date(d.created_at).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })} onClick={() => (void reopen(d.adaptation_id), close())}>
+                                  {d.alternatives.map((v) => v.title).join('、')}
+                                </Option>
+                              ))
+                            }
+                          </Choice>
+                        )}
+                      </div>
+                    </details>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                      <button type="button" data-testid="make-elsewhere" disabled={busy || (ids.length > 0 && !ready)} title={ids.length > 0 && !ready ? '拆完才能拿去问' : undefined} onClick={() => void ask()} className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)] transition-colors hover:text-[var(--text)] disabled:opacity-50">
+                        <MessageSquareShare className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t('makeStudio.askElsewhere', { defaultValue: '我自己找 AI 写' })}
                       </button>
-                    )}
-                    <button type="button" data-testid="make-write" disabled={busy || !(request.trim() || watching)} onClick={() => void begin('write')} className={PRIMARY}>
-                      {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
-                      {watching ? (draft ? '重新生成蓝图' : 'AI 深度重造蓝图') : draft ? t('makeStudio.rewrite', { defaultValue: '换一批' }) : t('makeStudio.writeMine', { defaultValue: '写出我的版本' })}
-                    </button>
+                      <div className="ml-auto flex items-center gap-2">
+                        {watching && (
+                          <button type="button" data-testid="make-recipe" disabled={busy} onClick={() => (recipe && recipe.references.length ? setShowRecipe(!showRecipe) : void begin('recipe'))} className={PILL} aria-pressed={showRecipe}>
+                            <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t('makeStudio.recipe', { defaultValue: '能学什么' })}
+                          </button>
+                        )}
+                        <button type="button" data-testid="make-write" disabled={busy || !(request.trim() || watching)} onClick={() => void begin('write')} className={`${PRIMARY} h-10 px-5 text-[13.5px]`}>
+                          {busy ? <Spin /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+                          {watching ? (draft ? '重新生成蓝图' : 'AI 深度重造蓝图') : draft ? t('makeStudio.rewrite', { defaultValue: '换一批' }) : t('makeStudio.writeMine', { defaultValue: '写出我的版本' })}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -696,7 +727,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     {draft.variants.map((v) => {
                       const on = draft.chosen.includes(v.variant_id);
                       return (
-                        <article key={v.variant_id} data-testid="variant" className={`space-y-2.5 rounded-2xl border p-4 ${on ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] opacity-70'}`}>
+                        <article key={v.variant_id} data-testid="variant" className={`space-y-2.5 rounded-2xl border p-4 transition-colors ${on ? 'border-[var(--accent)] bg-[var(--bg)]' : 'border-[var(--border-subtle)] bg-[var(--surface-well)] opacity-75'}`}>
                           <div className="flex items-center gap-3">
                             <input value={v.title} readOnly={v.locked} onBlur={keep} onChange={(e) => change(v.variant_id, { title: e.target.value })} aria-label="名字" className="min-w-0 flex-1 bg-transparent text-[15.5px] font-semibold text-[var(--text)] focus:outline-none" />
                             <button type="button" aria-pressed={Boolean(v.locked)} aria-label={v.locked ? `松开《${v.title}》` : `锁住《${v.title}》`} title={v.locked ? '锁住了，换一批、改稿都不动它。点一下松开' : '满意就锁住，换一批、改稿都不动它'} disabled={busy} onClick={() => tick(v.variant_id, { locked: !v.locked })} className={`shrink-0 disabled:opacity-50 ${v.locked ? 'text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
@@ -770,13 +801,10 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                         {stage === 'starting' && <Spin />}
                         {t('makeStudio.startIndividually', { defaultValue: '每条单独精做' })}
                       </button>
-                      <span className="inline-flex items-center gap-1">
-                        <button type="button" data-testid="make-together" title="几个版本共用的镜头只做一次，开做前先告诉你要做多少" disabled={busy || !draft.chosen.length || blockedStart} onClick={() => void together()} className={PRIMARY}>
-                          {stage === 'scripting' && <Spin />}
-                          {t('makeStudio.startTogether', { defaultValue: '一起批量做这 {{count}} 条', count: draft.chosen.length })}
-                        </button>
-                        <PlainHint why={t('makeStudio.togetherHint', { defaultValue: '共用的镜头只生成一次，更省时间与算力；开做前会先给出清单确认。' })} recommended label={t('makeStudio.startTogetherHint', { defaultValue: '一起批量做说明' })} />
-                      </span>
+                      <button type="button" data-testid="make-together" title="几个版本共用的镜头只做一次，开做前先告诉你要做多少" disabled={busy || !draft.chosen.length || blockedStart} onClick={() => void together()} className={PRIMARY}>
+                        {stage === 'scripting' && <Spin />}
+                        {t('makeStudio.startTogether', { defaultValue: '一起批量做这 {{count}} 条', count: draft.chosen.length })}
+                      </button>
                     </>
                   )}
                 </footer>

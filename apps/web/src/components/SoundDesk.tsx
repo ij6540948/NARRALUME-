@@ -4,6 +4,7 @@ import { AudioLines, Gauge, Mic, Music, Plus, SlidersHorizontal, Sparkles, Speec
 
 import { Frame } from '@/components/Frame';
 import { jobText } from '@/components/RunPanel';
+import { StageKit } from '@/components/StageKit';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import { formatSeconds } from '@/lib/time';
@@ -13,17 +14,19 @@ import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 
 const content = (id: string) => `/api/v1/assets/${id}/content`;
 const FIELD = 'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
-const CELL = 'min-w-0 rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] hover:border-[var(--border)] focus:border-[var(--border)] focus:bg-[var(--bg)]';
-const ICON = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--accent-soft)] hover:text-[var(--text)] disabled:opacity-40';
+const CELL = 'min-w-0 rounded-lg border border-transparent bg-transparent px-2 py-1 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:bg-[var(--surface)]';
+const ICON = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40';
+const GHOST_TOOL = 'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40';
+const KIT_BTN = 'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--surface-well)] px-2.5 text-[12px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]';
 const OWN: Array<[OwnSound, string, string]> = [
   ['keep', '留着', '镜头自己带的声音照常放'],
   ['low', '调小', '压到配音和音乐下面'],
   ['off', '关掉', '只听配音、音效和音乐'],
 ];
 const AUDIO_POST_TOOLS = [
-  { id: 'voices', label: '人声与伴奏分离', hint: '把人声与背景伴奏拆成独立音轨', icon: SlidersHorizontal },
-  { id: 'denoise', label: '音频降噪去杂音', hint: '清除风声、电流声与环境底噪', icon: WandSparkles },
-  { id: 'loudness', label: '广播响度校准', hint: '按短视频、电视影院或播客标准校准响度', icon: Gauge },
+  { id: 'voices', label: '人声分离', hint: '把人声与背景伴奏拆成独立音轨', icon: SlidersHorizontal },
+  { id: 'denoise', label: '降噪', hint: '清除风声、电流声与环境底噪', icon: WandSparkles },
+  { id: 'loudness', label: '响度校准', hint: '按短视频、电视影院或播客标准校准响度', icon: Gauge },
   { id: 'rework', label: '音乐改风格', hint: '保留旋律并改编为另一种编曲风格', icon: Music },
 ] as const;
 const busy = (j: JobRecord | null) => Boolean(j && !JOB_ENDED.includes(j.state));
@@ -37,8 +40,8 @@ const Doing: React.FC<{ job: JobRecord | null }> = ({ job }) =>
     </span>
   );
 
-/** 一部片的声音：左边逐个镜头配对白和音效，右边定人物的声音和整片的音乐。做好的自动摆上时间线。 */
-export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => {
+/** 一部片的声音：顶部单排专业声音台工具栏，左逐镜对白与音效轨，右角色音色与全片配乐检视器。 */
+export const SoundDesk: React.FC<{ project: ProjectRecord; showStageKits?: boolean }> = ({ project, showStageKits = false }) => {
   const { id } = project;
   const cache = useQueryClient();
   const { setToast, selectProject, setTouching } = useStudioStore();
@@ -92,36 +95,46 @@ export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => 
 
   return (
     <div data-testid="sound-desk" className="space-y-4">
-      <section data-testid="sound-desk-touchup-strip" className="surface-card flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-        <div className="min-w-0">
-          <h2 className="text-[14.5px] font-semibold text-[var(--text)]">声音后期精修</h2>
-          <p className="text-[12px] text-[var(--muted)]">直接调用音频后期工具处理本项目音轨或挑选素材库中的音频</p>
+      <header data-testid="sound-desk-touchup-strip" className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {showStageKits ? (
+            ['audio.tts', 'audio.sfx', 'audio.music'].map((stage) => (
+              <StageKit key={stage} stage={stage} projectId={id} className={KIT_BTN} />
+            ))
+          ) : (
+            <h2 className="text-[14.5px] font-semibold text-[var(--text)]">声音与配乐台</h2>
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1">
           {AUDIO_POST_TOOLS.map(({ id: toolId, label, hint, icon: Icon }) => (
-            <button key={toolId} type="button" data-testid={`sound-touchup-${toolId}`} title={hint} onClick={() => openAudioPostTool(toolId, label)} className={PILL}>
-              <Icon className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <button key={toolId} type="button" data-testid={`sound-touchup-${toolId}`} title={hint} onClick={() => openAudioPostTool(toolId, label)} className={GHOST_TOOL}>
+              <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
               <span>{label}</span>
             </button>
           ))}
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
+          <button type="button" data-testid="foley-all" disabled={!silent.length || act.isPending} onClick={() => send('foley', { shot_ids: silent })} className={`${PILL} h-8 text-[12px]`}>
+            <AudioLines className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
+            <span>{silent.length ? `给 ${silent.length} 个镜头配音效` : scoring ? `正在给 ${scoring} 个镜头配` : shots.some((s) => s.film) ? '音效都配好了' : '出片后配音效'}</span>
+          </button>
+          <button type="button" data-testid="speak-all" disabled={!left || act.isPending} onClick={() => send('speak', {})} className="btn-iris flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12.5px] font-medium disabled:opacity-50">
+            <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{left ? `配 ${left} 句对白` : voicing ? `正在配 ${voicing} 句` : '对白都配好了'}</span>
+          </button>
         </div>
-      </section>
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
-        <section className="surface-card min-w-0">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">对白和音效</h2>
-            <div className="flex items-center gap-2">
-              <button type="button" data-testid="foley-all" disabled={!silent.length || act.isPending} onClick={() => send('foley', { shot_ids: silent })} className={PILL}>
-                <AudioLines className="h-3.5 w-3.5" />
-                {silent.length ? `给 ${silent.length} 个镜头配音效` : scoring ? `正在给 ${scoring} 个镜头配` : shots.some((s) => s.film) ? '音效都配好了' : '出片后配音效'}
-              </button>
-              <button type="button" data-testid="speak-all" disabled={!left || act.isPending} onClick={() => send('speak', {})} className={PRIMARY}>
-                <Mic className="h-4 w-4" />
-                {left ? `配 ${left} 句对白` : voicing ? `正在配 ${voicing} 句` : '对白都配好了'}
-              </button>
-            </div>
-          </header>
-          {!(ready.speech && ready.foley) && <p className="border-b border-[var(--border-subtle)] px-5 py-2.5 text-[12.5px] text-[var(--muted)]">{[!ready.speech && '配音', !ready.foley && '音效'].filter(Boolean).join('和')}要等有显卡的电脑上线，现在点了会先排着。</p>}
+      </header>
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="surface-card min-w-0 overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3">
+            <h2 className="text-[14.5px] font-semibold text-[var(--text)]">对白与音效轨</h2>
+            <span className="metric-num text-[12px] text-[var(--muted)]">{shots.length} 个镜头</span>
+          </div>
+          {!(ready.speech && ready.foley) && (
+            <p className="border-b border-[var(--border-subtle)] bg-[var(--surface-well)]/60 px-5 py-2 text-[12px] text-[var(--muted)]">
+              {[!ready.speech && '配音', !ready.foley && '音效'].filter(Boolean).join('和')}要等有显卡的电脑上线，现在点了会先排着。
+            </p>
+          )}
           <ul className="divide-y divide-[var(--border-subtle)]">
             {shots.map((s) => (
               <ShotSound key={s.id} shot={s} people={people} languages={languages} send={send} onLine={(line) => run(() => narralumeApi.soundLine(id, { shot_id: s.id, ...line }))} />
@@ -130,13 +143,15 @@ export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => 
           </ul>
         </section>
 
-        <aside className="space-y-5">
-          <section className="surface-card space-y-3 p-5">
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">人物的声音</h2>
-            {people.map((p) => (
-              <Voice key={p.name} person={p} consent={consent} onSay={(say) => send('voices', { who: p.name, say })} onFile={(file, kind) => run(async () => narralumeApi.soundDo(id, 'voices', { who: p.name, asset_id: await upload(file), consent: kind }))} />
-            ))}
-            {!people.length && <p className="text-[13px] leading-relaxed text-[var(--muted)]">对白前面写上是谁说的，这里就能给每个人定声音。</p>}
+        <aside className="surface-card divide-y divide-[var(--border-subtle)] overflow-hidden">
+          <section className="space-y-3 p-4">
+            <h2 className="text-[14.5px] font-semibold text-[var(--text)]">人物的声音</h2>
+            <div className="space-y-2.5">
+              {people.map((p) => (
+                <Voice key={p.name} person={p} consent={consent} onSay={(say) => send('voices', { who: p.name, say })} onFile={(file, kind) => run(async () => narralumeApi.soundDo(id, 'voices', { who: p.name, asset_id: await upload(file), consent: kind }))} />
+              ))}
+            </div>
+            {!people.length && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">对白前面写上是谁说的，这里就能给每个人定声音。</p>}
           </section>
           <Score key={music?.asset_id ?? ''} projectId={id} music={music} job={music_job} tunes={tunes} ready={ready.music} pending={act.isPending} send={send} onFile={(file) => run(async () => narralumeApi.soundDo(id, 'music', { asset_id: await upload(file) }))} onNone={() => run(() => narralumeApi.soundNoMusic(id))} />
         </aside>
@@ -221,38 +236,38 @@ const LineRow: React.FC<{ line: SoundLine; people: SoundPerson[]; onSave: (line:
     if (fresh || (!same && now.text.trim())) onSave({ index: line.index, text: now.text, who: now.who, how: now.how, at: Number.isFinite(at) ? at : line.at });
   };
   return (
-    <div data-testid="sound-line" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && save()} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).blur()} className="rounded-xl border border-[var(--border-subtle)] px-2 py-1.5">
+    <div data-testid="sound-line" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && save()} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).blur()} className="rounded-xl bg-[var(--surface-well)]/75 px-2.5 py-1.5 transition-colors hover:bg-[var(--surface-well)]">
       <div className="flex items-center gap-1">
-        <Volume2 aria-hidden="true" className="mx-2 h-4 w-4 shrink-0 text-[var(--muted-dim)]" />
+        <Volume2 aria-hidden="true" className="mx-1.5 h-3.5 w-3.5 shrink-0 text-[var(--muted-dim)]" />
         <input list="sound-people" value={now.who} onChange={(e) => set({ who: e.target.value })} aria-label="谁说的" placeholder="谁说的" className={`${CELL} w-20 font-medium !text-[var(--accent)]`} />
         <input autoFocus={fresh} value={now.text} onChange={(e) => set({ text: e.target.value })} aria-label="说什么" placeholder="说什么" className={`${CELL} flex-1`} />
         {onSpeak && (
-          <button type="button" disabled={busy(line.job)} onClick={onSpeak} className={PILL}>
-            {busy(line.job) ? <Spin className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-            {line.say ? '再念一遍' : '配音'}
+          <button type="button" disabled={busy(line.job)} onClick={onSpeak} className={GHOST_TOOL}>
+            {busy(line.job) ? <Spin className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" aria-hidden="true" />}
+            <span>{line.say ? '再念一遍' : '配音'}</span>
           </button>
         )}
         {!fresh && (
           <button type="button" aria-label={`删掉“${line.text}”`} onClick={() => onSave({ index: line.index, text: '' })} className={ICON}>
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
       </div>
       {line.say && (
-        <div className="py-1 pl-9 pr-2">
+        <div className="py-1 pl-8 pr-2">
           <Waveform url={content(line.say.asset_id)} label={`“${line.text}”`} compact height={26} />
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 pl-9 text-[12px] text-[var(--muted)]">
-        <input value={now.how} onChange={(e) => set({ how: e.target.value })} aria-label="什么语气" placeholder="什么语气？比如：压低声音，有点急" className={`${CELL} flex-1 !py-0.5 !text-[12.5px] !text-[var(--muted)]`} />
+      <div className="flex flex-wrap items-center gap-x-3 pl-8 text-[12px] text-[var(--muted)]">
+        <input value={now.how} onChange={(e) => set({ how: e.target.value })} aria-label="什么语气" placeholder="什么语气？比如：压低声音，有点急" className={`${CELL} flex-1 !py-0.5 !text-[12px] !text-[var(--muted)]`} />
         {!fresh && (
           <label className="flex items-center">
             第
-            <input inputMode="decimal" value={now.at} onChange={(e) => set({ at: e.target.value })} aria-label="第几秒开始说" className={`${CELL} w-12 !px-1 !py-0.5 text-center !text-[12.5px]`} />
+            <input inputMode="decimal" value={now.at} onChange={(e) => set({ at: e.target.value })} aria-label="第几秒开始说" className={`${CELL} metric-num w-12 !px-1 !py-0.5 text-center !text-[12px]`} />
             秒开始
           </label>
         )}
-        {line.say && <span>念了 {formatSeconds(line.say.seconds)}</span>}
+        {line.say && <span className="metric-num">念了 {formatSeconds(line.say.seconds)}</span>}
         {line.over > 0 && <span className="text-[var(--warning)]">长了 {line.over} 秒，删几个字或把镜头拉长</span>}
         <Doing job={line.job} />
       </div>
@@ -266,9 +281,9 @@ const Voice: React.FC<{ person: SoundPerson; consent: Array<{ id: string; name: 
   const [say, setSay] = useState(person.say ?? '');
   const [kind, setKind] = useState('');
   return (
-    <div data-testid="sound-voice" className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+    <div data-testid="sound-voice" className="space-y-2 rounded-xl bg-[var(--surface-well)]/70 p-3">
       <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-[var(--text)]">{person.name}</span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[var(--text)]">{person.name}</span>
         <Choice label="声音" value={person.asset_id ? '换一个' : '还没定'} wide>
           {(close) => (
             <div className="space-y-4 p-2">
@@ -309,46 +324,46 @@ const Score: React.FC<{ projectId: string; music: { asset_id: string; tags: stri
   const idea = useMutation({ mutationFn: () => narralumeApi.soundIdea(projectId, text), onSuccess: (r) => setText(r.text), onError: (err: Error) => setToast(err.message) });
   const others = tunes.filter((t) => t.asset_id !== music?.asset_id);
   return (
-    <section data-testid="sound-music" className="surface-card space-y-3 p-5">
+    <section data-testid="sound-music" className="space-y-3 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[16px] font-semibold text-[var(--text)]">配乐</h2>
-        {music && <button type="button" onClick={onNone} className={PILL}>不要配乐</button>}
+        <h2 className="text-[14.5px] font-semibold text-[var(--text)]">配乐</h2>
+        {music && <button type="button" onClick={onNone} className={GHOST_TOOL}>不要配乐</button>}
       </div>
       {music && (
-        <div className="space-y-1.5 rounded-xl border border-[var(--accent)] p-3">
+        <div className="space-y-1.5 rounded-xl bg-[var(--accent-soft)] p-3">
           <Waveform url={content(music.asset_id)} label="配乐" height={36} />
           <p className="line-clamp-2 text-[12px] text-[var(--muted)]" title={music.tags}>{music.tags}</p>
         </div>
       )}
       <Doing job={job} />
       <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="想要什么样的音乐" placeholder="想要什么样的音乐？不知道就让 AI 照剧情想" className={`${FIELD} resize-none`} />
-      {lyrics === null ? <button type="button" onClick={() => setLyrics('')} className="text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]">要有人唱？加上歌词</button> : <textarea autoFocus rows={4} value={lyrics} onChange={(e) => setLyrics(e.target.value)} aria-label="歌词" placeholder="一行一句歌词" className={`${FIELD} resize-none`} />}
+      {lyrics === null ? <button type="button" onClick={() => setLyrics('')} className="text-[12px] text-[var(--muted)] transition-colors hover:text-[var(--text)]">要有人唱？加上歌词</button> : <textarea autoFocus rows={4} value={lyrics} onChange={(e) => setLyrics(e.target.value)} aria-label="歌词" placeholder="一行一句歌词" className={`${FIELD} resize-none`} />}
       <div className="flex gap-2">
         <button type="button" disabled={idea.isPending} onClick={() => idea.mutate()} className={PILL}>
-          {idea.isPending ? <Spin className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-          {idea.isPending ? '正在想' : '让 AI 想'}
+          {idea.isPending ? <Spin className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
+          <span>{idea.isPending ? '正在想' : '让 AI 想'}</span>
         </button>
         <button type="button" data-testid="make-music" disabled={!text.trim() || busy(job) || pending} onClick={() => send('music', { text, lyrics: lyrics ?? '' })} className={`${PRIMARY} flex-1`}>
-          <Music className="h-4 w-4" />
-          {music ? '再写一段' : '写一段'}
+          <Music className="h-4 w-4" aria-hidden="true" />
+          <span>{music ? '再写一段' : '写一段'}</span>
         </button>
       </div>
       <label className={`${PILL} w-fit cursor-pointer focus-within:border-[var(--accent)]`}>
-        <Upload className="h-3.5 w-3.5" />
-        用我的音乐
+        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>用我的音乐</span>
         <input type="file" accept="audio/*" className="sr-only" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
       </label>
-      {!ready && <p className="text-[12.5px] text-[var(--muted)]">写音乐要等有显卡的电脑上线，现在点了会先排着。</p>}
+      {!ready && <p className="text-[12px] text-[var(--muted)]">写音乐要等有显卡的电脑上线，现在点了会先排着。</p>}
       {others.map((t) => (
-        <div key={t.asset_id} className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] p-2">
+        <div key={t.asset_id} className="space-y-1.5 rounded-xl bg-[var(--surface-well)]/70 p-2.5">
           <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--muted)]" title={t.tags}>{t.tags}</span>
-            <button type="button" onClick={() => send('music', { asset_id: t.asset_id })} className={PILL}>用这段</button>
+            <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--muted)]" title={t.tags}>{t.tags}</span>
+            <button type="button" onClick={() => send('music', { asset_id: t.asset_id })} className={GHOST_TOOL}>用这段</button>
           </div>
           <Waveform url={content(t.asset_id)} label={`“${t.tags}”`} compact height={24} />
         </div>
       ))}
-      <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">有人说话时，音乐会自动小下去，说完再回来。</p>
+      <p className="text-[12px] leading-relaxed text-[var(--muted)]">有人说话时，音乐会自动小下去，说完再回来。</p>
     </section>
   );
 };

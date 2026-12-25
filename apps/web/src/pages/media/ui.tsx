@@ -5,9 +5,9 @@ import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { HoverMedia } from '@/components/HoverMedia';
 import { formatClock } from '@/lib/time';
 
-export const PRIMARY = 'btn-iris flex h-9 items-center justify-center gap-2 rounded-full px-5 text-[13px] font-medium disabled:opacity-50';
+export const PRIMARY = 'btn-iris flex h-9 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-[13px] font-medium disabled:opacity-50';
 export const PILL =
-  'flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] disabled:opacity-50';
+  'flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border)] hover:bg-[var(--surface-raised)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--text)] disabled:opacity-50';
 export const Spin: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => <Loader2 className={`animate-spin motion-reduce:animate-none ${className}`} />;
 export const compact = (n: number) => new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 export const clock = (s?: number | null) => formatClock(s, { emptyOnFalsy: true, round: true });

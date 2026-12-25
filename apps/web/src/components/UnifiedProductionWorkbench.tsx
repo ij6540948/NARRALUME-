@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, ChevronDown, ChevronUp, Compass, Sparkles, Users } from 'lucide-react';
+import { ChevronDown, ChevronUp, Sparkles, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -11,7 +11,6 @@ import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import type { RecipeLibraryItem, SeriesSplitNovelResponse, ViralOptions } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { StudioSeed } from '@/pages/media/Radar';
-import { PILL } from '@/pages/media/ui';
 import { WorkbenchGuardCard } from './viral/WorkbenchGuardCard';
 import { WorkbenchSourceCard } from './viral/WorkbenchSourceCard';
 import {
@@ -36,6 +35,9 @@ export interface UnifiedProductionWorkbenchProps {
 }
 
 const toggle = <T,>(list: T[], val: T) => (list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
+
+const MATRIX_CHIP =
+  'inline-flex h-7 cursor-pointer items-center whitespace-nowrap rounded-md border border-transparent bg-[var(--surface-well)] px-2.5 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--text)]';
 
 /** Composable progressive production workbench spanning full 9x10x11 V4 orchestration matrix. */
 export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProps> = ({
@@ -327,6 +329,18 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
   };
 
   const activeRecipeLabel = activeRecipe?.title || activeRecipe?.name || pickedRecipeTitle || (selectedRecipeId ? `配方 ${selectedRecipeId.slice(0, 8)}` : '');
+  const recipePreview = useMemo(() => {
+    if (!selectedRecipeId) return null;
+    const score = activeRecipe?.score ?? activeRecipe?.avg_score;
+    const traits = (recipeDetail?.traits?.length ? recipeDetail.traits : activeRecipe?.traits ?? []).map((x) => sanitizeVisibleText(String(x.trait ?? ''))).filter(Boolean);
+    const constraints = (recipeDetail?.originality_constraints ?? []).map((c) => sanitizeVisibleText(c)).filter(Boolean);
+    return {
+      label: sanitizeVisibleText(activeRecipeLabel),
+      score: score != null ? Number(score) : null,
+      traits,
+      constraints,
+    };
+  }, [selectedRecipeId, activeRecipe, recipeDetail, activeRecipeLabel]);
   const executionPreview = useMemo(() => {
     const scopeLabel = SCOPE_ITEMS.find((x) => x.id === scope)?.label ?? '当前范围';
     const sourceLabel = SOURCE_ITEMS.find((x) => x.id === source)?.label ?? '当前来源';
@@ -421,75 +435,94 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
 
   return (
     <div data-testid="unified-workbench" className="space-y-6 pb-16">
-      <div
-        data-testid="workbench-beginner-guide"
-        className="flex items-start gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 text-[13px] leading-relaxed text-[var(--text)]"
-      >
-        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-        <p>
-          {t('viral.launch.beginnerGuide', {
-            defaultValue: '第 1 步：选一张最贴近目标的场景卡 → 第 2 步：填创意/小说或参考 → 第 3 步：点右下角立即开工；默认已配好最优策略，进阶选项可按需展开',
-          })}
-        </p>
-      </div>
-
-      <section aria-label={t('viral.launch.presetsHeading', { defaultValue: '场景快捷预设' })} className="space-y-3">
+      <section aria-label={t('viral.launch.presetsHeading', { defaultValue: '场景快捷预设' })} className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('viral.launch.presetsHeading', { defaultValue: '场景快捷预设' })}</h2>
-            <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">{t('viral.launch.presetsHint', { defaultValue: '点选预设快速填入组合，下方范围、来源与策略仍可自由搭配。' })}</p>
-          </div>
-          <Link to="/media?at=cast" className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:underline">
-            <Users className="h-3.5 w-3.5" />
+          <h2 className="text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--text)]">
+            {t('viral.launch.presetsHeading', { defaultValue: '场景快捷预设' })}
+          </h2>
+          <Link to="/media?at=cast" className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:underline underline-offset-4">
+            <Users className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t('viral.sharedCastLink', { defaultValue: '前往共享造型室' })}</span>
           </Link>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          {WORKBENCH_PRESETS.map((p) => (
-            <button key={p.id} type="button" data-testid={`preset-${p.id}`} aria-pressed={activePreset === p.id} onClick={() => applyPreset(p)} className={`surface-card-interactive flex flex-col items-start gap-1.5 p-3.5 text-left ${activePreset === p.id ? 'border-[var(--accent)] bg-[var(--surface-raised)] ring-1 ring-[var(--accent)]' : ''}`}>
-              <span className="flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--text)]">
-                <Sparkles className={`h-3.5 w-3.5 shrink-0 ${activePreset === p.id ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`} />
-                <span>{p.label}</span>
-              </span>
-              <span className="line-clamp-2 text-[12px] leading-relaxed text-[var(--muted)]">{p.summary}</span>
-            </button>
-          ))}
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6">
+          {WORKBENCH_PRESETS.map((p) => {
+            const selected = activePreset === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                data-testid={`preset-${p.id}`}
+                aria-pressed={selected}
+                onClick={() => applyPreset(p)}
+                className={`flex flex-col items-start gap-1 rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                  selected
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-transparent bg-[var(--surface)] hover:bg-[var(--surface-raised)]'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+                  <Sparkles className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`} aria-hidden="true" />
+                  <span className="truncate">{p.label}</span>
+                </span>
+                <span className="line-clamp-2 text-[12px] leading-[1.45] text-[var(--muted)]">{p.summary}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
-        <section className="surface-card space-y-5 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-            <span className="text-[13.5px] font-semibold text-[var(--text)]">
-              自由组合矩阵（{SCOPE_ITEMS.length} 范围 × {SOURCE_ITEMS.length} 来源 × {STRATEGY_ITEMS.length} 策略）
-            </span>
-            <button type="button" data-testid="workbench-matrix-toggle" aria-expanded={matrixExpanded} onClick={() => setMatrixExpanded((v) => !v)} className={PILL}>
-              {matrixExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_368px]">
+        <section className="surface-card min-w-0 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5">
+            <div className="flex items-baseline gap-2.5">
+              <h2 className="text-[14.5px] font-semibold text-[var(--text)]">自由组合矩阵</h2>
+              <span className="metric-num text-[12px] text-[var(--muted)]">
+                {SCOPE_ITEMS.length} 范围 × {SOURCE_ITEMS.length} 来源 × {STRATEGY_ITEMS.length} 策略
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="workbench-matrix-toggle"
+              aria-expanded={matrixExpanded}
+              onClick={() => setMatrixExpanded((v) => !v)}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[12.5px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
+            >
+              {matrixExpanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
               <span>{matrixExpanded ? '收起常用项' : '展开全部 9×10×11 选项'}</span>
             </button>
           </div>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <span className="block text-[13px] font-medium text-[var(--text)]">生产范围（{SCOPE_ITEMS.length} 档）</span>
-              <div role="group" aria-label="生产范围" className="flex flex-wrap gap-2">
+
+          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+            <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:gap-4">
+              <span className="w-12 shrink-0 pt-1 text-[12px] font-medium text-[var(--muted)]">范围</span>
+              <div role="group" aria-label="生产范围" className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                 {visibleScopes.map((item) => (
-                  <button key={item.id} type="button" data-testid={`scope-${item.id}`} aria-pressed={scope === item.id} onClick={() => (setActivePreset(''), setScope(item.id))} className={PILL}>{item.label}</button>
+                  <button key={item.id} type="button" data-testid={`scope-${item.id}`} aria-pressed={scope === item.id} onClick={() => (setActivePreset(''), setScope(item.id))} className={MATRIX_CHIP}>
+                    {item.label}
+                  </button>
                 ))}
               </div>
             </div>
-            <div className="space-y-2">
-              <span className="block text-[13px] font-medium text-[var(--text)]">创作来源（{SOURCE_ITEMS.length} 类）</span>
-              <div role="group" aria-label="创作来源" className="flex flex-wrap gap-2">
+
+            <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:gap-4">
+              <span className="w-12 shrink-0 pt-1 text-[12px] font-medium text-[var(--muted)]">来源</span>
+              <div role="group" aria-label="创作来源" className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                 {visibleSources.map((item) => (
-                  <button key={item.id} type="button" data-testid={`source-${item.id}`} aria-pressed={source === item.id} onClick={() => (setActivePreset(''), setSource(item.id))} className={PILL}>{item.label}</button>
+                  <button key={item.id} type="button" data-testid={`source-${item.id}`} aria-pressed={source === item.id} onClick={() => (setActivePreset(''), setSource(item.id))} className={MATRIX_CHIP}>
+                    {item.label}
+                  </button>
                 ))}
               </div>
             </div>
-            <div className="space-y-2">
-              <span className="block text-[13px] font-medium text-[var(--text)]">生产策略（{STRATEGY_ITEMS.length} 种）</span>
-              <div role="group" aria-label="生产策略" className="flex flex-wrap gap-2">
+
+            <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:gap-4">
+              <span className="w-12 shrink-0 pt-1 text-[12px] font-medium text-[var(--muted)]">策略</span>
+              <div role="group" aria-label="生产策略" className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                 {visibleStrategies.map((item) => (
-                  <button key={item.id} type="button" data-testid={`strategy-${item.id}`} aria-pressed={strategy === item.id} onClick={() => (setActivePreset(''), setStrategy(item.id))} className={PILL}>{item.label}</button>
+                  <button key={item.id} type="button" data-testid={`strategy-${item.id}`} aria-pressed={strategy === item.id} onClick={() => (setActivePreset(''), setStrategy(item.id))} className={MATRIX_CHIP}>
+                    {item.label}
+                  </button>
                 ))}
               </div>
             </div>
@@ -510,69 +543,21 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
           />
         </section>
 
-        <div className="min-w-0 space-y-5">
-          {selectedRecipeId && (() => {
-            const score = activeRecipe?.score ?? activeRecipe?.avg_score;
-            const traits = (recipeDetail?.traits?.length ? recipeDetail.traits : activeRecipe?.traits ?? []).map((x) => sanitizeVisibleText(String(x.trait ?? ''))).filter(Boolean);
-            const constraints = (recipeDetail?.originality_constraints ?? []).map((c) => sanitizeVisibleText(c)).filter(Boolean);
-            return (
-              <section data-testid="workbench-recipe-preview" className="surface-card space-y-2 border-[var(--accent)]/40 p-4 text-[12.5px]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
-                    <Award className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                    <span>已挂载黄金配方摘要</span>
-                  </span>
-                  <span className="metric-num rounded-full bg-[var(--badge-done-bg)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--badge-done-fg)]">
-                    {score != null ? `实测评分 ${Number(score).toFixed(2)}` : '待实测'}
-                  </span>
-                </div>
-                <p className="font-medium text-[var(--text)]">{sanitizeVisibleText(activeRecipeLabel)}</p>
-                {traits.length > 0 && (
-                  <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-[var(--muted)]">
-                    {traits.slice(0, 4).map((tr, i) => <li key={i} className="line-clamp-1">{tr}</li>)}
-                  </ul>
-                )}
-                {constraints.length > 0 && (
-                  <p className="text-[11.5px] text-[var(--muted)]">防洗稿底线：{constraints.slice(0, 2).join('；')}</p>
-                )}
-              </section>
-            );
-          })()}
-
-          <section
-            data-testid="workbench-execution-preview"
-            aria-live="polite"
-            className="surface-card space-y-1.5 border-[var(--accent)]/45 bg-[var(--surface-raised)] p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text)]">
-                <Compass className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                <span>点击开工后将为你执行</span>
-              </span>
-              <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)]">
-                {executionPreview.target}
-              </span>
-            </div>
-            <p className="text-[12.5px] leading-relaxed text-[var(--text)]">{executionPreview.summary}</p>
-            {executionPreview.detail && (
-              <p className="text-[12px] leading-relaxed text-[var(--muted)]">{executionPreview.detail}</p>
-            )}
-          </section>
-
-          <WorkbenchGuardCard
-            scope={scope} source={source} strategy={strategy} isSeriesScope={isSeriesScope} isReferenceSource={isReferenceSource}
-            activeRecipeTitle={activeRecipeLabel}
-            aspect={aspect} onAspect={setAspect} aspectOptions={aspectOptions} durationSeconds={durationSeconds} onDurationSeconds={setDurationSeconds}
-            pilotGateAfter={pilotGateAfter} onPilotGateAfter={setPilotGateAfter} budgetCap={budgetCap} onBudgetCap={setBudgetCap}
-            videoWatermark={videoWatermark} onVideoWatermark={setVideoWatermark}
-            castList={castList} characterCount={characterList.length} selectedCastIds={selectedCastIds}
-            onToggleCast={(id) => {
-              if (!castList.find((c) => c.id === id)?.ready) return;
-              setSelectedCastIds((cur) => toggle(cur, id));
-            }}
-            launching={launching} onLaunch={() => void handleLaunch()}
-          />
-        </div>
+        <WorkbenchGuardCard
+          scope={scope} source={source} strategy={strategy} isSeriesScope={isSeriesScope} isReferenceSource={isReferenceSource}
+          activeRecipeTitle={activeRecipeLabel}
+          executionPreview={executionPreview}
+          recipePreview={recipePreview}
+          aspect={aspect} onAspect={setAspect} aspectOptions={aspectOptions} durationSeconds={durationSeconds} onDurationSeconds={setDurationSeconds}
+          pilotGateAfter={pilotGateAfter} onPilotGateAfter={setPilotGateAfter} budgetCap={budgetCap} onBudgetCap={setBudgetCap}
+          videoWatermark={videoWatermark} onVideoWatermark={setVideoWatermark}
+          castList={castList} characterCount={characterList.length} selectedCastIds={selectedCastIds}
+          onToggleCast={(id) => {
+            if (!castList.find((c) => c.id === id)?.ready) return;
+            setSelectedCastIds((cur) => toggle(cur, id));
+          }}
+          launching={launching} onLaunch={() => void handleLaunch()}
+        />
       </div>
     </div>
   );

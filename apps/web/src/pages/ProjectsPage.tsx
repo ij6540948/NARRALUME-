@@ -20,7 +20,7 @@ import { useProjectActions } from '@/lib/useProjectActions';
 import { editedAgo, useStudioStore } from '@/store/useStudioStore';
 import { Choice, clock, Option, PILL, PRIMARY } from './media/ui';
 
-const VIRTUALIZE_THRESHOLD = 40;
+const VIRTUALIZE_THRESHOLD = 80;
 
 const SHOWS = [
   ['all', '全部'],
@@ -68,7 +68,7 @@ export const ProjectsPage: React.FC = () => {
   const [batchOverrides, setBatchOverrides] = useState<Record<string, { preset?: string; aspect?: string; chapter_shot_id?: string }>>({});
   const [batchExporting, setBatchExporting] = useState(false);
   const platformOpts = usePlatformOptions().data;
-  const [gridCols, setGridCols] = useState(5);
+  const [gridCols, setGridCols] = useState(4);
   const importRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const actions = useProjectActions(series, setRenaming);
@@ -84,7 +84,7 @@ export const ProjectsPage: React.FC = () => {
   useEffect(() => {
     if (!shouldVirtualize || !scrollRef.current) return;
     const el = scrollRef.current;
-    const measure = () => setGridCols(el.clientWidth >= 1480 ? 5 : el.clientWidth >= 960 ? 3 : 2);
+    const measure = () => setGridCols(el.clientWidth >= 1440 ? 5 : el.clientWidth >= 1120 ? 4 : el.clientWidth >= 760 ? 3 : 2);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -187,12 +187,12 @@ export const ProjectsPage: React.FC = () => {
       aria-checked={chosen.includes(p.id)}
       aria-label={`选中《${p.title}》`}
       onClick={(e) => (e.stopPropagation(), toggle(p.id))}
-      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-[opacity,background-color,border-color] ${
+      className={`flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-[opacity,background-color,border-color] ${
         chosen.includes(p.id)
-          ? 'border-[var(--accent-strong)] bg-[var(--accent-strong)] text-[var(--on-accent)] opacity-100'
+          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] opacity-100'
           : batchMode
-            ? 'border-[var(--border-strong)] bg-[var(--surface)]/90 text-transparent opacity-100 shadow-sm hover:border-[var(--accent)]'
-            : 'border-white/70 bg-black/45 text-transparent opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
+            ? 'border-white/75 bg-black/55 text-transparent opacity-100 backdrop-blur-sm hover:border-[var(--accent)]'
+            : 'border-white/75 bg-black/45 text-transparent opacity-0 backdrop-blur-sm focus-visible:opacity-100 group-hover:opacity-100'
       }`}
     >
       <Check className="h-3.5 w-3.5" />
@@ -207,32 +207,32 @@ export const ProjectsPage: React.FC = () => {
       <RightClick key={p.id} actions={inTrash ? [{ label: '拿回来', icon: RotateCcw, run: () => act(() => narralumeApi.trashProjects([p.id], false)) }] : actions.of(p)}>
         {grid ? (
           <li data-testid="project-card" onClick={(e) => press(e, p)} className="group cursor-pointer">
-            <div className={`relative overflow-hidden rounded-2xl border bg-[var(--preview)] shadow-[var(--shadow-card)] transition-[border-color,transform,box-shadow] duration-150 group-hover:-translate-y-0.5 ${chosen.includes(p.id) ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--border-strong)]'}`}>
-              <Frame src={p.cover_url} alt={p.title} className="aspect-video w-full object-cover" />
-              <span className="absolute left-2.5 top-2.5">{mark(p)}</span>
-              {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="absolute bottom-2 right-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
+            <div className={`relative aspect-video overflow-hidden rounded-2xl bg-[var(--stage-bg)] transition-transform duration-200 group-hover:-translate-y-0.5 ${chosen.includes(p.id) ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-inset ring-white/10'}`}>
+              <Frame src={p.cover_url} alt={p.title} className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]" />
+              <span className="absolute left-2.5 top-2.5 z-10">{mark(p)}</span>
+              {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="absolute bottom-2.5 right-2.5 z-10 bg-black/55 text-white opacity-0 backdrop-blur-sm transition-opacity focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
             </div>
             <div className="mt-2.5 px-0.5">{name(p)}</div>
             <p className="mt-1 flex flex-wrap items-center gap-1.5 px-0.5 text-[12px] text-[var(--muted)]">
-              <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${state.done ? 'bg-[var(--badge-done-bg)] text-[var(--badge-done-fg)]' : 'bg-[var(--badge-active-bg)] text-[var(--badge-active-fg)]'}`}>{state.done ? '已完成' : '进行中'}</span>
+              <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${state.done ? 'bg-[var(--badge-done-bg)] text-[var(--badge-done-fg)]' : 'bg-[var(--badge-active-bg)] text-[var(--badge-active-fg)]'}`}>{state.done ? '已完成' : '进行中'}</span>
               {hasFilm && (
-                <span data-testid="project-badge-film" className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                <span data-testid="project-badge-film" className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                   <Film className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>成片就绪</span>
                 </span>
               )}
               {seriesTitle && (
-                <span data-testid="project-badge-series" title={seriesTitle} className="max-w-[140px] truncate rounded-md border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
+                <span data-testid="project-badge-series" title={seriesTitle} className="max-w-[132px] truncate rounded-md bg-[var(--surface-well)] px-1.5 py-0.5 text-[11px] text-[var(--muted)]">
                   {seriesTitle}{p.episode_number > 0 ? ` 第${p.episode_number}集` : ''}
                 </span>
               )}
-              <span className="truncate">{state.text}</span>
+              <span className="metric-num truncate">{state.text}</span>
             </p>
           </li>
         ) : (
           <li data-testid="project-card" onClick={(e) => press(e, p)} className="group flex cursor-pointer items-center gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--surface-raised)]">
             {mark(p)}
-            <Frame src={p.cover_url} alt="" empty="" className="h-12 w-[84px] shrink-0 rounded-lg object-cover" />
+            <Frame src={p.cover_url} alt="" empty="" className="h-11 w-[78px] shrink-0 rounded-lg object-cover" />
             <span className="min-w-0 flex-1">{name(p)}</span>
             {hasFilm && (
               <span data-testid="project-badge-film" className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
@@ -240,10 +240,10 @@ export const ProjectsPage: React.FC = () => {
                 <span>成片就绪</span>
               </span>
             )}
-            <span className="w-[160px] truncate text-[13px] text-[var(--muted)]">
+            <span className="w-[152px] truncate text-[12.5px] text-[var(--muted)]">
               {seriesTitle ? `${seriesTitle}${p.episode_number > 0 ? ` 第${p.episode_number}集` : ''}` : ''}
             </span>
-            <span className="w-[190px] text-[13px] text-[var(--muted)]">{state.text}</span>
+            <span className="metric-num w-[170px] text-[12.5px] text-[var(--muted)]">{state.text}</span>
             {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="text-[var(--muted)] hover:bg-[var(--surface-hover)]" />}
           </li>
         )}
@@ -251,121 +251,95 @@ export const ProjectsPage: React.FC = () => {
     );
   };
 
+  const showSeriesStrip = !inTrash && (series.length > 0 || naming);
+
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1520px] space-y-5 px-6 py-6 xl:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="mx-auto max-w-[1560px] space-y-5 px-6 py-5 xl:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] pb-4">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-[22px] font-semibold tracking-tight text-[var(--text)]">{t('projects.title', { defaultValue: '项目' })}</h1>
-            <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1">
+            <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-[var(--text)]">{t('projects.title', { defaultValue: '项目' })}</h1>
+            <div role="group" aria-label="项目状态筛选" className="studio-well inline-flex items-center gap-0.5 rounded-xl p-0.5">
               {SHOWS.map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`show-${id}`}
-                  aria-pressed={show === id}
-                  onClick={() => (setShow(id), setPicked([]))}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-pressed:bg-[var(--surface-raised)] aria-pressed:text-[var(--text)] aria-pressed:shadow-[var(--shadow-tab-active)]"
-                >
+                <button key={id} type="button" data-testid={`show-${id}`} aria-pressed={show === id} onClick={() => (setShow(id), setPicked([]))} className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-3 text-[12.5px] font-medium whitespace-nowrap text-[var(--muted)] transition-[background-color,color,border-color] hover:text-[var(--text)] aria-pressed:border-[var(--border-subtle)] aria-pressed:bg-[var(--surface)] aria-pressed:text-[var(--text)] aria-pressed:shadow-[var(--shadow-tab-active)]">
                   {label}
-                  {id === 'trash' && trashed.length > 0 && <span className="metric-num text-[11.5px] text-[var(--muted)]">{trashed.length}</span>}
+                  {id === 'trash' && trashed.length > 0 && <span className="metric-num text-[11px] text-[var(--muted)]">{trashed.length}</span>}
                 </button>
               ))}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="relative w-[220px] xl:w-[248px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="在项目里找" placeholder="在项目里找" className="h-8 w-full rounded-full border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] transition-colors hover:border-[var(--border-strong)]" />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label className="relative w-[168px] xl:w-[210px]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true" />
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="在项目里找" placeholder="在项目里找" className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-well)] pl-8 pr-3 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] transition-colors hover:border-[var(--border)] focus:border-[var(--accent)] focus:bg-[var(--surface)]" />
             </label>
             <Choice label="排序" value={SORTS.find(([id]) => id === sort)![1]}>
               {(close) => SORTS.map(([id, label]) => <Option key={id} on={sort === id} onClick={() => (setSort(id), close())}>{label}</Option>)}
             </Choice>
-            <div className="flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
+            <div className="studio-well flex h-8 items-center rounded-lg p-0.5">
               {([[true, '网格', LayoutGrid], [false, '列表', List]] as const).map(([v, label, Icon]) => (
-                <button key={label} type="button" aria-label={label} title={label} aria-pressed={grid === v} onClick={() => change(v)} className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-pressed:bg-[var(--surface-raised)] aria-pressed:text-[var(--text)]">
+                <button key={label} type="button" aria-label={label} title={label} aria-pressed={grid === v} onClick={() => change(v)} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-pressed:bg-[var(--surface)] aria-pressed:text-[var(--text)] aria-pressed:shadow-[var(--shadow-tab-active)]">
                   <Icon className="h-3.5 w-3.5" />
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              data-testid="projects-batch-mode-btn"
-              aria-pressed={batchMode}
-              onClick={() => {
-                setBatchMode((v) => {
-                  if (v) setPicked([]);
-                  return !v;
-                });
-              }}
-              className={`${PILL} ${batchMode ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]' : ''}`}
-            >
-              <CheckSquare className="h-3.5 w-3.5" />
-              <span>{batchMode ? t('projects.exitBatchMode', { defaultValue: '退出批量整理' }) : t('projects.batchMode', { defaultValue: '批量整理与导出' })}</span>
+            <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-[var(--border-subtle)] sm:inline-block" />
+            <button type="button" data-testid="projects-batch-mode-btn" aria-pressed={batchMode} onClick={() => { setBatchMode((v) => { if (v) setPicked([]); return !v; }); }} className={`${PILL} ${batchMode ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]' : ''}`}>
+              <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{batchMode ? t('projects.exitBatchMode', { defaultValue: '退出批量' }) : t('projects.batchMode', { defaultValue: '批量整理' })}</span>
             </button>
             <button type="button" onClick={() => navigate('/floor')} className={PILL}>
-              <Clapperboard className="h-3.5 w-3.5" />
-              {t('projects.floor', { defaultValue: '制作现场' })}
+              <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('projects.floor', { defaultValue: '制作现场' })}</span>
             </button>
             <input ref={importRef} type="file" accept=".zip" hidden data-testid="import-project-input" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; void handleImportBundle(file); }} />
             <button type="button" data-testid="import-project-btn" disabled={importing} onClick={() => importRef.current?.click()} className={PILL}>
-              {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Upload className="h-3.5 w-3.5" />}
-              {importing ? t('projects.importingBundle', { defaultValue: '正在导入…' }) : t('projects.importBundle', { defaultValue: '导入项目包' })}
+              {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Upload className="h-3.5 w-3.5" aria-hidden="true" />}
+              <span>{importing ? t('projects.importingBundle', { defaultValue: '正在导入…' }) : t('projects.importBundle', { defaultValue: '导入项目包' })}</span>
             </button>
+            {!inTrash && !showSeriesStrip && (
+              <button type="button" onClick={() => setNaming(true)} title="新建系列分组" className={PILL}>
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>新系列</span>
+              </button>
+            )}
             <button type="button" onClick={() => navigate('/')} className={PRIMARY}>
-              <Plus className="h-4 w-4" />
-              {t('projects.newProject', { defaultValue: '新建项目' })}
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>{t('projects.newProject', { defaultValue: '新建项目' })}</span>
             </button>
           </div>
-        </div>
+        </header>
 
-        {!inTrash && (
-          <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            <span className="mr-1 text-[var(--muted)]">系列</span>
+        {showSeriesStrip && (
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+            <span className="mr-0.5 text-[var(--muted)]">系列</span>
             <button type="button" aria-pressed={!group} onClick={() => setGroup('')} className={PILL}>
               不限
             </button>
             {series.map((s) => (
               <span key={s.id} className="group/series relative">
                 <button type="button" aria-pressed={group === s.id} onClick={() => setGroup(s.id)} className={PILL}>
-                  {s.title}
-                  <span className="text-[var(--muted)]">{projects.filter((p) => p.series_id === s.id).length}</span>
+                  <span>{s.title}</span>
+                  <span className="metric-num text-[var(--muted)]">{projects.filter((p) => p.series_id === s.id).length}</span>
                 </button>
                 {group === s.id && (
-                  <button type="button" aria-label={`拆掉系列“${s.title}”`} title="拆掉这个系列，里面的片子都留着" onClick={() => (setGroup(''), act(() => narralumeApi.deleteSeries(s.id)))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--error)]">
+                  <button type="button" aria-label={`拆掉系列“${s.title}”`} title="拆掉这个系列，里面的片子都留着" onClick={() => (setGroup(''), act(() => narralumeApi.deleteSeries(s.id)))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--error)]">
                     <X className="h-3 w-3" />
                   </button>
                 )}
               </span>
             ))}
             {naming ? (
-              <input
-                autoFocus
-                aria-label="系列的名字"
-                placeholder="系列的名字，回车建好"
-                onKeyDown={(e) => {
-                  const title = e.currentTarget.value.trim();
-                  if (e.key === 'Escape') setNaming(false);
-                  if (e.key === 'Enter' && title) (setNaming(false), act(() => narralumeApi.createSeries({ title, logline: '' })));
-                }}
-                onBlur={() => setNaming(false)}
-                className="w-[200px] rounded-full border border-[var(--accent)] bg-[var(--bg)] px-4 py-1.5 text-[13px]"
-              />
+              <input autoFocus aria-label="系列的名字" placeholder="系列的名字，回车建好" onKeyDown={(e) => { const title = e.currentTarget.value.trim(); if (e.key === 'Escape') setNaming(false); if (e.key === 'Enter' && title) (setNaming(false), act(() => narralumeApi.createSeries({ title, logline: '' }))); }} onBlur={() => setNaming(false)} className="h-8 w-[200px] rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-3 text-[12.5px] text-[var(--text)]" />
             ) : (
               <button type="button" onClick={() => setNaming(true)} className={PILL}>
-                <FolderPlus className="h-3.5 w-3.5" />
-                新系列
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>新系列</span>
               </button>
             )}
             {series.length > 0 && (
-              <button
-                type="button"
-                data-testid="projects-series-monitor-toggle"
-                aria-pressed={seriesMonitorOpen}
-                onClick={() => setSeriesMonitorOpen((v) => !v)}
-                className={`${PILL} ml-auto`}
-              >
-                <Activity className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <button type="button" data-testid="projects-series-monitor-toggle" aria-pressed={seriesMonitorOpen} onClick={() => setSeriesMonitorOpen((v) => !v)} className={`${PILL} ml-auto`}>
+                <Activity className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                 <span>{seriesMonitorOpen ? t('projects.hideSeriesMonitor', { defaultValue: '收起整剧监控' }) : t('projects.showSeriesMonitor', { defaultValue: '整剧实时监控' })}</span>
               </button>
             )}
@@ -373,76 +347,44 @@ export const ProjectsPage: React.FC = () => {
         )}
 
         {batchMode && (
-          <div
-            data-testid="projects-batch-hint"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/45 bg-[var(--surface)] px-4 py-2 text-[12.5px] text-[var(--text)]"
-          >
-            <span>
-              {inTrash
-                ? '已开启批量选择：勾选回收站项目可批量恢复或彻底删除'
-                : '已开启批量选择：勾选多个项目可一键批量导出'}
-            </span>
+          <div data-testid="projects-batch-hint" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-2 text-[12.5px] text-[var(--text)]">
+            <span>{inTrash ? '已开启批量选择：勾选回收站项目可批量恢复或彻底删除' : '已开启批量选择：勾选多个项目可一键批量导出或移入系列'}</span>
             <div className="flex items-center gap-2">
-              {shown.length > 0 && chosen.length < shown.length && (
-                <button type="button" onClick={() => setPicked(shown.map((p) => p.id))} className={PILL}>
-                  全选当前 {shown.length} 个
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setBatchMode(false);
-                  setPicked([]);
-                }}
-                className={PILL}
-              >
-                完成整理
-              </button>
+              {shown.length > 0 && chosen.length < shown.length && <button type="button" onClick={() => setPicked(shown.map((p) => p.id))} className={PILL}>全选当前 {shown.length} 个</button>}
+              <button type="button" onClick={() => { setBatchMode(false); setPicked([]); }} className={PILL}>完成整理</button>
             </div>
           </div>
         )}
 
-        {!inTrash && seriesMonitorOpen && series.length > 0 && (
-          <SeriesLiveMonitor initialSeriesId={group || series[0]?.id} />
-        )}
+        {!inTrash && seriesMonitorOpen && series.length > 0 && <SeriesLiveMonitor initialSeriesId={group || series[0]?.id} />}
 
         {shown.length === 0 ? (
-          <div data-testid="projects-empty-state" className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-[var(--border)] px-6 py-20 text-center">
+          <div data-testid="projects-empty-state" className="cinema-ambient flex flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-6 py-20 text-center">
             <p className="text-[14.5px] text-[var(--muted)]">
-              {inTrash
-                ? t('projects.emptyTrash', { defaultValue: '回收站是空的。' })
-                : word || group || show !== 'all'
-                  ? t('projects.empty', { defaultValue: '还没有匹配的项目' })
-                  : t('projects.emptyAll', { defaultValue: '还没有项目。新建一部作品，或者导入已备份的项目包即可开始。' })}
+              {inTrash ? t('projects.emptyTrash', { defaultValue: '回收站是空的。' }) : word || group || show !== 'all' ? t('projects.empty', { defaultValue: '还没有匹配的项目' }) : t('projects.emptyAll', { defaultValue: '还没有项目。新建一部作品，或者导入已备份的项目包即可开始。' })}
             </p>
             {!inTrash && (
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 {(word || group || show !== 'all') && (
                   <button type="button" data-testid="clear-project-filters" onClick={() => { setQuery(''); setGroup(''); setShow('all'); }} className={PILL}>
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    {t('projects.clearFilters', { defaultValue: '清空筛选' })}
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t('projects.clearFilters', { defaultValue: '清空筛选' })}</span>
                   </button>
                 )}
                 <button type="button" data-testid="empty-new-project" onClick={() => navigate('/')} className={PRIMARY}>
-                  <Plus className="h-4 w-4" />
-                  {t('projects.newProject', { defaultValue: '新建项目' })}
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>{t('projects.newProject', { defaultValue: '新建项目' })}</span>
                 </button>
               </div>
             )}
           </div>
         ) : shouldVirtualize ? (
-          <div ref={scrollRef} data-testid="projects-virtual-scroller" className={`h-[calc(100vh-250px)] min-h-[420px] overflow-y-auto pr-1 ${grid ? '' : 'rounded-2xl border border-[var(--border)]'}`}>
+          <div ref={scrollRef} data-testid="projects-virtual-scroller" className={`h-[calc(100vh-220px)] min-h-[420px] overflow-y-auto pr-1 ${grid ? '' : 'rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]'}`}>
             <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
               {virtualizer.getVirtualItems().map((vRow) => {
                 const items = grid ? shown.slice(vRow.index * gridCols, vRow.index * gridCols + gridCols) : shown.slice(vRow.index, vRow.index + 1);
                 return (
-                  <ul
-                    key={vRow.key}
-                    data-index={vRow.index}
-                    ref={virtualizer.measureElement}
-                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)`, ...(grid ? { gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` } : {}) }}
-                    className={grid ? 'grid gap-x-5 pb-7' : ''}
-                  >
+                  <ul key={vRow.key} data-index={vRow.index} ref={virtualizer.measureElement} style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)`, ...(grid ? { gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` } : {}) }} className={grid ? 'grid gap-x-5 pb-6' : ''}>
                     {items.map(renderItem)}
                   </ul>
                 );
@@ -450,15 +392,15 @@ export const ProjectsPage: React.FC = () => {
             </div>
           </div>
         ) : grid ? (
-          <ul className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-5 gap-y-7 lg:grid-cols-[repeat(3,minmax(0,1fr))] 2xl:grid-cols-[repeat(5,minmax(0,1fr))]">{shown.map(renderItem)}</ul>
+          <ul className="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-cols-[repeat(3,minmax(0,1fr))] xl:grid-cols-[repeat(4,minmax(0,1fr))] 2xl:grid-cols-[repeat(5,minmax(0,1fr))]">{shown.map(renderItem)}</ul>
         ) : (
           <ul className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] shadow-[var(--shadow-card)]">{shown.map(renderItem)}</ul>
         )}
       </div>
 
       {chosen.length > 0 && (
-        <div role="toolbar" aria-label="批量操作" className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-2 pl-5 pr-2.5 text-[13.5px] text-[var(--text)] shadow-2xl">
-          选了 {chosen.length} 个
+        <div role="toolbar" aria-label="批量操作" className="studio-floating-dock fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 py-2 pl-5 pr-2.5 text-[13px] text-[var(--text)]">
+          <span className="metric-num font-medium">选了 {chosen.length} 个</span>
           <button type="button" onClick={() => setPicked(shown.map((p) => p.id))} className={PILL}>
             全选
           </button>
@@ -543,9 +485,9 @@ export const ProjectsPage: React.FC = () => {
                 <span className="text-[var(--muted)]">{t('projects.batchFast', { defaultValue: '用显卡加快合成（快速模式）' })}</span>
                 <StudioSwitch ariaLabel="批量快速模式" checked={batchFast} onCheckedChange={setBatchFast} />
               </label>
-              <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3.5 py-2.5">
-                <summary className="cursor-pointer font-medium">{t('projects.batchPerProject', { defaultValue: '各项目单独覆写（可选）' })}</summary>
-                <ul className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+              <details className="studio-disclosure">
+                <summary>{t('projects.batchPerProject', { defaultValue: '各项目单独覆写（可选）' })}</summary>
+                <ul className="space-y-2 border-t border-[var(--border-subtle)] px-3.5 pb-3.5 pt-3">
                   {chosen.map((pid) => {
                     const proj = shown.find((p) => p.id === pid);
                     if (!proj) return null;

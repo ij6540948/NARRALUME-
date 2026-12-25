@@ -14,7 +14,6 @@ import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { NeedsYou } from '@/components/LiveStage';
 import { NextStepRail } from '@/components/NextStepRail';
-import { PlainHint } from '@/components/PlainHint';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
 import { ShotActionDock } from '@/components/ShotActionDock';
@@ -35,7 +34,8 @@ import type { DirectorTip, JobRecord, ProjectRecord, ShotItem } from '@/lib/type
 
 const STEPS = ['创意', '剧本', '分镜', '生成', '成片'];
 const SHEET_NAMES = { character: '角色', scene: '场景', prop: '道具' };
-const SUBTLE_PILL = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-40';
+const SUBTLE_PILL = 'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-40';
+const ACTION_ROW = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-45';
 const shotAssetIdOf = (shot?: ShotItem | null): string | null => shot?.preview_url?.match(/\/assets\/([^/]+)\//)?.[1] ?? null;
 const openColorMotionPanel = () => (document.querySelector('[data-testid="open-color-motion"]') as HTMLButtonElement | null)?.click();
 
@@ -152,22 +152,24 @@ const IdeaStep: React.FC<{ idea: Idea; onChange: (patch: Partial<Idea>) => void 
   const activeShotSize = shotSizes.find((x) => x.id === activeShotSizeId);
   const activeFps = fpsOptions.find((f) => `${f.num}/${f.den}` === idea.fps_key) ?? fpsOptions[0];
   const durationHint = options?.setting_hints?.duration_seconds;
-  const field = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)]';
+  const field = 'metric-num h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text)]';
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="surface-card space-y-5 p-6">
-        <textarea
-          rows={7}
-          data-testid="guided-idea"
-          value={idea.prompt}
-          onChange={(e) => onChange({ prompt: e.target.value })}
-          aria-label="你的想法"
-          placeholder="一句话想法、故事梗概，或者整篇小说、剧本、资料，都可以放在这里"
-          className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-[14.5px] leading-relaxed text-[var(--text)]"
-        />
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="min-w-0 space-y-5">
+        <div className="studio-well p-1">
+          <textarea
+            rows={7}
+            data-testid="guided-idea"
+            value={idea.prompt}
+            onChange={(e) => onChange({ prompt: e.target.value })}
+            aria-label="你的想法"
+            placeholder="一句话想法、故事梗概，或者整篇小说、剧本、资料，都可以放在这里"
+            className="w-full resize-none rounded-xl bg-transparent p-4 text-[14.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
+          />
+        </div>
         <div>
           <div className="mb-2 text-[13px] font-medium text-[var(--text)]">{t('guided.productionType', { defaultValue: '想做哪种片子' })}</div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             <Chip active={idea.production_type === 'auto'} onClick={() => onChange({ production_type: 'auto' })}>
               让 AI 判断
             </Chip>
@@ -179,52 +181,42 @@ const IdeaStep: React.FC<{ idea: Idea; onChange: (patch: Partial<Idea>) => void 
           </div>
           <p className="mt-2 text-[12.5px] text-[var(--muted)]">{chosen?.description ?? 'AI 会按你的想法选最合适的一种。'}</p>
         </div>
-        <div className="flex flex-wrap items-end gap-4 text-[12.5px] text-[var(--muted)]">
-          <div className="w-36 space-y-1">
-            <span className="flex items-center gap-1">
-              <span>{t('guided.aspect', { defaultValue: '画幅' })}</span>
-              <PlainHint why={activeAspect?.why} recommended={activeAspect?.recommended} label="画幅说明" />
-            </span>
+        <div className="grid grid-cols-2 gap-3 border-t border-[var(--border-subtle)] pt-4 text-[12.5px] text-[var(--muted)] sm:grid-cols-3 xl:grid-cols-5">
+          <div className="space-y-1.5">
+            <span title={activeAspect?.why} className="block truncate">{t('guided.aspect', { defaultValue: '画幅' })}</span>
             <StudioSelect ariaLabel="画幅" value={idea.aspect} onValueChange={(aspect) => onChange({ aspect })} className="w-full" options={aspects.map((a) => ({ value: a.id, label: a.id }))} />
           </div>
           {shotSizes.length > 0 && (
-            <div className="w-40 space-y-1">
-              <span className="flex items-center gap-1">
-                <span>{t('guided.shotSize', { defaultValue: '清晰度' })}</span>
-                <PlainHint why={activeShotSize?.why} recommended={activeShotSize?.recommended} label="清晰度说明" />
-              </span>
+            <div className="space-y-1.5">
+              <span title={activeShotSize?.why} className="block truncate">{t('guided.shotSize', { defaultValue: '清晰度' })}</span>
               <StudioSelect ariaLabel="清晰度" testId="guided-shot-size" value={activeShotSizeId} onValueChange={(shot_size) => onChange({ shot_size })} className="w-full" options={shotSizes.map((x) => ({ value: x.id, label: x.name }))} />
             </div>
           )}
-          <div className="w-44 space-y-1">
-            <span className="flex items-center gap-1">
-              <span>{t('guided.fps', { defaultValue: '帧率' })}</span>
-              <PlainHint why={activeFps?.why} recommended={activeFps?.recommended} label="帧率说明" />
-            </span>
+          <div className="space-y-1.5">
+            <span title={activeFps?.why} className="block truncate">{t('guided.fps', { defaultValue: '帧率' })}</span>
             <StudioSelect ariaLabel="帧率" testId="guided-fps" value={activeFps ? `${activeFps.num}/${activeFps.den}` : idea.fps_key} onValueChange={(fps_key) => onChange({ fps_key })} className="w-full" options={fpsOptions.map((f) => ({ value: `${f.num}/${f.den}`, label: f.label }))} />
           </div>
-          <label className="w-44 space-y-1">
-            <span className="flex items-center gap-1 whitespace-nowrap">
-              <span>{t('guided.duration', { defaultValue: '每集时长（秒）' })}</span>
-              <PlainHint why={durationHint?.why} recommended={Boolean(durationHint && idea.duration_seconds === Number(durationHint.recommended))} label="时长说明" />
-            </span>
+          <label className="space-y-1.5">
+            <span title={durationHint?.why} className="block truncate">{t('guided.duration', { defaultValue: '每集时长（秒）' })}</span>
             <input type="number" min={5} value={idea.duration_seconds} onChange={(e) => onChange({ duration_seconds: Number(e.target.value) })} className={field} />
           </label>
-          <label className="w-24 space-y-1">
-            <span>{t('guided.episodes', { defaultValue: '集数' })}</span>
+          <label className="space-y-1.5">
+            <span className="block truncate">{t('guided.episodes', { defaultValue: '集数' })}</span>
             <input type="number" min={1} value={idea.episodes} onChange={(e) => onChange({ episodes: Number(e.target.value) })} className={field} />
           </label>
         </div>
       </div>
 
-      <aside className="surface-card flex max-h-[560px] flex-col gap-3 p-5">
-        <div>
-          <h2 className="text-[15px] font-semibold text-[var(--text)]">成片风格</h2>
-          <p className="mt-1 line-clamp-2 text-[12.5px] text-[var(--muted)]">{style ? `${style.display_name}：${style.description}` : '不选就由 AI 按内容挑。'}</p>
+      <aside className="flex max-h-[540px] flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-[14.5px] font-semibold text-[var(--text)]">成片风格</h2>
+            <p className="mt-0.5 line-clamp-2 text-[12px] text-[var(--muted)]">{style ? `${style.display_name}：${style.description}` : '不选就由 AI 按内容挑。'}</p>
+          </div>
+          <Chip active={!idea.style_skill} onClick={() => onChange({ style_skill: '' })}>
+            让 AI 挑
+          </Chip>
         </div>
-        <Chip active={!idea.style_skill} onClick={() => onChange({ style_skill: '' })}>
-          让 AI 挑
-        </Chip>
         <div className="grid min-h-0 grid-cols-2 gap-2 overflow-y-auto pr-1">
           {styles.data?.items.map((s) => (
             <button
@@ -232,10 +224,10 @@ const IdeaStep: React.FC<{ idea: Idea; onChange: (patch: Partial<Idea>) => void 
               type="button"
               aria-pressed={idea.style_skill === s.skill_id}
               onClick={() => onChange({ style_skill: s.skill_id })}
-              className={`overflow-hidden rounded-xl border text-left ${idea.style_skill === s.skill_id ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}
+              className={`overflow-hidden rounded-xl border bg-[var(--surface)] text-left transition-colors ${idea.style_skill === s.skill_id ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}
             >
               {s.has_preview && <img src={`/api/v1/director/styles/${s.skill_id}/preview`} alt="" loading="lazy" className="aspect-[16/10] w-full object-cover" />}
-              <span className="block truncate px-2 py-1.5 text-[12px] text-[var(--text)]">{s.display_name}</span>
+              <span className="block truncate px-2.5 py-1.5 text-[12px] font-medium text-[var(--text)]">{s.display_name}</span>
             </button>
           ))}
         </div>
@@ -350,8 +342,8 @@ const DirectorImportDialog: React.FC<{ project: ProjectRecord }> = ({ project })
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button type="button" data-testid="director-import-btn" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
-          <FileUp className="h-3.5 w-3.5 text-[var(--muted)]" />
+        <button type="button" data-testid="director-import-btn" className={ACTION_ROW}>
+          <FileUp className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
           <span>导入导演工程文件</span>
         </button>
       </Dialog.Trigger>
@@ -436,52 +428,65 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
     }
   };
   const addButton = (
-    <div className="w-full space-y-2">
-      {shots.some((s) => s.selected_take_id) && (
-        <button type="button" data-testid="ai-review" title="把每个镜头抽几个时刻交给你登录的 AI 看，哪里不对、怎么改都写出来" disabled={reviewing} onClick={() => void review()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:opacity-50">
-          {reviewing ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Eye className="h-3.5 w-3.5 text-[var(--muted)]" />}
-          <span>{reviewing ? 'AI 正在看画面' : '请 AI 看做好的画面'}</span>
+    <div className="w-full space-y-2.5">
+      <div className="space-y-0.5 border-t border-[var(--border-subtle)] pt-2.5">
+        <button type="button" data-testid="add-shot" onClick={() => void addShot(project.id)} className={ACTION_ROW}>
+          <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+          <span>添加镜头</span>
         </button>
-      )}
-      {said && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{said}</p>}
-      <Link to={`/projects/${project.id}/stage`} data-testid="open-stage" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
-        <Box className="h-3.5 w-3.5 text-[var(--muted)]" />
-        <span>先预演走位和镜头</span>
-      </Link>
-      <Link to={`/projects/${project.id}/canvas`} data-testid="open-canvas" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
-        <Waypoints className="h-3.5 w-3.5 text-[var(--muted)]" />
-        <span>铺到画布上改</span>
-      </Link>
-      <button type="button" data-testid="add-shot" onClick={() => void addShot(project.id)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
-        <Plus className="h-3.5 w-3.5 text-[var(--muted)]" />
-        <span>添加镜头</span>
-      </button>
-      <DirectorImportDialog project={project} />
-      <button type="button" data-testid="open-tray" aria-expanded={tray} onClick={() => setTray(!tray)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
-        <Images className="h-3.5 w-3.5 text-[var(--muted)]" />
-        <span>{tray ? '收起素材' : '拖素材到镜头上'}</span>
-      </button>
-      {tray && <AssetTray projectId={project.id} className="max-h-[320px]" />}
+        <button type="button" data-testid="open-tray" aria-expanded={tray} onClick={() => setTray(!tray)} className={ACTION_ROW}>
+          <Images className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+          <span>{tray ? '收起素材' : '拖素材到镜头上'}</span>
+        </button>
+        {tray && <div className="pt-1.5"><AssetTray projectId={project.id} className="max-h-[300px]" /></div>}
+        <Link to={`/projects/${project.id}/stage`} data-testid="open-stage" className={ACTION_ROW}>
+          <Box className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+          <span>先预演走位和镜头</span>
+        </Link>
+        <Link to={`/projects/${project.id}/canvas`} data-testid="open-canvas" className={ACTION_ROW}>
+          <Waypoints className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+          <span>铺到画布上改</span>
+        </Link>
+      </div>
+      <div className="space-y-0.5 border-t border-[var(--border-subtle)] pt-2.5">
+        {shots.some((s) => s.selected_take_id) && (
+          <button type="button" data-testid="ai-review" title="把每个镜头抽几个时刻交给你登录的 AI 看，哪里不对、怎么改都写出来" disabled={reviewing} onClick={() => void review()} className={ACTION_ROW}>
+            {reviewing ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" /> : <Eye className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />}
+            <span>{reviewing ? 'AI 正在看画面' : '请 AI 看做好的画面'}</span>
+          </button>
+        )}
+        {said && <p className="px-2.5 py-1 text-[12px] leading-relaxed text-[var(--muted)]">{said}</p>}
+        <DirectorImportDialog project={project} />
+      </div>
     </div>
   );
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <DirectorConsoleButton project={project} activeShot={previewShot ?? shots[0]} />
           <ContinuityTrigger project={project} />
+          {previewShot && !previewShot.locked && (
+            <ShotActionDock
+              variant="popover"
+              triggerLabel="精修当前镜头"
+              projectId={project.id}
+              shotId={previewShot.id}
+              assetId={shotAssetIdOf(previewShot)}
+              assetName={previewShot.title}
+              mime={previewShot.preview_mime ?? null}
+              retouchHref={`/projects/${project.id}/canvas?shot=${previewShot.id}`}
+              stageHref={`/projects/${project.id}/stage?shot=${previewShot.id}`}
+              onOpenSound={() => navigate(`/projects/${project.id}/sound`)}
+              onOpenColorMotion={openColorMotionPanel}
+            />
+          )}
         </div>
-        <button type="button" data-testid="toggle-guided-sidebar" onClick={toggleSidebar} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
-          {sidebarCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
+        <button type="button" data-testid="toggle-guided-sidebar" onClick={toggleSidebar} className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]">
+          {sidebarCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" /> : <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />}
           <span>{sidebarCollapsed ? t('guided.expandSidebar', { defaultValue: '展开导演提示栏' }) : t('guided.collapseSidebar', { defaultValue: '收起导演提示栏' })}</span>
         </button>
       </div>
-      {previewShot && !previewShot.locked && (
-        <div className="surface-card flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
-          <span className="text-[12.5px] font-medium text-[var(--text)]">已有画面镜头快捷精修：{previewShot.title}</span>
-          <ShotActionDock compact projectId={project.id} shotId={previewShot.id} assetId={shotAssetIdOf(previewShot)} assetName={previewShot.title} mime={previewShot.preview_mime ?? null} onOpenStage={() => navigate(`/projects/${project.id}/stage?shot=${previewShot.id}`)} onOpenSound={() => navigate(`/projects/${project.id}/sound`)} onOpenColorMotion={openColorMotionPanel} />
-        </div>
-      )}
       <ResizableGroup orientation="horizontal" storageId="narralume-guided-split" className="min-h-[480px] flex-1">
         <ResizablePanel id="guided-board" minSize={420} className="pr-2">
           <div className="mb-4 space-y-4 empty:hidden">
@@ -491,11 +496,11 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
           {shots.length > 0 ? <ShotBoard project={project} fps={fps} /> : <p className="surface-card p-10 text-center text-[13.5px] text-[var(--muted)]">还没有镜头。回到“创意”让 AI 来排，或者自己一个个加。</p>}
         </ResizablePanel>
         <ResizableHandle orientation="horizontal" label={t('guided.resizeSidebar', { defaultValue: '调整分镜板与导演提示栏宽度' })} />
-        <ResizablePanel id="guided-sidebar" panelRef={sidebarRef} collapsible collapsedSize={0} defaultSize={290} minSize={220} maxSize={440} onResize={(size) => setSidebarCollapsed(size.inPixels <= 24)} className="pl-2">
-          <aside className="surface-card sticky top-4 flex h-fit max-h-[calc(100vh-8rem)] flex-col gap-4 overflow-y-auto p-5">
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('guided.directorTips', { defaultValue: '导演提示' })}</h2>
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-4">
-              <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">{tip ? tip.advice : '排好镜头后，可以请导演通看一遍，指出最值得改的一处。'}</p>
+        <ResizablePanel id="guided-sidebar" panelRef={sidebarRef} collapsible collapsedSize={0} defaultSize={284} minSize={220} maxSize={440} onResize={(size) => setSidebarCollapsed(size.inPixels <= 24)} className="pl-2">
+          <aside className="surface-card sticky top-4 flex h-fit max-h-[calc(100vh-8rem)] flex-col gap-3.5 overflow-y-auto p-4">
+            <h2 className="px-1 text-[15px] font-semibold text-[var(--text)]">{t('guided.directorTips', { defaultValue: '导演提示' })}</h2>
+            <div className="studio-well p-3.5">
+              <p className="text-[13px] leading-relaxed text-[var(--muted)]">{tip ? tip.advice : '排好镜头后，可以请导演通看一遍，指出最值得改的一处。'}</p>
               {tip ? (
                 <button
                   type="button"
@@ -503,12 +508,12 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
                     void updateShot(project.id, tip.shot_id, tip.change);
                     setTip(null);
                   }}
-                  className="btn-iris mt-4 w-full rounded-xl py-2 text-[13.5px] font-medium"
+                  className="btn-iris mt-3 w-full rounded-xl py-2 text-[13px] font-medium"
                 >
                   应用建议
                 </button>
               ) : (
-                <button type="button" disabled={asking || shots.length === 0} onClick={() => void ask()} className="btn-iris mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-2 text-[13.5px] font-medium disabled:opacity-50">
+                <button type="button" disabled={asking || shots.length === 0} onClick={() => void ask()} className="btn-iris mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-2 text-[13px] font-medium disabled:opacity-50">
                   {asking && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
                   <span>{asking ? '导演正在看' : '请导演看一遍'}</span>
                 </button>
@@ -532,7 +537,6 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
   const [selectedShotId, setSelectedShotId] = useState('');
   const [compareOpen, setCompareOpen] = useState(false);
   const activeShot = shots.find((s) => s.id === selectedShotId) ?? shots.find((s) => Boolean(s.preview_url)) ?? shots[0] ?? null;
-  const activeIndex = activeShot ? shots.findIndex((s) => s.id === activeShot.id) : -1;
 
   return (
     <div className="space-y-4">
@@ -540,32 +544,39 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
       <FilmLook project={project} />
       <OutOfDate project={project} />
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <DirectorConsoleButton project={project} activeShot={activeShot ?? undefined} />
           <ContinuityTrigger project={project} />
           {activeShot && (
             <button type="button" data-testid="guided-open-compare" onClick={() => setCompareOpen(true)} className={SUBTLE_PILL}>
-              <Layers2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <Layers2 className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               <span>对比各版与模型盲比</span>
             </button>
+          )}
+          {activeShot && !activeShot.locked && (
+            <ShotActionDock
+              variant="popover"
+              triggerLabel="精修当前镜头"
+              triggerTestId="guided-active-shot-dock"
+              projectId={project.id}
+              shotId={activeShot.id}
+              assetId={shotAssetIdOf(activeShot)}
+              assetName={activeShot.title}
+              mime={activeShot.preview_mime ?? null}
+              retouchHref={activeShot.preview_url ? `/projects/${project.id}/canvas?shot=${activeShot.id}` : undefined}
+              stageHref={`/projects/${project.id}/stage?shot=${activeShot.id}`}
+              onOpenSound={() => navigate(`/projects/${project.id}/sound`)}
+              onOpenColorMotion={openColorMotionPanel}
+            />
           )}
         </div>
         {shots.length > 1 && activeShot && (
           <div className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
-            <span>当前精修镜头</span>
-            <StudioSelect ariaLabel="选择当前精修镜头" testId="guided-active-shot-select" value={activeShot.id} onValueChange={setSelectedShotId} className="min-w-[180px] max-w-[260px]" options={shots.map((s, idx) => ({ value: s.id, label: `第 ${idx + 1} 镜：${s.title}` }))} />
+            <span>当前镜头</span>
+            <StudioSelect ariaLabel="选择当前精修镜头" testId="guided-active-shot-select" value={activeShot.id} onValueChange={setSelectedShotId} className="h-7 min-w-[172px] max-w-[250px] text-[12px]" options={shots.map((s, idx) => ({ value: s.id, label: `第 ${idx + 1} 镜：${s.title}` }))} />
           </div>
         )}
       </div>
-      {activeShot && !activeShot.locked && (
-        <section data-testid="guided-active-shot-dock" className="surface-card space-y-2.5 px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-[var(--text)]">镜头 {activeIndex + 1}：{activeShot.title}</span>
-            <span className="text-[12px] text-[var(--muted)]">点击下方任意镜头卡片即可切换精修对象</span>
-          </div>
-          <ShotActionDock projectId={project.id} shotId={activeShot.id} assetId={shotAssetIdOf(activeShot)} assetName={activeShot.title} mime={activeShot.preview_mime ?? null} onOpenStage={() => navigate(`/projects/${project.id}/stage?shot=${activeShot.id}`)} onOpenSound={() => navigate(`/projects/${project.id}/sound`)} onOpenColorMotion={openColorMotionPanel} />
-        </section>
-      )}
       {sheets.length > 0 && (
         <section className="surface-card space-y-3 p-5">
           <h2 className="text-[15px] font-semibold text-[var(--text)]">角色与场景</h2>
@@ -648,50 +659,52 @@ const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="surface-card overflow-hidden p-4">
+        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--stage-bg)]">
           {output ? (
-            <video data-testid="film" controls src={`/api/v1/assets/${output}/content`} className="max-h-[62vh] w-full rounded-xl bg-black" />
+            <video data-testid="film" controls src={`/api/v1/assets/${output}/content`} className="max-h-[62vh] w-full bg-[var(--stage-bg)] object-contain" />
           ) : (
-            <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-[var(--surface-raised)] text-[13.5px] text-[var(--muted)]">{film?.state === 'failed' ? film.wait_reason : jobText(film) || '还没有成片'}</div>
+            <Frame src={null} alt={project.title} empty={film?.state === 'failed' ? film.wait_reason ?? '渲染失败' : jobText(film) || '还没有成片'} className="aspect-video w-full" />
           )}
         </div>
-        <div className="surface-card flex h-fit flex-col gap-3 p-6">
-          <h2 className="text-[18px] font-semibold text-[var(--text)]">{output ? '成片做好了' : '成片'}</h2>
+        <div className="surface-card flex h-fit flex-col gap-3 p-5">
+          <h2 className="text-[17px] font-semibold text-[var(--text)]">{output ? '成片做好了' : '成片'}</h2>
           <p className="text-[13px] leading-relaxed text-[var(--muted)]">下面能改对白、音效和配乐，改完重新合成一次。想细剪就进专业剪辑。</p>
           {run ? (
-            <button type="button" data-testid="remix" disabled={mixing} onClick={() => void restartFromStep(project.id, 'export')} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
-              {mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RotateCcw className="h-4 w-4" />}
+            <button type="button" data-testid="remix" disabled={mixing} onClick={() => void restartFromStep(project.id, 'export')} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] disabled:opacity-50">
+              {mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RotateCcw className="h-4 w-4" aria-hidden="true" />}
               <span>{mixing ? '正在合成' : '重新合成'}</span>
             </button>
           ) : (
-            <button type="button" data-testid="direct-render-btn" disabled={rendering || mixing} onClick={() => void triggerRender()} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
-              {rendering || mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Play className="h-4 w-4" />}
+            <button type="button" data-testid="direct-render-btn" disabled={rendering || mixing} onClick={() => void triggerRender()} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] disabled:opacity-50">
+              {rendering || mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Play className="h-4 w-4" aria-hidden="true" />}
               <span>{rendering || mixing ? '正在渲染' : '立即渲染成片'}</span>
             </button>
           )}
-          <button type="button" onClick={onExport} className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium">
-            <Download className="h-4 w-4" />
+          <button type="button" onClick={onExport} className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[13.5px] font-medium">
+            <Download className="h-4 w-4" aria-hidden="true" />
             <span>导出</span>
           </button>
-          <button type="button" onClick={() => navigate(`/projects/${project.id}/manual`)} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)]">
-            <Film className="h-4 w-4" />
+          <button type="button" onClick={() => navigate(`/projects/${project.id}/manual`)} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]">
+            <Film className="h-4 w-4" aria-hidden="true" />
             <span>进入专业剪辑</span>
           </button>
           <RunControls projectId={project.id} />
         </div>
       </div>
-      <NextStepRail
-        testId="guided-next-step-rail"
-        title="成片之后的下一步"
-        subtitle="无需反复导入导出，直接衔接发布分发、出海译制、专业精剪与变体扩量"
-        actions={[
-          { id: 'publish', label: '一键多平台发布', hint: output ? '直接配封面与文案分发到已授权账号' : '先完成导出渲染后再一键分发', primary: true, testId: 'guided-next-publish', onClick: () => (output ? setPublishing({ title: project.title, assetId: output, projectId: project.id }) : onExport()) },
-          { id: 'overseas', label: '海外多语种出海译制', hint: '批量翻译台词、换配音与生成多语字幕', testId: 'guided-next-overseas', onClick: () => navigate('/viral?tab=overseas') },
-          { id: 'manual', label: '进专业时间线精剪', hint: '多轨精调转场、音频节奏与逐帧微调', testId: 'guided-next-manual', onClick: () => navigate(`/projects/${project.id}/manual`) },
-          { id: 'color-motion', label: '调色与动态花字包装', hint: '统一成片色彩空间并叠加矢量片头字幕条', testId: 'guided-next-color-motion', onClick: openColorMotionPanel },
-          { id: 'variants', label: '多版本爆款变体', hint: '一键衍生多组开头与节奏版本并行测试', testId: 'guided-next-variants', onClick: () => navigate('/viral?tab=launch') },
-        ]}
-      />
+      <div className="border-t border-[var(--border-subtle)] pt-4 [&>section]:!border-0 [&>section]:!bg-transparent [&>section]:!p-0 [&>section]:!shadow-none">
+        <NextStepRail
+          testId="guided-next-step-rail"
+          title="成片之后的下一步"
+          subtitle="无需反复导入导出，直接衔接发布分发、出海译制、专业精剪与变体扩量"
+          actions={[
+            { id: 'publish', label: '一键多平台发布', hint: output ? '直接配封面与文案分发到已授权账号' : '先完成导出渲染后再一键分发', primary: true, testId: 'guided-next-publish', onClick: () => (output ? setPublishing({ title: project.title, assetId: output, projectId: project.id }) : onExport()) },
+            { id: 'overseas', label: '海外多语种出海译制', hint: '批量翻译台词、换配音与生成多语字幕', testId: 'guided-next-overseas', onClick: () => navigate('/viral?tab=overseas') },
+            { id: 'manual', label: '进专业时间线精剪', hint: '多轨精调转场、音频节奏与逐帧微调', testId: 'guided-next-manual', onClick: () => navigate(`/projects/${project.id}/manual`) },
+            { id: 'color-motion', label: '调色与动态花字包装', hint: '统一成片色彩空间并叠加矢量片头字幕条', testId: 'guided-next-color-motion', onClick: openColorMotionPanel },
+            { id: 'variants', label: '多版本爆款变体', hint: '一键衍生多组开头与节奏版本并行测试', testId: 'guided-next-variants', onClick: () => navigate('/viral?tab=launch') },
+          ]}
+        />
+      </div>
       <SoundDesk project={project} />
     </div>
   );
@@ -828,47 +841,49 @@ export const GuidedPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace actions={<ColorAndMotionButton project={project} />}>
-      <div className="mx-auto flex min-h-full max-w-[1360px] flex-col gap-4 px-6 py-5">
-        <ol className="surface-card flex items-center justify-between gap-2 px-6 py-3.5 xl:px-8">
-          {STEPS.map((label, idx) => {
-            const n = idx + 1;
-            const done = n < step;
-            const current = n === step;
-            return (
-              <React.Fragment key={label}>
-                <li>
-                  <button
-                    type="button"
-                    data-testid={`guided-step-${n}`}
-                    aria-current={current ? 'step' : undefined}
-                    onClick={() => void go(n)}
-                    className={`flex items-center gap-2.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-colors ${
-                      current ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-[var(--accent)]' : done ? 'text-[var(--text)] hover:bg-[var(--surface-hover)]' : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    <span className={`metric-num flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${current ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]' : done ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border border-[var(--border)] text-[var(--muted)]'}`}>
-                      {done ? <Check className="h-3.5 w-3.5" /> : n}
-                    </span>
-                    <span>{label}</span>
-                  </button>
-                </li>
-                {n < STEPS.length && <li aria-hidden="true" className={`h-px flex-1 ${done ? 'bg-[var(--accent)]' : 'bg-[var(--border-subtle)]'}`} />}
-              </React.Fragment>
-            );
-          })}
-        </ol>
+      <div className="mx-auto flex min-h-full max-w-[1380px] flex-col gap-4 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+          <ol className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
+            {STEPS.map((label, idx) => {
+              const n = idx + 1;
+              const done = n < step;
+              const current = n === step;
+              return (
+                <React.Fragment key={label}>
+                  <li className="shrink-0">
+                    <button
+                      type="button"
+                      data-testid={`guided-step-${n}`}
+                      aria-current={current ? 'step' : undefined}
+                      onClick={() => void go(n)}
+                      className={`flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1 text-[13px] font-medium transition-colors ${
+                        current ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-[var(--accent)]' : done ? 'text-[var(--text)] hover:bg-[var(--surface-hover)]' : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <span className={`metric-num flex h-5 w-5 items-center justify-center rounded-full text-[11.5px] font-semibold ${current ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]' : done ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border border-[var(--border)] text-[var(--muted)]'}`}>
+                        {done ? <Check className="h-3 w-3" aria-hidden="true" /> : n}
+                      </span>
+                      <span>{label}</span>
+                    </button>
+                  </li>
+                  {n < STEPS.length && <li aria-hidden="true" className={`h-px flex-1 max-w-[42px] ${done ? 'bg-[var(--accent)]' : 'bg-[var(--border-subtle)]'}`} />}
+                </React.Fragment>
+              );
+            })}
+          </ol>
 
-        <details data-testid="advanced-settings" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/75 px-4 py-2 text-[13px]">
-          <summary className="cursor-pointer select-none font-medium text-[var(--muted)] hover:text-[var(--text)]">
-            {t('guided.advancedSettings', { defaultValue: '高级设置：模型、提示词与工作流' })}
-          </summary>
-          <div data-testid="guided-kits" className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[13px] text-[var(--muted)]">
-            <span>{t('guided.stepTools', { defaultValue: '这一步用' })}</span>
-            {kitsOf(step, idea.production_type).map((stage) => (
-              <StageKit key={stage} stage={stage} projectId={project.id} />
-            ))}
-          </div>
-        </details>
+          <details data-testid="advanced-settings" className="studio-disclosure relative shrink-0">
+            <summary className="!px-3 !py-1.5 !text-[12.5px]">
+              {t('guided.advancedSettings', { defaultValue: '模型与工作流' })}
+            </summary>
+            <div data-testid="guided-kits" className="absolute right-0 top-full z-40 mt-2 flex w-[min(600px,calc(100vw-3rem))] flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-3.5 text-[12.5px] text-[var(--muted)] shadow-[var(--shadow-elevated)]">
+              <span className="shrink-0">{t('guided.stepTools', { defaultValue: '这一步用' })}</span>
+              {kitsOf(step, idea.production_type).map((stage) => (
+                <StageKit key={stage} stage={stage} projectId={project.id} />
+              ))}
+            </div>
+          </details>
+        </div>
 
         {step === 1 && <IdeaStep idea={idea} onChange={(patch) => setIdea((cur) => ({ ...cur, ...patch }))} />}
         {step === 2 && <ScriptStep project={project} edits={edits} onEdit={(key, text) => setEdits((cur) => ({ ...cur, [key]: text }))} />}

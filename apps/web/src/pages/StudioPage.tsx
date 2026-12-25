@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowLeft, Box, Camera, Flame, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, WandSparkles, Workflow, X } from 'lucide-react';
+import { ArrowLeft, Box, Camera, Clapperboard, Flame, ImagePlus, Info, Layers, Paperclip, Radar, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, TrendingUp, UserRound, WandSparkles, Workflow, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -11,7 +11,6 @@ import { RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
 import { Better } from '@/components/Better';
 import { CameraStylePicker, CAMERA_MOTION_PRESETS, VISUAL_STYLE_SWATCHES, type CameraMotionId } from '@/components/CameraStylePicker';
-import { Frame } from '@/components/Frame';
 import { HowMade } from '@/components/HowMade';
 import { PlainHint } from '@/components/PlainHint';
 import { StageKit } from '@/components/StageKit';
@@ -23,7 +22,7 @@ import { narralumeApi } from '@/lib/api';
 import { sanitizeVisibleText, type JobRecord, type MakeAsk, type MakeKind } from '@/lib/types';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import { Amount, Choice, HoverVideo, Option, PILL, PRIMARY, Ring, Spin } from './media/ui';
+import { Amount, Choice, HoverVideo, Option, PILL, Ring, Spin } from './media/ui';
 
 const MADE_VIRTUAL_THRESHOLD = 24;
 const EXTENDED_STUDIO_KINDS: MakeKind[] = [
@@ -46,6 +45,12 @@ const SWATCH_TO_BACKEND: Record<string, string> = {
   warm_film: 'film_grain', cyber_neon: 'short_drama_noir', fresh_daylight: 'commercial_gloss',
   doc_cool: 'documentary_real', stylized_anime: 'anime_cel',
 };
+
+const EMPTY_STAGE_STARTERS: Array<{ label: string; kind: string; text: string }> = [
+  { label: '雨夜旧港静帧', kind: 'image', text: '雨夜旧港口石板路，一盏暖灯落在潮湿码头边缘，电影宽银幕构图，长焦浅景深' },
+  { label: '清晨海岸推镜', kind: 'video', text: '清晨薄雾从礁石海岸缓缓散开，远方灯塔微光闪烁，镜头平稳缓推，冷色调电影质感' },
+  { label: '暗房玻璃特写', kind: 'image', text: '冷冽暗房台面上的手工玻璃器皿，一束柔和青白轮廓光缓缓掠过，高反差棚拍光影' },
+];
 
 /** 不用先建项目：直接做一张图、一段视频、一句配音或一首音乐。 */
 const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: string }>; start?: Partial<MakeAsk>; onMade: () => void; onFill: (asked: MakeAsk) => void }> = ({ kinds, looks, start: filled, onMade, onFill }) => {
@@ -180,6 +185,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   const directExtra = kind.say ?? kind.lyrics ?? '';
   const isVisualKind = !kind.capability.startsWith('audio.');
   const pickerVisible = isVisualKind && (showVisualPicker || kind.capability === 'video.condition' || kind.capability === 'video.replace_element');
+  const uploadLabel = (files.length ? (kind.ordered ? '再加一张' : '换一个') : kind.needs) ?? (kind.accept === 'audio/*' ? '照着这个声音' : '参考图');
   return (
     <form
       {...drop.getRootProps()}
@@ -189,231 +195,210 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
         e.preventDefault();
         void start();
       }}
-      className={`surface-card rounded-2xl p-5 transition-colors focus-within:border-[var(--accent)] ${drop.isDragActive ? 'border-[var(--accent)]' : ''}`}
+      className={`flex flex-col overflow-hidden rounded-2xl border bg-[var(--surface)] shadow-[var(--shadow-card)] transition-colors focus-within:border-[var(--accent)] focus-within:ring-1 focus-within:ring-[var(--accent)] lg:sticky lg:top-5 lg:max-h-[calc(100vh-92px)] ${drop.isDragActive ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
     >
       <input {...drop.getInputProps()} />
-      <Tabs.Root value={id} onValueChange={(next) => (setId(next as MakeKind['id']), setFiles([]), setMore(''), setChoice(null))}>
-        <Tabs.List aria-label="做什么" className="mb-3.5 flex flex-wrap gap-4 border-b border-[var(--border-subtle)] text-[14px]">
-          {allKinds.map((k) => (
-            <Tabs.Trigger
-              key={k.id}
-              value={k.id}
-              data-testid={`make-${k.id}`}
-              className="-mb-px border-b-2 border-transparent pb-2.5 font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] data-[state=active]:border-[var(--accent)] data-[state=active]:text-[var(--text)]"
-            >
-              {k.name}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-        {allKinds.map((k) => (
-          <Tabs.Content key={k.id} value={k.id} className="sr-only" />
-        ))}
-      </Tabs.Root>
-      <textarea data-testid="make-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[15.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
-      {(kind.id === 'video' || kind.id === 'image') && <Better key={kind.id} kind={kind.id === 'video' ? 'video' : files.length ? 'edit' : 'image'} text={text} onChange={setText} />}
-      {kind.capability === 'video.replace_element' && (
-        <div className="mb-3 flex flex-wrap items-center gap-2.5 border-t border-[var(--border-subtle)] pt-3 text-[12.5px]">
-          <span className="text-[var(--muted)]">元素替换模式</span>
-          <StudioSelect ariaLabel="元素替换模式" testId="studio-replace-target" value={replaceTarget} onValueChange={setReplaceTarget} options={REPLACE_TARGETS} className="min-w-[176px]" />
-        </div>
-      )}
-      {kind.capability === 'video.inpaint' && (
-        <div data-testid="studio-inpaint-protect" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/55 px-3.5 py-2.5 text-[12.5px]">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--text)]">
-            <input
-              type="checkbox"
-              data-testid="studio-inpaint-preserve"
-              checked={preserveUnmasked}
-              onChange={(e) => setPreserveUnmasked(e.target.checked)}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-            <span className="font-medium">{t('studio.inpaintPreserve', { defaultValue: '保留区原像素合成' })}</span>
-            <PlainHint why={t('studio.inpaintPreserveHint', { defaultValue: '未遮罩区域按原像素无损回贴，只重绘遮罩内画面，原素材文件保持只读不变' })} label={t('studio.inpaintPreserve', { defaultValue: '保留区原像素合成' })} />
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-[var(--muted)]">
-              <span>{t('studio.inpaintFeather', { defaultValue: '边缘羽化' })}</span>
-              <input
-                type="number"
-                data-testid="studio-inpaint-feather"
-                min={kind.edge_feather_px_range?.[0] ?? 0}
-                max={kind.edge_feather_px_range?.[1] ?? 128}
-                step={1}
-                value={edgeFeatherPx}
-                onChange={(e) => {
-                  const minV = kind.edge_feather_px_range?.[0] ?? 0;
-                  const maxV = kind.edge_feather_px_range?.[1] ?? 128;
-                  const parsed = Math.round(Number(e.target.value));
-                  if (!Number.isNaN(parsed)) setEdgeFeatherPx(Math.max(minV, Math.min(maxV, parsed)));
-                }}
-                aria-label={t('studio.inpaintFeather', { defaultValue: '边缘羽化' })}
-                className="w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12.5px] text-[var(--text)]"
-              />
-              <span>px</span>
-            </label>
-            <div className="flex items-center gap-1">
-              {[0, 8, 16, 32, 64].map((px) => (
-                <button
-                  key={px}
-                  type="button"
-                  onClick={() => setEdgeFeatherPx(px)}
-                  className={`rounded-full border px-2 py-0.5 text-[11.5px] transition-colors ${edgeFeatherPx === px ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)] hover:text-[var(--text)]'}`}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="border-b border-[var(--border-subtle)] px-4 pb-3.5 pt-3.5">
+          <Tabs.Root value={id} onValueChange={(next) => (setId(next as MakeKind['id']), setFiles([]), setMore(''), setChoice(null))}>
+            <Tabs.List aria-label="做什么" className="flex flex-wrap items-center gap-1.5">
+              {allKinds.map((k, idx) => (
+                <Tabs.Trigger
+                  key={k.id}
+                  value={k.id}
+                  data-testid={`make-${k.id}`}
+                  className={
+                    idx < 4
+                      ? 'h-8 flex-[1_0_calc(25%-6px)] cursor-pointer rounded-lg border border-transparent bg-[var(--surface-well)] px-2 text-center text-[12.5px] font-medium whitespace-nowrap text-[var(--muted)] transition-[background-color,color,border-color] hover:text-[var(--text)] data-[state=active]:border-[var(--border)] data-[state=active]:bg-[var(--surface-raised)] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[var(--shadow-tab-active)]'
+                      : 'h-7 cursor-pointer rounded-md border border-[var(--border-subtle)] bg-transparent px-2.5 text-[11.5px] font-medium whitespace-nowrap text-[var(--muted)] transition-[background-color,color,border-color] hover:border-[var(--border)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] data-[state=active]:border-[var(--accent)] data-[state=active]:bg-[var(--accent-soft)] data-[state=active]:text-[var(--text)]'
+                  }
                 >
-                  {px}px
-                </button>
+                  {k.name}
+                </Tabs.Trigger>
               ))}
-            </div>
+            </Tabs.List>
+            {allKinds.map((k) => (
+              <Tabs.Content key={k.id} value={k.id} className="sr-only" />
+            ))}
+          </Tabs.Root>
+        </div>
+
+        {kind.max_files && (
+          <div className="border-b border-[var(--border-subtle)] px-4 py-3">
+            {files.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <ul className="flex flex-wrap items-center gap-2">
+                  {files.map((f, i) => (
+                    <li key={`${f}${i}`} className="relative">
+                      {kind.accept === 'audio/*' ? <span className={PILL}>参考声音</span> : <img src={`/api/v1/assets/${f}/thumbnail`} alt="参考图" className="h-16 w-16 rounded-xl border border-[var(--border-subtle)] object-cover" />}
+                      <button type="button" aria-label="拿掉" onClick={() => setFiles(files.filter((_, x) => x !== i))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/80 text-white hover:bg-black">
+                        <X className="h-3 w-3" />
+                      </button>
+                      {kind.ordered && i > 0 && (
+                        <button type="button" aria-label={`第 ${i + 1} 张往前挪`} title="往前挪" onClick={() => setFiles(files.map((x, n) => (n === i - 1 ? f : n === i ? files[i - 1] : x)))} className="absolute -bottom-1.5 -left-1.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/80 text-white hover:bg-black">
+                          <ArrowLeft className="h-3 w-3" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" onClick={drop.open} className="flex h-16 min-w-[72px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-well)] px-2.5 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]">
+                  {kind.accept === 'audio/*' ? <Paperclip className="h-3.5 w-3.5" aria-hidden="true" /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  <span>{uploadLabel}</span>
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={drop.open} className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-well)] px-3.5 py-2.5 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-hover)]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface)] text-[var(--accent)]">
+                  {kind.accept === 'audio/*' ? <Paperclip className="h-4 w-4" aria-hidden="true" /> : <ImagePlus className="h-4 w-4" aria-hidden="true" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-medium text-[var(--text)]">{uploadLabel}</span>
+                  <span className="mt-0.5 block truncate text-[11.5px] text-[var(--muted)]">{kind.ordered ? `拖拽或点选，按顺序最多 ${kind.max_files} 张` : '点击选取或拖拽文件到此取景槽'}</span>
+                </span>
+              </button>
+            )}
           </div>
+        )}
+
+        <div className="border-b border-[var(--border-subtle)] px-4 py-3.5">
+          <textarea data-testid="make-text" rows={4} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[14.5px] leading-[1.6] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none focus-visible:!outline-none" />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              {(kind.id === 'video' || kind.id === 'image') && <Better key={kind.id} kind={kind.id === 'video' ? 'video' : files.length ? 'edit' : 'image'} text={text} onChange={setText} />}
+            </div>
+            <Mic />
+          </div>
+          {directExtra && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={directExtra} placeholder={directExtra} className="mt-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-2.5 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}
+          {kind.capability === 'video.replace_element' && (
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-[12.5px]">
+              <span className="text-[var(--muted)]">元素替换模式</span>
+              <StudioSelect ariaLabel="元素替换模式" testId="studio-replace-target" value={replaceTarget} onValueChange={setReplaceTarget} options={REPLACE_TARGETS} className="min-w-[172px]" />
+            </div>
+          )}
+          {kind.capability === 'video.inpaint' && (
+            <div data-testid="studio-inpaint-protect" className="studio-well mt-3 space-y-2.5 p-3 text-[12.5px]">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--text)]">
+                <input type="checkbox" data-testid="studio-inpaint-preserve" checked={preserveUnmasked} onChange={(e) => setPreserveUnmasked(e.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />
+                <span className="font-medium">{t('studio.inpaintPreserve', { defaultValue: '保留区原像素合成' })}</span>
+                <PlainHint why={t('studio.inpaintPreserveHint', { defaultValue: '未遮罩区域按原像素无损回贴，只重绘遮罩内画面，原素材文件保持只读不变' })} label={t('studio.inpaintPreserve', { defaultValue: '保留区原像素合成' })} />
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[var(--muted)]">
+                  <span>{t('studio.inpaintFeather', { defaultValue: '边缘羽化' })}</span>
+                  <input type="number" data-testid="studio-inpaint-feather" min={kind.edge_feather_px_range?.[0] ?? 0} max={kind.edge_feather_px_range?.[1] ?? 128} step={1} value={edgeFeatherPx} onChange={(e) => { const minV = kind.edge_feather_px_range?.[0] ?? 0; const maxV = kind.edge_feather_px_range?.[1] ?? 128; const parsed = Math.round(Number(e.target.value)); if (!Number.isNaN(parsed)) setEdgeFeatherPx(Math.max(minV, Math.min(maxV, parsed))); }} aria-label={t('studio.inpaintFeather', { defaultValue: '边缘羽化' })} className="metric-num w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[12.5px] text-[var(--text)]" />
+                  <span>px</span>
+                </label>
+                <div className="flex items-center gap-1">
+                  {[0, 8, 16, 32, 64].map((px) => (
+                    <button key={px} type="button" onClick={() => setEdgeFeatherPx(px)} className={`metric-num cursor-pointer rounded-md border px-1.5 py-0.5 text-[11px] transition-colors ${edgeFeatherPx === px ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)] hover:text-[var(--text)]'}`}>
+                      {px}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
-      )}
-      {pickerVisible && (
-        <div className="mb-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/55 p-3.5">
-          <CameraStylePicker
-            cameraMotion={cameraMotion}
-            onCameraMotionChange={setCameraMotion}
-            styleId={styleSwatch}
-            onStyleChange={(swId, matchedLook) => {
-              setStyleSwatch(swId);
-              if (matchedLook !== undefined && kind.looks) setLook(matchedLook);
-            }}
-            looks={looks}
-            showCamera={isVideoKind || kind.capability === 'image.keyframe'}
-            showStyle
-          />
-        </div>
-      )}
-      {directExtra && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={directExtra} placeholder={directExtra} className="mb-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-3 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}
-      {files.length > 0 && (
-        <ul className="mb-3 flex flex-wrap gap-2.5">
-          {files.map((f, i) => (
-            <li key={`${f}${i}`} className="relative">
-              {kind.accept === 'audio/*' ? <span className={PILL}>参考声音</span> : <img src={`/api/v1/assets/${f}/thumbnail`} alt="参考图" className="h-16 w-16 rounded-xl object-cover" />}
-              <button type="button" aria-label="拿掉" onClick={() => setFiles(files.filter((_, x) => x !== i))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white">
+
+        <div className="space-y-3 border-b border-[var(--border-subtle)] px-4 py-3.5">
+          <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0 [&_button]:w-full [&_button]:min-w-0 [&_button]:justify-between [&_button]:overflow-hidden">
+            {sizes.length > 0 && (
+              <div title={[activeAspect?.why, activeAspect?.recommended].filter(Boolean).join(' ') || undefined}>
+                <Choice label="画幅" value={ratio}>
+                  {(close) => aspects.map((a) => <Option key={a.id} on={a.id === ratio} onClick={() => (setRatio(a.id), close())}>{a.id}</Option>)}
+                </Choice>
+              </div>
+            )}
+            {sizes.length > 0 && (
+              <div title={[activeSizeMeta?.why, activeSizeMeta?.recommended].filter(Boolean).join(' ') || undefined}>
+                <Choice label="清晰度" value={level}>
+                  {(close) => sizes.map((s) => <Option key={s} on={s === level} onClick={() => (setSize(s), close())}>{s}</Option>)}
+                </Choice>
+              </div>
+            )}
+            {kind.seconds && (
+              <Choice label="多长" value={`${long} 秒`}>
+                {(close) => kind.seconds!.map((s) => <Option key={s} on={s === long} onClick={() => (setSeconds(s), close())}>{s} 秒</Option>)}
+              </Choice>
+            )}
+            {kind.lengths && (
+              <Choice label="每段" value={part}>
+                {(close) => Object.keys(kind.lengths!).map((l) => <Option key={l} on={l === part} onClick={() => (setLength(l), close())}>{l}</Option>)}
+              </Choice>
+            )}
+            <Amount label="做几份" unit="份" value={many} max={kind.max_count} onPick={setCount} />
+            {kind.looks && (
+              <Choice label="画风" value={looks.find((x) => x.id === look)?.name ?? '照描述来'}>
+                {(close) => [{ id: '', name: '照描述来' }, ...looks].map((x) => <Option key={x.id} on={x.id === look} onClick={() => (setLook(x.id), close())}>{x.name}</Option>)}
+              </Choice>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isVisualKind && (
+              <button type="button" data-testid="studio-toggle-camera-style" aria-pressed={pickerVisible} onClick={() => setShowVisualPicker((v) => !v)} className={`${PILL} ${pickerVisible || cameraMotion || styleSwatch ? 'border-[var(--accent)] text-[var(--text)]' : ''}`}>
+                <Camera className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                <span>{t('studio.visualPickerBtn', { defaultValue: '运镜与风格选单' })}</span>
+                {(cameraMotion || styleSwatch) && (
+                  <span className="rounded-full bg-[var(--accent-soft)] px-1.5 text-[11px] text-[var(--accent)]">
+                    {[CAMERA_MOTION_PRESETS.find((m) => m.id === cameraMotion)?.label, VISUAL_STYLE_SWATCHES.find((s) => s.id === styleSwatch)?.label].filter(Boolean).join('/')}
+                  </span>
+                )}
+              </button>
+            )}
+            <Presets onPick={onFill} />
+            {choice && (
+              <button type="button" data-testid="drop-choice" title="点一下，改回用现在选的模型" onClick={() => setChoice(null)} className={PILL}>
+                照存下来的模型做
                 <X className="h-3 w-3" />
               </button>
-              {kind.ordered && i > 0 && (
-                <button type="button" aria-label={`第 ${i + 1} 张往前挪`} title="往前挪" onClick={() => setFiles(files.map((x, n) => (n === i - 1 ? f : n === i ? files[i - 1] : x)))} className="absolute -bottom-1.5 -left-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white">
-                  <ArrowLeft className="h-3 w-3" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Mic />
-        {kind.max_files && (
-          <button type="button" onClick={drop.open} className={PILL}>
-            {kind.accept === 'audio/*' ? <Paperclip className="h-3.5 w-3.5" /> : <ImagePlus className="h-3.5 w-3.5" />}
-            {(files.length ? (kind.ordered ? '再加一张' : '换一个') : kind.needs) ?? (kind.accept === 'audio/*' ? '照着这个声音' : '参考图')}
-          </button>
-        )}
-        {sizes.length > 0 && (
-          <span className="inline-flex items-center gap-1">
-            <Choice label="画幅" value={ratio}>
-              {(close) => aspects.map((a) => <Option key={a.id} on={a.id === ratio} onClick={() => (setRatio(a.id), close())}>{a.id}</Option>)}
-            </Choice>
-            <PlainHint why={activeAspect?.why} recommended={activeAspect?.recommended} label="画幅说明" />
-          </span>
-        )}
-        {sizes.length > 0 && (
-          <span className="inline-flex items-center gap-1">
-            <Choice label="清晰度" value={level}>
-              {(close) => sizes.map((s) => <Option key={s} on={s === level} onClick={() => (setSize(s), close())}>{s}</Option>)}
-            </Choice>
-            <PlainHint why={activeSizeMeta?.why} recommended={activeSizeMeta?.recommended} label="清晰度说明" />
-          </span>
-        )}
-        {kind.seconds && (
-          <Choice label="多长" value={`${long} 秒`}>
-            {(close) => kind.seconds!.map((s) => <Option key={s} on={s === long} onClick={() => (setSeconds(s), close())}>{s} 秒</Option>)}
-          </Choice>
-        )}
-        {kind.lengths && (
-          <Choice label="每段" value={part}>
-            {(close) => Object.keys(kind.lengths!).map((l) => <Option key={l} on={l === part} onClick={() => (setLength(l), close())}>{l}</Option>)}
-          </Choice>
-        )}
-        <Amount label="做几份" unit="份" value={many} max={kind.max_count} onPick={setCount} />
-        {kind.looks && (
-          <Choice label="画风" value={looks.find((x) => x.id === look)?.name ?? '照描述来'}>
-            {(close) => [{ id: '', name: '照描述来' }, ...looks].map((x) => <Option key={x.id} on={x.id === look} onClick={() => (setLook(x.id), close())}>{x.name}</Option>)}
-          </Choice>
-        )}
-        {isVisualKind && (
-          <button
-            type="button"
-            data-testid="studio-toggle-camera-style"
-            aria-pressed={pickerVisible}
-            onClick={() => setShowVisualPicker((v) => !v)}
-            className={`${PILL} ${pickerVisible || cameraMotion || styleSwatch ? 'border-[var(--accent)] text-[var(--text)]' : ''}`}
-          >
-            <Camera className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>{t('studio.visualPickerBtn', { defaultValue: '运镜与风格选单' })}</span>
-            {(cameraMotion || styleSwatch) && (
-              <span className="rounded-full bg-[var(--accent-soft)] px-1.5 text-[11px] text-[var(--accent)]">
-                {[CAMERA_MOTION_PRESETS.find((m) => m.id === cameraMotion)?.label, VISUAL_STYLE_SWATCHES.find((s) => s.id === styleSwatch)?.label].filter(Boolean).join('/')}
-              </span>
             )}
-          </button>
-        )}
-        <Presets onPick={onFill} />
-        {choice && (
-          <button type="button" data-testid="drop-choice" title="点一下，改回用现在选的模型" onClick={() => setChoice(null)} className={PILL}>
-            照存下来的模型做
-            <X className="h-3 w-3" />
-          </button>
-        )}
-        <button type="submit" data-testid="make-go" disabled={busy || !text.trim() || files.length < (kind.min_files ?? (kind.needs ? 1 : 0))} className={`${PRIMARY} ml-auto`}>
-          {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
-          {t('studio.startMake', { defaultValue: '开始做' })}
-        </button>
-      </div>
-      <details data-testid="advanced-settings" className="mt-3.5 border-t border-[var(--border-subtle)] pt-3 text-[13px]">
-        <summary className="cursor-pointer select-none font-medium text-[var(--muted)] hover:text-[var(--text)]">
-          {t('studio.advancedSettings', { defaultValue: '高级设置：模型、反向描述、随机种子与帧率' })}
-        </summary>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          {!choice && !kind.model && <StageKit key={kind.capability} stage={files.length && kind.with_files ? kind.with_files : kind.capability} className={PILL} />}
-          <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
-            <span>{t('studio.seedLabel', { defaultValue: '随机种子' })}</span>
-            <input
-              type="number"
-              min={0}
-              max={2147483647}
-              data-testid="studio-seed-input"
-              value={seedInput}
-              onChange={(e) => setSeedInput(e.target.value)}
-              placeholder={t('studio.seedPlaceholder', { defaultValue: '留空自动随机' })}
-              className="w-36 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
-            />
-            <PlainHint why={t('studio.seedWhy', { defaultValue: '填写固定数字可在相同设置下尽量复现结果，留空则每次随机变化' })} label="随机种子说明" />
-          </label>
-          {isVideoKind && fpsOptions.length > 0 && (
-            <span className="inline-flex items-center gap-1.5">
-              <Choice label={t('studio.fpsLabel', { defaultValue: '帧率' })} value={activeFpsMeta?.label ?? t('studio.fpsDefault', { defaultValue: '默认' })}>
-                {(close) => [
-                  <Option key="auto" on={!fpsValue} onClick={() => (setFpsValue(''), close())}>{t('studio.fpsDefault', { defaultValue: '默认' })}</Option>,
-                  ...fpsOptions.map((f) => {
-                    const val = String(Math.round(f.num / f.den));
-                    return <Option key={val} on={fpsValue === val} onClick={() => (setFpsValue(val), close())}>{f.label}</Option>;
-                  }),
-                ]}
-              </Choice>
-              <PlainHint why={activeFpsMeta?.why} recommended={activeFpsMeta?.recommended} label="帧率说明" />
-            </span>
-          )}
-          {kind.negative && (
-            <input
-              value={more}
-              onChange={(e) => setMore(e.target.value)}
-              aria-label={t('studio.negativeLabel', { defaultValue: '不想出现什么？可以不写' })}
-              placeholder={t('studio.negativeLabel', { defaultValue: '不想出现什么？可以不写' })}
-              className="min-w-[240px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
-            />
+          </div>
+
+          {pickerVisible && (
+            <div className="studio-well p-3">
+              <CameraStylePicker compact cameraMotion={cameraMotion} onCameraMotionChange={setCameraMotion} styleId={styleSwatch} onStyleChange={(swId, matchedLook) => { setStyleSwatch(swId); if (matchedLook !== undefined && kind.looks) setLook(matchedLook); }} looks={looks} showCamera={isVideoKind || kind.capability === 'image.keyframe'} showStyle />
+            </div>
           )}
         </div>
-      </details>
+
+        <div className="px-4 py-3">
+          <details data-testid="advanced-settings" className="studio-disclosure">
+            <summary><span>{t('studio.advancedSettings', { defaultValue: '高级设置：模型、反向描述、随机种子与帧率' })}</span></summary>
+            <div className="space-y-3 border-t border-[var(--border-subtle)] px-3.5 pb-3.5 pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {!choice && !kind.model && <StageKit key={kind.capability} stage={files.length && kind.with_files ? kind.with_files : kind.capability} className={PILL} />}
+                {isVideoKind && fpsOptions.length > 0 && (
+                  <div title={[activeFpsMeta?.why, activeFpsMeta?.recommended].filter(Boolean).join(' ') || undefined}>
+                    <Choice label={t('studio.fpsLabel', { defaultValue: '帧率' })} value={activeFpsMeta?.label ?? t('studio.fpsDefault', { defaultValue: '默认' })}>
+                      {(close) => [
+                        <Option key="auto" on={!fpsValue} onClick={() => (setFpsValue(''), close())}>{t('studio.fpsDefault', { defaultValue: '默认' })}</Option>,
+                        ...fpsOptions.map((f) => {
+                          const val = String(Math.round(f.num / f.den));
+                          return <Option key={val} on={fpsValue === val} onClick={() => (setFpsValue(val), close())}>{f.label}</Option>;
+                        }),
+                      ]}
+                    </Choice>
+                  </div>
+                )}
+              </div>
+              <label className="flex items-center justify-between gap-2 text-[12.5px] text-[var(--muted)]">
+                <span className="shrink-0">{t('studio.seedLabel', { defaultValue: '随机种子' })}</span>
+                <input type="number" min={0} max={2147483647} data-testid="studio-seed-input" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} placeholder={t('studio.seedPlaceholder', { defaultValue: '留空自动随机' })} title={t('studio.seedWhy', { defaultValue: '填写固定数字可在相同设置下尽量复现结果，留空则每次随机变化' })} className="metric-num h-8 w-44 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]" />
+              </label>
+              {kind.negative && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={t('studio.negativeLabel', { defaultValue: '不想出现什么？可以不写' })} placeholder={t('studio.negativeLabel', { defaultValue: '不想出现什么？可以不写' })} className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]" />}
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
+        <button type="submit" data-testid="make-go" disabled={busy || !text.trim() || files.length < (kind.min_files ?? (kind.needs ? 1 : 0))} className="btn-iris flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-45">
+          {busy ? <Spin /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+          <span>{t('studio.startMake', { defaultValue: '开始做' })}</span>
+        </button>
+      </div>
     </form>
   );
 };
@@ -479,10 +464,10 @@ const LiveJobPreview: React.FC<{ job: JobRecord; sound: boolean; shape: React.CS
     );
   }
   return (
-    <div data-testid="live-job-preview-pending" style={sound ? { height: 110 } : shape} className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-center text-[12.5px] text-[var(--muted)]">
+    <div data-testid="live-job-preview-pending" style={sound ? { height: 110 } : shape} className="cinema-viewfinder flex w-full flex-col items-center justify-center gap-2 rounded-2xl p-3 text-center text-[12.5px] text-white/80">
       {job.state !== 'WAITING_DEVICE' && <Ring value={pct} label="做到哪了" />}
       <span>{job.state === 'WAITING_DEVICE' ? '等能做这件事的电脑上线' : job.state === 'queued' ? '排队中，出帧后自动预览' : '正在生成，等待实时预览帧'}</span>
-      {note && <span className="line-clamp-2 text-[11.5px] text-[var(--muted)]">{note}</span>}
+      {note && <span className="line-clamp-2 text-[11.5px] text-white/65">{note}</span>}
     </div>
   );
 };
@@ -567,27 +552,45 @@ const Made: React.FC<{ job: JobRecord; onChange: () => void; onLook: () => void;
   );
 };
 
-const Tool: React.FC<{ to: string; name: string; what: string; pictures: Array<string | null | undefined>; children?: React.ReactNode }> = ({ to, name, what, pictures, children }) => {
-  const real = pictures.filter(Boolean).slice(0, 3);
-  return (
-    <Link to={to} data-testid={`tool-${name}`} className="surface-card-interactive group flex min-w-0 flex-col overflow-hidden hover:-translate-y-0.5">
-      <span className="flex h-[112px] gap-0.5 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--surface-raised)]">
-        {real.map((p, i) => (
-          <img key={i} src={p!} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]" />
-        ))}
-        {real.length === 0 && <span className="flex w-full items-center justify-center px-3 text-center text-[12.5px] text-[var(--muted)]">{children}</span>}
+interface WorkshopItem {
+  testId: string;
+  name: string;
+  what: string;
+  fallbackImage: string;
+  pictures?: Array<string | null | undefined>;
+  icon: React.ComponentType<{ className?: string }>;
+  to?: string;
+  onClick?: () => void;
+}
+
+const WorkshopMicroCard: React.FC<WorkshopItem> = ({ testId, name, what, fallbackImage, pictures = [], icon: Icon, to, onClick }) => {
+  const real = pictures.filter(Boolean).slice(0, 2) as string[];
+  const inner = (
+    <>
+      <span className="absolute inset-0 flex gap-px overflow-hidden">
+        {real.length > 0 ? (
+          real.map((p, i) => <img key={i} src={p} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.05]" />)
+        ) : (
+          <img src={fallbackImage} alt="" loading="lazy" className="h-full w-full object-cover object-center opacity-75 saturate-[0.72] transition-transform duration-500 ease-out group-hover:scale-[1.05] group-hover:opacity-90" />
+        )}
       </span>
-      <span className="px-4 py-3.5">
-        <span className="block text-[14.5px] font-semibold text-[var(--text)]">{name}</span>
-        <span className="mt-1 block text-[12px] leading-relaxed text-[var(--muted)]">{what}</span>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: 'var(--card-scrim)' }} />
+      <span className="pointer-events-none relative z-10 flex h-full flex-col justify-between p-3 text-left">
+        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-black/45 text-white backdrop-blur-sm"><Icon className="h-3.5 w-3.5" /></span>
+        <span className="min-w-0">
+          <span className="block truncate text-[13px] font-semibold leading-[1.3] text-white">{name}</span>
+          <span className="mt-0.5 block truncate text-[11px] leading-[1.35] text-white/80">{what}</span>
+        </span>
       </span>
-    </Link>
+    </>
   );
+  const cls = 'group relative block h-[96px] w-[176px] shrink-0 cursor-pointer overflow-hidden rounded-xl bg-[var(--stage-bg)] ring-1 ring-inset ring-white/10 transition-transform duration-200 hover:-translate-y-0.5';
+  return to ? <Link to={to} data-testid={testId} className={cls}>{inner}</Link> : <button type="button" data-testid={testId} onClick={onClick} className={cls}>{inner}</button>;
 };
 
 const small = (id?: string | null) => id && `/api/v1/assets/${id}/thumbnail`;
 
-/** 工作台：完整工具都在这里，不用先建项目也能直接做东西。 */
+/** 工作台：可灵 Studio 级非对称双栏创作台（左控舱 · 右专业工坊带与作品瀑布流画廊）。 */
 export const StudioPage: React.FC = () => {
   const { t } = useTranslation();
   const location = useLocation();
@@ -602,13 +605,13 @@ export const StudioPage: React.FC = () => {
   const prefill = (location.state as { studioPrefill?: Partial<MakeAsk> } | null)?.studioPrefill;
   const [filled, setFilled] = useState<{ n: number; asked?: Partial<MakeAsk> }>(() => ({ n: 0, asked: prefill }));
   const [looking, setLooking] = useState('');
-  const [madeCols, setMadeCols] = useState(5);
+  const [madeCols, setMadeCols] = useState(4);
   const madeScrollRef = useRef<HTMLDivElement>(null);
   const shouldVirtualizeMade = made.length > MADE_VIRTUAL_THRESHOLD;
   useEffect(() => {
     if (!shouldVirtualizeMade || !madeScrollRef.current) return;
     const el = madeScrollRef.current;
-    const measure = () => setMadeCols(el.clientWidth >= 1280 ? 5 : el.clientWidth >= 768 ? 3 : 2);
+    const measure = () => setMadeCols(el.clientWidth >= 1120 ? 4 : el.clientWidth >= 720 ? 3 : 2);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -620,84 +623,63 @@ export const StudioPage: React.FC = () => {
     estimateSize: () => 250,
     overscan: 3,
   });
-  const fill = (asked: Partial<MakeAsk>) => {
-    setFilled((was) => ({ n: was.n + 1, asked }));
-    window.scrollTo({ top: 0 });
-  };
+  const fill = (asked: Partial<MakeAsk>) => setFilled((was) => ({ n: was.n + 1, asked }));
   const latest = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   const reload = () => void cache.invalidateQueries({ queryKey: ['made'] });
+  const workshopItems: WorkshopItem[] = [
+    { testId: 'tool-灵感雷达', to: '/media?at=radar', name: '灵感雷达', what: '正在爆的片子按涨势找', fallbackImage: '/media/city-dusk.jpg', pictures: trends.map((tr) => tr.provenance.thumbnail), icon: Radar },
+    { testId: 'tool-参考拆解', to: '/media?at=radar', name: '参考拆解', what: '逐镜拆开看它怎么拍', fallbackImage: '/media/coast-walking.jpg', pictures: refs.map((r) => small(r.cover)), icon: Clapperboard },
+    { testId: 'tool-三维预演台', to: latest ? `/projects/${latest.id}/stage` : '/', name: '三维预演台', what: latest ? `《${latest.title}》搭景走位` : '搭布景、排走位、试镜头', fallbackImage: '/media/coast-lighthouse.jpg', icon: Box },
+    { testId: 'tool-角色造型室', to: '/media?at=cast', name: '角色造型室', what: '全剧复用的角色与场景', fallbackImage: '/media/coast-closeup.jpg', pictures: cast.map((c) => small(c.cover)), icon: UserRound },
+    { testId: 'tool-复刻与变体', to: '/media?topic=', name: '复刻与变体', what: '照爆款路子一次出多版', fallbackImage: '/media/valley-echo.jpg', pictures: runs.filter((r) => r.in_batch).map((r) => small(r.cover)), icon: Layers },
+    { testId: 'tool-效果回流', to: '/media?at=production', name: '效果回流', what: '播放转化回写优化下次', fallbackImage: '/media/coast-waves.jpg', pictures: runs.filter((r) => r.outputs.length).map((r) => small(r.outputs[0])), icon: TrendingUp },
+    { testId: 'tool-爆款专区', to: '/viral?tab=launch', name: '爆款复刻与整剧连拍', what: '拆集连拍与多语种出海', fallbackImage: '/media/city-dusk.jpg', icon: Flame },
+    { testId: 'tool-画面精修', name: '53 项 AI 画面声音精修', what: '增强、换景、降噪全工具箱', fallbackImage: '/media/coast-closeup.jpg', icon: SlidersHorizontal, onClick: () => setTouching({ title: '53 项 AI 画面声音精修', assets: [] }) },
+    { testId: 'tool-自动工作流', to: '/flows', name: '自动工作流', what: '定时与触发式自动批产', fallbackImage: '/media/coast-lighthouse.jpg', icon: Workflow },
+  ];
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1440px] space-y-7 px-6 py-6 xl:px-8">
-        {options.error && <p role="alert">{(options.error as Error).message}</p>}
-        {options.data && <Maker key={filled.n} kinds={options.data.kinds} looks={options.data.looks} start={filled.asked} onMade={reload} onFill={fill} />}
-
-        <section data-tour="tools" className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-4 lg:grid-cols-[repeat(3,minmax(0,1fr))] 2xl:grid-cols-[repeat(6,minmax(0,1fr))]">
-          <Tool to="/media?at=radar" name="灵感雷达" what="国内外正在爆的片子，按播放和涨势找" pictures={trends.map((t) => t.provenance.thumbnail)}>
-            还没有采过热点
-          </Tool>
-          <Tool to="/media?at=radar" name="参考拆解" what="贴个链接或传一段片子，逐镜拆开看它怎么拍" pictures={refs.map((r) => small(r.cover))}>
-            还没有拆过片子
-          </Tool>
-          <Tool to={latest ? `/projects/${latest.id}/stage` : '/'} name="三维预演台" what={latest ? `给《${latest.title}》搭布景、排走位、试镜头` : '搭布景、排走位、试镜头，先开一部片子'} pictures={[]}>
-            <Box className="h-9 w-9" />
-          </Tool>
-          <Tool to="/media?at=cast" name="角色造型室" what="一句话或一张照片，做出能反复用的角色、场景、道具" pictures={cast.map((c) => small(c.cover))}>
-            还没有做过造型
-          </Tool>
-          <Tool to="/media?topic=" name="复刻与变体" what="照着爆款的路子写你的版本，一次出好几条" pictures={runs.filter((r) => r.in_batch).map((r) => small(r.cover))}>
-            还没有做过
-          </Tool>
-          <Tool to="/media?at=production" name="效果回流" what="发出去之后的播放和转化记回来，下次写得更准" pictures={runs.filter((r) => r.outputs.length).map((r) => small(r.outputs[0]))}>
-            还没有发布过
-          </Tool>
-        </section>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))]">
-          <Link to="/viral?tab=launch" data-testid="tool-爆款专区" className="surface-card-interactive flex min-w-0 items-center gap-3 px-4 py-3.5 text-[13px] text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
-            <Flame className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold text-[var(--text)]">爆款复刻与整剧连拍</span>
-              <span className="mt-0.5 block truncate text-[12px]">爆款拆解、小说拆集、整剧连拍与海外译制一站直通</span>
-            </span>
-          </Link>
-          <button
-            type="button"
-            data-testid="tool-画面精修"
-            onClick={() => setTouching({ title: '53 项 AI 画面声音精修', assets: [] })}
-            className="surface-card-interactive flex min-w-0 items-center gap-3 px-4 py-3.5 text-left text-[13px] text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          >
-            <SlidersHorizontal className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold text-[var(--text)]">53 项 AI 画面声音精修</span>
-              <span className="mt-0.5 block truncate text-[12px]">画质增强、抠像换景、音轨降噪与人声分离全工具箱</span>
-            </span>
-          </button>
-          <Link to="/flows" data-testid="tool-自动工作流" className="surface-card-interactive flex min-w-0 items-center gap-3 px-4 py-3.5 text-[13px] text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
-            <Workflow className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold text-[var(--text)]">自动工作流</span>
-              <span className="mt-0.5 block truncate text-[12px]">到点就做、来了文件就做、别的软件来叫就做</span>
-            </span>
-          </Link>
+      <div className="mx-auto grid min-h-full max-w-[1640px] grid-cols-1 items-start gap-6 px-5 py-5 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)] xl:px-7">
+        <div className="min-w-0">
+          {options.error && <p role="alert" className="mb-3 rounded-xl border border-[var(--error)]/40 bg-[var(--error-soft)] px-4 py-2.5 text-[13px] text-[var(--error)]">{(options.error as Error).message}</p>}
+          {options.data && <Maker key={filled.n} kinds={options.data.kinds} looks={options.data.looks} start={filled.asked} onMade={reload} onFill={fill} />}
         </div>
 
-        {made.length > 0 && (
-          <section className="space-y-4">
-            <h2 className="text-[17px] font-semibold text-[var(--text)]">
+        <div className="min-w-0 space-y-6">
+          <section aria-label="专业工坊" className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--text)]">专业工坊</span>
+              <span className="text-[12px] text-[var(--muted)]">横向滑动切换 9 项专业工坊</span>
+            </div>
+            <div data-tour="tools" className="flex gap-2.5 overflow-x-auto pb-1.5">
+              {workshopItems.map((item) => <WorkshopMicroCard key={item.testId} {...item} />)}
+            </div>
+          </section>
+
+          <section className="space-y-3.5" aria-label={t('studio.recentlyMade', { defaultValue: '刚做的' })}>
+            <h1 className="text-[18px] font-semibold tracking-[-0.015em] text-[var(--text)]">
               {t('studio.recentlyMade', { defaultValue: '刚做的' })}
-              <span className="ml-2 text-[13px] font-normal text-[var(--muted)]">{made.length}</span>
-            </h2>
-            {shouldVirtualizeMade ? (
-              <div ref={madeScrollRef} data-testid="studio-made-virtual" className="h-[68vh] min-h-[420px] overflow-y-auto pr-1">
+              {made.length > 0 && <span className="metric-num ml-2 text-[13px] font-normal text-[var(--muted)]">{made.length}</span>}
+            </h1>
+            {made.length === 0 ? (
+              <div className="cinema-ambient flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-6 py-12 text-center">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-raised)] text-[var(--accent)]"><Sparkles className="h-5 w-5" aria-hidden="true" /></div>
+                <p className="text-[16px] font-semibold tracking-[-0.015em] text-[var(--text)]">第一条单镜灵感将陈列在这里</p>
+                <p className="mt-1.5 max-w-[46ch] text-[13px] leading-[1.55] text-[var(--muted)]">在左侧控舱输入画面描述或上传参考图即可直接开工，也可点选下方电影灵感一键填入左侧。</p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  {EMPTY_STAGE_STARTERS.map((starter) => (
+                    <button key={starter.label} type="button" onClick={() => fill({ kind: starter.kind, text: starter.text })} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]">
+                      <Sparkles className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />
+                      <span>{starter.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : shouldVirtualizeMade ? (
+              <div ref={madeScrollRef} data-testid="studio-made-virtual" className="h-[calc(100vh-270px)] min-h-[420px] overflow-y-auto pr-1">
                 <div style={{ height: `${madeVirtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
                   {madeVirtualizer.getVirtualItems().map((vRow) => (
-                    <ul
-                      key={vRow.key}
-                      data-index={vRow.index}
-                      ref={madeVirtualizer.measureElement}
-                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)`, gridTemplateColumns: `repeat(${madeCols}, minmax(0, 1fr))` }}
-                      className="grid gap-5"
-                    >
+                    <ul key={vRow.key} data-index={vRow.index} ref={madeVirtualizer.measureElement} style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)`, gridTemplateColumns: `repeat(${madeCols}, minmax(0, 1fr))` }} className="grid gap-4">
                       {made.slice(vRow.index * madeCols, vRow.index * madeCols + madeCols).map((j) => (
                         <Made key={j.id} job={j} onChange={reload} onLook={() => setLooking(j.id)} onRefer={() => fill({ kind: 'image', asset_ids: [j.outputs![0]] })} />
                       ))}
@@ -706,14 +688,14 @@ export const StudioPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <ul className="columns-2 gap-5 md:columns-3 xl:columns-5">
+              <ul className="columns-2 gap-4 xl:columns-3 2xl:columns-4">
                 {made.map((j) => (
                   <Made key={j.id} job={j} onChange={reload} onLook={() => setLooking(j.id)} onRefer={() => fill({ kind: 'image', asset_ids: [j.outputs![0]] })} />
                 ))}
               </ul>
             )}
           </section>
-        )}
+        </div>
       </div>
       {made.filter((j) => j.id === looking).map((j) => (
         <HowMade key={j.id} job={j} others={made} onClose={() => setLooking('')} onUse={fill} onChange={() => (reload(), void cache.invalidateQueries({ queryKey: ['presets'] }))} />

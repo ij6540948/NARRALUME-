@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { AudioLines, Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, Gauge, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, PanelRightClose, PanelRightOpen, Pause, Pencil, Play, Proportions, RotateCcw, ScanEye, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { AudioLines, Check, ChevronRight, CircleAlert, Clapperboard, Copy, Eye, Film, Gauge, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, PanelRightClose, PanelRightOpen, Pause, Pencil, Play, Proportions, RotateCcw, ScanEye, ScanSearch, Square, Timer, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
@@ -10,7 +10,6 @@ import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
 import { ChiefNotes, DeliveryNote, LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
 import { NextStepRail } from '@/components/NextStepRail';
-import { PlainHint } from '@/components/PlainHint';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
 import { SeriesLiveMonitor } from '@/components/SeriesLiveMonitor';
@@ -46,18 +45,22 @@ const CARD_PAGE: Record<string, { page: number; label: string }> = {
   video_gen: { page: 4, label: '镜头和角色场景' },
   export: { page: 5, label: '声音和成片' },
 };
-const Spin: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => <Loader2 className={`animate-spin text-[var(--accent)] motion-reduce:animate-none ${className}`} />;
+const Spin: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => <Loader2 className={`animate-spin text-[var(--accent)] motion-reduce:animate-none ${className}`} />;
 
-const StepMark: React.FC<{ state: string }> = ({ state }) => {
+const StepMark: React.FC<{ state: string; index: number }> = ({ state, index }) => {
   if (state === 'SUCCEEDED')
     return (
-      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
-        <Check className="h-3 w-3" />
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
+        <Check className="h-3 w-3" aria-hidden="true" />
       </span>
     );
-  if (state === 'RUNNING') return <Spin />;
-  if (state === 'FAILED') return <CircleAlert className="h-5 w-5 text-[var(--warning)]" />;
-  return <Clock className="h-5 w-5 text-[var(--muted-dim)]" />;
+  if (state === 'RUNNING') return <Spin className="h-4 w-4 shrink-0" />;
+  if (state === 'FAILED') return <CircleAlert className="h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />;
+  return (
+    <span className="metric-num flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[11px] font-medium text-[var(--muted)]">
+      {index + 1}
+    </span>
+  );
 };
 
 const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: (open: boolean) => void }> = ({ project, open, onOpenChange }) => {
@@ -164,14 +167,13 @@ const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: 
   );
 };
 
-const Setting: React.FC<{ icon: React.ElementType; label: string; why?: string; recommended?: boolean; children: React.ReactNode }> = ({ icon: Icon, label, why, recommended, children }) => (
-  <div className="flex items-center justify-between gap-3">
-    <span className="flex min-w-0 items-center gap-2 text-[13.5px] text-[var(--text)]">
-      <Icon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-      <span className="truncate">{label}</span>
-      <PlainHint why={why} recommended={recommended} label={`${label}说明`} />
+const SettingRow: React.FC<{ icon: React.ElementType; label: string; why?: string; children: React.ReactNode }> = ({ icon: Icon, label, why, children }) => (
+  <div className="flex items-center justify-between gap-3 py-2">
+    <span title={why} className="flex min-w-0 items-center gap-2 text-[13px] text-[var(--text)]">
+      <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+      <span className={`truncate ${why ? 'underline decoration-dotted decoration-[var(--border-strong)] underline-offset-4' : ''}`}>{label}</span>
     </span>
-    {children}
+    <div className="shrink-0">{children}</div>
   </div>
 );
 
@@ -189,35 +191,30 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
   const currentShotSize = options?.shot_sizes.find((x) => x.id === String(s.shot_size ?? options?.defaults.shot_size));
   const currentPreset = options?.render_presets.find((p) => p.id === String(s.render_preset));
   const currentFps = fpsOptions.find((f) => `${f.num}/${f.den}` === currentFpsKey) ?? fpsOptions[0];
+  const fpsSummary = currentFps ? currentFps.label.split('（')[0] : `${Math.round(rawFps.num / Math.max(1, rawFps.den))} fps`;
+  const advancedSummary = [fpsSummary, s.auto_music !== false ? '自动配乐' : '无自动配乐', s.auto_dub ? '重配对白' : null].filter(Boolean).join(' · ');
+
   return (
-    <aside className="surface-card space-y-4 p-5">
-      <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('auto.settingsTitle', { defaultValue: '制作设置' })}</h2>
-      <fieldset disabled={locked} className="space-y-3 disabled:opacity-60">
-        <Setting icon={Proportions} label="输出画幅" why={currentAspect?.why} recommended={currentAspect?.recommended}>
+    <aside className="surface-card flex h-full flex-col gap-4 p-5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[15.5px] font-semibold text-[var(--text)]">{t('auto.settingsTitle', { defaultValue: '制作设置' })}</h2>
+        <span className="metric-num rounded-md bg-[var(--surface-well)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--muted)]">
+          {videoWorkersOnline > 0 ? `${videoWorkersOnline} 台显卡在线` : '待机排队'}
+        </span>
+      </div>
+
+      <fieldset disabled={locked} className="divide-y divide-[var(--border-subtle)] disabled:opacity-60">
+        <SettingRow icon={Proportions} label="输出画幅" why={currentAspect?.why}>
           <StudioSelect ariaLabel="输出画幅" value={String(s.aspect)} onValueChange={(aspect) => set({ aspect })} options={(options?.aspects ?? []).map((a) => ({ value: a.id, label: a.id }))} />
-        </Setting>
-        <Setting icon={ScanEye} label="镜头清晰度" why={currentShotSize?.why} recommended={currentShotSize?.recommended}>
+        </SettingRow>
+        <SettingRow icon={ScanEye} label="镜头清晰度" why={currentShotSize?.why}>
           <StudioSelect ariaLabel="镜头清晰度" value={String(s.shot_size ?? options?.defaults.shot_size)} onValueChange={(shot_size) => set({ shot_size })} options={(options?.shot_sizes ?? []).map((x) => ({ value: x.id, label: x.name }))} />
-        </Setting>
-        <Setting icon={Maximize} label="导出规格" why={currentPreset?.why} recommended={currentPreset?.recommended}>
+        </SettingRow>
+        <SettingRow icon={Maximize} label="导出规格" why={currentPreset?.why}>
           <StudioSelect ariaLabel="导出规格" value={String(s.render_preset)} onValueChange={(render_preset) => set({ render_preset })} options={(options?.render_presets ?? []).filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
-        </Setting>
-        {fpsOptions.length > 0 && (
-          <Setting icon={Gauge} label={t('auto.fps', { defaultValue: '帧率' })} why={currentFps?.why} recommended={currentFps?.recommended}>
-            <StudioSelect
-              ariaLabel="帧率"
-              testId="auto-fps-select"
-              value={currentFps ? `${currentFps.num}/${currentFps.den}` : currentFpsKey}
-              onValueChange={(val) => {
-                const [num, den] = val.split('/').map(Number);
-                if (Number.isFinite(num) && Number.isFinite(den) && den > 0) set({ fps: { num, den } });
-              }}
-              options={fpsOptions.map((f) => ({ value: `${f.num}/${f.den}`, label: f.label }))}
-            />
-          </Setting>
-        )}
-        <Setting icon={Timer} label="成片时长" why={hints.duration_seconds?.why} recommended={Number(s.duration_seconds) === Number(hints.duration_seconds?.recommended)}>
-          <span className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]">
+        </SettingRow>
+        <SettingRow icon={Timer} label="成片时长" why={hints.duration_seconds?.why}>
+          <span className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)]">
             <input
               key={String(s.duration_seconds)}
               type="number"
@@ -225,40 +222,61 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
               aria-label="成片时长"
               defaultValue={Number(s.duration_seconds)}
               onBlur={(e) => Number(e.target.value) > 0 && Number(e.target.value) !== s.duration_seconds && set({ duration_seconds: Number(e.target.value) })}
-              className="w-[84px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-right text-[13px] text-[var(--text)]"
+              className="metric-num h-8 w-[84px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 text-right text-[13px] text-[var(--text)]"
             />
-            秒
+            <span>秒</span>
           </span>
-        </Setting>
-      </fieldset>
-      <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-        <Setting icon={Clapperboard} label="生成前确认分镜" why={hints.confirm_storyboard_before_generate?.why} recommended={Boolean(hints.confirm_storyboard_before_generate?.recommended)}>
-          <StudioSwitch ariaLabel="生成前确认分镜" checked={s.confirm_storyboard_before_generate !== false} onCheckedChange={(v) => set({ confirm_storyboard_before_generate: v })} />
-        </Setting>
-        <Setting icon={ScanSearch} label="检查没过自动重拍" why={hints.auto_redo?.why} recommended={Number(s.auto_redo ?? 1) === Number(hints.auto_redo?.recommended)}>
-          <StudioSelect ariaLabel="检查没过自动重拍" value={String(s.auto_redo ?? 1)} onValueChange={(v) => set({ auto_redo: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `最多 ${n} 次` : '不重拍' }))} />
-        </Setting>
-        <Setting icon={Eye} label="请 AI 看画面审片" why={hints.auto_review?.why} recommended={Boolean(hints.auto_review?.recommended)}>
-          <StudioSwitch ariaLabel="请 AI 看画面审片" checked={s.auto_review !== false} onCheckedChange={(v) => set({ auto_review: v })} />
-        </Setting>
-        <Setting icon={Megaphone} label="总导演把关">
+        </SettingRow>
+        <SettingRow icon={Megaphone} label="总导演把关" why="每一环节完成后由总导演核验质量，不达标则退回重写">
           <StudioSelect ariaLabel="总导演把关" value={String(s.chief_rounds ?? 1)} onValueChange={(v) => set({ chief_rounds: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `每关最多退回 ${n} 次` : '不把关' }))} />
-        </Setting>
-        <Setting icon={Music} label="自动配乐" why={hints.auto_music?.why} recommended={Boolean(hints.auto_music?.recommended)}>
-          <StudioSwitch ariaLabel="自动配乐" checked={s.auto_music !== false} onCheckedChange={(v) => set({ auto_music: v })} />
-        </Setting>
-        <Setting icon={Mic} label="对白统一重新配" why={hints.auto_dub?.why} recommended={Boolean(hints.auto_dub?.recommended)}>
-          <StudioSwitch ariaLabel="对白统一重新配" checked={Boolean(s.auto_dub)} onCheckedChange={(v) => set({ auto_dub: v })} />
-        </Setting>
-      </div>
-      <div className="border-t border-[var(--border-subtle)] pt-4">
-        <Setting icon={MonitorCheck} label="自动分配显卡">
-          <span className="text-[12.5px] text-[var(--muted)]">{videoWorkersOnline > 0 ? `${videoWorkersOnline} 台在线` : '没有在线的'}</span>
-        </Setting>
-      </div>
-      <details className="border-t border-[var(--border-subtle)] pt-4">
-        <summary className="cursor-pointer text-[13px] text-[var(--text)]">各环节用什么模型和方法</summary>
-        <StageList projectId={project.id} className="mt-3 space-y-4" />
+        </SettingRow>
+      </fieldset>
+
+      <details className="studio-disclosure">
+        <summary>
+          <span className="min-w-0 truncate text-[var(--text)]">进阶制片与引擎</span>
+          <span className="metric-num ml-auto truncate text-[11.5px] font-normal text-[var(--muted)]">{advancedSummary}</span>
+        </summary>
+        <div className="space-y-3 border-t border-[var(--border-subtle)] px-3.5 pb-3.5 pt-2">
+          <fieldset disabled={locked} className="divide-y divide-[var(--border-subtle)] disabled:opacity-60">
+            {fpsOptions.length > 0 && (
+              <SettingRow icon={Gauge} label={t('auto.fps', { defaultValue: '帧率' })} why={currentFps?.why}>
+                <StudioSelect
+                  ariaLabel="帧率"
+                  testId="auto-fps-select"
+                  value={currentFps ? `${currentFps.num}/${currentFps.den}` : currentFpsKey}
+                  onValueChange={(val) => {
+                    const [num, den] = val.split('/').map(Number);
+                    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) set({ fps: { num, den } });
+                  }}
+                  options={fpsOptions.map((f) => ({ value: `${f.num}/${f.den}`, label: f.label }))}
+                />
+              </SettingRow>
+            )}
+            <SettingRow icon={Clapperboard} label="生成前确认分镜" why={hints.confirm_storyboard_before_generate?.why}>
+              <StudioSwitch ariaLabel="生成前确认分镜" checked={s.confirm_storyboard_before_generate !== false} onCheckedChange={(v) => set({ confirm_storyboard_before_generate: v })} />
+            </SettingRow>
+            <SettingRow icon={ScanSearch} label="检查没过自动重拍" why={hints.auto_redo?.why}>
+              <StudioSelect ariaLabel="检查没过自动重拍" value={String(s.auto_redo ?? 1)} onValueChange={(v) => set({ auto_redo: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `最多 ${n} 次` : '不重拍' }))} />
+            </SettingRow>
+            <SettingRow icon={Eye} label="请 AI 看画面审片" why={hints.auto_review?.why}>
+              <StudioSwitch ariaLabel="请 AI 看画面审片" checked={s.auto_review !== false} onCheckedChange={(v) => set({ auto_review: v })} />
+            </SettingRow>
+            <SettingRow icon={Music} label="自动配乐" why={hints.auto_music?.why}>
+              <StudioSwitch ariaLabel="自动配乐" checked={s.auto_music !== false} onCheckedChange={(v) => set({ auto_music: v })} />
+            </SettingRow>
+            <SettingRow icon={Mic} label="对白统一重新配" why={hints.auto_dub?.why}>
+              <StudioSwitch ariaLabel="对白统一重新配" checked={Boolean(s.auto_dub)} onCheckedChange={(v) => set({ auto_dub: v })} />
+            </SettingRow>
+            <SettingRow icon={MonitorCheck} label="自动分配显卡">
+              <span className="metric-num text-[12px] text-[var(--muted)]">{videoWorkersOnline > 0 ? `${videoWorkersOnline} 台在线` : '没有在线的'}</span>
+            </SettingRow>
+          </fieldset>
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <p className="mb-2.5 text-[12px] font-medium text-[var(--muted)]">各环节用什么模型和方法</p>
+            <StageList projectId={project.id} className="space-y-3" />
+          </div>
+        </div>
       </details>
     </aside>
   );
@@ -323,7 +341,7 @@ export const AutoProducePage: React.FC = () => {
         : now?.step_id === 'video_gen' && active
           ? `正在生成镜头 ${Math.min(ready + 1, shots.length)} / ${shots.length}`
           : `${now?.title ?? ''}${STATE_NAMES[run.state] ?? ''}`;
-  const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，左边能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : '在左边看成片，想改哪一步都可以点下面的卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
+  const detail = (active && timeLeft(activity)) || (writing ? `AI 正在写${writing.title}，上方监视器能看到它写的每一句。` : run ? (now ? `当前阶段：${now.title}` : '在监视器看成片，想改哪一步都可以点下面的管线卡片。') : project.prompt || '先到“创意”里写下想拍什么。');
 
   const open = async (stepId: string) => {
     await updateGuidedStep(project.id, CARD_PAGE[stepId].page);
@@ -343,7 +361,7 @@ export const AutoProducePage: React.FC = () => {
   };
 
   const filmAssetId = film || project.settings.film?.asset_id || rows.find((j) => j.kind === 'render.final' && j.state === 'succeeded')?.outputs?.[0] || '';
-  const showNextStepRail = run?.state === 'SUCCEEDED' || Boolean(filmAssetId) || shots.length > 0;
+  const showNextStepRail = run?.state === 'SUCCEEDED' || Boolean(filmAssetId) || ready > 0;
   const headerActions = (
     <div className="flex shrink-0 items-center gap-1.5">
       <ColorAndMotionButton project={project} compact />
@@ -352,9 +370,9 @@ export const AutoProducePage: React.FC = () => {
         data-testid="auto-open-sound"
         aria-label={t('auto.soundDesk', { defaultValue: '配音配乐' })}
         title={t('auto.soundDeskHint', { defaultValue: '前往声音台调整对白配音、音效与配乐' })}
-        className="flex h-8 w-8 2xl:w-auto 2xl:px-2.5 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium whitespace-nowrap text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)]"
+        className="flex h-8 w-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] 2xl:w-auto 2xl:px-2.5"
       >
-        <AudioLines className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+        <AudioLines className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
         <span className="hidden 2xl:inline">{t('auto.soundDesk', { defaultValue: '配音配乐' })}</span>
       </Link>
     </div>
@@ -362,55 +380,65 @@ export const AutoProducePage: React.FC = () => {
 
   return (
     <AppShell inWorkspace actions={headerActions}>
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-6 py-5">
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-5 py-4">
         {project.series_id && (
           <SeriesLiveMonitor mode="compact" initialSeriesId={project.series_id} currentProjectId={project.id} />
         )}
         <ResizableGroup orientation="horizontal" storageId="narralume-auto-split" className="items-stretch">
           <ResizablePanel id="auto-main" minSize={480} className="pr-2">
-            <section className="surface-card grid h-full grid-cols-1 items-center gap-7 p-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-              {writing ? (
-                <NowWriting writing={writing} className="aspect-video w-full" />
-              ) : film && !picked ? (
-                <video data-testid="film" controls src={`/api/v1/assets/${film}/content`} className="aspect-video w-full rounded-xl bg-black" />
-              ) : (
-                <div className="relative">
-                  <ShotPlayer shot={shot} className="aspect-video w-full rounded-xl" empty={shots.length ? '出片后在这里看画面' : '开始后，画面会出现在这里'} />
-                  <ShotLive item={items.find((i) => i.shot_id === shot?.id) ?? working} />
-                </div>
-              )}
-              <div className="min-w-0 space-y-4 pr-3">
-                <div className="flex items-start justify-between gap-2">
-                  <h1 data-testid="auto-heading" className="text-[24px] font-semibold text-[var(--text)]">
-                    {heading}
-                  </h1>
-                  <button type="button" data-testid="toggle-auto-settings" onClick={toggleSettings} title={settingsCollapsed ? t('auto.expandSettings', { defaultValue: '展开制作设置' }) : t('auto.collapseSettings', { defaultValue: '收起制作设置' })} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
-                    {settingsCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
-                    <span>{settingsCollapsed ? t('auto.settingsTitle', { defaultValue: '制作设置' }) : t('auto.collapse', { defaultValue: '收起' })}</span>
-                  </button>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="整体进度" className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
-                    <div className="h-full w-full origin-left rounded-full bg-[var(--accent)]" style={{ transform: `scaleX(${percent / 100})` }} />
+            <section className="flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] shadow-[var(--shadow-card)]">
+              <div className="relative aspect-video w-full overflow-hidden bg-[var(--stage-bg)]">
+                {writing ? (
+                  <NowWriting writing={writing} className="h-full w-full" />
+                ) : film && !picked ? (
+                  <video data-testid="film" controls src={`/api/v1/assets/${film}/content`} className="h-full w-full bg-[var(--stage-bg)] object-contain" />
+                ) : (
+                  <>
+                    <ShotPlayer shot={shot} className="h-full w-full" empty={shots.length ? '出片后在这里看画面' : '开始自动成片后，实时画面将呈现在此'} />
+                    <ShotLive item={items.find((i) => i.shot_id === shot?.id) ?? working} />
+                  </>
+                )}
+              </div>
+              <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-5 py-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h1 data-testid="auto-heading" className="truncate text-[18px] font-semibold tracking-[-0.015em] text-[var(--text)]">
+                      {heading}
+                    </h1>
+                    <p className="mt-0.5 line-clamp-2 text-[13px] leading-relaxed text-[var(--muted)]">{detail}</p>
                   </div>
-                  <span className="timecode text-[14px] text-[var(--text)]">{percent}%</span>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <span className="timecode text-[18px] font-semibold text-[var(--text)]">{percent}%</span>
+                    <button
+                      type="button"
+                      data-testid="toggle-auto-settings"
+                      onClick={toggleSettings}
+                      title={settingsCollapsed ? t('auto.expandSettings', { defaultValue: '展开制作设置' }) : t('auto.collapseSettings', { defaultValue: '收起制作设置' })}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+                    >
+                      {settingsCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" /> : <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />}
+                      <span>{settingsCollapsed ? t('auto.settingsTitle', { defaultValue: '制作设置' }) : t('auto.collapse', { defaultValue: '收起' })}</span>
+                    </button>
+                  </div>
                 </div>
-                <p className="line-clamp-4 text-[13.5px] leading-relaxed text-[var(--muted)]">{detail}</p>
+                <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="整体进度" className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-well)]">
+                  <div className="h-full w-full origin-left rounded-full bg-[var(--accent)] transition-transform" style={{ transform: `scaleX(${percent / 100})` }} />
+                </div>
                 {!active && <DeliveryNote projectId={project.id} />}
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
                   {(!run || run.state === 'SUCCEEDED') && (
-                    <button type="button" data-testid="auto-start" disabled={starting || !(project.prompt || shots.length)} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium disabled:opacity-50">
-                      {starting ? <Spin className="h-4 w-4 text-[var(--on-accent)]" /> : <Play className="h-4 w-4" />}
+                    <button type="button" data-testid="auto-start" disabled={starting || !(project.prompt || shots.length)} onClick={() => void start()} className="btn-iris flex h-9 items-center gap-2 rounded-full px-5 text-[13.5px] font-medium disabled:opacity-50">
+                      {starting ? <Spin className="h-4 w-4 text-[var(--on-accent)]" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
                       <span>{run ? '再做一遍' : '开始自动成片'}</span>
                     </button>
                   )}
                   {run?.state !== 'FAILED' && <RunControls projectId={project.id} />}
-                  <button type="button" data-testid="auto-variants" onClick={() => navigate(`/media?from=${project.id}`)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
-                    <Copy className="h-3.5 w-3.5" />
+                  <button type="button" data-testid="auto-variants" onClick={() => navigate(`/media?from=${project.id}`)} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
+                    <Copy className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                     <span>做多个版本</span>
                   </button>
-                  <button type="button" data-testid="auto-tasks" onClick={() => setTasks(true)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
-                    <ListTodo className="h-3.5 w-3.5" />
+                  <button type="button" data-testid="auto-tasks" onClick={() => setTasks(true)} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
+                    <ListTodo className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                     <span>查看任务</span>
                   </button>
                 </div>
@@ -426,22 +454,7 @@ export const AutoProducePage: React.FC = () => {
         <NeedsYou project={project} items={activity?.attention ?? []} />
         <ChiefNotes steps={run?.steps ?? []} />
 
-        {showNextStepRail && (
-          <NextStepRail
-            testId="auto-next-step-rail"
-            title="成片交付与下一步延展"
-            subtitle="自动出片完成后可直接多平台发布、出海译制，或无缝切入专业剪辑与逐镜精调"
-            actions={[
-              { id: 'publish', label: '多平台一键发布', hint: filmAssetId ? '配置封面文案并分发到已登录账号' : '先打开导出面板完成成片渲染再分发', primary: true, testId: 'auto-next-publish', onClick: () => (filmAssetId ? setPublishing({ title: project.title, assetId: filmAssetId, projectId: project.id }) : (document.querySelector('[data-testid="topbar-export-btn"]') as HTMLButtonElement | null)?.click()) },
-              { id: 'overseas', label: '海外多语种译制出海', hint: '批量译制多国语配音与双语字幕', testId: 'auto-next-overseas', onClick: () => navigate('/viral?tab=overseas') },
-              { id: 'manual', label: '进专业时间线精剪', hint: '多轨细修镜头衔接、字幕与音乐淡入淡出', testId: 'auto-next-manual', onClick: () => navigate(`/projects/${project.id}/manual`) },
-              { id: 'assisted', label: '逐镜导演微调', hint: '回到 AI 辅助逐个镜头对话改稿或局部重拍', testId: 'auto-next-assisted', onClick: () => navigate(`/projects/${project.id}/assisted`) },
-              { id: 'variants', label: '做多个对比版本', hint: '基于当前作品快速批量生成多套对比版本', testId: 'auto-next-variants', onClick: () => navigate(`/media?from=${project.id}`) },
-            ]}
-          />
-        )}
-
-        <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 xl:gap-7">
+        <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 xl:gap-5">
           {CARDS.map((ids, i) => {
             const inside = steps.filter((x) => ids.includes(x.step_id));
             const s = inside.find((x) => x.state !== 'SUCCEEDED') ?? inside.at(-1)!;
@@ -452,36 +465,53 @@ export const AutoProducePage: React.FC = () => {
             const text = current && writing ? (writing.lines.at(-1) ?? `正在写${writing.title}`) : base.text;
             return (
               <li key={main.step_id} className={`surface-card relative flex flex-col gap-2.5 p-3.5 ${current ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : ''}`}>
-                <div className="flex items-center gap-2.5 text-[15px] font-semibold text-[var(--text)]">
-                  <StepMark state={s.state} />
+                <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
+                  <StepMark state={s.state} index={i} />
                   <span className="truncate">{main.title}</span>
                 </div>
-                {i < CARDS.length - 1 && <ChevronRight aria-hidden="true" className="absolute -right-6 top-1/2 hidden h-5 w-5 text-[var(--muted-dim)] xl:block" />}
-                {text ? <p className="line-clamp-4 aspect-video overflow-hidden rounded-lg bg-[var(--bg)] p-2.5 text-[12px] leading-relaxed text-[var(--muted)]">{text}</p> : <Frame src={image} alt={main.title} empty="" className="aspect-video w-full rounded-lg object-cover" />}
-                <span className="text-[12.5px] text-[var(--muted)]">{run ? `${STATE_NAMES[s.state] ?? s.state}${s !== main ? `：${s.title}` : ''}` : text || image ? '已经有了' : '还没开始'}</span>
+                {i < CARDS.length - 1 && <ChevronRight aria-hidden="true" className="pointer-events-none absolute -right-4 top-1/2 hidden h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-dim)] xl:block" />}
+                {text ? <p className="line-clamp-4 aspect-video overflow-hidden rounded-lg bg-[var(--surface-well)] p-2.5 text-[12px] leading-relaxed text-[var(--muted)]">{text}</p> : <Frame src={image} alt={main.title} empty="" className="aspect-video w-full rounded-lg object-cover" />}
+                <span className="text-[12px] text-[var(--muted)]">{run ? `${STATE_NAMES[s.state] ?? s.state}${s !== main ? `：${s.title}` : ''}` : text || image ? '已经有了' : '还没开始'}</span>
                 <Checkpoint projectId={project.id} stepId={s.step_id} />
-                <button type="button" onClick={() => void open(main.step_id)} className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[13px] text-[var(--text)] hover:text-[var(--accent)]">
-                  <span className="flex items-center gap-2">
-                    <Pencil className="h-3.5 w-3.5" />
-                    {CARD_PAGE[main.step_id].label}
+                <button type="button" onClick={() => void open(main.step_id)} className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)]">
+                  <span className="flex items-center gap-1.5">
+                    <Pencil className="h-3 w-3" aria-hidden="true" />
+                    <span>{CARD_PAGE[main.step_id].label}</span>
                   </span>
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </li>
             );
           })}
         </ol>
 
+        {showNextStepRail && (
+          <div className="border-t border-[var(--border-subtle)] pt-5 [&>section]:!border-0 [&>section]:!bg-transparent [&>section]:!p-0 [&>section]:!shadow-none">
+            <NextStepRail
+              testId="auto-next-step-rail"
+              title="成片交付与下一步延展"
+              subtitle="自动出片完成后可直接多平台发布、出海译制，或无缝切入专业剪辑与逐镜精调"
+              actions={[
+                { id: 'publish', label: '多平台一键发布', hint: filmAssetId ? '配置封面文案并分发到已登录账号' : '先打开导出面板完成成片渲染再分发', primary: true, testId: 'auto-next-publish', onClick: () => (filmAssetId ? setPublishing({ title: project.title, assetId: filmAssetId, projectId: project.id }) : (document.querySelector('[data-testid="topbar-export-btn"]') as HTMLButtonElement | null)?.click()) },
+                { id: 'overseas', label: '海外多语种译制出海', hint: '批量译制多国语配音与双语字幕', testId: 'auto-next-overseas', onClick: () => navigate('/viral?tab=overseas') },
+                { id: 'manual', label: '进专业时间线精剪', hint: '多轨细修镜头衔接、字幕与音乐淡入淡出', testId: 'auto-next-manual', onClick: () => navigate(`/projects/${project.id}/manual`) },
+                { id: 'assisted', label: '逐镜导演微调', hint: '回到 AI 辅助逐个镜头对话改稿或局部重拍', testId: 'auto-next-assisted', onClick: () => navigate(`/projects/${project.id}/assisted`) },
+                { id: 'variants', label: '做多个对比版本', hint: '基于当前作品快速批量生成多套对比版本', testId: 'auto-next-variants', onClick: () => navigate(`/media?from=${project.id}`) },
+              ]}
+            />
+          </div>
+        )}
+
         <section className="border-t border-[var(--border-subtle)] pt-4">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-baseline gap-5">
-              <h2 className="text-[19px] font-semibold text-[var(--text)]">阶段成果</h2>
-              <span className="text-[13px] text-[var(--muted)]">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="flex items-baseline gap-4">
+              <h2 className="text-[16.5px] font-semibold text-[var(--text)]">阶段成果</h2>
+              <span className="metric-num text-[12.5px] text-[var(--muted)]">
                 已有 {ready} 个镜头，共 {shots.length} 个
               </span>
             </div>
-            <button type="button" data-testid="auto-review" disabled={shots.length === 0} onClick={() => void open('storyboard')} className="flex items-center gap-2 rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-[13px] text-[var(--text)] disabled:opacity-50">
-              <Film className="h-4 w-4" />
+            <button type="button" data-testid="auto-review" disabled={shots.length === 0} onClick={() => void open('storyboard')} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] disabled:opacity-45">
+              <Film className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               <span>审阅分镜</span>
             </button>
           </div>
@@ -491,12 +521,12 @@ export const AutoProducePage: React.FC = () => {
               const i = shots.indexOf(s);
               const job = rows.find((j) => j.params.shot_id === s.id && !JOB_ENDED.includes(j.state));
               return (
-                <button key={s.id} type="button" aria-label={`看镜头 ${i + 1}`} onClick={() => setPicked(s.id)} className={`relative overflow-hidden rounded-xl border text-left ${shot?.id === s.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
+                <button key={s.id} type="button" aria-label={`看镜头 ${i + 1}`} onClick={() => setPicked(s.id)} className={`relative overflow-hidden rounded-xl border text-left transition-colors ${shot?.id === s.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border)]'}`}>
                   <Frame src={s.preview_url} alt={s.title} empty={jobText(job) || '等待生成'} className="aspect-video w-full object-cover" />
-                  <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/55 px-3 py-1.5 text-[12.5px] text-white">
+                  <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/60 px-2.5 py-1.5 text-[12px] text-white">
                     <span className="flex items-center gap-1.5">
-                      {job?.state === 'running' ? <Spin className="h-3.5 w-3.5" /> : <Play className="h-3 w-3" />}
-                      镜头 {i + 1}
+                      {job?.state === 'running' ? <Spin className="h-3 w-3" /> : <Play className="h-3 w-3" aria-hidden="true" />}
+                      <span>镜头 {i + 1}</span>
                     </span>
                     <span className="timecode">{formatShortDuration(s.duration_frames, fpsOf(project))}</span>
                   </span>

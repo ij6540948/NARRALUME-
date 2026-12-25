@@ -25,22 +25,47 @@ import { useStudioStore } from '@/store/useStudioStore';
 import type { ClusterWorker, JobRecord, Preferences } from '@/lib/types';
 
 /** 一件正在做的事：做到哪、卡在哪，说清楚。 */
-const JobLine: React.FC<{ job: Pick<JobRecord, 'state' | 'progress' | 'wait_reason'>; name: string }> = ({ job, name }) => (
-  <div className="space-y-1.5 text-[13px] text-[var(--text)]">
-    <div className="flex justify-between gap-4">
-      <span>{name}</span>
-      <span className="text-[var(--muted)]">{job.state === 'succeeded' ? '好了' : (job.wait_reason ?? '正在做')}</span>
+const JobLine: React.FC<{ job: Pick<JobRecord, 'state' | 'progress' | 'wait_reason'>; name: string }> = ({ job, name }) => {
+  const pct = job.progress == null ? null : Math.max(0, Math.min(1, job.progress));
+  const active = pct != null && !['succeeded', 'failed', 'cancelled'].includes(job.state);
+  return (
+    <div className="space-y-1.5 text-[13px] text-[var(--text)]">
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="font-medium">{name}</span>
+        <span className="metric-num text-[12.5px] text-[var(--muted)]">
+          {job.state === 'succeeded' ? '好了' : active ? `${Math.round(pct * 100)}%` : (job.wait_reason ?? '正在做')}
+        </span>
+      </div>
+      {active && (
+        <div
+          role="progressbar"
+          aria-label={`${name}的进度`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(pct * 100)}
+          className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-well)]"
+        >
+          <div className="h-full w-full origin-left rounded-full bg-[var(--accent)] transition-transform duration-200" style={{ transform: `scaleX(${pct})` }} />
+        </div>
+      )}
     </div>
-    {job.progress != null && !['succeeded', 'failed', 'cancelled'].includes(job.state) && <progress max={1} value={job.progress} aria-label={`${name}的进度`} className="h-1.5 w-full accent-[var(--accent)]" />}
-  </div>
-);
+  );
+};
 
-const BUTTON = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
+const BUTTON = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
 const ENGINE_LABELS: Record<string, string> = {
   comfyui_wangp: '本地视频双引擎',
   aux_media_audio: '辅助影音引擎',
   controller_cpu: '主控本机处理',
 };
+const POOL_LABELS: Record<string, string> = {
+  video: '出片显卡',
+  aux_amd: '可选辅助池（AMD）',
+  cpu: '主控与常规处理',
+  audio: '音频处理',
+  image: '生图显卡',
+};
+const formatPool = (pool: string) => POOL_LABELS[pool] ?? pool;
 const PLACE_GROUPS = [
   {
     id: 'creative',
@@ -76,19 +101,22 @@ const PLACE_GROUPS = [
 ] as const;
 
 const Section: React.FC<{ title: string; hint: string; children: React.ReactNode }> = ({ title, hint, children }) => (
-  <section className="space-y-6">
+  <section className="space-y-5">
     <div className="border-b border-[var(--border-subtle)] pb-4">
-      <h2 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">{title}</h2>
-      <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">{hint}</p>
+      <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-[var(--text)]">{title}</h2>
+      <p className="mt-1.5 max-w-[68ch] text-[13px] leading-[1.55] text-[var(--muted)]">{hint}</p>
     </div>
-    <div className="min-w-0 space-y-4">{children}</div>
+    <div className="min-w-0 space-y-5">{children}</div>
   </section>
 );
 
-const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-[13.5px] text-[var(--text)]">
-    <span className="font-medium">{label}</span>
-    {children}
+const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
+  <div className="flex flex-wrap items-center justify-between gap-4 py-4 text-[13.5px] text-[var(--text)]">
+    <div className="min-w-0 space-y-0.5">
+      <span className="block font-medium text-[var(--text)]">{label}</span>
+      {hint && <span className="block text-[12px] leading-[1.45] text-[var(--muted)]">{hint}</span>}
+    </div>
+    <div className="shrink-0">{children}</div>
   </div>
 );
 
@@ -99,37 +127,51 @@ const AiChoice: React.FC<{ prefs: Preferences; save: (change: Parameters<typeof 
     <>
       <div role="radiogroup" aria-label="写内容的 AI" className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))]">
         {prefs.ai.map((c) => (
-          <button key={c.id} type="button" role="radio" aria-checked={c.active} data-testid={`ai-${c.id}`} onClick={() => save({ ai: c.id })} className={`surface-card-interactive p-4 text-left ${c.active ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]' : ''}`}>
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            aria-checked={c.active}
+            data-testid={`ai-${c.id}`}
+            onClick={() => save({ ai: c.id })}
+            className={`cursor-pointer rounded-xl border p-4 text-left transition-colors ${
+              c.active
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:bg-[var(--surface-raised)]'
+            }`}
+          >
             <span className="flex items-center justify-between text-[14.5px] font-semibold text-[var(--text)]">
-              {c.name}
-              {c.active && <Check className="h-4 w-4 text-[var(--accent)]" />}
+              <span>{c.name}</span>
+              {c.active && <Check className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />}
             </span>
             <span className="mt-1.5 block text-[12.5px] text-[var(--muted)]">{c.installed ? '这台电脑上装好了' : '还没有装'}</span>
           </button>
         ))}
       </div>
       {active && (
-        <div className="surface-card divide-y divide-[var(--border-subtle)] px-5 py-1">
-          <Row label="指定型号">
+        <div className="surface-card divide-y divide-[var(--border-subtle)] px-5">
+          <Row label="指定型号" hint="留空则沿用该服务商当前默认主力模型">
             <input
               key={`${active.id}${active.model}`}
               defaultValue={active.model}
               aria-label="AI 型号"
               placeholder="不填就用它自己的默认"
               onBlur={(e) => e.target.value.trim() !== active.model && save({ ai_model: e.target.value.trim() })}
-              className="h-8 w-[260px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+              className="h-8 w-[260px] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-well)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--muted)] transition-colors focus:border-[var(--accent)] focus:outline-none"
             />
           </Row>
-          <div className="flex flex-wrap items-center gap-3 py-3.5">
-            <button type="button" data-testid="ai-check" disabled={test.isPending} onClick={() => test.mutate()} className={BUTTON}>
-              {test.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
-              <span>试一下能不能用</span>
-            </button>
-            {test.data && <span role="status" className="text-[13px] text-[var(--muted)]">能用，它回答：{test.data.answer}</span>}
-          </div>
+          <Row label="连通性检测" hint="发送一条极短测试消息，确认本机授权与响应正常">
+            <div className="flex flex-wrap items-center gap-3">
+              {test.data && <span role="status" className="text-[12.5px] text-[var(--success)]">能用，它回答：{test.data.answer}</span>}
+              <button type="button" data-testid="ai-check" disabled={test.isPending} onClick={() => test.mutate()} className={BUTTON}>
+                {test.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
+                <span>试一下能不能用</span>
+              </button>
+            </div>
+          </Row>
           {(test.error || !active.installed) && (
-            <div className="py-3.5">
-              <p role="alert" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3.5 text-[13px] leading-relaxed text-[var(--text)]">
+            <div className="py-4">
+              <p role="alert" className="rounded-xl bg-[var(--surface-well)] px-4 py-3 text-[13px] leading-[1.55] text-[var(--text)]">
                 {test.error ? (test.error as Error).message : `${active.login_help}。不想装也可以：制作时点“自己找 AI 写”，把内容拿去别处问，再贴回来。`}
               </p>
             </div>
@@ -141,30 +183,32 @@ const AiChoice: React.FC<{ prefs: Preferences; save: (change: Parameters<typeof 
 };
 
 const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker, job }) => (
-  <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[13px]">
+  <li className="surface-card space-y-2.5 p-4 text-[13px]">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-[15px] font-medium text-[var(--text)]">{worker.vram_bytes ? worker.gpu_name.replace('NVIDIA GeForce ', '') : '没有独立显卡'}</span>
-      <span className={worker.health === 'online' ? 'text-[var(--success)]' : 'text-[var(--muted)]'}>{worker.health === 'online' ? '在线' : '不在线'}</span>
+      <span className="text-[14.5px] font-semibold text-[var(--text)]">{worker.vram_bytes ? worker.gpu_name.replace('NVIDIA GeForce ', '') : '没有独立显卡'}</span>
+      <span className={`rounded-md px-2 py-0.5 text-[11.5px] font-medium ${worker.health === 'online' ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--surface-well)] text-[var(--muted)]'}`}>
+        {worker.health === 'online' ? '在线' : '不在线'}
+      </span>
     </div>
-    <p className="mt-1 text-[var(--muted)]">{worker.role}</p>
-    <p className="mt-1 truncate text-[12px] text-[var(--muted-dim)]" title={worker.id}>
+    <p className="text-[12.5px] text-[var(--muted)]">{worker.role}</p>
+    <p className="truncate text-[12px] text-[var(--muted)]" title={worker.id}>
       {worker.id}
     </p>
-    <p className="mt-3 text-[12.5px] text-[var(--muted)]">
+    <p className="metric-num pt-1 text-[12.5px] text-[var(--muted)]">
       {[worker.vram_bytes > 0 && `显存 ${Math.round(worker.vram_bytes / 2 ** 30)} G`, worker.ram_bytes > 0 && `内存 ${Math.round(worker.ram_bytes / 2 ** 30)} G`, worker.disk_free_bytes > 0 && `硬盘还空 ${Math.round(worker.disk_free_bytes / 2 ** 30)} G`].filter(Boolean).join('，')}
     </p>
     {worker.compat_status && worker.compat_status !== 'compatible' && (
-      <p role="alert" data-testid={`worker-compat-${worker.id}`} className="mt-2 rounded-lg border border-[var(--error)]/50 bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--error)]">
+      <p role="alert" data-testid={`worker-compat-${worker.id}`} className="rounded-lg bg-[var(--error-soft)] px-3 py-2 text-[12px] text-[var(--error)]">
         版本或驱动不兼容：{worker.incompatible_reason || '请升级该节点客户端与驱动'}
       </p>
     )}
     {worker.throttle_reason && (
-      <p role="status" data-testid={`worker-throttle-${worker.id}`} className="mt-2 rounded-lg border border-[var(--warning)]/50 bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--warning)]">
+      <p role="status" data-testid={`worker-throttle-${worker.id}`} className="rounded-lg bg-[var(--warning-soft)] px-3 py-2 text-[12px] text-[var(--warning)]">
         已触发限流保护：{worker.throttle_reason}
       </p>
     )}
     {worker.amd_status && worker.amd_status.status !== 'not_applicable' && (
-      <div data-testid={`worker-amd-gate-${worker.id}`} className="mt-2 space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-2 text-[12px]">
+      <div data-testid={`worker-amd-gate-${worker.id}`} className="space-y-1 rounded-lg bg-[var(--surface-well)] px-3 py-2 text-[12px]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium text-[var(--text)]">
             可选独立显卡档位：{worker.amd_status.amd_tier === 'rx6700_10gb' ? 'RX 6700（10GB 辅助）' : worker.amd_status.amd_tier === 'rx6600_8gb' ? 'RX 6600（8GB 仅轻型任务）' : 'AMD 辅助节点'}
@@ -179,7 +223,7 @@ const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker,
       </div>
     )}
     {job && (
-      <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+      <div className="border-t border-[var(--border-subtle)] pt-3">
         <JobLine name={JOB_NAMES[job.kind] ?? job.kind} job={job} />
       </div>
     )}
@@ -197,27 +241,27 @@ const Engines: React.FC<{ worker: ClusterWorker; jobs: JobRecord[] }> = ({ worke
   });
   const jobOf = (engine: string) => jobs.find((j) => j.params.engine === engine);
   return (
-    <ul data-testid="engines" className="grid grid-cols-2 gap-3">
+    <ul data-testid="engines" className="grid grid-cols-1 gap-3 md:grid-cols-2">
       {worker.engines.map((e) => (
-        <li key={e.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[13.5px]">
+        <li key={e.id} className="surface-card p-5 text-[13.5px]">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[15px] font-medium text-[var(--text)]" title={e.upstream}>
+            <span className="text-[14.5px] font-semibold text-[var(--text)]" title={e.upstream}>
               {e.name}
             </span>
             {e.installed && !e.problem ? (
-              <span className="text-[12.5px] text-[var(--success)]">能用</span>
+              <span className="rounded-md bg-[var(--success-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--success)]">能用</span>
             ) : (
               <button type="button" disabled={command.isPending || worker.health !== 'online'} onClick={() => command.mutate(jobOf(e.id) ?? e.id)} className={BUTTON}>
                 {jobOf(e.id) ? '停下' : e.problem ? '重新装' : '装上'}
               </button>
             )}
           </div>
-          <ul className="mt-2.5 list-disc space-y-0.5 pl-5 leading-relaxed text-[var(--muted)]">
+          <ul className="mt-2.5 list-disc space-y-0.5 pl-5 text-[12.5px] leading-[1.55] text-[var(--muted)]">
             {e.good_for.map((x) => (
               <li key={x}>{x}</li>
             ))}
           </ul>
-          {e.problem && <p className="mt-3 break-words text-[12.5px] leading-relaxed text-[var(--error)]">{e.problem}</p>}
+          {e.problem && <p className="mt-3 break-words text-[12.5px] leading-[1.5] text-[var(--error)]">{e.problem}</p>}
           {jobOf(e.id) && (
             <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
               <JobLine name="装引擎" job={jobOf(e.id)!} />
@@ -248,8 +292,8 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobR
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-[15px] font-medium text-[var(--text)]">{worker.gpu_name.replace(/NVIDIA GeForce |AMD Radeon /, '')}
-          <span className="ml-2 text-[13px] font-normal text-[var(--muted)]">{worker.id.replace(`worker-${worker.pool}-`, '')}</span>
+        <h3 className="text-[15px] font-semibold text-[var(--text)]">{worker.gpu_name.replace(/NVIDIA GeForce |AMD Radeon /, '')}
+          <span className="ml-2 text-[12.5px] font-normal text-[var(--muted)]">{worker.id.replace(`worker-${worker.pool}-`, '')}</span>
         </h3>
         {job ? (
           <button type="button" disabled={command.isPending} onClick={() => command.mutate(null)} className={BUTTON}>
@@ -267,17 +311,17 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobR
       {job && <JobLine name="正在下载" job={job} />}
       {removing && <JobLine name="正在删模型" job={removing} />}
       {worker.models.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">这台电脑还没有报告过模型。装好“叙光算力机”并开着，就能看到。</p>}
-      <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+      <ul className="surface-card divide-y divide-[var(--border-subtle)] overflow-hidden">
         {worker.models.map((m) => (
           <li key={m.id} className="px-5 py-3.5 text-[13.5px] text-[var(--text)]">
             <div className="flex items-center justify-between gap-4">
               <span className="min-w-0">
-                {m.name}
+                <span className="font-medium">{m.name}</span>
                 <span className="ml-2 text-[12.5px] text-[var(--muted)]">{m.stages.join('、')}</span>
               </span>
-              <span className="flex shrink-0 items-center gap-3">
+              <span className="flex shrink-0 items-center gap-2.5">
               {m.missing.length === 0 ? (
-                <span className="shrink-0 text-[12.5px] text-[var(--success)]">能用</span>
+                <span className="rounded-md bg-[var(--success-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--success)]">能用</span>
               ) : m.missing.some((f) => f.url) ? (
                 <button type="button" disabled={Boolean(job) || command.isPending || worker.health !== 'online'} onClick={() => command.mutate(m.templates)} className={BUTTON}>
                   下载
@@ -299,13 +343,15 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobR
               </span>
             </div>
             {m.missing.length > 0 && (
-              <details className="mt-1 text-[12.5px] text-[var(--muted)]">
-                <summary className="cursor-pointer">还缺 {m.missing.length} 个文件</summary>
-                {m.missing.map((f, i) => (
-                  <span key={i} className="block break-all">
-                    {f.filename ? `${f.folder}/${f.filename}` : f.error}
-                  </span>
-                ))}
+              <details className="studio-disclosure mt-2.5">
+                <summary>还缺 {m.missing.length} 个文件</summary>
+                <div className="space-y-1 border-t border-[var(--border-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--muted)]">
+                  {m.missing.map((f, i) => (
+                    <span key={i} className="block break-all">
+                      {f.filename ? `${f.folder}/${f.filename}` : f.error}
+                    </span>
+                  ))}
+                </div>
               </details>
             )}
           </li>
@@ -369,18 +415,18 @@ export const SettingsComputePage: React.FC = () => {
 
   return (
     <AppShell>
-      <div className="mx-auto grid max-w-[1260px] grid-cols-1 gap-8 px-6 py-7 lg:grid-cols-[208px_minmax(0,1fr)] xl:px-8">
+      <div className="mx-auto grid max-w-[1180px] grid-cols-1 gap-8 px-6 py-7 lg:grid-cols-[220px_minmax(0,920px)] xl:gap-10 xl:px-8">
         <nav aria-label={t('settings.navLabel', { defaultValue: '设置分类' })} className="space-y-4 lg:sticky lg:top-6 lg:h-fit lg:border-r lg:border-[var(--border-subtle)] lg:pr-5">
-          <h1 className="px-3 text-[21px] font-semibold tracking-tight text-[var(--text)]">{t('settings.title', { defaultValue: '设置' })}</h1>
+          <h1 className="px-2.5 text-[20px] font-semibold tracking-[-0.02em] text-[var(--text)]">{t('settings.title', { defaultValue: '设置' })}</h1>
           {PLACE_GROUPS.map((group, gi) => (
             <div
               key={group.id}
               role="group"
               aria-labelledby={`settings-group-heading-${group.id}`}
               data-testid={`settings-group-${group.id}`}
-              className={gi > 0 ? 'space-y-1 border-t border-[var(--border-subtle)] pt-3.5' : 'space-y-1'}
+              className={gi > 0 ? 'space-y-0.5 border-t border-[var(--border-subtle)] pt-3.5' : 'space-y-0.5'}
             >
-              <p id={`settings-group-heading-${group.id}`} className="px-3 pb-1 text-[12px] font-medium text-[var(--muted-dim)]">
+              <p id={`settings-group-heading-${group.id}`} className="px-2.5 pb-1 text-[11.5px] font-medium text-[var(--muted)]">
                 {group.label}
               </p>
               {group.items.map(([id, key, fallback]) => (
@@ -390,17 +436,16 @@ export const SettingsComputePage: React.FC = () => {
                   data-testid={`settings-${id}`}
                   aria-current={at === id ? 'page' : undefined}
                   onClick={() => setParams({ at: id })}
-                  className="relative block w-full rounded-xl px-3.5 py-2 text-left text-[13.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] aria-[current=page]:bg-[var(--surface-raised)] aria-[current=page]:text-[var(--text)] aria-[current=page]:shadow-[var(--shadow-tab-active)] aria-[current=page]:ring-1 aria-[current=page]:ring-[var(--border-subtle)]"
+                  className="block w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] aria-[current=page]:bg-[var(--accent-soft)] aria-[current=page]:text-[var(--text)]"
                 >
-                  {at === id && <span aria-hidden="true" className="absolute bottom-2 left-0.5 top-2 w-[3px] rounded-full bg-[var(--accent)]" />}
                   {t(key, { defaultValue: fallback })}
                 </button>
               ))}
             </div>
           ))}
         </nav>
-        <div className="min-w-0 max-w-[960px]">
-        {offline && <p role="alert" className="mb-6 text-[13.5px]">{(offline as Error).message}</p>}
+        <div className="min-w-0 max-w-[920px]">
+        {offline && <p role="alert" className="mb-6 rounded-xl bg-[var(--error-soft)] px-4 py-3 text-[13px] text-[var(--error)]">{(offline as Error).message}</p>}
 
         {at === 'ai' && (
         <Section title="写内容的 AI" hint="剧本、分镜和建议由你自己订阅的 AI 来写，同时只用一家，随时可以换。">
@@ -445,31 +490,33 @@ export const SettingsComputePage: React.FC = () => {
 
         {at === 'machines' && (
         <Section title="电脑和显卡" hint="在别的电脑上装“叙光算力机”，填上主控地址和配对码，就会出现在这里，任务自动分配。">
-          <Row label="谁在做什么、谁在等">
-            <Link to="/floor" className={BUTTON}>
-              打开制作现场
-            </Link>
-          </Row>
-          <Row label="配对码">
-            <span className="flex items-center gap-2">
-              <code data-testid="settings-pairing-code" className="timecode rounded-lg bg-[var(--surface-raised)] px-4 py-1.5 text-[15px] text-[var(--text)]">
-                {pairing.data?.pairing_code ?? '…'}
-              </code>
-              <button type="button" aria-label="复制配对码" onClick={() => void navigator.clipboard.writeText(pairing.data?.pairing_code ?? '').then(() => setToast('复制好了'))} className={BUTTON}>
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" data-testid="settings-generate-pair-btn" disabled={renewing} onClick={() => void renew()} className={BUTTON}>
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>换一个</span>
-              </button>
-            </span>
-          </Row>
+          <div className="surface-card divide-y divide-[var(--border-subtle)] px-5">
+            <Row label="谁在做什么、谁在等" hint="实时查看全部排产项目、排队优先级与显卡负载">
+              <Link to="/floor" className={BUTTON}>
+                打开制作现场
+              </Link>
+            </Row>
+            <Row label="配对码" hint="新接入算力机时输入该配对码即可完成双向认证">
+              <span className="flex items-center gap-2">
+                <code data-testid="settings-pairing-code" className="timecode rounded-lg bg-[var(--surface-well)] px-3.5 py-1.5 text-[14.5px] text-[var(--text)]">
+                  {pairing.data?.pairing_code ?? '…'}
+                </code>
+                <button type="button" aria-label="复制配对码" onClick={() => void navigator.clipboard.writeText(pairing.data?.pairing_code ?? '').then(() => setToast('复制好了'))} className={BUTTON}>
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" data-testid="settings-generate-pair-btn" disabled={renewing} onClick={() => void renew()} className={BUTTON}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>换一个</span>
+                </button>
+              </span>
+            </Row>
+          </div>
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {workers.map((w) => (
               <Machine key={w.id} worker={w} job={jobOf(w)} />
             ))}
           </ul>
-          {machines.data && workers.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">还没有接入电脑。</p>}
+          {machines.data && workers.length === 0 && <p className="surface-card py-10 text-center text-[13px] text-[var(--muted)]">还没有接入电脑。</p>}
         </Section>
         )}
 
@@ -482,21 +529,21 @@ export const SettingsComputePage: React.FC = () => {
         {at === 'defaults' && (
         <Section title="新项目默认" hint="只影响以后新建的项目，每个项目里还可以单独改。">
           {options && prefs.data && (
-            <div className="surface-card divide-y divide-[var(--border-subtle)] px-5 py-1">
-              <Row label="画幅">
+            <div className="surface-card divide-y divide-[var(--border-subtle)] px-5">
+              <Row label="画幅" hint={currentAspect?.why ?? '竖屏适合手机短视频，横屏适合影视宽屏播放'}>
                 <div className="flex flex-wrap items-center gap-2">
                   <PlainHint why={currentAspect?.why} recommended={currentAspect?.recommended} />
                   <StudioSelect ariaLabel="默认画幅" testId="default-aspect" value={String(d.aspect)} onValueChange={(aspect) => setDefault({ aspect })} options={options.aspects.map((a) => ({ value: a.id, label: a.id }))} />
                 </div>
               </Row>
-              <Row label="镜头清晰度">
+              <Row label="镜头清晰度" hint={currentShotSize?.why ?? '清晰度越高细节越锐利，单镜头耗时也随之增加'}>
                 <div className="flex flex-wrap items-center gap-2">
                   <PlainHint why={currentShotSize?.why} recommended={currentShotSize?.recommended} />
                   <StudioSelect ariaLabel="默认镜头清晰度" testId="default-shot-size" value={String(d.shot_size)} onValueChange={(shot_size) => setDefault({ shot_size })} options={options.shot_sizes.map((x) => ({ value: x.id, label: x.name }))} />
                 </div>
               </Row>
               {options.fps_options && options.fps_options.length > 0 && (
-                <Row label={t('settings.defaultFps', { defaultValue: '默认帧率' })}>
+                <Row label={t('settings.defaultFps', { defaultValue: '默认帧率' })} hint={currentFps?.why ?? '影视常见 24 帧，短视频与流畅动作可选 30 帧'}>
                   <div className="flex flex-wrap items-center gap-2">
                     <PlainHint why={currentFps?.why} recommended={currentFps?.recommended} />
                     <StudioSelect
@@ -512,7 +559,7 @@ export const SettingsComputePage: React.FC = () => {
                   </div>
                 </Row>
               )}
-              <Row label="成片规格">
+              <Row label="成片规格" hint={currentPreset?.why ?? '成片导出时的默认封装格式与画质档位'}>
                 <div className="flex flex-wrap items-center gap-2">
                   <PlainHint why={currentPreset?.why} recommended={currentPreset?.recommended} />
                   <StudioSelect ariaLabel="默认成片规格" value={String(d.render_preset)} onValueChange={(render_preset) => setDefault({ render_preset })} options={options.render_presets.filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
@@ -545,7 +592,7 @@ export const SettingsComputePage: React.FC = () => {
           <Section title={t('settings.capabilities', { defaultValue: '能力状态' })} hint="按当前真实在线硬件与主控连接状态列明每项能力的就绪情况，不会虚报可用。">
             {capsQuery.error && <p role="alert" className="text-[13px] text-[var(--error)]">{(capsQuery.error as Error).message}</p>}
             {capsQuery.data && (
-              <ul data-testid="capabilities-list" className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+              <ul data-testid="capabilities-list" className="surface-card divide-y divide-[var(--border-subtle)] overflow-hidden">
                 {capsQuery.data.items.map((cap) => {
                   const EXTRA_CAP_LABELS: Record<string, string> = {
                     'lora.train': '训练人物专属模型',
@@ -578,7 +625,11 @@ export const SettingsComputePage: React.FC = () => {
                   const localOnly = cap.engine_id === 'controller_cpu';
                   const hasBackendReady = typeof cap.ready === 'boolean';
                   const ready = backendOnline && (hasBackendReady ? Boolean(cap.ready) : localOnly || cap.allowed_pools.some((p) => onlinePools.has(p)));
-                  const cleanReason = (raw: string) => raw.replace(/lora\.train/gi, '人物专属模型训练').replace(/lora/gi, '专属模型');
+                  const cleanReason = (raw: string) =>
+                    raw
+                      .replace(/lora\.train/gi, '人物专属模型训练')
+                      .replace(/lora/gi, '专属模型')
+                      .replace(/aux_amd/gi, '可选辅助池（AMD）');
                   const reason = !backendOnline
                     ? '主控离线'
                     : hasBackendReady && cap.ready_reason
@@ -586,15 +637,15 @@ export const SettingsComputePage: React.FC = () => {
                       : ready
                         ? localOnly
                           ? '已就绪（主控本机执行）'
-                          : `已就绪（在线节点池：${cap.allowed_pools.filter((p) => onlinePools.has(p)).join('、')}）`
-                        : `未就绪（需接入并认证 ${cap.allowed_pools.join(' / ')} 节点池）`;
+                          : `已就绪（在线节点池：${cap.allowed_pools.filter((p) => onlinePools.has(p)).map(formatPool).join('、')}）`
+                        : `未就绪（需接入并认证 ${cap.allowed_pools.map(formatPool).join(' / ')} 节点池）`;
                   return (
-                    <li key={cap.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
+                    <li key={cap.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[13px]">
                       <div className="min-w-0">
                         <span className="font-medium text-[var(--text)]">{label}</span>
                         <span className="ml-2 text-[12px] text-[var(--muted)]">{ENGINE_LABELS[cap.engine_id] ?? '执行引擎'}</span>
                       </div>
-                      <span className={ready ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{reason}</span>
+                      <span className={`rounded-md px-2 py-0.5 text-[12px] font-medium ${ready ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>{reason}</span>
                     </li>
                   );
                 })}
@@ -605,43 +656,64 @@ export const SettingsComputePage: React.FC = () => {
 
         {at === 'look' && (
         <Section title={t('settings.appearanceAndLanguage', { defaultValue: '外观与语言' })} hint="深浅外观、界面语言、自定义快捷键与面板布局随时可调。">
-          <div className="surface-card divide-y divide-[var(--border-subtle)] px-5 py-1">
-          <Row label={t('topbar.appearance', { defaultValue: '外观' })}>
-            <div role="radiogroup" aria-label="外观" className="flex gap-2">
+          <div className="surface-card divide-y divide-[var(--border-subtle)] px-5">
+          <Row label={t('topbar.appearance', { defaultValue: '外观' })} hint="暗房剪辑适合暗环境审片，浅色纸感适合日间文稿校对">
+            <div role="radiogroup" aria-label="外观" className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-well)] p-0.5">
               {(
                 [
                   ['dark', '深色', Moon],
                   ['light', '浅色', Sun],
                 ] as const
               ).map(([id, label, Icon]) => (
-                <button key={id} type="button" role="radio" aria-checked={theme === id} onClick={() => setTheme(id)} className={`${BUTTON} ${theme === id ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
-                  <Icon className="h-3.5 w-3.5" />
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={theme === id}
+                  onClick={() => setTheme(id)}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-checked:bg-[var(--surface)] aria-checked:text-[var(--text)] aria-checked:shadow-[var(--shadow-tab-active)]"
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{label}</span>
                 </button>
               ))}
             </div>
           </Row>
-          <Row label={t('topbar.language', { defaultValue: '界面语言' })}>
-            <div role="radiogroup" aria-label={t('topbar.language', { defaultValue: '界面语言' })} className="flex gap-2">
-              <button type="button" role="radio" data-testid="settings-locale-zh-CN" aria-checked={locale === 'zh-CN'} onClick={() => setLocale('zh-CN')} className={`${BUTTON} ${locale === 'zh-CN' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
-                <Languages className="h-3.5 w-3.5" />
+          <Row label={t('topbar.language', { defaultValue: '界面语言' })} hint="无需刷新页面即可即时切换界面语种">
+            <div role="radiogroup" aria-label={t('topbar.language', { defaultValue: '界面语言' })} className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-well)] p-0.5">
+              <button
+                type="button"
+                role="radio"
+                data-testid="settings-locale-zh-CN"
+                aria-checked={locale === 'zh-CN'}
+                onClick={() => setLocale('zh-CN')}
+                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-checked:bg-[var(--surface)] aria-checked:text-[var(--text)] aria-checked:shadow-[var(--shadow-tab-active)]"
+              >
+                <Languages className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>中文</span>
               </button>
-              <button type="button" role="radio" data-testid="settings-locale-en" aria-checked={locale === 'en'} onClick={() => setLocale('en')} className={`${BUTTON} ${locale === 'en' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
-                <Languages className="h-3.5 w-3.5" />
+              <button
+                type="button"
+                role="radio"
+                data-testid="settings-locale-en"
+                aria-checked={locale === 'en'}
+                onClick={() => setLocale('en')}
+                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-checked:bg-[var(--surface)] aria-checked:text-[var(--text)] aria-checked:shadow-[var(--shadow-tab-active)]"
+              >
+                <Languages className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>English</span>
               </button>
             </div>
           </Row>
-          <Row label={t('settings.shortcuts', { defaultValue: '快捷键' })}>
+          <Row label={t('settings.shortcuts', { defaultValue: '快捷键' })} hint="支持自由重绑播控、剪辑与全局检索组合键并自动冲突预警">
             <button type="button" data-testid="settings-open-shortcuts" onClick={() => setShortcutsOpen(true)} className={BUTTON}>
-              <Keyboard className="h-3.5 w-3.5" />
+              <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t('settings.customizeShortcuts', { defaultValue: '自定义快捷键' })}</span>
             </button>
           </Row>
-          <Row label={t('settings.layout', { defaultValue: '工作区布局' })}>
+          <Row label={t('settings.layout', { defaultValue: '工作区布局' })} hint="将折叠或拖拽后的侧栏与创作面板一键复位至默认比例">
             <button type="button" data-testid="settings-reset-layout" onClick={triggerResetLayout} className={BUTTON}>
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t('settings.resetLayout', { defaultValue: '恢复默认布局' })}</span>
             </button>
           </Row>
