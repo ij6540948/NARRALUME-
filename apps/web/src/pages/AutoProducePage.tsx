@@ -38,7 +38,7 @@ import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
@@ -108,6 +108,7 @@ export const AutoProducePage: React.FC = () => {
     est_gpu_minutes: number;
   } | null>(null);
   const [activeProdRunId, setActiveProdRunId] = useState<string | null>(null);
+  const [batchRunState, setBatchRunState] = useState<'IDLE' | 'RUNNING' | 'PAUSED' | 'CANCELLED'>('IDLE');
 
   // Quality Review & Post-Publish Feedback (/quality + /review + /feedback)
   const isStarterCoast = !project || project.id === 'coast-light' || project.title.includes('海岸');
@@ -168,12 +169,12 @@ export const AutoProducePage: React.FC = () => {
   const livePreview = useLiveJobPreview(project?.id, backendOnline, hasActiveAutoJobs);
 
   useEffect(() => {
-    if (!showClusterTelemetry || !backendOnline) return;
+    if (!backendOnline) return;
     narralumeApi
       .getCluster()
       .then((res) => {
         const list = (res.workers || res.items || []) as Array<Record<string, unknown>>;
-        setClusterWorkers(Array.isArray(list) ? list : []);
+        if (Array.isArray(list)) setClusterWorkers(list);
       })
       .catch(() => {});
   }, [showClusterTelemetry, backendOnline]);
@@ -286,19 +287,12 @@ export const AutoProducePage: React.FC = () => {
   };
 
   const handleManualTakeover = async () => {
-    if (!run) {
-      await startAutoRun(project.id);
-    }
-    const latestRun = useStudioStore.getState().workflowRuns[project.id];
-    if (latestRun && latestRun.state !== 'WAITING_MANUAL') {
+    if (run && run.state !== 'WAITING_MANUAL') {
       await togglePauseAutoRun(project.id);
     }
-    const afterPause = useStudioStore.getState().workflowRuns[project.id];
-    if (!afterPause || afterPause.state !== 'WAITING_MANUAL') {
-      setManualPausedFallback(true);
-    }
+    setManualPausedFallback(true);
     setInspectedStageId(inspectedStageId || 'storyboard');
-    setToast('已暂停自动化流水线并展开人工接管面板，调整后可随时继续');
+    setToast('已切换为人工接管模式并展开分镜微调面板；可锁定或修改任意镜头后继续自动生产');
   };
 
   const handleStopAutoRun = async () => {
@@ -378,7 +372,7 @@ export const AutoProducePage: React.FC = () => {
           budget: { max_generation_seconds: gpuBudgetMin * 60, max_retries: 3 },
         });
         const est = res.cost_estimate || {};
-        const ratioPct = Math.round(Number(est.reuse_ratio ?? 0.33) * 100);
+        const ratioPct = Math.round(Number(est.reuse_ratio ?? 0) * 100);
         const mapped = (res.variants || []).map((rv, idx) => {
           const asg = (rv.assignments as Record<string, string>) || {};
           return {
@@ -386,7 +380,7 @@ export const AutoProducePage: React.FC = () => {
             hook: asg.hook || String(rv.variant_id || `变体 ${idx + 1}`),
             rhythm: asg.rhythm || '自动匹配节奏',
             cta: asg.ending || '原片收束',
-            reuse_pct: Math.max(ratioPct, 33),
+            reuse_pct: ratioPct,
           };
         });
         const nextPlan = {
@@ -421,6 +415,7 @@ export const AutoProducePage: React.FC = () => {
       try {
         const res = await narralumeApi.startProductionRun(targetPlan.plan_id);
         setActiveProdRunId(res.run_id);
+        setBatchRunState('RUNNING');
         const q = await narralumeApi.getProductionQuality(res.run_id).catch(() => null);
         if (q?.unreadable_reason) {
           setQualityChecks((prev) => [
@@ -472,8 +467,9 @@ export const AutoProducePage: React.FC = () => {
           approval_scope: 'artifact',
           reviewer: 'creator',
         });
-      } catch {
-        // already recorded locally
+      } catch (err) {
+        setToast(`提交人工签核失败：${formatApiError(err)}`);
+        return;
       }
     }
     setToast(`已记录人工质检结论：${reviewStatus === 'PASS' ? '通过放行' : '标记需重做'}`);
@@ -509,8 +505,9 @@ export const AutoProducePage: React.FC = () => {
           paid_promotion: fbPaidPromo,
           data_class: 'actual',
         });
-      } catch {
-        // fallback local
+      } catch (err) {
+        setToast(`回流发布表现失败：${formatApiError(err)}`);
+        return;
       }
     }
     setToast(
@@ -952,8 +949,8 @@ export const AutoProducePage: React.FC = () => {
               title="全自动工厂实时装配轨（画面 · 对白 · 配乐 · 字幕）"
             />
 
-            {/* Middle 5/6-Stage Pipeline Cards (Click ANY stage to expand inline workspace without leaving page) */}
-            <div className={`grid grid-cols-2 items-stretch gap-3 ${steps.length >= 6 ? 'lg:grid-cols-6' : 'md:grid-cols-5'}`}>
+            {/* Middle 5/6/7-Stage Pipeline Cards (Click ANY stage to expand inline workspace without leaving page) */}
+            <div className={`grid grid-cols-2 items-stretch gap-3 ${steps.length >= 7 ? 'lg:grid-cols-7' : steps.length === 6 ? 'lg:grid-cols-6' : 'md:grid-cols-5'}`}>
               {steps.map((st, idx) => {
                 const done = st.state === 'SUCCEEDED';
                 const active = ['RUNNING', 'WAITING_DEVICE', 'WAITING_APPROVAL', 'WAITING_MANUAL'].includes(st.state);
@@ -1167,6 +1164,44 @@ export const AutoProducePage: React.FC = () => {
                       <Download className="h-3.5 w-3.5" />
                       <span>打开商业级导出面板</span>
                     </button>
+                  </div>
+                )}
+
+                {!['idea', 'script', 'storyboard', 'video_gen', 'export'].includes(inspectedStageId) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[var(--muted)]">
+                      {inspectedStageId === 'qc'
+                        ? '自动执行音画同步、黑场闪烁、人脸跨镜一致性与清晰度复核，不合格镜头可一键定向重拍。'
+                        : inspectedStageId.includes('audio') || inspectedStageId.includes('voice')
+                          ? '多角色情绪配音、配乐自动闪避、口型对齐与双语字幕同步阶段，也可切入专业多轨微调混音。'
+                          : `当前阶段「${steps.find((s) => s.step_id === inspectedStageId)?.title || inspectedStageId}」支持实时查看任务日志、暂停人工微调或继续自动推进。`}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {inspectedStageId === 'qc' ? (
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('quality')}
+                          className="btn-iris rounded-full px-4 py-1.5 text-[12px]"
+                        >
+                          查看完整质检明细
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/projects/${project.id}/manual`)}
+                          className="rounded-full border border-[var(--border)] px-3.5 py-1 text-[12px] text-[var(--text)] hover:border-[var(--accent)]"
+                        >
+                          在多轨工作台细调
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowLogDrawer(true)}
+                        className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-1 text-[12px] text-[var(--accent)]"
+                      >
+                        查看阶段任务日志
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1446,10 +1481,26 @@ export const AutoProducePage: React.FC = () => {
                   <div className="mt-1 text-[11px] text-[var(--muted-dim)]">预算上限 {gpuBudgetMin}m 内</div>
                 </div>
                 <div className="col-span-2 space-y-2 rounded-xl bg-[var(--surface)] p-3.5 text-[12px] text-[var(--muted)]">
-                  <div>
-                    {activeProdRunId
-                      ? `当前生产批次：${activeProdRunId} · 已纳入持久化队列，可切至「质检与数据回流」跟踪审核与表现。`
-                      : '点击「预演变体与复用率」后即可查看每组变体的钩子、节奏与复用明细。'}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {activeProdRunId
+                        ? `当前生产批次：${activeProdRunId.slice(0, 12)} · 可切至「质检与数据回流」跟踪审核与表现。`
+                        : '点击「预演变体与复用率」后即可查看每组变体的钩子、节奏与复用明细。'}
+                    </span>
+                    {activeProdRunId && (
+                      <span
+                        data-testid="auto-batch-state-badge"
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          batchRunState === 'CANCELLED'
+                            ? 'bg-[var(--error)]/15 text-[var(--error)]'
+                            : batchRunState === 'PAUSED'
+                              ? 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                              : 'bg-[var(--success)]/15 text-[var(--success)]'
+                        }`}
+                      >
+                        {batchRunState === 'CANCELLED' ? '已取消' : batchRunState === 'PAUSED' ? '已暂停' : '队列运行中'}
+                      </span>
+                    )}
                   </div>
                   {activeProdRunId && backendOnline && (
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -1458,8 +1509,11 @@ export const AutoProducePage: React.FC = () => {
                         onClick={() =>
                           narralumeApi
                             .productionRunCommand(activeProdRunId, 'pause')
-                            .then(() => setToast('已联动暂停本批次全部子作业'))
-                            .catch((e) => setToast(`操作失败：${String(e)}`))
+                            .then(() => {
+                              setBatchRunState('PAUSED');
+                              setToast('已联动暂停本批次全部子作业');
+                            })
+                            .catch((e) => setToast(`操作失败：${formatApiError(e)}`))
                         }
                         className="rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
                       >
@@ -1470,8 +1524,11 @@ export const AutoProducePage: React.FC = () => {
                         onClick={() =>
                           narralumeApi
                             .productionRunCommand(activeProdRunId, 'resume')
-                            .then(() => setToast('已恢复本批次全部子作业'))
-                            .catch((e) => setToast(`操作失败：${String(e)}`))
+                            .then(() => {
+                              setBatchRunState('RUNNING');
+                              setToast('已恢复本批次全部子作业');
+                            })
+                            .catch((e) => setToast(`操作失败：${formatApiError(e)}`))
                         }
                         className="rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
                       >
@@ -1482,8 +1539,11 @@ export const AutoProducePage: React.FC = () => {
                         onClick={() =>
                           narralumeApi
                             .productionRunCommand(activeProdRunId, 'cancel')
-                            .then(() => setToast('已联动取消本批次未完成作业'))
-                            .catch((e) => setToast(`操作失败：${String(e)}`))
+                            .then(() => {
+                              setBatchRunState('CANCELLED');
+                              setToast('已联动取消本批次未完成作业');
+                            })
+                            .catch((e) => setToast(`操作失败：${formatApiError(e)}`))
                         }
                         className="rounded-full border border-[var(--error)]/50 px-3 py-1 text-[11.5px] text-[var(--error)]"
                       >

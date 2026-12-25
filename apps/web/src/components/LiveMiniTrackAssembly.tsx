@@ -75,9 +75,7 @@ export const LiveMiniTrackAssembly: React.FC<LiveMiniTrackAssemblyProps> = ({
               shots.map((shot, idx) => {
                 const pct = Math.max(8, ((shot.duration_frames || 72) / totalFrames) * 100);
                 const isSelected = idx === activeShotIdx;
-                const isGenerating =
-                  activeJobShotId === shot.id ||
-                  ['running', 'generating', 'leased'].includes(String(shot.status || '').toLowerCase());
+                const isGenerating = Boolean(activeJobShotId && activeJobShotId === shot.id);
                 return (
                   <button
                     key={shot.id}

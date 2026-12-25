@@ -85,4 +85,7 @@ if ($IncludeAiToolkit) {
     }
 }
 
-Write-Host "Dual-engine 50-series node ready! Start NarralumeWorker.exe --controller-url http://<主控IP>:8000" -ForegroundColor Green
+Write-Host "Dual-engine 50-series node ready!" -ForegroundColor Green
+Write-Host "Recommended ComfyUI launch (enables T10 real-time intermediate sampling preview frames):" -ForegroundColor Cyan
+Write-Host "  $comfyPy $ComfyRoot\main.py --listen 127.0.0.1 --port 8188 --preview-method auto" -ForegroundColor Gray
+Write-Host "Then start: NarralumeWorker.exe --controller-url http://<主控IP>:8000" -ForegroundColor Green

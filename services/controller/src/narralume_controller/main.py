@@ -319,7 +319,11 @@ def create_app() -> FastAPI:
     app.include_router(nle_models_v4.router)
     app.include_router(ops_autonomous_v4.router)
 
-    from .paths import find_static_dir
+    from .paths import find_openreel_static_dir, find_static_dir
+
+    openreel_dir = find_openreel_static_dir()
+    if openreel_dir and openreel_dir.is_dir():
+        app.mount("/openreel-studio", StaticFiles(directory=str(openreel_dir), html=True), name="openreel-studio")
 
     static_dir_str = os.getenv("NARRALUME_STATIC_DIR") or settings.static_dir
     static_path = Path(static_dir_str) if static_dir_str else find_static_dir()

@@ -190,6 +190,10 @@ for vname in ("screenwriting-skills", "rea-video", "hypit"):
 openreel_core = VENDOR_DIR / "openreel-video" / "packages" / "core" / "src"
 if openreel_core.is_dir():
     datas.append((str(openreel_core), "vendor/openreel-video/packages/core/src"))
+openreel_web_dist = VENDOR_DIR / "openreel-video" / "apps" / "web" / "dist"
+if (openreel_web_dist / "index.html").is_file():
+    datas.append((str(openreel_web_dist), "openreel_studio"))
+    print(f"[SPEC] bundled unmodified OpenReel Web NLE static app: {openreel_web_dist} -> openreel_studio/")
 
 # 5. Alembic DB migrations & engine bootstrap scripts
 if ALEMBIC_DIR.is_dir():

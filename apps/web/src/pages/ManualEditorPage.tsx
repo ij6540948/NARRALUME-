@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Film,
   Hand,
   Lock,
   Magnet,
@@ -41,7 +42,7 @@ import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { WaveformTrack } from '@/components/WaveformTrack';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { computeTimelineZoom, formatShortDuration, formatTimecode, probeMediaWithMediabunny } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { TimelineTrack } from '@/lib/types';
@@ -88,6 +89,8 @@ const DraggableBinClip: React.FC<{
       <div className="relative flex h-12 w-18 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#151515]">
         {clip.thumb ? (
           <MediaPreview compact src={clip.thumb} alt={clip.label} className="h-full w-full object-cover" />
+        ) : clip.targetTrack === 'V1' ? (
+          <Film className="h-4.5 w-4.5 text-[var(--accent)]" />
         ) : (
           <Music className="h-4.5 w-4.5 text-[var(--accent)]" />
         )}
@@ -148,38 +151,56 @@ const DropTrackLane: React.FC<{
     >
       {track.kind === 'audio' ? (
         <div className="relative h-full w-full">
-          <div className="pointer-events-none flex h-full items-center px-1 opacity-55">
-            <WaveformTrack
-              color={track.id === 'A1' ? '#16805B' : '#0E746D'}
-              progressColor={track.id === 'A1' ? '#34D399' : '#2CA69B'}
-              audioUrl={track.clips[0]?.preview_url}
-              seed={track.id === 'A1' ? 2 : 7}
-              height={32}
-              muted={track.muted}
-            />
-          </div>
-          {track.clips.map((clip) => {
-            const left = Math.round(clip.timeline_start_frame * pxPerFrame);
-            const width = Math.max(56, Math.round(clip.timeline_duration_frames * pxPerFrame));
-            const sel = selectedClipId === clip.id;
-            return (
-              <button
-                key={clip.id}
-                type="button"
-                onClick={() => onSelectClip(clip.id)}
-                style={{ left: `${left}px`, width: `${width}px` }}
-                className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 overflow-hidden rounded-lg border px-2 text-left text-[11px] transition-all ${
-                  track.id === 'A1' ? 'bg-[#163326]/85 text-[#BBF7D0]' : 'bg-[#1B2A32]/85 text-[#BAE6FD]'
-                } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
-              >
-                <Music className="h-3 w-3 shrink-0 opacity-80" />
-                <span className="truncate font-medium">{clip.label}</span>
-                <span className="timecode ml-auto shrink-0 text-[9.5px] opacity-75">
-                  {Math.round((clip.gain ?? 1) * 100)}%
-                </span>
-              </button>
-            );
-          })}
+          {track.clips.length === 0 ? (
+            <div className="flex h-full items-center px-1 opacity-75">
+              <WaveformTrack
+                color={track.id === 'A1' ? '#16805B' : '#0E746D'}
+                progressColor={track.id === 'A1' ? '#34D399' : '#2CA69B'}
+                audioUrl={undefined}
+                seed={track.id === 'A1' ? 2 : 7}
+                height={30}
+                muted={track.muted}
+              />
+            </div>
+          ) : (
+            track.clips.map((clip) => {
+              const left = Math.round(clip.timeline_start_frame * pxPerFrame);
+              const width = Math.max(72, Math.round(clip.timeline_duration_frames * pxPerFrame));
+              const sel = selectedClipId === clip.id;
+              return (
+                <div
+                  key={clip.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onSelectClip(clip.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') onSelectClip(clip.id);
+                  }}
+                  style={{ left: `${left}px`, width: `${width}px` }}
+                  className={`absolute top-1 bottom-1 flex items-center gap-1.5 overflow-hidden rounded-lg border px-2 text-left text-[11px] transition-all cursor-pointer ${
+                    track.id === 'A1' ? 'bg-[#163326]/90 text-[#BBF7D0]' : 'bg-[#1B2A32]/90 text-[#BAE6FD]'
+                  } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
+                >
+                  {clip.preview_url && (
+                    <div className="absolute inset-0 opacity-45">
+                      <WaveformTrack
+                        color={track.id === 'A1' ? '#34D399' : '#38BDF8'}
+                        progressColor="#FFFFFF"
+                        audioUrl={clip.preview_url}
+                        height={28}
+                        muted={track.muted}
+                      />
+                    </div>
+                  )}
+                  <Music className="relative z-10 h-3 w-3 shrink-0 opacity-90" />
+                  <span className="relative z-10 truncate font-medium">{clip.label}</span>
+                  <span className="timecode relative z-10 ml-auto shrink-0 text-[9.5px] opacity-80">
+                    {Math.round((clip.gain ?? 1) * 100)}%
+                  </span>
+                </div>
+              );
+            })
+          )}
         </div>
       ) : (
         track.clips.map((clip) => {
@@ -253,7 +274,16 @@ export const ManualEditorPage: React.FC = () => {
   const otioInputRef = useRef<HTMLInputElement | null>(null);
 
   const [inspectorTab, setInspectorTab] = useState<'video' | 'audio' | 'subtitle' | 'brand'>('video');
-  const [useProxyMode, setUseProxyMode] = useState(true);
+  const [useProxyMode, setUseProxyMode] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(`narralume_nle_proxy_${pid}`);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [nativeOpenReelMode, setNativeOpenReelMode] = useState(false);
+  const [openReelAvailable, setOpenReelAvailable] = useState(false);
   const [tool, setTool] = useState<'select' | 'hand' | 'trim'>('select');
   const [snapOn, setSnapOn] = useState(true);
   const [playheadFrame, setPlayheadFrame] = useState<number>(() => Math.max(0, sharedPlayheadFrame || 0));
@@ -295,6 +325,14 @@ export const ManualEditorPage: React.FC = () => {
   useEffect(() => {
     if (projectId) selectProject(projectId);
   }, [projectId, backendOnline, selectProject]);
+
+  useEffect(() => {
+    if (!backendOnline) return;
+    narralumeApi
+      .getSystemDiagnostics()
+      .then((diag) => setOpenReelAvailable(Boolean((diag as Record<string, unknown>).openreel_studio_available)))
+      .catch(() => {});
+  }, [backendOnline]);
 
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
@@ -582,11 +620,12 @@ export const ManualEditorPage: React.FC = () => {
         await narralumeApi.createJob(project.id, capability, params);
         setToast(`已将「${label}」提交至音频辅助算力队列（48kHz · ${loudnessTarget} LUFS）`);
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        setToast(`提交「${label}」失败：${formatApiError(err)}`);
+        return;
       }
     }
-    setToast(`已登记「${label}」任务（${loudnessTarget} LUFS），等待音频辅助算力节点上线执行`);
+    setToast(`主控未连接，请先启动主控服务后再执行「${label}」`);
   };
 
   const timelineMarkers = tl?.markers ?? [];
@@ -632,7 +671,8 @@ export const ManualEditorPage: React.FC = () => {
 
   const applyLayoutPreset = (preset: 'standard' | 'review' | 'timeline' | 'color') => {
     setLayoutPreset(preset);
-    const nextH = preset === 'timeline' ? 400 : preset === 'review' ? 190 : preset === 'color' ? 236 : 264;
+    const maxSafeTl = typeof window !== 'undefined' ? Math.max(220, Math.min(340, Math.floor(window.innerHeight * 0.36))) : 320;
+    const nextH = preset === 'timeline' ? maxSafeTl : preset === 'review' ? 190 : preset === 'color' ? 236 : 260;
     setTimelineHeightPx(nextH);
     try {
       localStorage.setItem('narralume_nle_layout_v1', preset);
@@ -700,12 +740,64 @@ export const ManualEditorPage: React.FC = () => {
                 {label}
               </button>
             ))}
+            {openReelAvailable && (
+              <button
+                type="button"
+                data-testid="manual-openreel-native-toggle"
+                onClick={() => setNativeOpenReelMode((v) => !v)}
+                className={`ml-1 rounded-full px-3 py-0.5 font-medium transition ${
+                  nativeOpenReelMode
+                    ? 'bg-[var(--accent)] text-[var(--on-accent)] ring-1 ring-[var(--accent)]'
+                    : 'border border-[var(--accent)]/60 bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]'
+                }`}
+              >
+                {nativeOpenReelMode ? '← 返回叙光整合剪辑' : '原生 OpenReel 专业工作台'}
+              </button>
+            )}
           </div>
           <span className="hidden text-[11px] text-[var(--muted-dim)] sm:inline">
-            可拖动下方分隔条自由拉伸时间线高度（当前 {timelineHeightPx}px）
+            {nativeOpenReelMode
+              ? '当前运行上游原版 OpenReel Video 引擎（WebGPU · OCIO/LUT · 关键帧曲线 · 示波器 · 多轨剪辑）'
+              : `可拖动下方分隔条自由拉伸时间线高度（当前 ${timelineHeightPx}px）`}
           </span>
         </div>
 
+        {nativeOpenReelMode ? (
+          <div data-testid="native-openreel-studio-container" className="flex min-h-0 flex-1 flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[11.5px]">
+              <span className="text-[var(--muted)]">
+                原版 OpenReel 已与本项目（<strong className="text-[var(--text)]">{project.title}</strong>）同源部署；可导出本项目 OTIO 工程或直接拖入本地视频精剪。
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportDefaultFormat('otio');
+                    setExportOpen(true);
+                  }}
+                  className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-0.5 text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  导出本项目 .otio 工程
+                </button>
+                <a
+                  href="/openreel-studio/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-0.5 text-[var(--accent)] hover:border-[var(--accent)]"
+                >
+                  新标签全屏打开 ↗
+                </a>
+              </div>
+            </div>
+            <iframe
+              src="/openreel-studio/"
+              title="OpenReel 原生专业非编引擎"
+              className="min-h-[560px] flex-1 w-full rounded-xl border border-[var(--border)] bg-[#0f1014]"
+              allow="clipboard-read; clipboard-write"
+            />
+          </div>
+        ) : (
+        <>
         {/* Top Half: DaVinci / Final Cut Pro Adaptable 3-Column NLE Workspace */}
         <div className={`grid min-h-0 flex-1 grid-cols-1 gap-2.5 ${gridColsClass}`}>
           {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
@@ -766,26 +858,76 @@ export const ManualEditorPage: React.FC = () => {
             </div>
 
             <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
-              {filteredBinItems.map((clip) => (
-                <DraggableBinClip
-                  key={clip.id}
-                  clip={clip}
-                  onQuickAdd={() =>
-                    appendClipToTrack(project.id, clip.targetTrack, {
-                      asset_id: clip.id,
-                      label: clip.label,
-                      duration_frames: clip.frames,
-                      preview_url: clip.thumb,
-                    })
-                  }
-                />
-              ))}
+              {filteredBinItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg)]/40 px-3 py-6 text-center text-[11.5px] text-[var(--muted)]">
+                  <span>
+                    {binTab === 'music'
+                      ? '当前暂无配乐或音频素材'
+                      : binTab === 'shots'
+                        ? '当前暂无项目分镜'
+                        : '当前暂无本地导入素材'}
+                  </span>
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {binTab === 'music' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBinTab('media');
+                            uploadInputRef.current?.click();
+                          }}
+                          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                        >
+                          导入本地音频
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInspectorTab('audio')}
+                          className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)]"
+                        >
+                          去 AI 生成配乐
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => uploadInputRef.current?.click()}
+                        className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        导入本地素材
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                filteredBinItems.map((clip) => (
+                  <DraggableBinClip
+                    key={clip.id}
+                    clip={clip}
+                    onQuickAdd={() =>
+                      appendClipToTrack(project.id, clip.targetTrack, {
+                        asset_id: clip.id,
+                        label: clip.label,
+                        duration_frames: clip.frames,
+                        preview_url: clip.thumb,
+                      })
+                    }
+                  />
+                ))
+              )}
             </div>
           </aside>
 
           {/* Center Broadcast Preview Monitor (16:9 ratio locked + synced to playheadFrame + live T1 subtitles) */}
           <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
-            <div ref={previewMonitorRef} className="cinema-monitor relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
+            <div
+              ref={previewMonitorRef}
+              className={`cinema-monitor relative flex min-h-[140px] flex-1 rounded-[14px] ${
+                previsOpen === 'none'
+                  ? 'items-center justify-center overflow-hidden'
+                  : 'items-stretch justify-start overflow-y-auto pt-12'
+              }`}
+            >
               {previsOpen === 'none' ? (
                 activeVideoClip ? (
                   <div className="relative flex aspect-[16/9] h-full max-h-full w-full max-w-full items-center justify-center overflow-hidden">
@@ -1400,8 +1542,12 @@ export const ManualEditorPage: React.FC = () => {
                               setToast(`已实时预览 ${lbl} 胶片色调`);
                               return;
                             }
-                            await narralumeApi.createProjectLut(project.id, lbl, pidLut).catch(() => {});
-                            setToast(`已实时预览并挂载 ${lbl} 3D LUT（渲染成片时同步生效）`);
+                            try {
+                              await narralumeApi.createProjectLut(project.id, lbl, pidLut);
+                              setToast(`已实时预览并挂载 ${lbl} 3D LUT（渲染成片时同步生效）`);
+                            } catch (err) {
+                              setToast(`挂载 3D LUT 失败：${formatApiError(err)}`);
+                            }
                           }}
                           className={`rounded-lg border p-1.5 text-left transition-all ${
                             activeLut === pidLut
@@ -1423,7 +1569,12 @@ export const ManualEditorPage: React.FC = () => {
                           onClick={async () => {
                             setActiveColorSpace(cs);
                             if (backendOnline) {
-                              await narralumeApi.updateColorSpace(project.id, cs).catch(() => {});
+                              try {
+                                await narralumeApi.updateColorSpace(project.id, cs);
+                              } catch (err) {
+                                setToast(`切换色彩空间失败：${formatApiError(err)}`);
+                                return;
+                              }
                             }
                             setToast(`已切换色彩空间输出：${cs}`);
                           }}
@@ -1449,8 +1600,12 @@ export const ManualEditorPage: React.FC = () => {
                           const v1 = safeTracks.find((t) => t.id === 'V1');
                           const ids = (v1?.clips || []).slice(0, 2).map((c) => c.id);
                           if (ids.length === 0) return;
-                          await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids).catch(() => {});
-                          setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染');
+                          try {
+                            await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids);
+                            setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染');
+                          } catch (err) {
+                            setToast(`创建复合序列失败：${formatApiError(err)}`);
+                          }
                         }}
                         className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
                       >
@@ -1485,53 +1640,60 @@ export const ManualEditorPage: React.FC = () => {
               </div>
             ) : inspectorTab === 'audio' ? (
               <div className="space-y-3 text-[12px]">
-                <div className="truncate text-[11px] text-[var(--muted)]">
-                  当前音轨片段：{activeAudioClip?.label || '请先在下方音轨添加或选中音频'}
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
+                  {activeAudioClip ? (
+                    <span className="truncate">当前音轨片段：<strong className="text-[var(--text)]">{activeAudioClip.label}</strong></span>
+                  ) : (
+                    <span>尚未选中音频片段（单段音量与淡入淡出已禁用，请先导入或在下方生成配音/配乐；下方全局混音策略仍可直接配置）</span>
+                  )}
                 </div>
-                <label className="flex items-center justify-between gap-2">
+                <label className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}>
                   <span className="w-12 text-[var(--muted)]">音量</span>
                   <input
                     type="range"
                     min={0}
                     max={150}
+                    disabled={!activeAudioClip}
                     value={audioGain}
                     onChange={(e) =>
                       activeAudioClip &&
                       updateClip(project.id, activeAudioClip.id, { gain: Number(e.target.value) / 100 })
                     }
-                    className="flex-1 accent-[var(--accent)]"
+                    className="flex-1 accent-[var(--accent)] disabled:cursor-not-allowed"
                   />
                   <span className="timecode w-10 text-right">{audioGain}%</span>
                 </label>
-                <label className="flex items-center justify-between gap-2">
+                <label className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}>
                   <span className="w-12 text-[var(--muted)]">淡入</span>
                   <input
                     type="range"
                     min={0}
                     max={3}
                     step={0.1}
+                    disabled={!activeAudioClip}
                     value={fadeInSec}
                     onChange={(e) =>
                       activeAudioClip &&
                       updateClip(project.id, activeAudioClip.id, { fade_in_s: Number(e.target.value) })
                     }
-                    className="flex-1 accent-[var(--accent)]"
+                    className="flex-1 accent-[var(--accent)] disabled:cursor-not-allowed"
                   />
                   <span className="timecode w-10 text-right">{fadeInSec.toFixed(1)}s</span>
                 </label>
-                <label className="flex items-center justify-between gap-2">
+                <label className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}>
                   <span className="w-12 text-[var(--muted)]">淡出</span>
                   <input
                     type="range"
                     min={0}
                     max={3}
                     step={0.1}
+                    disabled={!activeAudioClip}
                     value={fadeOutSec}
                     onChange={(e) =>
                       activeAudioClip &&
                       updateClip(project.id, activeAudioClip.id, { fade_out_s: Number(e.target.value) })
                     }
-                    className="flex-1 accent-[var(--accent)]"
+                    className="flex-1 accent-[var(--accent)] disabled:cursor-not-allowed"
                   />
                   <span className="timecode w-10 text-right">{fadeOutSec.toFixed(1)}s</span>
                 </label>
@@ -1883,6 +2045,11 @@ export const ManualEditorPage: React.FC = () => {
                 onClick={async () => {
                   const next = !useProxyMode;
                   setUseProxyMode(next);
+                  try {
+                    window.localStorage.setItem(`narralume_nle_proxy_${project.id}`, next ? '1' : '0');
+                  } catch {
+                    // ignore
+                  }
                   if (next && backendOnline && activeVideoClip?.asset_id && uploadedAssets.some((a) => a.id === activeVideoClip.asset_id)) {
                     try {
                       await narralumeApi.createAssetProxy(activeVideoClip.asset_id);
@@ -2050,6 +2217,8 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </div>
         </section>
+        </>
+        )}
 
         <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} defaultFormat={exportDefaultFormat} />
       </div>

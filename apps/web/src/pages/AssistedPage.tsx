@@ -45,7 +45,7 @@ import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { DirectorMessage, RealTakeItem } from '@/lib/types';
@@ -461,7 +461,7 @@ export const AssistedPage: React.FC = () => {
           resolvedId = created.id;
         }
       } catch (err) {
-        setToast(`写入角色锁失败：${String(err)}`);
+        setToast(`写入角色锁失败：${formatApiError(err)}`);
         return;
       }
     }
@@ -607,7 +607,7 @@ export const AssistedPage: React.FC = () => {
 
           {/* Center Broadcast Cinema Preview Monitor + Inline Quick-Edit + Multi-Take Comparison */}
           <section className="surface-card flex flex-col overflow-hidden p-3.5">
-            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[340px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
+            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[300px] max-h-[540px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
               <LiveSamplingOverlay preview={livePreview} shotId={activeShot?.id} />
               {activeShot ? (
                 <MediaPreview
@@ -666,8 +666,14 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     data-testid="ai-quick-edit-btn"
                     onClick={() => {
-                      setQuickEditOpen(!quickEditOpen);
+                      const next = !quickEditOpen;
+                      setQuickEditOpen(next);
                       setTakesOpen(false);
+                      if (next) {
+                        window.setTimeout(() => {
+                          document.querySelector('[data-testid="ai-quick-edit-drawer"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }, 60);
+                      }
                     }}
                     className="flex items-center gap-1 rounded-full border border-white/16 bg-black/62 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-md transition hover:border-white/40 hover:bg-black/82"
                   >
@@ -740,8 +746,14 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     data-testid="ai-takes-compare-btn"
                     onClick={() => {
-                      setTakesOpen(!takesOpen);
+                      const next = !takesOpen;
+                      setTakesOpen(next);
                       setQuickEditOpen(false);
+                      if (next) {
+                        window.setTimeout(() => {
+                          document.querySelector('[data-testid="ai-takes-compare-drawer"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }, 60);
+                      }
                     }}
                     className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
                   >
@@ -861,7 +873,7 @@ export const AssistedPage: React.FC = () => {
             )}
 
             {quickEditOpen && activeShot && (
-              <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-[12px]">
+              <div data-testid="ai-quick-edit-drawer" className="mt-2.5 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-[12px]">
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_165px]">
                   <input
                     type="text"
@@ -907,7 +919,7 @@ export const AssistedPage: React.FC = () => {
 
             {/* Multi-Take Candidate Comparison Drawer */}
             {takesOpen && activeShot && (
-              <div className="mt-2.5 space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
+              <div data-testid="ai-takes-compare-drawer" className="mt-2.5 space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-[var(--text)]">镜头 {safeIdx + 1} · 多 Take 候选对比挑选</span>
                   <div className="flex items-center gap-1.5">
@@ -1375,7 +1387,7 @@ export const AssistedPage: React.FC = () => {
                             const res = await narralumeApi.trainCharacterLora(ch.id, 500);
                             setToast(`已为角色「${ch.name}」派发专属身份模型训练任务（状态：${String(res.state || 'queued')}）`);
                           } catch (err) {
-                            setToast(`专属模型训练提示：${String(err)}`);
+                            setToast(`专属模型训练提示：${formatApiError(err)}`);
                           }
                         }}
                         className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
@@ -1543,21 +1555,36 @@ export const AssistedPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] p-3.5">
-                  <div className="mb-2 text-[12px] font-medium text-[var(--accent)]">
-                    修改后（拟新增镜头 · {shots.length + 1} 镜）
-                  </div>
-                  <MediaPreview
-                    src={chosenProposal?.preview_url}
-                    alt="修改后"
-                    className="aspect-[16/9] w-full rounded-lg object-cover"
-                  />
-                  <div className="mt-2 text-[13px] font-semibold">{chosenProposal?.title || '方案一 · 中景跟随'}</div>
-                  <p className="mt-1 text-[11.5px] text-[var(--muted)]">{chosenProposal?.description}</p>
-                  <div className="timecode mt-1 text-[11.5px] text-[var(--text)]">
-                    变更后总时长：{formatShortDuration(totalFrames + (chosenProposal?.duration_frames || 144))}（+{formatShortDuration(chosenProposal?.duration_frames || 144)}）
-                  </div>
-                </div>
+                {(() => {
+                  const ops = Array.isArray((chosenProposal as unknown as Record<string, unknown> | undefined)?.operations)
+                    ? ((chosenProposal as unknown as Record<string, unknown>).operations as Array<Record<string, unknown>>)
+                    : [];
+                  const isUpdateOnly =
+                    ops.length > 0 && ops.every((op) => ['update_shot', 'shot.update', 'patch_shot'].includes(String(op.command || op.op || '')));
+                  const targetIdx = ops[0]?.shot_id ? shots.findIndex((s) => s.id === String(ops[0].shot_id)) : safeIdx;
+                  const nextCount = isUpdateOnly ? shots.length : shots.length + 1;
+                  const deltaFrames = isUpdateOnly ? 0 : chosenProposal?.duration_frames || 144;
+                  return (
+                    <div className="rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] p-3.5">
+                      <div className="mb-2 text-[12px] font-medium text-[var(--accent)]">
+                        {isUpdateOnly
+                          ? `修改后（原位更新第 ${Math.max(1, targetIdx + 1)} 镜 · 共 ${nextCount} 镜）`
+                          : `修改后（拟新增镜头 · ${nextCount} 镜）`}
+                      </div>
+                      <MediaPreview
+                        src={chosenProposal?.preview_url}
+                        alt="修改后"
+                        className="aspect-[16/9] w-full rounded-lg object-cover"
+                      />
+                      <div className="mt-2 text-[13px] font-semibold">{chosenProposal?.title || '方案一 · 中景跟随'}</div>
+                      <p className="mt-1 text-[11.5px] text-[var(--muted)]">{chosenProposal?.description}</p>
+                      <div className="timecode mt-1 text-[11.5px] text-[var(--text)]">
+                        变更后总时长：{formatShortDuration(totalFrames + deltaFrames)}
+                        {deltaFrames > 0 ? `（+${formatShortDuration(deltaFrames)}）` : '（时长不变，原镜更新）'}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="mt-5 flex items-center justify-end gap-2.5">

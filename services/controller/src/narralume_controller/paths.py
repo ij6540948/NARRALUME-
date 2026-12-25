@@ -86,6 +86,20 @@ def find_static_dir() -> Path | None:
     return None
 
 
+def find_openreel_static_dir() -> Path | None:
+    """Locate unmodified built OpenReel Web NLE static bundle (`openreel_studio/` or `vendor/openreel-video/apps/web/dist`)."""
+    env_dir = os.getenv("NARRALUME_OPENREEL_DIR")
+    if env_dir:
+        p = Path(env_dir)
+        if (p / "index.html").is_file():
+            return p
+    for rel in (("openreel_studio",), ("vendor", "openreel-video", "apps", "web", "dist")):
+        p = find_resource(*rel)
+        if p and (p / "index.html").is_file():
+            return p
+    return None
+
+
 def find_deploy_dir() -> Path | None:
     p = find_resource("deploy")
     return p if (p and p.is_dir()) else None

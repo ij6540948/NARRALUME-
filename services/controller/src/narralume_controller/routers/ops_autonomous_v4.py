@@ -279,10 +279,17 @@ def check_software_updates():
         if r.status_code == 200:
             j = r.json()
             latest = str(j.get("tag_name") or current).lstrip("v")
+            def _ver_tuple(v: str) -> tuple[int, ...]:
+                parts = []
+                for seg in v.split("."):
+                    digits = "".join(ch for ch in seg if ch.isdigit())
+                    parts.append(int(digits) if digits else 0)
+                return tuple(parts or [0])
+
             return {
                 "current_version": current,
                 "latest_version": latest,
-                "update_available": latest != current,
+                "update_available": _ver_tuple(latest) > _ver_tuple(current),
                 "release_url": j.get("html_url"),
                 "assets_count": len(j.get("assets") or []),
                 "rollback_supported": True,
@@ -1060,7 +1067,7 @@ def explainable_cohort_topic_suggestions(market: str = "US", db: Session = Depen
     """Generate explainable topic suggestions strictly attributed to real stored TrendCandidateModel cohorts (X03-07)."""
     from ..models import TrendCandidateModel
 
-    rows = db.scalars(select(TrendCandidateModel)).all()
+    rows = db.scalars(select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded")).all()
     filtered = [r for r in rows if not market or str(r.market or "").upper() == market.upper()] or rows
     if not filtered:
         return {
@@ -1074,14 +1081,23 @@ def explainable_cohort_topic_suggestions(market: str = "US", db: Session = Depen
         by_cat.setdefault(str(r.category or "general"), []).append(r)
     suggestions = []
     for cat, grp in sorted(by_cat.items(), key=lambda kv: len(kv[1]), reverse=True)[:5]:
-        views_list = [int((x.metrics or {}).get("views") or 0) for x in grp]
-        avg_v = int(sum(views_list) / max(1, len(views_list)))
+        views_pos = [int((x.metrics or {}).get("views") or 0) for x in grp if int((x.metrics or {}).get("views") or 0) > 0]
+        search_pos = [int((x.metrics or {}).get("search_interest") or 0) for x in grp if int((x.metrics or {}).get("search_interest") or 0) > 0]
+        avg_v = int(sum(views_pos) / len(views_pos)) if views_pos else 0
+        avg_si = int(sum(search_pos) / len(search_pos)) if search_pos else 0
+        if views_pos:
+            metric_desc = f"均值播放 {avg_v:,}（{len(views_pos)} 条含实测播放）"
+        elif search_pos:
+            metric_desc = f"平均搜索热度 {avg_si:,}（实时热搜榜）"
+        else:
+            metric_desc = "实时热榜收录（暂无公开播放量指标）"
         sample_titles = [str(x.title) for x in grp[:3]]
         suggestions.append({
             "category": cat,
             "sample_count": len(grp),
             "avg_observed_views": avg_v,
-            "attribution_reason": f"基于 {len(grp)} 条已入库同组样本（均值播放 {avg_v:,}），建议强化前 3 秒视觉悬念钩子与本土化情绪反转",
+            "avg_search_interest": avg_si,
+            "attribution_reason": f"基于 {len(grp)} 条已入库同组样本（{metric_desc}），建议强化前 3 秒视觉悬念钩子与本土化情绪反转",
             "evidence_ids": [x.id for x in grp[:5]],
             "sample_titles": sample_titles,
         })

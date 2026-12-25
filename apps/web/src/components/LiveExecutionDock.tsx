@@ -261,10 +261,10 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
                 </span>
               )}
             </div>
-            <div className="mt-0.5 flex items-center gap-2">
-              {statusSubtitle && <span className="truncate text-[11px] text-white/62">{statusSubtitle}</span>}
+            <div className="mt-0.5 flex min-w-0 items-center gap-2.5">
+              {statusSubtitle && <span className="min-w-0 flex-1 truncate text-[11px] text-white/62">{statusSubtitle}</span>}
               {stages.length > 0 && (
-                <div className="hidden items-center gap-1 lg:flex">
+                <div className="hidden shrink-0 items-center gap-1 lg:flex">
                   {stages.slice(0, 6).map((st) => (
                     <span
                       key={st.id}

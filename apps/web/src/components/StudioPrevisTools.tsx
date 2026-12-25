@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Circle, Line, Image as KonvaImage, Text as KonvaText } from 'react-konva';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import type Konva from 'konva';
 
 export interface Camera3DConfig {
@@ -11,8 +13,49 @@ export interface Camera3DConfig {
   dof: 'shallow' | 'medium' | 'deep';
   speed: number;
   structural_engine: 'wan_camera_embedding' | 'prompt_guided';
+  actor_pose?: 'standing' | 'walking' | 'confrontation' | 'seated';
+  lighting?: string;
+  actor_yaw?: number;
   [key: string]: unknown;
 }
+
+const OFFLINE_WORLD_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [
+    // Simplified offline continents for zero-network MapLibre cinema scouting map
+    { type: 'Feature' as const, properties: { name: '欧亚大陆' }, geometry: { type: 'Polygon' as const, coordinates: [[[-10,36],[0,43],[10,54],[28,60],[50,66],[90,72],[135,66],[142,52],[130,38],[122,31],[114,22],[104,10],[100,15],[88,22],[72,20],[60,25],[46,30],[36,36],[26,38],[12,44],[2,42],[-10,36]]] } },
+    { type: 'Feature' as const, properties: { name: '日本列岛' }, geometry: { type: 'Polygon' as const, coordinates: [[[130,31],[136,34],[141,38],[145,44],[141,45],[138,39],[132,35],[130,31]]] } },
+    { type: 'Feature' as const, properties: { name: '非洲' }, geometry: { type: 'Polygon' as const, coordinates: [[[-17,15],[-6,35],[10,37],[32,31],[43,12],[50,11],[40,-10],[33,-26],[18,-34],[12,-16],[9,4],[-8,5],[-17,15]]] } },
+    { type: 'Feature' as const, properties: { name: '北美' }, geometry: { type: 'Polygon' as const, coordinates: [[[-165,62],[-140,68],[-95,68],[-65,48],[-76,36],[-82,25],[-97,22],[-106,20],[-118,32],[-125,48],[-150,60],[-165,62]]] } },
+    { type: 'Feature' as const, properties: { name: '南美' }, geometry: { type: 'Polygon' as const, coordinates: [[[-80,10],[-62,11],[-35,-6],[-40,-23],[-54,-35],[-68,-54],[-75,-46],[-71,-18],[-81,-4],[-80,10]]] } },
+    { type: 'Feature' as const, properties: { name: '大洋洲' }, geometry: { type: 'Polygon' as const, coordinates: [[[114,-22],[130,-12],[145,-15],[153,-28],[148,-38],[135,-35],[115,-34],[114,-22]]] } },
+    { type: 'Feature' as const, properties: { name: '冰岛' }, geometry: { type: 'Polygon' as const, coordinates: [[[-24,64],[-14,64],[-14,66.5],[-24,66.5],[-24,64]]] } },
+  ],
+};
+
+const OFFLINE_GRATICULE_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [
+    ...[-60, -30, 0, 30, 60].map((lat) => ({
+      type: 'Feature' as const,
+      properties: {},
+      geometry: { type: 'LineString' as const, coordinates: [[-180, lat], [180, lat]] },
+    })),
+    ...[-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150].map((lng) => ({
+      type: 'Feature' as const,
+      properties: {},
+      geometry: { type: 'LineString' as const, coordinates: [[lng, -80], [lng, 80]] },
+    })),
+  ],
+};
+
+const SCOUT_LOCATION_PRESETS: Array<{ label: string; lng: number; lat: number; zoom: number }> = [
+  { label: '上海外滩', lng: 121.49, lat: 31.24, zoom: 4 },
+  { label: '东京涩谷', lng: 139.7, lat: 35.66, zoom: 4 },
+  { label: '巴黎左岸', lng: 2.34, lat: 48.85, zoom: 4 },
+  { label: '冰岛黑沙滩', lng: -19.05, lat: 63.4, zoom: 4 },
+  { label: '洛杉矶', lng: -118.25, lat: 34.05, zoom: 4 },
+];
 
 const CAMERA_PRESETS: Record<string, { label: string; pos: [number, number, number]; lens_mm: number }> = {
   wide: { label: '广角全景', pos: [6, 3.6, 6.8], lens_mm: 24 },
@@ -99,6 +142,36 @@ const ActorMannequin: React.FC<{
       </mesh>
     </group>
   );
+};
+
+const OrbitControlsBridge: React.FC<{ onInteractStart?: () => void }> = ({ onInteractStart }) => {
+  const { camera, gl } = useThree();
+  const controlsRef = useRef<OrbitControls | null>(null);
+
+  useEffect(() => {
+    const controls = new OrbitControls(camera, gl.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 1.05, 0);
+    controls.minDistance = 1.4;
+    controls.maxDistance = 14;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    const handleStart = () => onInteractStart?.();
+    controls.addEventListener('start', handleStart);
+    controls.update();
+    controlsRef.current = controls;
+    return () => {
+      controls.removeEventListener('start', handleStart);
+      controls.dispose();
+      controlsRef.current = null;
+    };
+  }, [camera, gl, onInteractStart]);
+
+  useFrame(() => {
+    controlsRef.current?.update();
+  });
+
+  return null;
 };
 
 const CameraRig: React.FC<{
@@ -191,12 +264,13 @@ export const StudioPrevisTools: React.FC<{
   onCropBoxChange,
   onMotionTrackChange,
 }) => {
-  const [drawMode, setDrawMode] = useState<'brush' | 'rect' | 'crop' | 'track'>('brush');
+  const [drawMode, setDrawMode] = useState<'brush' | 'eraser' | 'rect' | 'crop' | 'track'>('brush');
   const [brushSize, setBrushSize] = useState(24);
-  const [strokes, setStrokes] = useState<Array<{ points: number[]; size: number }>>([]);
+  const [strokes, setStrokes] = useState<Array<{ points: number[]; size: number; erase?: boolean }>>([]);
   const [rectBox, setRectBox] = useState<{ x: number; y: number; w: number; h: number }>({ x: 140, y: 60, w: 220, h: 120 });
   const [trackPts, setTrackPts] = useState<Array<{ x: number; y: number }>>([]);
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 560, h: 280 });
   const [camPreset, setCamPreset] = useState<string>('medium');
   const [movement, setMovement] = useState<string>('push_in');
   const [lensMm, setLensMm] = useState<number>(35);
@@ -206,11 +280,31 @@ export const StudioPrevisTools: React.FC<{
   const [actorPose, setActorPose] = useState<'standing' | 'walking' | 'confrontation' | 'seated'>('confrontation');
   const [lightPreset, setLightPreset] = useState<string>('studio_3point');
   const [actorYaw, setActorYaw] = useState<number>(0.25);
-  const [mapCoord, setMapCoord] = useState({ lng: 121.47, lat: 31.23 });
+  const [mapCoord, setMapCoord] = useState({ lng: 121.49, lat: 31.24 });
+  const [mapLabel, setMapLabel] = useState('上海外滩');
   const isDrawingRef = useRef(false);
   const rectStartRef = useRef<{ x: number; y: number } | null>(null);
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<Konva.Stage | null>(null);
   const maskLayerRef = useRef<Konva.Layer | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapInstanceRef = useRef<maplibregl.Map | null>(null);
+  const mapMarkerRef = useRef<maplibregl.Marker | null>(null);
+
+  useEffect(() => {
+    if (activeTool !== '2d' || !stageContainerRef.current) return;
+    const el = stageContainerRef.current;
+    const updateSize = () => {
+      const cw = Math.max(320, Math.min(760, Math.floor(el.clientWidth || 560)));
+      const ch = Math.max(200, Math.min(360, Math.round(cw * 0.5)));
+      setStageSize((prev) => (prev.w === cw && prev.h === ch ? prev : { w: cw, h: ch }));
+    };
+    updateSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [activeTool]);
 
   useEffect(() => {
     if (!sourceImageUrl) {
@@ -223,28 +317,62 @@ export const StudioPrevisTools: React.FC<{
     img.src = sourceImageUrl;
   }, [sourceImageUrl]);
 
+  // Initialize MapLibre ONCE when entering 'map' mode — NEVER destroy & recreate on click!
   useEffect(() => {
     if (activeTool !== 'map' || !mapContainerRef.current) return;
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       style: {
         version: 8,
-        sources: {},
-        layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#1B1F27' } }],
+        sources: {
+          graticule: { type: 'geojson', data: OFFLINE_GRATICULE_GEOJSON },
+          landmass: { type: 'geojson', data: OFFLINE_WORLD_GEOJSON },
+        },
+        layers: [
+          { id: 'ocean', type: 'background', paint: { 'background-color': '#101722' } },
+          { id: 'grid', type: 'line', source: 'graticule', paint: { 'line-color': '#1E2C3E', 'line-width': 1, 'line-dasharray': [3, 3] } },
+          { id: 'land-fill', type: 'fill', source: 'landmass', paint: { 'fill-color': '#203142', 'fill-opacity': 0.92 } },
+          { id: 'land-outline', type: 'line', source: 'landmass', paint: { 'line-color': '#38BDF8', 'line-width': 1.1, 'line-opacity': 0.55 } },
+        ],
       },
       center: [mapCoord.lng, mapCoord.lat],
-      zoom: 3,
+      zoom: 2.2,
       attributionControl: false,
     });
-    map.on('click', (ev) => {
-      setMapCoord({ lng: Number(ev.lngLat.lng.toFixed(2)), lat: Number(ev.lngLat.lat.toFixed(2)) });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    const marker = new maplibregl.Marker({ color: '#14B8A6', draggable: true })
+      .setLngLat([mapCoord.lng, mapCoord.lat])
+      .addTo(map);
+    marker.on('dragend', () => {
+      const ll = marker.getLngLat();
+      setMapCoord({ lng: Number(ll.lng.toFixed(2)), lat: Number(ll.lat.toFixed(2)) });
+      setMapLabel('自定义外景坐标');
     });
+    map.on('click', (ev) => {
+      const next = { lng: Number(ev.lngLat.lng.toFixed(2)), lat: Number(ev.lngLat.lat.toFixed(2)) };
+      marker.setLngLat([next.lng, next.lat]);
+      setMapCoord(next);
+      setMapLabel('自定义外景坐标');
+    });
+    mapInstanceRef.current = map;
+    mapMarkerRef.current = marker;
     return () => {
+      marker.remove();
       map.remove();
+      mapInstanceRef.current = null;
+      mapMarkerRef.current = null;
     };
-  }, [activeTool, mapCoord.lat, mapCoord.lng]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTool]);
 
-  const emitCamera = (nextPreset: string, nextMove: string, nextLens: number, nextDof: 'shallow' | 'medium' | 'deep', nextSpeed: number) => {
+  const emitCamera = (
+    nextPreset: string,
+    nextMove: string,
+    nextLens: number,
+    nextDof: 'shallow' | 'medium' | 'deep',
+    nextSpeed: number,
+    extra?: { actor_pose?: 'standing' | 'walking' | 'confrontation' | 'seated'; lighting?: string; actor_yaw?: number },
+  ) => {
     const mvObj = MOVEMENT_PRESETS.find((m) => m.id === nextMove);
     onCameraPresetChange?.(nextPreset, {
       shot_size: nextPreset,
@@ -253,33 +381,43 @@ export const StudioPrevisTools: React.FC<{
       dof: nextDof,
       speed: nextSpeed,
       structural_engine: mvObj?.structural ? 'wan_camera_embedding' : 'prompt_guided',
+      actor_pose: extra?.actor_pose ?? actorPose,
+      lighting: extra?.lighting ?? lightPreset,
+      actor_yaw: extra?.actor_yaw ?? actorYaw,
     });
   };
 
   const handleExportMask = () => {
     const canvas = document.createElement('canvas');
-    canvas.width = 520;
-    canvas.height = 260;
+    canvas.width = stageSize.w;
+    canvas.height = stageSize.h;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (drawMode === 'rect' || strokes.length === 0) {
-      ctx.fillRect(rectBox.x, rectBox.y, rectBox.w, rectBox.h);
-    }
-    for (const s of strokes) {
-      if (s.points.length < 2) continue;
-      ctx.lineWidth = s.size;
-      ctx.beginPath();
-      ctx.moveTo(s.points[0], s.points[1]);
-      for (let i = 2; i < s.points.length; i += 2) {
-        ctx.lineTo(s.points[i], s.points[i + 1]);
+    if (maskLayerRef.current && strokes.length > 0) {
+      // Render directly from Konva's own mask layer canvas so eraser/strokes match 1:1
+      const layerCanvas = maskLayerRef.current.toCanvas({ pixelRatio: 1 });
+      const tmp = document.createElement('canvas');
+      tmp.width = canvas.width;
+      tmp.height = canvas.height;
+      const tctx = tmp.getContext('2d');
+      if (tctx) {
+        tctx.drawImage(layerCanvas, 0, 0, canvas.width, canvas.height);
+        const imgData = tctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const on = d[i + 3] > 20 ? 255 : 0;
+          d[i] = on;
+          d[i + 1] = on;
+          d[i + 2] = on;
+          d[i + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
       }
-      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(rectBox.x, rectBox.y, rectBox.w, rectBox.h);
     }
     onExportMaskPng?.(canvas.toDataURL('image/png'), rectBox);
   };
@@ -292,6 +430,7 @@ export const StudioPrevisTools: React.FC<{
             {(
               [
                 ['brush', '画笔遮罩'],
+                ['eraser', '橡皮擦'],
                 ['rect', '矩形选区'],
                 ['crop', '非破坏裁剪'],
                 ['track', '动作轨迹'],
@@ -311,9 +450,9 @@ export const StudioPrevisTools: React.FC<{
             ))}
           </div>
           <div className="flex items-center gap-2">
-            {drawMode === 'brush' && (
+            {(drawMode === 'brush' || drawMode === 'eraser') && (
               <label className="flex items-center gap-1 text-[11px]">
-                <span>笔刷</span>
+                <span>{drawMode === 'eraser' ? '擦除' : '笔刷'}</span>
                 <input
                   type="range"
                   min={8}
@@ -344,7 +483,7 @@ export const StudioPrevisTools: React.FC<{
             >
               清空
             </button>
-            {onExportMaskPng && (drawMode === 'brush' || drawMode === 'rect') && (
+            {onExportMaskPng && (drawMode === 'brush' || drawMode === 'eraser' || drawMode === 'rect') && (
               <button
                 type="button"
                 data-testid="konva-export-mask-btn"
@@ -367,17 +506,19 @@ export const StudioPrevisTools: React.FC<{
           </div>
         </div>
 
+        <div ref={stageContainerRef} className="w-full">
         <Stage
-          width={520}
-          height={260}
+          ref={stageRef}
+          width={stageSize.w}
+          height={stageSize.h}
           className="mx-auto overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#181B22]"
           onMouseDown={(e) => {
             const pos = e.target.getStage()?.getPointerPosition();
             if (!pos) return;
             onAnchorChange?.({ x: Math.round(pos.x), y: Math.round(pos.y) });
-            if (drawMode === 'brush') {
+            if (drawMode === 'brush' || drawMode === 'eraser') {
               isDrawingRef.current = true;
-              setStrokes((prev) => [...prev, { points: [pos.x, pos.y], size: brushSize }]);
+              setStrokes((prev) => [...prev, { points: [pos.x, pos.y], size: brushSize, erase: drawMode === 'eraser' }]);
             } else if (drawMode === 'rect' || drawMode === 'crop') {
               isDrawingRef.current = true;
               rectStartRef.current = pos;
@@ -392,7 +533,7 @@ export const StudioPrevisTools: React.FC<{
             if (!isDrawingRef.current) return;
             const pos = e.target.getStage()?.getPointerPosition();
             if (!pos) return;
-            if (drawMode === 'brush') {
+            if (drawMode === 'brush' || drawMode === 'eraser') {
               setStrokes((prev) => {
                 if (prev.length === 0) return prev;
                 const last = prev[prev.length - 1];
@@ -415,23 +556,24 @@ export const StudioPrevisTools: React.FC<{
           }}
         >
           <Layer>
-            <Rect x={0} y={0} width={520} height={260} fill="#181B22" />
-            {bgImage && <KonvaImage image={bgImage} x={0} y={0} width={520} height={260} opacity={0.85} />}
-            <Line points={[173, 0, 173, 260]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[346, 0, 346, 260]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[0, 87, 520, 87]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
-            <Line points={[0, 173, 520, 173]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+            <Rect x={0} y={0} width={stageSize.w} height={stageSize.h} fill="#181B22" />
+            {bgImage && <KonvaImage image={bgImage} x={0} y={0} width={stageSize.w} height={stageSize.h} opacity={0.85} />}
+            <Line points={[stageSize.w / 3, 0, stageSize.w / 3, stageSize.h]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+            <Line points={[(stageSize.w * 2) / 3, 0, (stageSize.w * 2) / 3, stageSize.h]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+            <Line points={[0, stageSize.h / 3, stageSize.w, stageSize.h / 3]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
+            <Line points={[0, (stageSize.h * 2) / 3, stageSize.w, (stageSize.h * 2) / 3]} stroke="#3B414B" strokeWidth={1} dash={[4, 4]} />
           </Layer>
           <Layer ref={maskLayerRef}>
             {strokes.map((st, idx) => (
               <Line
                 key={idx}
                 points={st.points}
-                stroke="rgba(130,149,232,0.72)"
+                stroke={st.erase ? '#000000' : 'rgba(130,149,232,0.78)'}
                 strokeWidth={st.size}
                 tension={0.4}
                 lineCap="round"
                 lineJoin="round"
+                globalCompositeOperation={st.erase ? 'destination-out' : 'source-over'}
               />
             ))}
             {(drawMode === 'rect' || drawMode === 'crop') && (
@@ -469,6 +611,7 @@ export const StudioPrevisTools: React.FC<{
             ))}
           </Layer>
         </Stage>
+        </div>
       </div>
     );
   }
@@ -567,7 +710,11 @@ export const StudioPrevisTools: React.FC<{
           <select
             value={actorPose}
             aria-label="人物姿态调度"
-            onChange={(e) => setActorPose(e.target.value as 'standing' | 'walking' | 'confrontation' | 'seated')}
+            onChange={(e) => {
+              const v = e.target.value as 'standing' | 'walking' | 'confrontation' | 'seated';
+              setActorPose(v);
+              emitCamera(camPreset, movement, lensMm, dof, camSpeed, { actor_pose: v });
+            }}
             className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
           >
             <option value="confrontation">双人对峙姿态</option>
@@ -578,7 +725,11 @@ export const StudioPrevisTools: React.FC<{
           <select
             value={lightPreset}
             aria-label="场景布光方案"
-            onChange={(e) => setLightPreset(e.target.value)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setLightPreset(v);
+              emitCamera(camPreset, movement, lensMm, dof, camSpeed, { lighting: v });
+            }}
             className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
           >
             {Object.entries(LIGHTING_PRESETS).map(([k, lp]) => (
@@ -589,7 +740,19 @@ export const StudioPrevisTools: React.FC<{
           </select>
           <label className="flex items-center gap-1.5 text-[var(--muted)]">
             <span>朝向</span>
-            <input type="range" min={-3.14} max={3.14} step={0.1} value={actorYaw} onChange={(e) => setActorYaw(Number(e.target.value))} className="w-16 accent-[var(--accent)]" />
+            <input
+              type="range"
+              min={-3.14}
+              max={3.14}
+              step={0.1}
+              value={actorYaw}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setActorYaw(v);
+                emitCamera(camPreset, movement, lensMm, dof, camSpeed, { actor_yaw: v });
+              }}
+              className="w-16 accent-[var(--accent)]"
+            />
           </label>
           <label className="flex items-center gap-1.5 text-[var(--muted)]">
             <span>速度 {camSpeed.toFixed(1)}×</span>
@@ -623,6 +786,7 @@ export const StudioPrevisTools: React.FC<{
             <div />
           </div>
           <Canvas camera={{ position: active.pos, fov }}>
+            <OrbitControlsBridge onInteractStart={() => setMotionPreviewOn(false)} />
             <CameraRig position={active.pos} fov={fov} movement={movement} speed={camSpeed} playing={motionPreviewOn} />
             <ambientLight intensity={lighting.ambient} />
             <directionalLight position={lighting.keyPos} intensity={lighting.keyIntensity} color={lighting.keyColor} />
@@ -656,14 +820,35 @@ export const StudioPrevisTools: React.FC<{
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
-      <div className="mb-2 flex items-center justify-between text-xs text-[var(--muted)]">
-        <span>离线世界观与外景动线地图（点击标注场次坐标）</span>
-        <span className="timecode">
+    <div data-testid="maplibre-location-scout" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
+        <span>离线世界观与外景动线地图（支持拖拽/缩放/点击落点 · {mapLabel}）</span>
+        <span className="timecode text-[var(--accent)]">
           LNG:{mapCoord.lng} LAT:{mapCoord.lat}
         </span>
       </div>
-      <div ref={mapContainerRef} className="h-[240px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]" />
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        {SCOUT_LOCATION_PRESETS.map((loc) => (
+          <button
+            key={loc.label}
+            type="button"
+            onClick={() => {
+              setMapCoord({ lng: loc.lng, lat: loc.lat });
+              setMapLabel(loc.label);
+              mapMarkerRef.current?.setLngLat([loc.lng, loc.lat]);
+              mapInstanceRef.current?.flyTo({ center: [loc.lng, loc.lat], zoom: loc.zoom, duration: 500 });
+            }}
+            className={`rounded-full border px-2.5 py-0.5 transition-colors ${
+              mapLabel === loc.label
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+            }`}
+          >
+            {loc.label}
+          </button>
+        ))}
+      </div>
+      <div ref={mapContainerRef} className="h-[236px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]" />
     </div>
   );
 };

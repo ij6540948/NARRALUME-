@@ -288,19 +288,26 @@ def collect_live_trends(
 
 
 def fetch_authorized_media_ytdlp(source_url: str, output_dir: str, permission: str) -> dict[str, Any]:
-    """Download an authorized owned/licensed reference via yt-dlp (strictly forbidden without permission)."""
-    import shutil
-    import subprocess
-
+    """Download an authorized owned/licensed reference via bundled yt_dlp Python API (or yt-dlp CLI fallback)."""
     if permission not in {"owned", "licensed"}:
         raise PermissionError("yt-dlp 下载仅允许用于拥有版权(owned)或明确授权(licensed)的素材")
-    ytdlp = shutil.which("yt-dlp") or shutil.which("yt-dlp.exe")
-    if not ytdlp:
-        raise RuntimeError("本机未安装 yt-dlp CLI（pip install yt-dlp 后即可启用有权素材下载）")
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    res = subprocess.run([ytdlp, "-f", "mp4/best", "-o", str(out_dir / "%(id)s.%(ext)s"), "--print", "after_move:filepath", source_url], capture_output=True, text=True, timeout=300, check=False)
-    if res.returncode != 0:
-        raise RuntimeError(f"yt-dlp failed: {res.stderr[-300:]}")
-    fpath = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else ""
-    return {"engine": "yt-dlp", "path": fpath, "permission": permission}
+    try:
+        import yt_dlp  # type: ignore
+
+        opts = {"format": "mp4/best", "outtmpl": str(out_dir / "%(id)s.%(ext)s"), "quiet": True, "no_warnings": True, "noplaylist": True}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(source_url, download=True)
+            fpath = ydl.prepare_filename(info) if isinstance(info, dict) else ""
+        return {"engine": "yt_dlp_python", "path": str(fpath), "permission": permission}
+    except ImportError:
+        import shutil, subprocess
+
+        ytdlp = shutil.which("yt-dlp") or shutil.which("yt-dlp.exe")
+        if not ytdlp:
+            raise RuntimeError("本机未安装 yt-dlp（请安装 yt-dlp Python 包或 CLI 后启用有权素材下载）")
+        res = subprocess.run([ytdlp, "-f", "mp4/best", "-o", str(out_dir / "%(id)s.%(ext)s"), "--print", "after_move:filepath", source_url], capture_output=True, text=True, timeout=300, check=False)
+        if res.returncode != 0:
+            raise RuntimeError(f"yt-dlp failed: {res.stderr[-300:]}")
+        return {"engine": "yt-dlp", "path": res.stdout.strip().splitlines()[-1] if res.stdout.strip() else "", "permission": permission}

@@ -35,6 +35,7 @@ import { AppShell } from '@/components/AppShell';
 import { MediaPreview } from '@/components/MediaPreview';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { narralumeApi } from '@/lib/api';
+import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
 
@@ -152,6 +153,7 @@ export const HomePage: React.FC = () => {
     openCopilot,
     uxMap,
     liveAvailability,
+    locale,
     setToast,
     bootstrapping,
     backendOnline,
@@ -560,10 +562,10 @@ export const HomePage: React.FC = () => {
           <div className="relative z-10 mx-auto flex w-full max-w-[960px] flex-1 flex-col items-center justify-center px-4 pb-6 pt-8 md:px-8 xl:max-w-[1080px] 2xl:max-w-[1180px]">
             <div className="mb-7 text-center">
               <h1 className="text-[32px] font-semibold tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)] sm:text-[42px] md:text-[50px]">
-                把脑海里的光影，拍成一部电影
+                {tUi(locale, 'hero_headline')}
               </h1>
               <p className="mx-auto mt-3 max-w-[600px] text-[13.5px] tracking-wide text-white/76 md:text-[14.5px]">
-                一句话直出剧本、分镜、配音与电影级多轨成片 · 全程可视化并随时人工接管精调
+                {tUi(locale, 'hero_subtitle')}
               </p>
             </div>
 
@@ -585,7 +587,7 @@ export const HomePage: React.FC = () => {
                             : 'text-white/68 hover:bg-white/10 hover:text-white'
                         }`}
                       >
-                        {opt.short}
+                        {tUi(locale, `mode_${opt.mode}`)}
                       </button>
                     );
                   })}
@@ -715,7 +717,7 @@ export const HomePage: React.FC = () => {
                     {refsOpen && (
                       <>
                         <div className="fixed inset-0 z-30" onClick={() => setRefsOpen(false)} />
-                        <div className="absolute bottom-10 left-0 z-40 w-[264px] rounded-2xl border border-white/16 bg-[#171716]/96 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
+                        <div className="absolute left-0 top-full mt-2 z-50 w-[264px] rounded-2xl border border-white/16 bg-[#171716]/96 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
                           <div className="mb-2 flex items-center justify-between text-[11.5px] font-semibold text-white/85">
                             <span>插入 @ 参考资产包</span>
                             <button
@@ -781,7 +783,7 @@ export const HomePage: React.FC = () => {
                     {assetsOpen && (
                       <>
                         <div className="fixed inset-0 z-30" onClick={() => setAssetsOpen(false)} />
-                        <div className="absolute bottom-10 left-0 z-40 w-[290px] rounded-2xl border border-white/16 bg-[#171716]/96 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
+                        <div className="absolute left-0 top-full mt-2 z-50 w-[290px] rounded-2xl border border-white/16 bg-[#171716]/96 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
                           <div className="mb-2 flex items-center justify-between text-[11.5px] font-semibold text-white/85">
                             <span>从素材库直接引用（不离开当前输入）</span>
                             <button
@@ -895,7 +897,7 @@ export const HomePage: React.FC = () => {
                         <div className="fixed inset-0 z-30" onClick={() => setParamsOpen(false)} />
                         <div
                           data-testid="home-params-popover"
-                          className="absolute bottom-11 right-0 z-40 w-[min(360px,calc(100vw-32px))] space-y-3.5 rounded-2xl border border-white/16 bg-[#161615]/96 p-4 text-left text-white shadow-2xl backdrop-blur-2xl"
+                          className="absolute right-0 top-full mt-2 z-50 w-[min(360px,calc(100vw-32px))] space-y-3.5 rounded-2xl border border-white/16 bg-[#161615]/96 p-4 text-left text-white shadow-2xl backdrop-blur-2xl"
                         >
                           <div className="space-y-1.5">
                             <div className="text-[11px] font-semibold tracking-wide text-white/60">成片画幅</div>

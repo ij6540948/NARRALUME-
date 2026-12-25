@@ -48,7 +48,7 @@ import { BrandLogo } from './BrandLogo';
 import { ExportModal } from './ExportModal';
 import { MediaCreationDrawer } from './MediaCreationDrawer';
 import { StudioCopilotPanel } from './StudioCopilotPanel';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
@@ -164,7 +164,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         bootstrap();
       })
       .catch((err) => {
-        setToast(`局域网授权令牌无效或已过期：${String(err)}`);
+        setToast(`局域网授权令牌无效或已过期：${formatApiError(err)}`);
       });
   }, [bootstrap, setToast]);
 
@@ -211,7 +211,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       const list = await narralumeApi.listLanSessions().catch(() => ({ items: [] }));
       setLanSessions((list.items || []).filter((s) => !s.revoked));
     } catch (err) {
-      setToast(`签发授权链接失败：${String(err)}`);
+      setToast(`签发授权链接失败：${formatApiError(err)}`);
     } finally {
       setLanBusy(false);
     }
@@ -230,7 +230,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           : '已关闭局域网多端接入策略（重启主控后仅本机可访问）',
       );
     } catch (err) {
-      setToast(`更新局域网策略失败：${String(err)}`);
+      setToast(`更新局域网策略失败：${formatApiError(err)}`);
     } finally {
       setLanBusy(false);
     }
@@ -360,18 +360,18 @@ export const AppShell: React.FC<AppShellProps> = ({
   const isHomeRoute = location.pathname === '/';
   const heroOverlayMode = isHomeRoute && !mainScrolled;
 
-  // Airy 5-item editorial top spatial links (zero boxed icons, zero left sidebar wall)
+  // Airy 5-item editorial top spatial links (localized via tUi)
   const spatialNav = [
-    { key: 'home', label: '创作', active: isHomeRoute, run: () => navigate('/') },
+    { key: 'home', label: tUi(locale, 'nav_create'), active: isHomeRoute, run: () => navigate('/') },
     {
       key: 'studio',
-      label: '工作台',
+      label: tUi(locale, 'nav_studio'),
       active: isStudioRoute,
       run: () => navigate(`/projects/${currentProjectId}/${currentModeFromPath}`),
     },
-    { key: 'projects', label: '项目', active: location.pathname === '/projects', run: () => navigate('/projects') },
-    { key: 'media', label: '素材与出海', active: location.pathname === '/media', run: () => navigate('/media?tab=assets') },
-    { key: 'wall', label: '副屏大屏', active: location.pathname === '/wall', run: () => navigate('/wall') },
+    { key: 'projects', label: tUi(locale, 'nav_projects'), active: location.pathname === '/projects', run: () => navigate('/projects') },
+    { key: 'media', label: tUi(locale, 'nav_media_global'), active: location.pathname === '/media', run: () => navigate('/media?tab=assets') },
+    { key: 'wall', label: tUi(locale, 'nav_wall'), active: location.pathname === '/wall', run: () => navigate('/wall') },
   ];
 
   // Categorized Full-Studio Interactive Atlas: EVERY feature with plain-language keywords + live availability
@@ -1461,19 +1461,28 @@ export const AppShell: React.FC<AppShellProps> = ({
           {toastMessage && (
             <div
               role="status"
-              className="fixed bottom-20 right-6 z-[60] flex max-w-[420px] items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12.5px] text-[var(--text)] shadow-2xl"
+              data-testid="studio-toast"
+              className="fixed left-1/2 top-16 z-[65] flex max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/96 px-4 py-2 text-[12.5px] text-[var(--text)] shadow-2xl backdrop-blur-xl"
             >
               <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
-              <span>{toastMessage}</span>
+              <span className="line-clamp-2">{toastMessage}</span>
               {(toastMessage.includes('失败') || toastMessage.includes('错误')) && (
                 <button
                   type="button"
                   onClick={() => navigate('/settings')}
-                  className="ml-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                  className="ml-1 shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
                 >
                   诊断修复
                 </button>
               )}
+              <button
+                type="button"
+                aria-label="关闭提示"
+                onClick={() => setToast(null)}
+                className="ml-0.5 shrink-0 text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
         </main>

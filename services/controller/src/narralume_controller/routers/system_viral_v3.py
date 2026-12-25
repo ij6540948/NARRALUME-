@@ -51,9 +51,14 @@ def _port_open(host: str, port: int) -> bool:
 # 1. System Dependency, Port Conflict, Custom Paths & Worker Compatibility Diagnostics (A19-05/11/12/14, A26-12)
 @router.get("/system/diagnostics")
 def get_system_diagnostics(db: Session = Depends(get_db)):
+    from adapters.openreel_bridge import _find_node_and_tsx
+    from ..paths import find_openreel_static_dir
+
     ffmpeg_bin = find_ffmpeg_binary("ffmpeg")
     ffprobe_bin = find_ffmpeg_binary("ffprobe")
     melt_bin = find_ffmpeg_binary("melt")
+    node_bin, _ = _find_node_and_tsx()
+    openreel_web_dir = find_openreel_static_dir()
     workers = db.scalars(select(WorkerModel)).all()
     comfy_ports = {p: _port_open("127.0.0.1", p) for p in (8188, 8189, 8190)}
     conflicts: list[str] = []
@@ -79,7 +84,8 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
         "data_dir": str(ctrl_config.settings.resolved_data_dir()),
         "models_dir": os.getenv("NARRALUME_MODELS_DIR", "C:\\AI-Engines\\Shared-Models"),
         "offline_mode": ctrl_config.settings.offline_mode,
-        "binaries": {"ffmpeg": ffmpeg_bin, "ffprobe": ffprobe_bin, "melt": melt_bin},
+        "binaries": {"ffmpeg": ffmpeg_bin, "ffprobe": ffprobe_bin, "melt": melt_bin, "node": node_bin},
+        "openreel_studio_available": bool(openreel_web_dir),
         "local_comfyui_ports": comfy_ports,
         "worker_compatibility_matrix": compat_matrix,
         "conflicts": conflicts,

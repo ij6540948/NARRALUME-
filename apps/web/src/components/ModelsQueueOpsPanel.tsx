@@ -571,16 +571,28 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               <Cpu className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>当前在线 GPU 硬件自动匹配建议</span>
             </div>
-            {hwRecs.map((r) => (
-              <div key={String(r.worker_id)} className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
-                <span className="font-medium text-[var(--text)]">
-                  {String(r.gpu_name)} ({String(r.vram_gb)} GB)
-                </span>
-                <span>
-                  推荐精度：{String(r.recommended_quant)} · CPU卸载：{r.cpu_offload ? '开启' : '关闭'} · BlockSwap：{String(r.block_swap)} · 注意力：{String(r.attention_mode)}
-                </span>
-              </div>
-            ))}
+            {hwRecs.map((r) => {
+              const quantRaw = String(r.recommended_quant || '').toLowerCase();
+              const quantFriendly = quantRaw.includes('nvfp4') || quantRaw.includes('fp8')
+                ? '高速低显存量化（推荐）'
+                : quantRaw.includes('gguf')
+                  ? '轻量化兼容模式'
+                  : '标准高清精度';
+              const attnRaw = String(r.attention_mode || '').toLowerCase();
+              const attnFriendly = attnRaw.includes('sage') ? '50 系显卡硬件加速' : '标准显卡加速';
+              const swapNum = Number(r.block_swap || 0);
+              return (
+                <div key={String(r.worker_id)} className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
+                  <span className="font-medium text-[var(--text)]">
+                    {String(r.gpu_name)} ({String(r.vram_gb)} GB)
+                  </span>
+                  <span>
+                    {quantFriendly} · 智能显存卸载：{r.cpu_offload ? '已开启' : '无需开启'}
+                    {swapNum > 0 ? `（分级缓存 ${swapNum} 层）` : ''} · {attnFriendly}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -706,8 +718,11 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                 }
                 try {
                   const res = await narralumeApi.createPortableBackup();
-                  setBackupReceipt(`已生成并校验全库备份（${res.roundtrip_verified ? '往返校验通过' : '异常'}）：${res.backup_path}`);
-                  setToast('全库便携备份生成且往返完整性校验通过');
+                  const shaShort = String(res.checksum_sha256 || '').slice(0, 12);
+                  setBackupReceipt(
+                    `已生成并校验全库备份（${res.roundtrip_verified ? '往返校验通过' : '异常'}${shaShort ? ` · SHA-256: ${shaShort}…` : ''}）：${res.backup_path}`,
+                  );
+                  setToast(`全库便携备份生成且校验通过${shaShort ? `（校验和 ${shaShort}…）` : ''}`);
                 } catch (err) {
                   setToast(`备份失败：${String(err)}`);
                 }

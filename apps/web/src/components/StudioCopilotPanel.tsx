@@ -153,20 +153,89 @@ export const StudioCopilotPanel: React.FC = () => {
     return Object.entries(modMap).map(([code, m]) => ({ code, ...m }));
   }, [uxMap]);
 
+  const naturalGuidance = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return null;
+    const isNoviceOrStart = /(新手|入门|怎么开始|从哪|哪里开始|第一次|不会|教程|指南|从零|短剧|悬疑|拍一条|做一条|拍一部|做一部)/.test(q);
+    const isAutoOrBatch = /(自动|批量|变体|多语|出海|挂机|夜间|流水线)/.test(q);
+    const isEditOrNle = /(剪辑|时间线|多轨|调色|转场|字幕|混音|导出|lut)/.test(q);
+    const isDirector = /(导演|修改|重拍|改词|换装|微调|对白)/.test(q);
+    const isViral = /(爆款|热点|拉片|拆解|复刻|监测|播放量)/.test(q);
+
+    const actions: Array<{ label: string; desc: string; run: string; primary?: boolean }> = [];
+    if (isNoviceOrStart) {
+      actions.push(
+        { label: '立刻进入「引导制作」（新手 5 步直出）', desc: '输入创意 → 自动分场剧本 → 确认分镜 → GPU 出片 → 导出成片', run: 'guided', primary: true },
+        { label: '用「AI 辅助导演」边聊边改每镜', desc: '随时口述修改镜头景别、服装、台词与节奏，先预览差异再采纳', run: 'assisted' },
+        { label: '参考行业爆款钩子与拉片结构', desc: '前往热点雷达 / 逐镜拆解快速借鉴 3 秒开场结构', run: 'route:/media?tab=breakdown' },
+      );
+    } else if (isViral) {
+      actions.push(
+        { label: '打开「爆款逐镜拆解」与热点雷达', desc: '追踪各国爆款风向、逐镜拉片并一键原创改编', run: 'route:/media?tab=breakdown', primary: true },
+        { label: '查看「全网播放量与完播率监察」', desc: '追踪发布后真实增速，触发爆款自动扩产', run: 'route:/media?tab=monitor' },
+      );
+    } else if (isAutoOrBatch) {
+      actions.push(
+        { label: '进入「全自动生产」透明流水线', desc: '可视化 7 阶段执行、批量变体与随时暂停人工接管', run: 'auto', primary: true },
+        { label: '配置跨市场多语种批量改编', desc: '英/日/西本土化改编与多语资产复用', run: 'route:/media?tab=adapt' },
+      );
+    } else if (isEditOrNle) {
+      actions.push(
+        { label: '进入「专业多轨精剪」工作台', desc: '支持六轨剪辑、3D LUT、配音字幕以及原生 OpenReel 引擎', run: 'manual', primary: true },
+      );
+    } else if (isDirector) {
+      actions.push(
+        { label: '进入「AI 辅助导演」精修单镜', desc: '口述改词换装、多 Take 对比与 3D 运镜微调', run: 'assisted', primary: true },
+        { label: '打开视觉局部改图 / 换装工坊', desc: '无需离开当前工程即可涂抹重绘或替换服装', run: 'drawer:image' },
+      );
+    }
+    if (actions.length === 0) return null;
+    const durMatch = q.match(/(\d+)\s*秒/);
+    const durHint = durMatch ? `（约 ${durMatch[1]} 秒，系统将自动按本机显存规划 ${Math.max(3, Math.round(Number(durMatch[1]) / 6))} 镜节奏）` : '';
+    return {
+      title: isNoviceOrStart ? `新手专属起步路线${durHint}` : '为您规划的直达方案',
+      summary: isNoviceOrStart
+        ? '推荐按「引导制作」5 步走完第一条成片：无需懂模型参数，随时可切到 AI 辅助导演或专业多轨细修。'
+        : '已识别您的创作意图，点击下方即可带上下文直达对应工作区。',
+      actions,
+    };
+  }, [query]);
+
   const filteredTasks = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return quickTasks;
-    return quickTasks.filter((t) => {
-      const hay = `${t.title} ${t.subtitle} ${t.category} ${(t.keywords || []).join(' ')}`.toLowerCase();
-      return hay.includes(q);
-    });
+    const tokens = q.split(/[\s,，。？！?!、/]+/).filter((x) => x.length >= 2);
+    const scored = quickTasks
+      .map((t) => {
+        const hay = `${t.title} ${t.subtitle} ${t.category} ${(t.keywords || []).join(' ')}`.toLowerCase();
+        let score = hay.includes(q) ? 10 : 0;
+        for (const kw of t.keywords || []) {
+          const kl = kw.toLowerCase();
+          if (kl && (q.includes(kl) || kl.includes(q))) score += 5;
+        }
+        for (const tok of tokens) {
+          if (hay.includes(tok)) score += 2;
+        }
+        // Novice short-drama queries should also surface script/video/voice/character capabilities
+        if (/(新手|短剧|悬疑|拍一条|做一条|从哪)/.test(q) && ['qt-video-retake', 'qt-voice-lipsync', 'qt-character-pack', 'qt-pro-timeline'].includes(t.id)) {
+          score += 3;
+        }
+        return { task: t, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score);
+    return scored.map((x) => x.task);
   }, [query, quickTasks]);
 
   const filteredModules = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
+    const tokens = q.split(/[\s,，。？！?!、/]+/).filter((x) => x.length >= 2);
     return moduleEntries
-      .filter((m) => `${m.code} ${m.plain_name} ${m.entry} ${m.object_type}`.toLowerCase().includes(q))
+      .filter((m) => {
+        const hay = `${m.code} ${m.plain_name} ${m.entry} ${m.object_type}`.toLowerCase();
+        return hay.includes(q) || tokens.some((tok) => hay.includes(tok));
+      })
       .slice(0, 6);
   }, [query, moduleEntries]);
 
@@ -327,12 +396,43 @@ export const StudioCopilotPanel: React.FC = () => {
                 </div>
               )}
 
+              {/* Intent-Matched Novice / Workflow Roadmap Card */}
+              {naturalGuidance && (
+                <div data-testid="copilot-intent-guidance" className="rounded-2xl border border-[var(--accent)]/45 bg-[var(--accent-soft)]/35 p-3.5">
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--accent)]">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{naturalGuidance.title}</span>
+                  </div>
+                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--text)]">{naturalGuidance.summary}</p>
+                  <div className="mt-2.5 space-y-1.5">
+                    {naturalGuidance.actions.map((act) => (
+                      <button
+                        key={act.label}
+                        type="button"
+                        onClick={() => executeSuggestion(act.run)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+                          act.primary
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]'
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12.5px] font-semibold">{act.label}</span>
+                          <span className={`block text-[11px] ${act.primary ? 'opacity-85' : 'text-[var(--muted)]'}`}>{act.desc}</span>
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Matched Capabilities */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[11.5px] font-semibold text-[var(--muted)]">
                   <span>{query.trim() ? `为您匹配到的直达能力（${filteredTasks.length}）` : '全部高频独立能力（无需建整套工程即可用）'}</span>
                 </div>
-                {filteredTasks.length === 0 && filteredModules.length === 0 ? (
+                {!naturalGuidance && filteredTasks.length === 0 && filteredModules.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[var(--border)] p-5 text-center text-[12px] text-[var(--muted)]">
                     未找到“{query}”的直接匹配项，试试搜索「换装」「配音」「口型」「拆解」「调色」「导出」。
                   </div>

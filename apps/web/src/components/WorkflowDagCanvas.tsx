@@ -15,7 +15,7 @@ import '@xyflow/react/dist/style.css';
 import { Clock, FolderSearch, Play, Plus, RefreshCw, Save, Sparkles, Wand2 } from 'lucide-react';
 
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { WorkflowRunState } from '@/lib/types';
 
@@ -78,7 +78,7 @@ function formatNodeStateLabel(st?: string): string {
 }
 
 export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }) => {
-  const { backendOnline, setToast } = useStudioStore();
+  const { backendOnline, theme, setToast } = useStudioStore();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<DagNodeData>>(INITIAL_NODES);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(INITIAL_EDGES);
 
@@ -135,15 +135,39 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   });
 
   const applySchemaToCanvas = (schema: Record<string, unknown>) => {
-    const rawNodes = Array.isArray(schema.nodes) ? (schema.nodes as Array<Record<string, unknown>>) : [];
+    const rawNodes = Array.isArray(schema.nodes) ? schema.nodes : [];
     const rawEdges = Array.isArray(schema.edges) ? (schema.edges as Array<Record<string, unknown>>) : [];
     if (rawNodes.length === 0) return;
+
+    const normalizedNodes: Array<Record<string, unknown>> = rawNodes.map((item, idx) => {
+      if (typeof item === 'string') {
+        const pal = NODE_KIND_PALETTE.find((k) => k.kind === item);
+        return { id: item || `step_${idx + 1}`, kind: item || 'transform', title: pal?.title || item || `步骤 ${idx + 1}` };
+      }
+      const obj = (item || {}) as Record<string, unknown>;
+      return {
+        ...obj,
+        id: String(obj.id || obj.kind || `step_${idx + 1}`),
+        kind: String(obj.kind || obj.type || 'transform'),
+        title: String(obj.title || obj.label || obj.id || `步骤 ${idx + 1}`),
+      };
+    });
+
+    const nodeStyle =
+      theme === 'dark'
+        ? { border: '1.5px solid #3B4252', borderRadius: 12, background: '#1B1F27', color: '#ECEEF2', fontSize: 12 }
+        : { border: '1.5px solid #CBD5E1', borderRadius: 12, background: '#FFFFFF', color: '#111827', fontSize: 12 };
+
     setNodes(
-      rawNodes.map((n, idx) => {
-        const pos = (n.position as { x: number; y: number } | undefined) ?? { x: 50 + idx * 220, y: 110 + (idx % 2) * 70 };
+      normalizedNodes.map((n, idx) => {
+        const pos = (n.position as { x: number; y: number } | undefined) ?? {
+          x: 40 + (idx % 4) * 235,
+          y: 70 + Math.floor(idx / 4) * 140,
+        };
         return {
           id: String(n.id),
           position: pos,
+          style: nodeStyle,
           data: {
             label: String(n.title || n.id),
             kind: String(n.kind || 'transform'),
@@ -153,15 +177,37 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
         };
       }),
     );
-    setEdges(
-      rawEdges.map((e, idx) => ({
+
+    const synthesizedEdges: Edge[] = rawEdges
+      .filter((e) => e && (e.from || e.source) && (e.to || e.target))
+      .map((e, idx) => ({
         id: `e-nl-${idx}`,
-        source: String(e.from),
-        target: String(e.to),
+        source: String(e.from || e.source),
+        target: String(e.to || e.target),
         label: e.when ? String(e.when) : undefined,
         data: e.when ? { when: String(e.when) } : undefined,
-      })),
-    );
+      }));
+
+    if (synthesizedEdges.length === 0) {
+      const seen = new Set<string>();
+      normalizedNodes.forEach((n, idx) => {
+        const deps = Array.isArray(n.depends_on) ? (n.depends_on as string[]) : [];
+        if (deps.length > 0) {
+          deps.forEach((dep) => {
+            const key = `${dep}->${String(n.id)}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              synthesizedEdges.push({ id: `e-dep-${key}`, source: String(dep), target: String(n.id), animated: true });
+            }
+          });
+        } else if (idx > 0 && !normalizedNodes.some((x) => Array.isArray(x.depends_on) && (x.depends_on as string[]).length > 0)) {
+          const prevId = String(normalizedNodes[idx - 1].id);
+          synthesizedEdges.push({ id: `e-seq-${idx}`, source: prevId, target: String(n.id), animated: true });
+        }
+      });
+    }
+    setEdges(synthesizedEdges);
+    setSelectedNodeId(String(normalizedNodes[0].id));
   };
 
   useEffect(() => {
@@ -218,7 +264,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
         setToast('已载入自然语言模板结构，连接主控端后可实时编译保存');
       }
     } catch (err) {
-      setToast(`自然语言编译失败：${String(err)}`);
+      setToast(`自然语言编译失败：${formatApiError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -244,7 +290,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       setToast(`已保存新工作流「${workflowName}」（校验无环通过）`);
       return wid;
     } catch (err) {
-      setToast(`保存拓扑失败（可能存在环路或校验错误）：${String(err)}`);
+      setToast(`保存拓扑失败：${formatApiError(err)}`);
       return null;
     } finally {
       setBusy(false);
@@ -273,7 +319,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       );
       setToast(`自定义工作流已启动（当前状态：${run.state}）`);
     } catch (err) {
-      setToast(`运行自定义工作流失败：${String(err)}`);
+      setToast(`运行自定义工作流失败：${formatApiError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -451,14 +497,17 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                 type="button"
                 data-testid={`dag-preset-${String(tpl.id)}`}
                 onClick={() => {
-                  const schema = (tpl.schema as Record<string, unknown> | undefined) || {
-                    nodes: tpl.nodes || [],
-                    edges: tpl.edges || [],
-                  };
-                  applySchemaToCanvas(schema);
+                  const graphSchema =
+                    (tpl.schema as Record<string, unknown> | undefined) ||
+                    (tpl.graph as Record<string, unknown> | undefined) || {
+                      nodes: tpl.nodes || [],
+                      edges: tpl.edges || [],
+                    };
+                  applySchemaToCanvas(graphSchema);
                   setWorkflowName(String(tpl.name || tpl.id));
                   setWorkflowId(null);
-                  setToast(`已载入预置工作流模板「${String(tpl.name || tpl.id)}」`);
+                  const nodeCnt = Array.isArray(graphSchema.nodes) ? graphSchema.nodes.length : 0;
+                  setToast(`已载入预置工作流模板「${String(tpl.name || tpl.id)}」（${nodeCnt} 个节点）`);
                 }}
                 className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[var(--accent)] hover:border-[var(--accent)]"
               >
@@ -470,30 +519,41 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
         {savedWorkflows.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2 text-[11.5px]">
             <span className="text-[var(--muted)]">已保存自定义编排：</span>
-            {savedWorkflows.slice(0, 8).map((wf) => {
-              const wfId = String(wf.id || '');
-              const sch = (wf.schema as Record<string, unknown> | undefined) || {};
-              const wfTitle = String(wf.name || sch.name || wfId);
-              return (
-                <button
-                  key={wfId}
-                  type="button"
-                  onClick={() => {
-                    applySchemaToCanvas(sch);
-                    setWorkflowName(wfTitle);
-                    setWorkflowId(wfId);
-                    setToast(`已重新载入已保存编排「${wfTitle}」`);
-                  }}
-                  className={`rounded-full border px-2.5 py-0.5 transition-colors ${
-                    workflowId === wfId
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]'
-                  }`}
-                >
-                  {wfTitle}
-                </button>
-              );
-            })}
+            {Array.from(
+              new Map(
+                savedWorkflows.map((wf) => {
+                  const sch = (wf.schema as Record<string, unknown> | undefined) || {};
+                  const titleKey = String(wf.name || sch.name || wf.id || '').trim();
+                  return [titleKey || String(wf.id), wf] as const;
+                }),
+              ).values(),
+            )
+              .slice(0, 8)
+              .map((wf) => {
+                const wfId = String(wf.id || '');
+                const sch = (wf.schema as Record<string, unknown> | undefined) || {};
+                const rawName = String(wf.name || sch.name || '').trim();
+                const wfTitle = rawName && !/^wf[-_]/i.test(rawName) ? rawName : `自定义编排 #${wfId.slice(-4)}`;
+                return (
+                  <button
+                    key={wfId}
+                    type="button"
+                    onClick={() => {
+                      applySchemaToCanvas(sch);
+                      setWorkflowName(wfTitle);
+                      setWorkflowId(wfId);
+                      setToast(`已重新载入已保存编排「${wfTitle}」`);
+                    }}
+                    className={`rounded-full border px-2.5 py-0.5 transition-colors ${
+                      workflowId === wfId
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    {wfTitle}
+                  </button>
+                );
+              })}
           </div>
         )}
         {activeDagRun && activeDagRun.state === 'WAITING_APPROVAL' && (
@@ -549,6 +609,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
         <div className="surface-card h-[460px] overflow-hidden rounded-2xl">
           <ReactFlow
+            colorMode={theme === 'dark' ? 'dark' : 'light'}
             nodes={nodes}
             edges={edges}
             onNodesChange={onNodesChange}
@@ -557,9 +618,14 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
             onNodeClick={(_, n) => setSelectedNodeId(n.id)}
             fitView
           >
-            <Background gap={18} size={1} color="#2C323F" />
+            <Background gap={18} size={1} color={theme === 'dark' ? '#2C323F' : '#CBD5E1'} />
             <Controls />
-            <MiniMap pannable zoomable nodeColor={(n) => stateBorder((n.data as DagNodeData)?.state)} />
+            <MiniMap
+              pannable
+              zoomable
+              bgColor={theme === 'dark' ? '#14171D' : '#F8FAFC'}
+              nodeColor={(n) => stateBorder((n.data as DagNodeData)?.state)}
+            />
           </ReactFlow>
         </div>
 

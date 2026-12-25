@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Layers, Palette, Plus, Sparkles, Trash2 } from 'lucide-react';
 
 import { VisualAssetPicker, type VisualPickerAsset } from './VisualAssetPicker';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 interface BrandMotionPanelProps {
@@ -75,19 +75,25 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
       setToast('启动主控端后可持久化保存多套品牌色与 Logo 套件');
       return;
     }
+    const cleanName = kitName.trim() || '自定义品牌套件';
     try {
+      // Avoid creating duplicate Brand Kits with identical names
+      const dup = kits.find((k) => String(k.name || '').trim() === cleanName);
+      if (dup?.id) {
+        await narralumeApi.deleteBrandKit(String(dup.id));
+      }
       const saved = await narralumeApi.createBrandKit(projectId, {
-        name: kitName.trim() || '自定义品牌套件',
+        name: cleanName,
         logo_asset_id: logoAssetId || undefined,
         primary_color: primaryColor,
         secondary_color: secondaryColor,
         accent_color: accentColor,
       });
       setSelectedKitId(String(saved.id));
-      setToast(`已保存品牌套件「${String(saved.name)}」，全片自动锁定品牌色与 Logo 一致性`);
+      setToast(`${dup ? '已更新' : '已保存'}品牌套件「${String(saved.name)}」，全片自动锁定品牌色与 Logo 一致性`);
       await loadAll();
     } catch (err) {
-      setToast(`保存品牌套件失败：${String(err)}`);
+      setToast(`保存品牌套件失败：${formatApiError(err)}`);
     }
   };
 
@@ -129,10 +135,10 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
         secondary_color: secondaryColor,
         accent_color: accentColor,
       });
-      onOverlayMounted?.();
+      await onOverlayMounted?.();
       setToast('已生成高清透明品牌图层并自动挂载至 V2 叠加轨，导出成片直接生效！');
     } catch (err) {
-      setToast(`品牌图层生成提示：${String(err)}`);
+      setToast(`品牌图层生成失败：${formatApiError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -151,9 +157,14 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
             <button
               type="button"
               onClick={async () => {
-                await narralumeApi.deleteBrandKit(selectedKitId).catch(() => {});
-                setSelectedKitId('');
-                await loadAll();
+                try {
+                  await narralumeApi.deleteBrandKit(selectedKitId);
+                  setSelectedKitId('');
+                  await loadAll();
+                  setToast('已删除当前品牌套件');
+                } catch (err) {
+                  setToast(`删除品牌套件失败：${formatApiError(err)}`);
+                }
               }}
               className="text-[11px] text-[var(--muted)] hover:text-[var(--error)]"
               title="删除当前套件"

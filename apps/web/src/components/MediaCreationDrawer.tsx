@@ -81,7 +81,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   initialTab,
   onCameraApplied,
 }) => {
-  const { backendOnline, setToast, studioDrawerContext, liveAvailability } = useStudioStore();
+  const { backendOnline, setToast, studioDrawerContext, liveAvailability, projects } = useStudioStore();
+  const projectAspect = String(projects.find((p) => p.id === projectId)?.settings?.aspect || '16:9');
   const [studioTab, setStudioTab] = useState<'image' | 'video' | 'audio' | 'camera'>(initialTab || 'image');
   const [audioOp, setAudioOp] = useState<'tts' | 'clone' | 'lipsync' | 'music_sfx' | 'asr_clean'>('tts');
   const [audioLang, setAudioLang] = useState('zh-CN');
@@ -90,6 +91,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [lipAudioAssetId, setLipAudioAssetId] = useState('');
   const [recentOutputs, setRecentOutputs] = useState<Array<{ id: string; kind: 'image' | 'video' | 'audio'; label: string; previewUrl?: string; assetId?: string }>>([]);
   useEffect(() => {
+    if (open) {
+      setAspect(projectAspect || '16:9');
+    }
     if (open && initialTab) setStudioTab(initialTab);
     if (open && studioDrawerContext) {
       if (studioDrawerContext.subMode === 'image_edit') {

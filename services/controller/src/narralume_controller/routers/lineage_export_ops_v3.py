@@ -601,11 +601,13 @@ def list_benchmarks(limit: int = 50, db: Session = Depends(get_db)):
     for j in jobs:
         if j.state == "succeeded" and j.created_at and j.updated_at:
             dt = max(0.0, (j.updated_at - j.created_at).total_seconds())
-            by_kind.setdefault(j.kind, []).append(dt)
+            if dt > 0.05:
+                by_kind.setdefault(j.kind, []).append(dt)
     job_stats = {
         k: {"count": len(vs), "avg_s": round(sum(vs) / len(vs), 2), "min_s": round(min(vs), 2), "max_s": round(max(vs), 2)}
         for k, vs in by_kind.items()
     }
+    valid_bench = [r for r in rows if r.status == "succeeded" and float(r.duration_s or 0.0) > 0.05]
     return {
         "benchmarks": [
             {
@@ -625,6 +627,8 @@ def list_benchmarks(limit: int = 50, db: Session = Depends(get_db)):
             }
             for r in rows
         ],
+        "valid_benchmark_count": len(valid_bench),
+        "avg_valid_benchmark_s": round(sum(float(r.duration_s) for r in valid_bench) / len(valid_bench), 2) if valid_bench else None,
         "job_duration_summary": job_stats,
     }
 

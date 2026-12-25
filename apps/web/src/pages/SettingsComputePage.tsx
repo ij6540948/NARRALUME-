@@ -150,11 +150,28 @@ export const SettingsComputePage: React.FC = () => {
       .listAccounts()
       .then((acc) => {
         const vendors = acc.vendors || {};
-        const dynamicOpts = Object.entries(vendors).map(([vid, v]) => ({
-          value: vid === 'google' ? 'google-ai-ultra-cli' : vid === 'claude' ? 'anthropic-claude-cli' : vid === 'openai' ? 'openai-official-sdk' : `${vid}-official-cli`,
-          label: `${String(v.name || vid)} 官方订阅`,
-        }));
-        if (dynamicOpts.length > 0) setProviderOptions(dynamicOpts);
+        const defaults = [
+          { value: 'google-ai-ultra-cli', label: 'Google AI Ultra 官方订阅' },
+          { value: 'openai-official-sdk', label: 'OpenAI 官方订阅' },
+          { value: 'anthropic-claude-cli', label: 'Anthropic Claude 官方订阅' },
+        ];
+        const byVal = new Map(defaults.map((d) => [d.value, d]));
+        Object.entries(vendors).forEach(([vid, v]) => {
+          const value =
+            vid === 'google'
+              ? 'google-ai-ultra-cli'
+              : vid === 'claude'
+                ? 'anthropic-claude-cli'
+                : vid === 'openai'
+                  ? 'openai-official-sdk'
+                  : `${vid}-official-cli`;
+          byVal.set(value, { value, label: `${String(v.name || vid)} 官方订阅` });
+        });
+        const merged = Array.from(byVal.values());
+        setProviderOptions(merged);
+        if (!merged.some((o) => o.value === providerInput) && merged[0]) {
+          setProviderInput(merged[0].value);
+        }
       })
       .catch(fail('AI 订阅账号'));
     narralumeApi

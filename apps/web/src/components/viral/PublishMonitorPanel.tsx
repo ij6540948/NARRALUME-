@@ -15,7 +15,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export interface PublishMonitorRecord {
@@ -579,9 +579,13 @@ export const PublishMonitorPanel: React.FC = () => {
                       type="button"
                       title="停止监控并移除"
                       onClick={async () => {
-                        await narralumeApi.deletePublishMonitor(item.id).catch(() => {});
-                        setItems((prev) => prev.filter((x) => x.id !== item.id));
-                        setToast('已移出浏览量监察清单');
+                        try {
+                          await narralumeApi.deletePublishMonitor(item.id);
+                          await loadList();
+                          setToast('已移出浏览量监察清单并刷新汇总数据');
+                        } catch (err) {
+                          setToast(`移出监控失败：${formatApiError(err)}`);
+                        }
                       }}
                       className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--error)]/10 hover:text-[var(--error)]"
                     >

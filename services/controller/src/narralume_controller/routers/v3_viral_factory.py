@@ -707,7 +707,7 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
             if ref and isinstance(ref.analysis_data, dict):
                 tb = str(ref.analysis_data.get("timebase", "24/1"))
                 timebases.add(tb)
-                ref_shots = list(ref.analysis_data.get("shots") or [])
+                ref_shots = list(ref.analysis_data.get("shots") or []) if bool(ref.analysis_data.get("media_observed")) else []
                 for s_i, sh in enumerate(ref_shots[:24]):
                     dur_ticks = max(1, int(sh.get("end_tick", 72)) - int(sh.get("start_tick", 0)))
                     role_guess = "golden_3s_hook" if s_i == 0 else ("climax_cta" if s_i == len(ref_shots) - 1 else "beat_escalation")
@@ -1187,15 +1187,31 @@ def post_production_feedback(run_id: str, req: ProdFeedbackReq, db: Session = De
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
     art_hash = hashlib.sha256(req.artifact_id.encode("utf-8")).hexdigest()
+    clean_metrics: dict[str, int | None] = {}
+    extra_source_tags: list[str] = []
+    for mk, mv in (req.actual_metric_snapshot or {}).items():
+        if mv is None:
+            clean_metrics[str(mk)] = None
+        elif isinstance(mv, bool):
+            clean_metrics[str(mk)] = int(mv)
+        elif isinstance(mv, (int, float)):
+            clean_metrics[str(mk)] = int(round(mv))
+        elif isinstance(mv, str):
+            s_val = mv.strip()
+            if s_val.replace(".", "", 1).isdigit():
+                clean_metrics[str(mk)] = int(round(float(s_val)))
+            elif s_val:
+                extra_source_tags.append(f"{mk}={s_val}")
+    source_receipt = f"{req.source} ({', '.join(extra_source_tags)})" if extra_source_tags else req.source
     record = {
         "publication_id": req.publication_id,
         "artifact_sha256": art_hash,
         "variant_id": req.variant_id,
-        "source_receipt": req.source,
+        "source_receipt": source_receipt,
         "observed_at": datetime.now(timezone.utc).isoformat(),
         "exposure_hours": req.exposure_hours,
         "paid_promotion": req.paid_promotion,
-        "metrics": req.actual_metric_snapshot,
+        "metrics": clean_metrics,
         "data_class": req.data_class,
     }
     errs = validate_domain_def("Feedback", record)

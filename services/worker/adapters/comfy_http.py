@@ -210,7 +210,16 @@ def submit_and_wait_comfyui(
     root, client_id = base_url.rstrip("/"), f"narralume-{uuid.uuid4().hex[:10]}"
     ws_stop = threading.Event()
     prompt_id_ref: list[str] = [""]
-    ws_thread = _start_comfyui_ws_preview_listener(root, client_id, prompt_id_ref, on_progress, on_preview_frame, ws_stop) if on_preview_frame is not None else None
+    max_pct_ref: list[float] = [0.05]
+
+    def _mono_progress(pct: float, msg: str) -> None:
+        if on_progress is None:
+            return
+        safe_pct = max(max_pct_ref[0], float(pct))
+        max_pct_ref[0] = safe_pct
+        on_progress(safe_pct, msg)
+
+    ws_thread = _start_comfyui_ws_preview_listener(root, client_id, prompt_id_ref, _mono_progress if on_progress else None, on_preview_frame, ws_stop) if on_preview_frame is not None else None
     try:
       with httpx.Client(timeout=30.0) as client:
         r = client.post(f"{root}/prompt", json={"prompt": workflow, "client_id": client_id})
@@ -219,7 +228,7 @@ def submit_and_wait_comfyui(
         prompt_id = r.json()["prompt_id"]
         prompt_id_ref[0] = prompt_id
         if on_progress:
-            on_progress(0.1, f"ComfyUI 已受理任务 prompt_id={prompt_id}")
+            _mono_progress(0.1, f"ComfyUI 已受理任务 prompt_id={prompt_id}")
         deadline, tick = time.time() + timeout_s, 0
         while time.time() < deadline:
             if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
@@ -245,7 +254,7 @@ def submit_and_wait_comfyui(
                             artifacts.append({"filename": fname, "mime": mime, "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw), "comfy_prompt_id": prompt_id})
                 if artifacts:
                     if on_progress:
-                        on_progress(0.95, f"ComfyUI 出片完成，产出 {len(artifacts)} 个真实媒体文件")
+                        _mono_progress(0.95, f"ComfyUI 出片完成，产出 {len(artifacts)} 个真实媒体文件")
                     return artifacts
             if on_progress and tick % 5 == 0:
                 q_state = "显卡执行中"
@@ -258,7 +267,7 @@ def submit_and_wait_comfyui(
                         q_state = "ComfyUI GPU 推理中" if in_run else ("ComfyUI 队列排队中" if in_pend else "ComfyUI 写入输出中")
                 except Exception:
                     pass
-                on_progress(0.5 if "推理" in q_state else 0.25, f"{q_state}（已用 {tick}s）")
+                _mono_progress(0.5 if "推理" in q_state else 0.25, f"{q_state}（已用 {tick}s）")
             time.sleep(1.0)
         # Redline #3: ALWAYS interrupt & purge timed-out prompt so zombie GPU inference never saturates VRAM!
         _interrupt_and_delete_prompt(client, root, prompt_id)

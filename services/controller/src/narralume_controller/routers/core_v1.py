@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.asset_vault import AssetVault
 from adapters.capability_registry import resolve_capability_engine
@@ -835,7 +836,20 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
         settings_patch = p.get("settings") if isinstance(p.get("settings"), dict) else p
         proj.settings = {**proj.settings, **settings_patch}
     elif cmd == "update_script":
-        proj.script_data = {**proj.script_data, **p}
+        patch = p.get("script_data") if isinstance(p.get("script_data"), dict) else p
+        merged = {**(proj.script_data or {}), **patch}
+        if "outline" in patch and "scenes" not in patch and isinstance(patch["outline"], list):
+            prev_scenes = list((proj.script_data or {}).get("scenes") or [])
+            synced_scenes = []
+            for idx, item in enumerate(patch["outline"]):
+                if isinstance(item, dict):
+                    prev = prev_scenes[idx] if idx < len(prev_scenes) and isinstance(prev_scenes[idx], dict) else {}
+                    synced_scenes.append({**prev, **item, "scene_no": int(item.get("scene_no") or prev.get("scene_no") or idx + 1)})
+            merged["scenes"] = synced_scenes
+        elif "scenes" in patch and "outline" not in patch and isinstance(patch["scenes"], list):
+            merged["outline"] = [dict(s) for s in patch["scenes"] if isinstance(s, dict)]
+        proj.script_data = merged
+        flag_modified(proj, "script_data")
     elif cmd in {"add_shot", "shot.add"}:
         shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all()
         shot = ShotModel(
@@ -1024,6 +1038,7 @@ def list_assets(
         rows = [r for r in rows if r.mime.startswith(mime_prefix)]
     if favorite is not None:
         rows = [r for r in rows if bool((r.source or {}).get("favorite", False)) is favorite]
+    vault = _vault()
     return {
         "items": [
             {
@@ -1037,7 +1052,11 @@ def list_assets(
                 "immutable": a.immutable,
                 "proxy_ids": a.proxy_ids,
                 "original_name": a.original_name,
-                "thumb_url": (a.media_info or {}).get("thumb_url") or (f"/api/v1/assets/{a.id}/thumbnail" if a.mime.startswith(("image/", "video/")) else None),
+                "thumb_url": (a.media_info or {}).get("thumb_url") or (
+                    f"/api/v1/assets/{a.id}/thumbnail"
+                    if a.mime.startswith(("image/", "video/")) and vault.object_path(a.sha256).is_file()
+                    else None
+                ),
                 "content_url": f"/api/v1/assets/{a.id}/content",
                 "tags": list((a.source or {}).get("tags") or []),
                 "collection": (a.source or {}).get("collection") or "未分类素材",
@@ -2145,7 +2164,8 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
     rev = record_revision(db, proj, f"timeline.{req.command}", p)
     tl["revision_id"] = rev.id
     tl["render_hash"] = canonical_sha256(tl)
-    proj.timeline_data = tl
+    proj.timeline_data = dict(tl)
+    flag_modified(proj, "timeline_data")
     resp = {"revision": {"id": rev.id, "command": rev.command, "digest": rev.digest}, "diff": p, "timeline": tl}
     save_idempotency(db, f"tl_cmd:{project_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()

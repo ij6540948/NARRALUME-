@@ -65,17 +65,33 @@ def _node_playbook_selector(state: DirectorState) -> DirectorState:
     return {"playbook_excerpts": excerpts, "skill_refs": [e["name"] for e in excerpts]}
 
 
+def _parse_zh_or_int(tok: str) -> int | None:
+    if tok.isdigit():
+        return int(tok)
+    zh = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+    if tok in zh:
+        return zh[tok]
+    if tok.startswith("十") and len(tok) == 2 and tok[1] in zh:
+        return 10 + zh[tok[1]]
+    if len(tok) == 2 and tok[0] in zh and tok[1] == "十":
+        return zh[tok[0]] * 10
+    if len(tok) == 3 and tok[0] in zh and tok[1] == "十" and tok[2] in zh:
+        return zh[tok[0]] * 10 + zh[tok[2]]
+    return None
+
+
 def _node_intent_planner(state: DirectorState) -> DirectorState:
     prompt = (state.get("user_prompt") or "").strip()
     shots = state.get("existing_shots") or []
     low = prompt.lower()
     target_shot_id: str | None = None
 
-    m_num = re.search(r"第\s*(\d+)\s*镜|镜\s*0?(\d+)|shot\s*#?(\d+)", prompt, flags=re.IGNORECASE)
+    m_num = re.search(r"第\s*([一二两三四五六七八九十\d]+)\s*镜|镜\s*0?(\d+)|shot\s*#?(\d+)", prompt, flags=re.IGNORECASE)
     if m_num and shots:
-        idx = int(next(g for g in m_num.groups() if g is not None)) - 1
-        if 0 <= idx < len(shots):
-            target_shot_id = str(shots[idx].get("id"))
+        raw_num = next(g for g in m_num.groups() if g is not None)
+        parsed = _parse_zh_or_int(raw_num)
+        if parsed is not None and 1 <= parsed <= len(shots):
+            target_shot_id = str(shots[parsed - 1].get("id"))
 
     if any(k in low for k in ("续写", "延长", "extend", "接下去")):
         intent = "extend_shot"

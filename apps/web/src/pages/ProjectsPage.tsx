@@ -5,7 +5,7 @@ import { BookOpen, Check, Copy, Download, FileText, Film, Pencil, Plus, Search, 
 
 import { AppShell } from '@/components/AppShell';
 import { MediaPreview } from '@/components/MediaPreview';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
@@ -20,6 +20,7 @@ export const ProjectsPage: React.FC = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [modeFilter, setModeFilter] = useState<'all' | 'guided' | 'assisted' | 'manual' | 'auto'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
   const [instrProject, setInstrProject] = useState<ProjectRecord | null>(null);
   const [instrText, setInstrText] = useState('');
   const [styleNotesText, setStyleNotesText] = useState('');
@@ -73,7 +74,10 @@ export const ProjectsPage: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     const matchText = !q || p.title.toLowerCase().includes(q) || (p.prompt || '').toLowerCase().includes(q);
     const matchMode = modeFilter === 'all' || p.active_mode === modeFilter;
-    return matchText && matchMode;
+    const isCompleted = p.status === 'completed';
+    const matchStatus =
+      statusFilter === 'all' || (statusFilter === 'completed' ? isCompleted : !isCompleted);
+    return matchText && matchMode && matchStatus;
   });
 
   const handleAddSeries = async () => {
@@ -310,6 +314,26 @@ export const ProjectsPage: React.FC = () => {
                   </button>
                 ))}
               </div>
+              <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 text-[12px]">
+                {(
+                  [
+                    ['all', '全部状态'],
+                    ['in_progress', '制作中'],
+                    ['completed', '已完成'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setStatusFilter(k)}
+                    className={`rounded-full px-3 py-1 transition-colors ${
+                      statusFilter === k ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -345,6 +369,9 @@ export const ProjectsPage: React.FC = () => {
                       ) : (
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate font-semibold text-[var(--text)]">{p.title}</span>
+                          <span className="timecode shrink-0 rounded bg-[var(--bg)] px-1.5 py-0.5 text-[10px] text-[var(--muted-dim)]">
+                            #{p.id.slice(0, 6)}
+                          </span>
                           {backendOnline && (
                             <button
                               type="button"
@@ -410,15 +437,21 @@ export const ProjectsPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            const bk = await narralumeApi.exportProjectBackup(p.id);
-                            const blob = new Blob([JSON.stringify(bk, null, 2)], { type: 'application/json' });
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement('a');
-                            a.href = url;
-                            a.download = `${p.title || p.id}_backup.json`;
-                            a.click();
-                            URL.revokeObjectURL(url);
-                            setToast('已导出带完整校验和的离线项目备份包');
+                            try {
+                              const bk = await narralumeApi.exportProjectBackup(p.id);
+                              const blob = new Blob([JSON.stringify(bk, null, 2)], { type: 'application/json' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `${(p.title || p.id).replace(/[\\/:*?"<>|]+/g, '_')}_backup.json`;
+                              document.body.appendChild(a);
+                              a.click();
+                              a.remove();
+                              window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+                              setToast(`已开始下载《${p.title}》离线项目备份包`);
+                            } catch (err) {
+                              setToast(`导出项目备份失败：${formatApiError(err)}`);
+                            }
                           }}
                           className="flex items-center gap-1 hover:text-[var(--text)]"
                         >

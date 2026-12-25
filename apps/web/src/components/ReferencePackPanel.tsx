@@ -14,7 +14,7 @@ import {
 
 import { MediaPreview } from './MediaPreview';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { LibraryAsset } from './AssetLibraryPanel';
 
@@ -143,10 +143,11 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
       return;
     }
     try {
-      const res = await narralumeApi.listReferencePacks(projectId, packType);
+      // Load studio-wide reference packs by category so packs persist reliably across reloads & project switches
+      const res = await narralumeApi.listReferencePacks(undefined, packType);
       setPacks((res.items || []) as unknown as ReferencePackRecord[]);
-    } catch {
-      // keep existing
+    } catch (err) {
+      setToast(`读取参考资产包失败：${formatApiError(err)}`);
     }
   };
 
@@ -221,7 +222,7 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
       setToast(`已建好「${name.trim()}」，创作时输入 @ 即可直接锁定外观`);
       await loadPacks();
     } catch (err) {
-      setToast(`创建参考包失败：${String(err)}`);
+      setToast(`创建参考包失败：${formatApiError(err)}`);
     }
   };
 
@@ -229,7 +230,11 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
     const nextWeights = { ...(pack.ref_weights || {}), [assetId]: weight };
     setPacks((prev) => prev.map((p) => (p.id === pack.id ? { ...p, ref_weights: nextWeights } : p)));
     if (backendOnline) {
-      await narralumeApi.updateReferencePack(pack.id, { ref_weights: nextWeights }).catch(() => {});
+      try {
+        await narralumeApi.updateReferencePack(pack.id, { ref_weights: nextWeights });
+      } catch (err) {
+        setToast(`更新参考权重失败：${formatApiError(err)}`);
+      }
     }
   };
 
@@ -243,7 +248,12 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
     setPacks((prev) => prev.map((p) => (p.id === pack.id ? { ...p, shot_states: nextStates } : p)));
     setStateDrafts((prev) => ({ ...prev, [pack.id]: { shot: draft.shot, wardrobe: '' } }));
     if (backendOnline) {
-      await narralumeApi.updateReferencePack(pack.id, { shot_states: nextStates }).catch(() => {});
+      try {
+        await narralumeApi.updateReferencePack(pack.id, { shot_states: nextStates });
+      } catch (err) {
+        setToast(`保存镜头造型备注失败：${formatApiError(err)}`);
+        return;
+      }
     }
     setToast(`已记录「${pack.name}」的镜头造型备注`);
   };

@@ -32,7 +32,7 @@ import {
   ViralOriginalityAuditCard,
   type ReferencePackOption,
 } from '@/components/viral/ViralBeatMapperAndMatrix';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export const MediaViralPage: React.FC = () => {
@@ -316,11 +316,11 @@ export const MediaViralPage: React.FC = () => {
   };
 
   const handleAnalyzeReference = async () => {
-    const pickedVideo =
-      uploadedAssets.find((u) => String(u.id) === selectedRefAssetId) ||
-      (!refUrl.trim() ? uploadedAssets.find((u) => String(u.mime || '').startsWith('video/')) : undefined);
+    const pickedVideo = selectedRefAssetId
+      ? uploadedAssets.find((u) => String(u.id) === selectedRefAssetId)
+      : undefined;
     if (!refUrl.trim() && !pickedVideo) {
-      setToast('请先在下方点选或上传一段参考视频，或粘贴视频链接后再开始拆解');
+      setToast('请先点选或上传一段参考视频，或粘贴视频链接后再开始逐镜拆解');
       return;
     }
     if (backendOnline) {
@@ -657,9 +657,8 @@ export const MediaViralPage: React.FC = () => {
             views: viewsNum,
             ...(ret3Num !== undefined && !Number.isNaN(ret3Num) ? { retention_3s_pct: ret3Num } : {}),
             ...(compNum !== undefined && !Number.isNaN(compNum) ? { completion_rate_pct: compNum } : {}),
-            platform: feedbackPlatform,
           },
-          source: 'authorized_creator_studio_export',
+          source: `${feedbackPlatform}_studio_export`,
         });
         setFeedbackReceipt(
           `已回流绑定至变体 ${feedbackVariantId} · 24h 播放 ${viewsNum.toLocaleString()}${ret3Num !== undefined ? ` · 3s留存 ${ret3Num}%` : ''}${compNum !== undefined ? ` · 完播 ${compNum}%` : ''}`,
@@ -675,7 +674,7 @@ export const MediaViralPage: React.FC = () => {
         setToast('已回流真实表现并刷新配方胜率因子排行');
         return;
       } catch (err) {
-        setToast(`回流绑定失败：${String(err)}`);
+        setToast(`回流绑定失败：${formatApiError(err)}`);
         return;
       }
     }

@@ -43,7 +43,7 @@ export const LiveSamplingOverlay: React.FC<LiveSamplingOverlayProps> = ({
       )}
       <div
         data-testid="live-sampling-status-bar"
-        className={`absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-full border border-white/18 bg-black/72 px-2.5 py-1 text-white backdrop-blur-md ${
+        className={`absolute bottom-12 right-3 z-20 flex items-center gap-1.5 rounded-full border border-white/18 bg-black/78 px-2.5 py-1 text-white shadow-lg backdrop-blur-md ${
           compact ? 'text-[10.5px]' : 'text-[11px]'
         }`}
       >

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { loadInitialLocale, persistLocale, type UiLocale } from '@/lib/i18n';
 import {
   deleteTrackClipWithOpenReel,
@@ -203,7 +203,18 @@ interface StudioState {
   toggleTrackFlag: (projectId: string, trackId: string, flag: 'muted' | 'locked') => void;
   appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; label: string; text?: string; duration_frames: number; preview_url?: string }) => void;
   updateSubtitleClip: (projectId: string, clipId: string, text: string) => void;
-  updateScriptOutline: (projectId: string, logline: string, outline: Array<{ scene_id: string; title: string; summary: string }>) => Promise<void>;
+  updateScriptOutline: (
+    projectId: string,
+    logline: string,
+    outline: Array<{
+      scene_id: string;
+      scene_no?: number;
+      title: string;
+      location?: string;
+      summary: string;
+      dialogues?: Array<{ speaker: string; line: string }>;
+    }>,
+  ) => Promise<void>;
   undoTimeline: (projectId: string) => void;
   redoTimeline: (projectId: string) => void;
   addTimelineMarker: (projectId: string, frame: number, label: string) => void;
@@ -887,13 +898,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           const res = await narralumeApi.timelineCommand(projectId, { expected_revision: rev, command: 'replace_tracks', payload: { tracks: nextTracks } });
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
         } catch (err) {
-          if (String(err).includes('409')) {
-            const latest = await narralumeApi.getProject(projectId).catch(() => null);
-            if (latest) {
-              const res = await narralumeApi.timelineCommand(projectId, { expected_revision: latest.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } }).catch(() => null);
-              if (res) set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
-            }
-          }
+          set({ toastMessage: `同步分割到主控失败：${formatApiError(err)}` });
         }
       };
       void syncTl();
@@ -919,13 +924,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           const res = await narralumeApi.timelineCommand(projectId, { expected_revision: rev, command: 'replace_tracks', payload: { tracks: nextTracks } });
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
         } catch (err) {
-          if (String(err).includes('409')) {
-            const latest = await narralumeApi.getProject(projectId).catch(() => null);
-            if (latest) {
-              const res = await narralumeApi.timelineCommand(projectId, { expected_revision: latest.current_revision, command: 'replace_tracks', payload: { tracks: nextTracks } }).catch(() => null);
-              if (res) set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
-            }
-          }
+          set({ toastMessage: `同步删除到主控失败：${formatApiError(err)}` });
         }
       };
       void syncTl();
@@ -946,7 +945,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id } : p)) }));
         })
-        .catch(() => {});
+        .catch((err) => {
+          set({ toastMessage: `保存调色失败：${formatApiError(err)}` });
+        });
     }
   },
 
@@ -972,7 +973,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
           }));
         })
-        .catch(() => {});
+        .catch((err) => {
+          set({ toastMessage: `保存片段属性失败：${formatApiError(err)}` });
+        });
     }
   },
 
@@ -996,7 +999,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'update_audio_config', payload: nextAudio as Record<string, unknown> })
-        .catch(() => {});
+        .then((res) => {
+          set((s) => ({
+            projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
+          }));
+        })
+        .catch((err) => {
+          set({ toastMessage: `保存混音配置失败：${formatApiError(err)}` });
+        });
     }
   },
 
@@ -1017,7 +1027,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'toggle_track', payload: { track_id: trackId, [flag]: nextVal } })
-        .catch(() => {});
+        .then((res) => {
+          set((s) => ({
+            projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
+          }));
+        })
+        .catch((err) => {
+          set({ toastMessage: `保存轨道状态失败：${formatApiError(err)}` });
+        });
     }
   },
 
@@ -1061,7 +1078,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
         })
-        .catch(() => {});
+        .catch((err) => {
+          set({ toastMessage: `同步轨道素材失败：${formatApiError(err)}` });
+        });
     }
   },
 
@@ -1081,22 +1100,43 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
         .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, label: text, text } })
-        .catch(() => {});
+        .then((res) => {
+          set((s) => ({
+            projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
+          }));
+        })
+        .catch((err) => {
+          set({ toastMessage: `保存字幕修改失败：${formatApiError(err)}` });
+        });
     }
   },
 
   updateScriptOutline: async (projectId, logline, outline) => {
+    const existing = get().projects.find((p) => p.id === projectId);
+    const prevScenes = Array.isArray(existing?.script_data?.scenes) ? existing.script_data.scenes : [];
+    const mergedScenes = outline.map((item, idx) => {
+      const prev =
+        prevScenes[idx] && typeof prevScenes[idx] === 'object'
+          ? (prevScenes[idx] as { scene_no?: number; location?: string; dialogues?: Array<{ speaker: string; line: string }> })
+          : {};
+      return { ...prev, ...item, scene_no: item.scene_no ?? prev.scene_no ?? idx + 1 };
+    });
     set((s) => ({
-      projects: s.projects.map((p) => (p.id === projectId ? { ...p, script_data: { ...(p.script_data || {}), logline, outline } } : p)),
+      projects: s.projects.map((p) =>
+        p.id === projectId ? { ...p, script_data: { ...(p.script_data || {}), logline, outline, scenes: mergedScenes } } : p,
+      ),
       toastMessage: '已保存多场次剧本大纲',
     }));
     if (get().backendOnline && isBackendProjectId(projectId)) {
-      narralumeApi
-        .projectCommand(projectId, { command: 'update_script', payload: { logline, outline } })
-        .then((res) => {
-          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
-        })
-        .catch(() => {});
+      try {
+        const res = await narralumeApi.projectCommand(projectId, {
+          command: 'update_script',
+          payload: { logline, outline, scenes: mergedScenes },
+        });
+        set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
+      } catch (err) {
+        set({ toastMessage: `保存剧本失败：${formatApiError(err)}` });
+      }
     }
   },
 
@@ -1117,7 +1157,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
         })
-        .catch(() => {});
+        .catch((err) => {
+          set({ toastMessage: `同步撤销状态失败：${formatApiError(err)}` });
+        });
     }
   },
 
@@ -1138,7 +1180,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
         })
-        .catch(() => {});
+        .catch((err) => {
+          set({ toastMessage: `同步重做状态失败：${formatApiError(err)}` });
+        });
     }
   },
 
@@ -1157,7 +1201,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
         })
-        .catch(() => {});
+        .catch((err) => {
+          set({ toastMessage: `保存时间线标记失败：${formatApiError(err)}` });
+        });
     }
   },
 

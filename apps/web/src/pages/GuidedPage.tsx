@@ -29,7 +29,7 @@ import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
@@ -134,6 +134,29 @@ const DraggableShotCard: React.FC<{
             onChange={(e) => onUpdate({ prompt: e.target.value })}
             className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--muted)]"
           />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+            <div className="flex items-center gap-1 text-[var(--muted)]">
+              <span>单镜时长：</span>
+              {[3, 5, 6, 8].map((sec) => {
+                const fr = sec * 24;
+                const active = Math.abs((shot.duration_frames || 144) - fr) < 12;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => onUpdate({ duration_frames: fr })}
+                    className={`rounded-md px-2 py-0.5 transition-colors ${
+                      active
+                        ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                        : 'border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {sec}秒
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex items-center justify-between gap-2">
             {onOptimizePrompt ? (
               <button
@@ -199,10 +222,10 @@ const DraggableShotCard: React.FC<{
               <button
                 type="button"
                 onClick={onOpenDirector}
-                title="在 AI 导演模式精细打磨该镜"
+                title="进入 AI 辅助导演模式精细打磨该镜"
                 className="hover:text-[var(--accent)]"
               >
-                细调
+                AI导演细调
               </button>
             )}
             <span
@@ -339,6 +362,11 @@ export const GuidedPage: React.FC = () => {
   if (!project) return null;
 
   const step = project.guided_step || 1;
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const mainEl = document.querySelector('main');
+    if (mainEl) mainEl.scrollTop = 0;
+  }, [step]);
   const isCoastProject = project.id === 'coast-light' || project.title.includes('海岸');
   const aspect = String(project.settings.aspect || '16:9');
   const durationSec = String(project.settings.duration_seconds || 60);
@@ -503,13 +531,17 @@ export const GuidedPage: React.FC = () => {
     }
     if (step === 2) {
       if (scenes.length > 0) {
+        scenesDirtyRef.current = false;
         await updateScriptOutline(
           project.id,
           ideaText || project.title,
-          scenes.map((sc) => ({
+          scenes.map((sc, idx) => ({
+            scene_no: idx + 1,
             scene_id: sc.scene_id,
-            title: `${sc.title}（${sc.location}）`,
-            summary: `${sc.summary}${sc.dialogues.length ? ` | 台词：${sc.dialogues.map((d) => `${d.speaker}「${d.line}」`).join(' ')}` : ''}`,
+            title: sc.title,
+            location: sc.location,
+            summary: sc.summary,
+            dialogues: sc.dialogues,
           })),
         );
       }
@@ -663,7 +695,7 @@ export const GuidedPage: React.FC = () => {
                           style_mood: mood,
                         })
                       }
-                      className="w-full"
+                      className="w-full whitespace-nowrap"
                       options={[
                         { value: '16:9', label: '16:9 横屏' },
                         { value: '9:16', label: '9:16 竖屏' },
@@ -682,7 +714,7 @@ export const GuidedPage: React.FC = () => {
                           style_mood: mood,
                         })
                       }
-                      className="w-full"
+                      className="w-full whitespace-nowrap"
                       options={(() => {
                         const base = [
                           { value: '15', label: '15 秒' },
@@ -1035,6 +1067,30 @@ export const GuidedPage: React.FC = () => {
             </div>
             <aside className="surface-card space-y-3 p-5">
               <h2 className="text-[15px] font-semibold">AI 编剧与连续性检查</h2>
+              <button
+                type="button"
+                data-testid="guided-save-script-btn"
+                disabled={scenes.length === 0}
+                onClick={async () => {
+                  scenesDirtyRef.current = false;
+                  await updateScriptOutline(
+                    project.id,
+                    ideaText || project.title,
+                    scenes.map((sc, idx) => ({
+                      scene_no: idx + 1,
+                      scene_id: sc.scene_id,
+                      title: sc.title,
+                      location: sc.location,
+                      summary: sc.summary,
+                      dialogues: sc.dialogues,
+                    })),
+                  );
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] py-2 text-[13px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>保存当前剧本修改</span>
+              </button>
               <button
                 type="button"
                 disabled={aiBusy}
@@ -1449,7 +1505,13 @@ export const GuidedPage: React.FC = () => {
             onClick={handleConfirmNext}
             className="btn-iris flex items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium"
           >
-            <span>{step === 3 ? '确认分镜，开始生成' : step < 5 ? '保存并进入下一步' : '进入专业精剪'}</span>
+            <span>
+              {step === 3
+                ? `确认分镜，开始生成（${shots.filter((s) => !s.locked).length} 镜）`
+                : step < 5
+                  ? '保存并进入下一步'
+                  : '进入专业精剪'}
+            </span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
@@ -1486,13 +1548,18 @@ export const GuidedPage: React.FC = () => {
             try {
               const res = await narralumeApi.listJobs(project.id);
               const pending = (res.items || []).filter((j) =>
-                ['queued', 'waiting_device', 'running'].includes(String(j.state || '').toLowerCase()),
+                ['queued', 'waiting_device', 'running', 'leased'].includes(String(j.state || '').toLowerCase()),
               );
               await Promise.all(pending.map((j) => narralumeApi.cancelJob(String(j.id), 'guided_paused').catch(() => {})));
+              for (const sh of shots) {
+                if (['queued', 'waiting_device', 'running', 'generating', 'leased'].includes(String(sh.status || '').toLowerCase())) {
+                  await updateShot(project.id, sh.id, { status: 'storyboard_ready' });
+                }
+              }
               await selectProject(project.id);
               setToast(`已暂停并撤回 ${pending.length} 个未完成镜头生成任务`);
-            } catch {
-              setToast('已请求暂停镜头生成队列');
+            } catch (err) {
+              setToast(`暂停镜头生成失败：${formatApiError(err)}`);
             }
           }}
           onTakeover={() => navigate(`/projects/${project.id}/manual`)}

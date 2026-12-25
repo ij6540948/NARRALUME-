@@ -2,6 +2,34 @@ import type { CreationMode, ProjectRecord, RealTakeItem, TimelineState, Workflow
 
 const API_BASE = '';
 
+export function formatApiError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '操作失败');
+  const jsonStart = raw.indexOf('{');
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(raw.slice(jsonStart)) as Record<string, unknown>;
+      const detail = parsed.detail;
+      if (typeof detail === 'string' && detail.trim()) return detail.trim();
+      if (detail && typeof detail === 'object') {
+        const dObj = detail as Record<string, unknown>;
+        if (typeof dObj.message === 'string' && dObj.message.trim()) return dObj.message.trim();
+        if (Array.isArray(detail) && detail.length > 0) {
+          const first = detail[0] as Record<string, unknown>;
+          if (typeof first?.msg === 'string') return `参数格式有误：${first.msg}`;
+        }
+      }
+      if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim();
+    } catch {
+      // fall through to clean string
+    }
+  }
+  if (/^HTTP 409\b/i.test(raw)) return '工程版本刚刚已更新，请重试当前操作';
+  if (/^HTTP 404\b/i.test(raw)) return '目标项目或素材不存在';
+  if (/^HTTP 422\b/i.test(raw)) return '输入参数未满足要求，请检查必填内容';
+  if (/^HTTP 500\b/i.test(raw)) return '主控服务处理异常，请查看诊断信息后重试';
+  return raw.replace(/^Error:\s*/i, '');
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'same-origin',
@@ -86,14 +114,26 @@ export const narralumeApi = {
   createProject: (payload: { title: string; prompt: string; active_mode?: string; idempotency_key?: string }) =>
     apiFetch<ProjectRecord>('/api/v1/projects', { method: 'POST', body: JSON.stringify(payload) }),
   getProject: (projectId: string) => apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}`),
-  projectCommand: (
+  projectCommand: async (
     projectId: string,
     payload: { expected_revision?: string; command: string; payload: Record<string, unknown>; idempotency_key?: string },
-  ) =>
-    apiFetch<{ revision: { id: string }; project: ProjectRecord }>(`/api/v1/projects/${projectId}/commands`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  ) => {
+    try {
+      return await apiFetch<{ revision: { id: string }; project: ProjectRecord }>(`/api/v1/projects/${projectId}/commands`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (payload.expected_revision && String(err).includes('HTTP 409')) {
+        const latest = await apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}`);
+        return await apiFetch<{ revision: { id: string }; project: ProjectRecord }>(`/api/v1/projects/${projectId}/commands`, {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, expected_revision: latest.current_revision }),
+        });
+      }
+      throw err;
+    }
+  },
   listRevisions: (projectId: string) =>
     apiFetch<{ items: Array<{ id: string; parent_id: string | null; command: string; digest: string; created_at: string }> }>(
       `/api/v1/projects/${projectId}/revisions`,
@@ -109,14 +149,26 @@ export const narralumeApi = {
       body: JSON.stringify({ changed_inputs: changedInputs }),
     }),
   getTimeline: (projectId: string) => apiFetch<TimelineState>(`/api/v1/projects/${projectId}/timeline`),
-  timelineCommand: (
+  timelineCommand: async (
     projectId: string,
     payload: { expected_revision?: string; command: string; payload: Record<string, unknown> },
-  ) =>
-    apiFetch<{ revision: { id: string }; timeline: TimelineState }>(`/api/v1/projects/${projectId}/timeline/commands`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  ) => {
+    try {
+      return await apiFetch<{ revision: { id: string }; timeline: TimelineState }>(`/api/v1/projects/${projectId}/timeline/commands`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (payload.expected_revision && String(err).includes('HTTP 409')) {
+        const latest = await apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}`);
+        return await apiFetch<{ revision: { id: string }; timeline: TimelineState }>(`/api/v1/projects/${projectId}/timeline/commands`, {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, expected_revision: latest.current_revision }),
+        });
+      }
+      throw err;
+    }
+  },
   renderProject: (projectId: string, preset = '1080p_h264') =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/renders`, {
       method: 'POST',

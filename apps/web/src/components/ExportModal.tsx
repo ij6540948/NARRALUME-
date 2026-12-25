@@ -218,24 +218,28 @@ export const ExportModal: React.FC<{
           burn_subtitles: burnSubtitles,
           execution_mode: executionMode,
         });
-        const dlName = typeof res.download_filename === 'string' ? res.download_filename : undefined;
+        const safeTitle = (project.title || project.id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
+        const dlName =
+          typeof res.download_filename === 'string' && !res.download_filename.startsWith(project.id)
+            ? res.download_filename
+            : `${safeTitle}.${format === 'srt' ? 'srt' : format === 'otio' ? 'otio' : format === 'mlt' ? 'mlt' : 'mp4'}`;
         const dlContent = typeof res.download_content === 'string' ? res.download_content : undefined;
         const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
         const dlMime = typeof res.download_mime === 'string' ? res.download_mime : 'application/octet-stream';
         if (dlUrl) {
           const a = document.createElement('a');
           a.href = dlUrl;
-          a.download = dlName || `${project.id}.mp4`;
+          a.download = dlName;
           document.body.appendChild(a);
           a.click();
           a.remove();
           setLastResult({
-            filename: dlName || `${project.id}.mp4`,
+            filename: dlName,
             dlUrl,
             mime: dlMime,
-            summary: `服务端已真实合成并开始下载 ${dlName || `${project.id}.mp4`}（${colorSpace} · ${loudness} LUFS）`,
+            summary: `服务端已真实合成并开始下载 ${dlName}（${colorSpace} · ${loudness} LUFS）`,
           });
-          setToast(`真实视频导出完成：已开始下载 ${dlName || `${project.id}.mp4`}`);
+          setToast(`真实视频导出完成：已开始下载 ${dlName}`);
         } else if (dlName && dlContent) {
           triggerBrowserDownload(dlName, dlContent, dlMime);
           setLastResult({ filename: dlName, content: dlContent, mime: dlMime, summary: `已生成并下载 ${dlName}（${colorSpace} · ${loudness} LUFS）` });
@@ -253,9 +257,10 @@ export const ExportModal: React.FC<{
       }
 
       // Offline / static preview graceful real file generation for .otio and .srt
+      const safeTitleOff = (project.title || project.id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
       if (format === 'srt') {
         const content = buildFallbackSrt(project);
-        const filename = `${project.id}.srt`;
+        const filename = `${safeTitleOff}.srt`;
         triggerBrowserDownload(filename, content, 'text/plain;charset=utf-8');
         setLastResult({ filename, content, mime: 'text/plain;charset=utf-8', summary: `已生成并下载双语字幕 ${filename}` });
         setToast(`已导出字幕文件 ${filename}`);
@@ -270,7 +275,7 @@ export const ExportModal: React.FC<{
           null,
           2,
         );
-        const filename = `${project.id}.otio`;
+        const filename = `${safeTitleOff}.otio`;
         triggerBrowserDownload(filename, content, 'application/json');
         setLastResult({ filename, content, mime: 'application/json', summary: `已生成并下载专业工程包 ${filename}` });
         setToast(`已导出工程包 ${filename}`);
