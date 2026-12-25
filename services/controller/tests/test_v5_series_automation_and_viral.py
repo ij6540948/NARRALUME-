@@ -1215,11 +1215,16 @@ def test_v5_reaudit2_vault_503_budget_minutes_amd_rife_and_approve_signal(v5_cli
     lease_rife2 = v5_client.post("/api/v1/workers/worker-aux-amd-rx6700/lease", json={})
     assert lease_rife2.status_code == 200 and lease_rife2.json() is not None and lease_rife2.json()["job_id"] == rife_v426_id
 
-    # 4. Bonus P1: POST /api/v1/runs/{run_id}/approve signals approve_gate on NarralumeEpisodeWorkflow
+    # 4. Bonus P1 + R3-BLOCK-1: POST /api/v1/runs/{run_id}/approve handles authentic bool return from signal_temporal_workflow (True & False)
     import adapters.temporal_facade as tf
 
     sent_signals: list[tuple[str, str]] = []
-    monkeypatch.setattr(tf, "signal_temporal_workflow", lambda wf_id, sig, *a: (sent_signals.append((wf_id, sig)) or {"sent": True, "workflow_id": wf_id, "signal": sig}))
+
+    def _mock_sig_true(wf_id: str, sig: str, *a: Any) -> bool:
+        sent_signals.append((wf_id, sig))
+        return True
+
+    monkeypatch.setattr(tf, "signal_temporal_workflow", _mock_sig_true)
     with SessionLocal() as db:
         ep_run = WorkflowRunModel(
             project_id=pid,
@@ -1235,6 +1240,32 @@ def test_v5_reaudit2_vault_503_budget_minutes_amd_rife_and_approve_signal(v5_cli
     ap_resp = v5_client.post(f"/api/v1/runs/{ep_run_id}/approve", json={"step_id": "storyboard", "decision": "approve"})
     assert ap_resp.status_code == 200, ap_resp.text
     assert ("narralume-ep-test-gate-sig", "approve_gate") in sent_signals
+    with SessionLocal() as db:
+        r_after = db.get(WorkflowRunModel, ep_run_id)
+        assert r_after is not None and (r_after.orchestrator_meta or {}).get("gate_approved_signal_sent") is True
+
+    # Also verify False bool return path (e.g., Temporal signal delivery returned False) falls back cleanly without AttributeError
+    import adapters.orchestrator_bridge as ob
+
+    fallback_called: list[str] = []
+    monkeypatch.setattr(tf, "signal_temporal_workflow", lambda wf_id, sig, *a: (sent_signals.append((wf_id, f"{sig}:false")) or False))
+    monkeypatch.setattr(ob, "execute_step_via_temporal", lambda rid, sid, kind, payload, act: (fallback_called.append(rid) or ({"ok": True}, {"trace": "fallback"})))
+    with SessionLocal() as db:
+        ep_run2 = WorkflowRunModel(
+            project_id=pid,
+            workflow_id="auto-film-v1",
+            state="WAITING_APPROVAL",
+            inputs={},
+            outputs={},
+            orchestrator_meta={"episode_temporal_workflow_id": "narralume-ep-test-gate-false"},
+        )
+        db.add(ep_run2)
+        db.commit()
+        ep_run2_id = ep_run2.id
+    ap_resp2 = v5_client.post(f"/api/v1/runs/{ep_run2_id}/approve", json={"step_id": "storyboard", "decision": "approve"})
+    assert ap_resp2.status_code == 200, ap_resp2.text
+    assert ("narralume-ep-test-gate-false", "approve_gate:false") in sent_signals
+    assert ep_run2_id in fallback_called
 
 
 

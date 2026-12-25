@@ -9,7 +9,7 @@
       "docs/test_evidence/junit_controller.xml",
       "docs/test_evidence/junit_worker.xml"
     ],
-    "passed_test_cases": 133,
+    "passed_test_cases": 135,
     "failed_test_cases": 0
   },
   "live_gpu_evidence_files": [
@@ -1898,7 +1898,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "StudioPrevisTools Konva 画笔遮罩导出 PNG 上传并驱动 SetLatentNoiseMask + ImageCompositeMasked (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "StudioPrevisTools Konva 画笔遮罩导出 PNG 上传并驱动 SetLatentNoiseMask + ImageCompositeMasked (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/comfy_advanced.py",
         "services/worker/adapters/visual_enhance.py",
@@ -2633,7 +2633,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "MiniMaxH3AddGuide >2 多关键帧锚点编译 + MediaCreationDrawer 多帧选择器 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "MiniMaxH3AddGuide >2 多关键帧锚点编译 + MediaCreationDrawer 多帧选择器 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/comfy_runner.py",
         "services/worker/adapters/comfy_advanced.py",
@@ -2792,7 +2792,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "StudioPrevisTools Konva 动作轨迹点 -> WanMoveTrackToVideo 工作流编译 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "StudioPrevisTools Konva 动作轨迹点 -> WanMoveTrackToVideo 工作流编译 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/comfy_runner.py",
         "services/worker/adapters/comfy_advanced.py",
@@ -3244,7 +3244,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "build_wan_vace_video_edit_workflow + MediaCreationDrawer 视频添加物体入口 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "build_wan_vace_video_edit_workflow + MediaCreationDrawer 视频添加物体入口 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/video_retake.py",
         "services/worker/adapters/visual_enhance.py",
@@ -3404,7 +3404,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "WanAnimateToVideo 人物动作迁移编译 + MediaCreationDrawer 入口 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "WanAnimateToVideo 人物动作迁移编译 + MediaCreationDrawer 入口 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/video_retake.py",
         "services/worker/adapters/visual_enhance.py",
@@ -9036,7 +9036,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "Worker 启动自动识别 NVIDIA/AMD/CPU 算力池 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "Worker 启动自动识别 NVIDIA/AMD/CPU 算力池 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "packaging/narralume-controller.spec",
         "packaging/narralume-worker.spec",
@@ -11251,7 +11251,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "硬件能力清单自动探测与注册 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "硬件能力清单自动探测与注册 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/gpu_discovery.py",
         "services/controller/adapters/cluster_ops.py"
@@ -13237,7 +13237,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "ComfyUI 0.48 V1/V3 节点 schema 校验与编译 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "ComfyUI 0.48 V1/V3 节点 schema 校验与编译 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/comfy_advanced.py",
         "services/controller/adapters/model_registry.py"
@@ -13289,7 +13289,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "test_worker_isolation.py 全模板 ComfyUI 节点与 I/O schema 回归验证 [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "test_worker_isolation.py 全模板 ComfyUI 节点与 I/O schema 回归验证 [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/comfy_advanced.py",
         "services/controller/adapters/model_registry.py"
@@ -13317,7 +13317,7 @@
         "test_temporal_worker_adapter_exports"
       ],
       "independent_review_status": "NOT_REVIEWED",
-      "verification_basis": "WanGP 独立子进程适配器与输出校验 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 19 用例]",
+      "verification_basis": "WanGP 独立子进程适配器与输出校验 (test_worker_isolation.py) [所属套件实跑覆盖，非逐项独立单测: 20 用例]",
       "implementation_paths": [
         "services/worker/adapters/comfy_advanced.py",
         "services/controller/adapters/model_registry.py"

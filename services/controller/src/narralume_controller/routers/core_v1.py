@@ -3539,8 +3539,7 @@ def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
             if ep_wf:
                 from adapters.temporal_facade import signal_temporal_workflow
 
-                sig_res = signal_temporal_workflow(str(ep_wf), "approve_gate")
-                sig_sent = bool(sig_res.get("sent"))
+                sig_sent = bool(signal_temporal_workflow(str(ep_wf), "approve_gate"))
                 if sig_sent:
                     run.orchestrator_meta = {**(run.orchestrator_meta or {}), "gate_approved_signal_sent": True}
             if not sig_sent:
