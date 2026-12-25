@@ -417,7 +417,11 @@ export const GuidedPage: React.FC = () => {
           mood,
         });
         await selectProject(project.id);
-        setToast(`AI 分镜完成（共 ${res.total_frames} 帧，已同步时间线并保护锁定镜头）`);
+        setToast(
+          res.gpu_pacing?.summary
+            ? `${res.gpu_pacing.summary}（共 ${res.gpu_pacing.shot_count ?? (res.project?.shots?.length || 0)} 镜 / ${res.total_frames} 帧）`
+            : `AI 分镜完成（共 ${res.total_frames} 帧，已同步时间线并保护锁定镜头）`,
+        );
       } else {
         setToast('离线预览模式下可直接拖拽或编辑分镜卡片');
       }
@@ -637,7 +641,7 @@ export const GuidedPage: React.FC = () => {
                   />
                 </div>
                 <div className="space-y-1 text-[12px] text-[var(--muted)]">
-                  <span>输出画幅与时长</span>
+                  <span>输出画幅与单集总时长</span>
                   <div className="grid grid-cols-2 gap-2">
                     <StudioSelect
                       testId="guided-aspect-select"
@@ -685,6 +689,9 @@ export const GuidedPage: React.FC = () => {
                       })()}
                     />
                   </div>
+                  <p className="text-[11px] text-[var(--muted-dim)]">
+                    所选为整集目标时长；系统会按剧本节奏与本机显卡显存自动拆分单镜长度（16GB 卡优先 3–5 秒/镜）
+                  </p>
                 </div>
               </div>
 

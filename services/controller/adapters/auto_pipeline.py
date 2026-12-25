@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from adapters.auto_audio_dispatch import dispatch_auto_audio_jobs, parse_speaker_and_text as _parse_speaker_and_text, resolve_character_voice as _resolve_character_voice
 from adapters.capability_registry import resolve_capability_engine
+from adapters.playbook_loader import resolve_gpu_shot_pacing
 from adapters.route_admission import is_gpu_only_task
 from adapters.run_progression import advance_runs_on_job_complete, control_run_child_jobs, sync_shots_to_timeline
 from adapters.script_storyboard import generate_storyboard_from_script, generate_structured_script
@@ -127,7 +128,9 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
 
     existing_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
     if not existing_shots or (run.inputs or {}).get("regenerate_storyboard"):
-        sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, style_bible=s.get("shooting_style_bible"), active_provider=sb_prov)
+        online_vid = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+        gpu_pacing = resolve_gpu_shot_pacing(online_vid, genre=genre)
+        sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, genre=genre, style_bible=s.get("shooting_style_bible"), gpu_pacing=gpu_pacing, active_provider=sb_prov)
         if sb.get("is_template_draft"):
             used_template_draft = True
         locked_shots, unlocked_shots = [sh for sh in existing_shots if sh.locked], [sh for sh in existing_shots if not sh.locked]
@@ -189,7 +192,8 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
     w, h = _aspect_to_dims(str(settings_map.get("aspect", "16:9")), res_mode)
     proj_fps, gen_fps = _project_fps(proj), float(inputs.get("gen_fps", studio_td.get("gen_fps", 16.0)))
     explicit_frames = int(inputs["frames"]) if "frames" in inputs and inputs["frames"] is not None else None
-    max_single = int(inputs.get("max_single_pass_frames", studio_td.get("max_single_pass_frames", 81)))
+    gpu_pacing = resolve_gpu_shot_pacing(video_workers, genre=str(settings_map.get("genre", "short_drama")))
+    max_single = int(inputs.get("max_single_pass_frames", gpu_pacing.get("max_single_pass_frames", studio_td.get("max_single_pass_frames", 81))))
     cap = str(inputs.get("generation_capability") or capability)
     vid_resolved = resolve_capability_engine(cap, project_settings=settings_map, run_inputs=inputs)
 

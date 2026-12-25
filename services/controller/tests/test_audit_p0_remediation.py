@@ -1660,6 +1660,55 @@ def test_commercial_ux_capability_map_and_starter_recipe_clone(audit_client: Tes
     assert bad.status_code == 404
 
 
+def test_gpu_aware_storyboard_duration_splitting(audit_client: TestClient):
+    """Verify 90s short-drama storyboard respects online 16GB GPU single-pass ceiling (<=5s/shot) & 24GB+ tier."""
+    from adapters.playbook_loader import resolve_gpu_shot_pacing
+
+    # 1. Register real 16GB RTX 5070 Ti worker
+    audit_client.post(
+        "/api/v1/workers/register",
+        json={
+            "worker_id": "w-rtx5070ti-16g",
+            "hardware": {
+                "pool": "video",
+                "gpu_uuid": "GPU-5070TI-16G",
+                "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+                "vram_bytes": 16 * 1024**3,
+            },
+        },
+    ).raise_for_status()
+
+    proj = audit_client.post(
+        "/api/v1/projects",
+        json={
+            "title": "末日冷幽默漫剧测试",
+            "prompt": "末日冷幽默漫剧，每集有爆点反转打脸，主角帅气幽默节奏轻快",
+            "settings": {"genre": "short_drama", "aspect": "9:16", "duration_seconds": 90},
+        },
+    ).json()
+    audit_client.post(
+        f"/api/v1/projects/{proj['id']}/ai/generate-script",
+        json={"prompt": proj["prompt"], "genre": "short_drama", "duration_seconds": 90, "aspect": "9:16"},
+    ).raise_for_status()
+    sb = audit_client.post(
+        f"/api/v1/projects/{proj['id']}/ai/generate-storyboard",
+        json={"duration_seconds": 90, "aspect": "9:16"},
+    ).json()
+    assert sb["total_frames"] == 90 * 24
+    assert sb["gpu_pacing"]["tier_id"] == "vram_16gb"
+    assert sb["gpu_pacing"]["max_single_pass_seconds"] == 5.0
+    shots = sb["project"]["shots"]
+    assert len(shots) >= 18, f"90s on 16GB GPU must split into >=18 shots, got {len(shots)}"
+    assert all(int(s["duration_frames"]) <= 120 for s in shots), f"Every shot on 16GB GPU must be <= 5.0s (120f): {[s['duration_frames'] for s in shots]}"
+
+    # 2. Verify 24GB+ VRAM tier unlocks 8.0s / 129-frame single-pass ceiling
+    p24 = resolve_gpu_shot_pacing([{"gpu_name": "NVIDIA GeForce RTX 5090", "vram_bytes": 32 * 1024**3}], genre="cinema_short")
+    assert p24["tier_id"] == "vram_24gb_plus"
+    assert p24["max_single_pass_seconds"] == 8.0
+    assert p24["max_single_pass_frames"] == 129
+
+
+
 
 
 

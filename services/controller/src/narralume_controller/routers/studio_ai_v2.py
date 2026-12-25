@@ -19,6 +19,7 @@ from adapters.character_consistency import dispatch_character_lora_training, run
 from adapters.dag_engine import execute_dag_frontier
 from adapters.dag_triggers import compile_nl_to_dag, evaluate_due_triggers, list_workflow_triggers, register_workflow_trigger
 from adapters.media_engine import find_ffmpeg_binary
+from adapters.playbook_loader import resolve_gpu_shot_pacing
 from adapters.route_admission import is_gpu_only_task
 from adapters.script_storyboard import (
     generate_storyboard_from_script,
@@ -172,6 +173,9 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
     dur = int(req.duration_seconds or s.get("duration_seconds") or 60)
     aspect = str(req.aspect or s.get("aspect") or "16:9")
     mood = str(req.mood or s.get("style_mood") or "电影质感")
+    genre = str(s.get("genre") or "short_drama")
+    video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    gpu_pacing = resolve_gpu_shot_pacing(video_workers, genre=genre)
     chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all()
     char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
     sb = generate_storyboard_from_script(
@@ -182,7 +186,9 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
         duration_seconds=dur,
         aspect=aspect,
         mood=mood,
+        genre=genre,
         style_bible=s.get("shooting_style_bible"),
+        gpu_pacing=gpu_pacing,
         active_provider=_active_provider(db, role="storyboard"),
     )
     existing = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
@@ -225,6 +231,7 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
         "revision": {"id": rev.id},
         "total_frames": sb["total_frames"],
         "target_frames": sb["target_frames"],
+        "gpu_pacing": sb.get("gpu_pacing"),
         "route_source": sb["route_source"],
         "project": _serialize_project(proj, all_shots),
         "timeline": tl,

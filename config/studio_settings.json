@@ -38,6 +38,48 @@
     "subtitle_font_name": "Microsoft YaHei",
     "subtitle_font_size": 22
   },
+  "gpu_shot_pacing_profiles": {
+    "vram_tiers": [
+      {
+        "min_vram_gb": 24,
+        "tier_id": "vram_24gb_plus",
+        "label": "24GB+ 高显存视频卡",
+        "max_single_pass_seconds": 8.0,
+        "max_single_pass_frames": 129,
+        "ideal_shot_seconds": 5.0
+      },
+      {
+        "min_vram_gb": 15,
+        "tier_id": "vram_16gb",
+        "label": "16GB 主力视频卡",
+        "max_single_pass_seconds": 5.0,
+        "max_single_pass_frames": 81,
+        "ideal_shot_seconds": 4.0
+      },
+      {
+        "min_vram_gb": 11,
+        "tier_id": "vram_12gb",
+        "label": "12GB 轻量视频卡",
+        "max_single_pass_seconds": 4.0,
+        "max_single_pass_frames": 65,
+        "ideal_shot_seconds": 3.2
+      },
+      {
+        "min_vram_gb": 0,
+        "tier_id": "vram_safe_default",
+        "label": "安全默认（按 16GB 单次直出预算）",
+        "max_single_pass_seconds": 5.0,
+        "max_single_pass_frames": 81,
+        "ideal_shot_seconds": 4.0
+      }
+    ],
+    "genre_target_seconds": {
+      "short_drama": 3.5,
+      "brand_film": 3.2,
+      "cinema_short": 4.5,
+      "documentary": 5.0
+    }
+  },
   "qc_thresholds": {
     "black_frame_min_seconds": 0.4,
     "black_pixel_threshold": 0.1,

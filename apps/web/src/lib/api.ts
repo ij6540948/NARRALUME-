@@ -171,7 +171,14 @@ export const narralumeApi = {
       { method: 'POST', body: JSON.stringify(payload) },
     ),
   aiGenerateStoryboard: (projectId: string, payload: Record<string, unknown> = {}) =>
-    apiFetch<{ revision: { id: string }; total_frames: number; target_frames: number; route_source: string; project: ProjectRecord }>(
+    apiFetch<{
+      revision: { id: string };
+      total_frames: number;
+      target_frames: number;
+      gpu_pacing?: { gpu_name?: string; vram_gb?: number; max_single_pass_seconds?: number; preferred_shot_seconds?: number; shot_count?: number; summary?: string };
+      route_source: string;
+      project: ProjectRecord;
+    }>(
       `/api/v1/projects/${projectId}/ai/generate-storyboard`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),

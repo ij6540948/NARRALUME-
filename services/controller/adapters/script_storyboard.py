@@ -14,6 +14,7 @@ from adapters.playbook_loader import (
     clean_subject,
     list_screenwriting_skills,
     load_playbook_excerpts,
+    resolve_gpu_shot_pacing,
 )
 
 
@@ -126,18 +127,25 @@ def generate_storyboard_from_script(
     duration_seconds: int = 60,
     aspect: str = "16:9",
     mood: str = "电影质感",
+    genre: str = "short_drama",
     style_bible: dict[str, Any] | None = None,
+    gpu_pacing: dict[str, Any] | None = None,
     active_provider: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compile structured script + character bible into duration-balanced FilmPlan shots (A10-05/10/13, A28-09)."""
+    """Compile structured script + character bible into duration-balanced, GPU-VRAM-aware FilmPlan shots."""
     from adapters.agent_registry import run_specialist_agent
 
+    pacing = gpu_pacing or resolve_gpu_shot_pacing([], genre=genre)
+    max_shot_s = float(pacing.get("max_single_pass_seconds") or 5.0)
+    pref_shot_s = float(pacing.get("preferred_shot_seconds") or 4.0)
+    est_shots = max(4, int(round(max(12, duration_seconds) / max(2.5, pref_shot_s))))
     scenes = script_data.get("scenes") or script_data.get("outline") or []
     char_summary = "；".join(f"{c.get('name')}：{c.get('appearance', '')}，穿着{c.get('costume', '')}" for c in (characters or [])) or "主角形象前后保持一致"
     sb_ctx = _format_style_bible(style_bible)
+    gpu_hint = f"显卡单次直出约束：{pacing.get('gpu_name')}（单镜严格不超过 {max_shot_s:.1f} 秒，建议每镜约 {pref_shot_s:.1f} 秒，预计拆为约 {est_shots} 镜）"
     res = run_specialist_agent(
         "storyboard",
-        f"片名：《{title}》\n画幅：{aspect}\n影调：{mood}\n目标总时长：{duration_seconds}秒({duration_seconds*24}帧)\n角色锁：{char_summary}" + (f"\n拍摄风格圣经：{sb_ctx}" if sb_ctx else "") + f"\n剧本：{scenes}",
+        f"片名：《{title}》\n画幅：{aspect}\n题材：{genre}\n影调：{mood}\n整集目标总时长：{duration_seconds}秒({duration_seconds*24}帧)\n{gpu_hint}\n角色锁：{char_summary}" + (f"\n拍摄风格圣经：{sb_ctx}" if sb_ctx else "") + f"\n剧本：{scenes}",
         active_provider=active_provider,
         required_keys=["shots"],
     )
@@ -146,7 +154,7 @@ def generate_storyboard_from_script(
     raw_shots: list[dict[str, Any]] = []
     sb_template_draft = False
     if res["ok"] and isinstance((res["data"] or {}).get("shots"), list) and res["data"]["shots"]:
-        for idx, sh in enumerate(res["data"]["shots"][:16], start=1):
+        for idx, sh in enumerate(res["data"]["shots"][:60], start=1):
             raw_shots.append({
                 "scene_id": str(sh.get("scene_id") or f"scene-{min(idx, max(1, len(scenes))):02d}"),
                 "title": str(sh.get("title") or f"镜 {idx:02d}"),
@@ -187,8 +195,23 @@ def generate_storyboard_from_script(
                 })
                 idx += 1
 
-    balanced = balance_shot_frames(raw_shots, duration_seconds, fps=24)
-    return {"shots": balanced, "total_frames": sum(s["duration_frames"] for s in balanced), "target_frames": duration_seconds * 24, "route_source": "local_template_draft" if sb_template_draft else res["route_source"], "is_template_draft": sb_template_draft, "ai_handoff_required": sb_template_draft, "skill_refs": [p["name"] for p in playbooks]}
+    balanced = balance_shot_frames(
+        raw_shots,
+        duration_seconds,
+        fps=24,
+        max_shot_seconds=max_shot_s,
+        preferred_shot_seconds=pref_shot_s,
+    )
+    return {
+        "shots": balanced,
+        "total_frames": sum(s["duration_frames"] for s in balanced),
+        "target_frames": duration_seconds * 24,
+        "gpu_pacing": {**pacing, "shot_count": len(balanced)},
+        "route_source": "local_template_draft" if sb_template_draft else res["route_source"],
+        "is_template_draft": sb_template_draft,
+        "ai_handoff_required": sb_template_draft,
+        "skill_refs": [p["name"] for p in playbooks],
+    }
 
 
 def optimize_shot_prompt(
