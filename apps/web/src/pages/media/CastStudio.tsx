@@ -6,6 +6,7 @@ import { ArrowLeft, Check, Clapperboard, MessageSquareShare, Play, RotateCcw, Sp
 
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
+import { LoraTrainDialog } from '@/components/LoraKit';
 import { StageKit } from '@/components/StageKit';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
@@ -91,6 +92,8 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
   const [elsewhere, setElsewhere] = useState('');
   const [looking, setLooking] = useState('');
   const [playing, setPlaying] = useState('');
+  const [trainOpen, setTrainOpen] = useState(false);
+  const [trainJobId, setTrainJobId] = useState('');
   const player = useRef<HTMLAudioElement>(null);
   const writing = useWriting(busy === 'design' ? id : '');
 
@@ -135,6 +138,8 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
   const view = item.views.find((v) => v.view === shown) ?? anchor;
   const jobsOf = (v: CastView) => item.jobs.filter((j) => viewOf(j) === v.view);
   const voiceJobs = item.jobs.filter((j) => viewOf(j) === 'voice');
+  const trainJobs = item.jobs.filter((j) => j.kind === 'lora.train');
+  const castPhotoIds = Array.from(new Set(item.views.flatMap((v) => (v.current ? [v.current, ...v.all] : v.all))));
   const big = looking && view?.all.includes(looking) ? looking : view?.current;
   const outdated = item.views.filter((v) => v.stale.length && v.current);
   const choosing = Boolean(anchor && view === anchor && !anchor.current);
@@ -364,6 +369,25 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
                   </section>
                 )}
 
+                {item.kind === 'character' && (
+                  <section className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-[15px] font-semibold">人物专属模型</h2>
+                      <button type="button" data-testid="cast-train-lora" onClick={() => { setTrainJobId(trainJobs[0]?.id ?? ''); setTrainOpen(true); }} className={PILL}>
+                        <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        训练人物专属模型
+                      </button>
+                    </div>
+                    <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">用这个角色的多角度定妆图训练专属人物权重，后续所有镜头都能稳定保持同一张脸与穿搭。</p>
+                    {trainJobs.map((j) => (
+                      <div key={j.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+                        <span className="truncate">训练任务 {j.id.slice(0, 8)} · {j.state}{j.wait_reason ? `（${j.wait_reason}）` : ''}</span>
+                        <button type="button" onClick={() => { setTrainJobId(j.id); setTrainOpen(true); }} className="shrink-0 text-[var(--accent)] hover:underline">查看进度</button>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
                 <section className="space-y-3">
                   <h2 className="text-[15px] font-semibold">标签</h2>
                   <input key={item.tags.join()} defaultValue={item.tags.join('、')} aria-label="标签" placeholder="用顿号隔开，比如：民国、女主" onBlur={(e) => e.target.value !== item.tags.join('、') && void narralumeApi.editCast(id, { tags: e.target.value.split(/[、，,\s]+/).filter(Boolean) }).then((next) => cache.setQueryData(key, next), (err: Error) => setToast(err.message))} className={FIELD} />
@@ -371,6 +395,15 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
               </aside>
             </div>
           )}
+          <LoraTrainDialog
+            open={trainOpen}
+            onOpenChange={setTrainOpen}
+            castId={item.id}
+            defaultName={item.name}
+            initialAssetIds={castPhotoIds}
+            initialJobId={trainJobId}
+            onDone={() => void cache.invalidateQueries({ queryKey: key })}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

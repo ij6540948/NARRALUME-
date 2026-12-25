@@ -1,13 +1,34 @@
 import React, { useDeferredValue, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Search, X } from 'lucide-react';
+import { Loader2, Plus, Search, ShieldCheck, X } from 'lucide-react';
 
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { JOB_NAMES } from '@/lib/jobNames';
-import type { KitCard, KitStage } from '@/lib/types';
+import type { KitCard, KitStage, ModelEntry } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
+
+type ModelEntryEx = ModelEntry & {
+  dynamic?: boolean;
+  official?: boolean;
+  ready?: boolean;
+  vbench_score?: number | null;
+  vbench?: number | Record<string, number> | null;
+  trust_status?: string;
+  trusted?: boolean;
+  verified?: boolean;
+};
+
+const formatVbench = (m: ModelEntryEx): string | null => {
+  if (typeof m.vbench_score === 'number' && Number.isFinite(m.vbench_score)) return `评测 ${m.vbench_score.toFixed(2)}`;
+  if (typeof m.vbench === 'number' && Number.isFinite(m.vbench)) return `评测 ${m.vbench.toFixed(2)}`;
+  if (m.vbench && typeof m.vbench === 'object') {
+    const first = Object.values(m.vbench).find((v) => typeof v === 'number' && Number.isFinite(v));
+    if (first != null) return `评测 ${first.toFixed(2)}`;
+  }
+  return null;
+};
 
 const BUTTON = 'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
 const LIST = 'divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]';
@@ -99,6 +120,7 @@ const Added: React.FC<{ stage: KitStage; item: KitCard; act: ReturnType<typeof u
         <span className="min-w-0">
           {item.name}
           <span className="ml-2 text-[12.5px] text-[var(--muted)]">{stage.name}</span>
+          {used && <span className="ml-2 rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">已显式指定，不静默替换</span>}
         </span>
         <span className={`text-[12.5px] ${ready ? 'text-[var(--success)]' : 'text-[var(--muted)]'}`}>
           {!item.recognized ? '等显卡电脑检查过才能用' : lacking.length ? `还缺 ${lacking.length} 个文件` : used ? '正在用' : '能用'}
@@ -131,11 +153,28 @@ export const ModelShelf: React.FC = () => {
   const act = useAct();
   const models = useQuery({ queryKey: ['models'], queryFn: narralumeApi.listModels });
   const stages = useQuery({ queryKey: ['kit-stages', ''], queryFn: () => narralumeApi.listStages(), refetchInterval: 10_000 });
-  const added = (stages.data?.groups ?? []).flatMap((g) => g.stages).flatMap((stage) => stage.items.filter((i) => i.official).map((item) => ({ stage, item })));
+  const allStages = (stages.data?.groups ?? []).flatMap((g) => g.stages);
+  const added = allStages.flatMap((stage) => stage.items.filter((i) => i.official).map((item) => ({ stage, item })));
+  const explicitStages = allStages.filter((s) => Boolean(s.choice.engine || s.choice.model || s.choice.workflow));
+  const modelItems = (models.data?.items ?? []) as ModelEntryEx[];
   const error = models.error ?? stages.error;
   return (
     <div className="space-y-8 pb-4">
       {error && <p role="alert" className="text-[13.5px]">{(error as Error).message}</p>}
+      {explicitStages.length > 0 && (
+        <section data-testid="explicit-model-notice" className="space-y-2 rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] px-5 py-3.5 text-[13px] text-[var(--text)]">
+          <p className="font-medium">已显式指定，不静默替换；环境不兼容时会直接提示</p>
+          <ul className="space-y-1 text-[12.5px] text-[var(--muted)]">
+            {explicitStages.map((s) => {
+              const wfName = s.items.find((i) => i.id === s.choice.workflow)?.name;
+              const modelName = s.models.find((m) => m.id === s.choice.model)?.name ?? s.choice.model;
+              const engineName = s.engines.find((e) => e.id === s.choice.engine)?.name ?? s.choice.engine;
+              const picked = [engineName && `引擎：${engineName}`, modelName && `模型：${modelName}`, wfName && `工作流：${wfName}`].filter(Boolean).join(' · ');
+              return <li key={s.id}>{s.name}：{picked}</li>;
+            })}
+          </ul>
+        </section>
+      )}
       {added.length > 0 && (
         <section className="space-y-3">
           <h3 className="text-[15px] font-medium text-[var(--text)]">从官方模型库加的</h3>
@@ -156,15 +195,26 @@ export const ModelShelf: React.FC = () => {
         </div>
         <p className="text-[13px] text-[var(--muted)]">关掉的模型，自动挑选时不再用它。文件还在，随时能再打开。</p>
         <ul className={LIST}>
-          {models.data?.items.map((m) => (
-            <li key={m.id} data-testid={`model-${m.id}`} className="flex items-center justify-between gap-4 px-5 py-3.5 text-[13.5px] text-[var(--text)]">
-              <span className="min-w-0">
-                {m.family}
-                <span className="ml-2 text-[12.5px] text-[var(--muted)]">{m.tasks.map((x) => JOB_NAMES[x] ?? x).join('、')}</span>
-              </span>
-              <StudioSwitch ariaLabel={`使用 ${m.family}`} checked={m.on} onCheckedChange={(on) => act.mutate(async () => (await narralumeApi.switchModel(m.id, on), on ? `${m.family} 打开了` : `${m.family} 关掉了`))} />
-            </li>
-          ))}
+          {modelItems.map((m) => {
+            const scoreLabel = formatVbench(m);
+            const trustLabel = m.trusted || m.verified || m.trust_status === 'verified' ? '校验通过' : m.ready === true ? '已检查可用' : m.ready === false ? '待补文件' : null;
+            return (
+              <li key={m.id} data-testid={`model-${m.id}`} className="flex items-center justify-between gap-4 px-5 py-3.5 text-[13.5px] text-[var(--text)]">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span>{m.family}</span>
+                  <span className="text-[12.5px] text-[var(--muted)]">{m.tasks.map((x) => JOB_NAMES[x] ?? x).join('、')}</span>
+                  {(m.dynamic || m.id.startsWith('workflow:')) && <span className="rounded-md bg-[var(--bg)] px-1.5 py-0.5 text-[11px] text-[var(--muted)]">官方模型库</span>}
+                  {trustLabel && (
+                    <span className={`inline-flex items-center gap-1 rounded-md bg-[var(--bg)] px-1.5 py-0.5 text-[11px] ${m.ready === false ? 'text-[var(--warning)]' : 'text-[var(--success)]'}`}>
+                      <ShieldCheck className="h-3 w-3" />{trustLabel}
+                    </span>
+                  )}
+                  {scoreLabel && <span className="rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">{scoreLabel}</span>}
+                </span>
+                <StudioSwitch ariaLabel={`使用 ${m.family}`} checked={m.on} onCheckedChange={(on) => act.mutate(async () => (await narralumeApi.switchModel(m.id, on), on ? `${m.family} 打开了` : `${m.family} 关掉了`))} />
+              </li>
+            );
+          })}
         </ul>
       </section>
       {adding && <Library onClose={() => setAdding(false)} />}

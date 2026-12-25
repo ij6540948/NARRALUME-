@@ -1,12 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Box, Check, Download, Eye, Film, Images, Loader2, Lock, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Check, Download, Eye, Film, Images, Loader2, Lock, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { useHotkeys } from 'react-hotkeys-hook';
+import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
 import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { NeedsYou } from '@/components/LiveStage';
+import { PlainHint } from '@/components/PlainHint';
+import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
 import { useActivity } from '@/lib/useActivity';
 import { AssetTray, ShotBoard, shotState } from '@/components/ShotBoard';
@@ -15,11 +19,12 @@ import { SoundDesk } from '@/components/SoundDesk';
 import { StageKit } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
-import { formatShortDuration, fpsOf } from '@/lib/time';
+import { toHotkeysHookBinding } from '@/lib/shortcuts';
+import { fpsOf } from '@/lib/time';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, RUN_ENDED, useStudioStore } from '@/store/useStudioStore';
 import { useProject } from '@/components/ProjectRoute';
-import type { DirectorTip, JobRecord, ProjectRecord, ShotItem } from '@/lib/types';
+import type { DirectorTip, JobRecord, ProjectRecord } from '@/lib/types';
 
 const STEPS = ['创意', '剧本', '分镜', '生成', '成片'];
 const SHEET_NAMES = { character: '角色', scene: '场景', prop: '道具' };
@@ -59,25 +64,51 @@ export interface Idea {
   production_type: string;
   style_skill: string;
   aspect: string;
+  shot_size: string;
+  fps_key: string;
   duration_seconds: number;
   episodes: number;
 }
 
-const ideaOf = (p: ProjectRecord): Idea => ({
-  prompt: p.prompt,
-  production_type: String(p.settings.production_type),
-  style_skill: String(p.settings.style_skill ?? ''),
-  aspect: String(p.settings.aspect),
-  duration_seconds: Number(p.settings.duration_seconds),
-  episodes: Number(p.settings.episodes),
-});
+const ideaOf = (p: ProjectRecord): Idea => {
+  const fps = (p.settings.fps as { num: number; den: number } | undefined) ?? p.timeline_data?.fps ?? { num: 24, den: 1 };
+  return {
+    prompt: p.prompt,
+    production_type: String(p.settings.production_type ?? 'auto'),
+    style_skill: String(p.settings.style_skill ?? ''),
+    aspect: String(p.settings.aspect ?? '16:9'),
+    shot_size: String(p.settings.shot_size ?? ''),
+    fps_key: `${fps.num}/${fps.den}`,
+    duration_seconds: Number(p.settings.duration_seconds ?? 60),
+    episodes: Number(p.settings.episodes ?? 1),
+  };
+};
+
+const ideaToSettings = (idea: Idea): Record<string, unknown> => {
+  const { prompt: _prompt, fps_key, shot_size, ...rest } = idea;
+  const [num, den] = fps_key.split('/').map(Number);
+  return {
+    ...rest,
+    ...(shot_size ? { shot_size } : {}),
+    ...(Number.isFinite(num) && Number.isFinite(den) && den > 0 ? { fps: { num, den } } : {}),
+  };
+};
 
 const IdeaStep: React.FC<{ idea: Idea; onChange: (patch: Partial<Idea>) => void }> = ({ idea, onChange }) => {
+  const { t } = useTranslation();
   const types = useQuery({ queryKey: ['production-types'], queryFn: narralumeApi.listProductionTypes });
   const styles = useQuery({ queryKey: ['styles'], queryFn: narralumeApi.listStyles });
-  const options = usePlatformOptions();
-  const chosen = types.data?.items.find((t) => t.id === idea.production_type);
+  const options = usePlatformOptions().data;
+  const chosen = types.data?.items.find((x) => x.id === idea.production_type);
   const style = styles.data?.items.find((s) => s.skill_id === idea.style_skill);
+  const aspects: Array<{ id: string; why?: string; recommended?: boolean }> = options?.aspects ?? [{ id: idea.aspect }];
+  const shotSizes = options?.shot_sizes ?? [];
+  const fpsOptions: Array<{ num: number; den: number; label: string; why?: string; recommended?: boolean }> = options?.fps_options ?? [{ num: 24, den: 1, label: '24 fps（电影）' }];
+  const activeAspect = aspects.find((a) => a.id === idea.aspect);
+  const activeShotSizeId = idea.shot_size || String(options?.defaults.shot_size ?? shotSizes[0]?.id ?? '');
+  const activeShotSize = shotSizes.find((x) => x.id === activeShotSizeId);
+  const activeFps = fpsOptions.find((f) => `${f.num}/${f.den}` === idea.fps_key) ?? fpsOptions[0];
+  const durationHint = options?.setting_hints?.duration_seconds;
   const field = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)]';
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -92,30 +123,52 @@ const IdeaStep: React.FC<{ idea: Idea; onChange: (patch: Partial<Idea>) => void 
           className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-[14.5px] leading-relaxed text-[var(--text)]"
         />
         <div>
-          <div className="mb-2 text-[13px] font-medium text-[var(--text)]">想做哪种片子</div>
+          <div className="mb-2 text-[13px] font-medium text-[var(--text)]">{t('guided.productionType', { defaultValue: '想做哪种片子' })}</div>
           <div className="flex flex-wrap gap-2">
             <Chip active={idea.production_type === 'auto'} onClick={() => onChange({ production_type: 'auto' })}>
               让 AI 判断
             </Chip>
-            {types.data?.items.map((t) => (
-              <Chip key={t.id} active={idea.production_type === t.id} title={t.description} onClick={() => onChange({ production_type: t.id })}>
-                {t.name}
+            {types.data?.items.map((item) => (
+              <Chip key={item.id} active={idea.production_type === item.id} title={item.description} onClick={() => onChange({ production_type: item.id })}>
+                {item.name}
               </Chip>
             ))}
           </div>
           <p className="mt-2 text-[12.5px] text-[var(--muted)]">{chosen?.description ?? 'AI 会按你的想法选最合适的一种。'}</p>
         </div>
         <div className="flex flex-wrap items-end gap-4 text-[12.5px] text-[var(--muted)]">
-          <div className="w-32 space-y-1">
-            <span>画幅</span>
-            <StudioSelect ariaLabel="画幅" value={idea.aspect} onValueChange={(aspect) => onChange({ aspect })} className="w-full" options={(options.data?.aspects ?? [{ id: idea.aspect }]).map((a) => ({ value: a.id, label: a.id }))} />
+          <div className="w-36 space-y-1">
+            <span className="flex items-center gap-1">
+              <span>{t('guided.aspect', { defaultValue: '画幅' })}</span>
+              <PlainHint why={activeAspect?.why} recommended={activeAspect?.recommended} label="画幅说明" />
+            </span>
+            <StudioSelect ariaLabel="画幅" value={idea.aspect} onValueChange={(aspect) => onChange({ aspect })} className="w-full" options={aspects.map((a) => ({ value: a.id, label: a.id }))} />
           </div>
-          <label className="w-32 space-y-1">
-            <span>每集时长（秒）</span>
+          {shotSizes.length > 0 && (
+            <div className="w-40 space-y-1">
+              <span className="flex items-center gap-1">
+                <span>{t('guided.shotSize', { defaultValue: '清晰度' })}</span>
+                <PlainHint why={activeShotSize?.why} recommended={activeShotSize?.recommended} label="清晰度说明" />
+              </span>
+              <StudioSelect ariaLabel="清晰度" testId="guided-shot-size" value={activeShotSizeId} onValueChange={(shot_size) => onChange({ shot_size })} className="w-full" options={shotSizes.map((x) => ({ value: x.id, label: x.name }))} />
+            </div>
+          )}
+          <div className="w-44 space-y-1">
+            <span className="flex items-center gap-1">
+              <span>{t('guided.fps', { defaultValue: '帧率' })}</span>
+              <PlainHint why={activeFps?.why} recommended={activeFps?.recommended} label="帧率说明" />
+            </span>
+            <StudioSelect ariaLabel="帧率" testId="guided-fps" value={activeFps ? `${activeFps.num}/${activeFps.den}` : idea.fps_key} onValueChange={(fps_key) => onChange({ fps_key })} className="w-full" options={fpsOptions.map((f) => ({ value: `${f.num}/${f.den}`, label: f.label }))} />
+          </div>
+          <label className="w-44 space-y-1">
+            <span className="flex items-center gap-1 whitespace-nowrap">
+              <span>{t('guided.duration', { defaultValue: '每集时长（秒）' })}</span>
+              <PlainHint why={durationHint?.why} recommended={Boolean(durationHint && idea.duration_seconds === Number(durationHint.recommended))} label="时长说明" />
+            </span>
             <input type="number" min={5} value={idea.duration_seconds} onChange={(e) => onChange({ duration_seconds: Number(e.target.value) })} className={field} />
           </label>
           <label className="w-24 space-y-1">
-            <span>集数</span>
+            <span>{t('guided.episodes', { defaultValue: '集数' })}</span>
             <input type="number" min={1} value={idea.episodes} onChange={(e) => onChange({ episodes: Number(e.target.value) })} className={field} />
           </label>
         </div>
@@ -198,18 +251,33 @@ const ScriptStep: React.FC<{ project: ProjectRecord; edits: Record<string, strin
 };
 
 const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ project, fps }) => {
+  const { t } = useTranslation();
   const { workflowRuns, addShot, updateShot, setToast } = useStudioStore();
   const [tray, setTray] = useState(false);
   const [tip, setTip] = useState<DirectorTip | null>(null);
   const [asking, setAsking] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [said, setSaid] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const sidebarRef = usePanelRef();
   const doubts = useActivity(project.id)?.attention.filter((a) => a.kind === 'check') ?? [];
   const shots = project.shots ?? [];
   const run = workflowRuns[project.id];
   const drawing = run && !RUN_ENDED.includes(run.state) && ['QUEUED', 'RUNNING', 'PAUSED'].includes(run.steps.find((s) => s.step_id === 'storyboard')?.state ?? '');
 
   if (drawing || (shots.length === 0 && run?.state === 'FAILED')) return <RunPanel project={project} title="AI 正在排分镜" hint="按剧本拆成一个个镜头，排好会停下来等你看。" />;
+
+  const toggleSidebar = () => {
+    const panel = sidebarRef.current;
+    if (!panel) return;
+    if (panel.isCollapsed()) {
+      panel.expand();
+      setSidebarCollapsed(false);
+    } else {
+      panel.collapse();
+      setSidebarCollapsed(true);
+    }
+  };
 
   const ask = async () => {
     setAsking(true);
@@ -260,38 +328,49 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
     </div>
   );
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_270px]">
-      <div>
-        <div className="mb-4 space-y-4 empty:hidden">
-          <OutOfDate project={project} />
-        </div>
-        <NeedsYou project={project} items={doubts} />
-        {shots.length > 0 ? <ShotBoard project={project} fps={fps} /> : <p className="surface-card p-10 text-center text-[13.5px] text-[var(--muted)]">还没有镜头。回到“创意”让 AI 来排，或者自己一个个加。</p>}
+    <div className="space-y-2">
+      <div className="flex justify-end">
+        <button type="button" data-testid="toggle-guided-sidebar" onClick={toggleSidebar} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+          {sidebarCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
+          <span>{sidebarCollapsed ? t('guided.expandSidebar', { defaultValue: '展开导演提示栏' }) : t('guided.collapseSidebar', { defaultValue: '收起导演提示栏' })}</span>
+        </button>
       </div>
-      <aside className="surface-card sticky top-4 flex h-fit max-h-[calc(100vh-7rem)] flex-col gap-4 overflow-y-auto p-5">
-        <h2 className="text-[16px] font-semibold text-[var(--text)]">导演提示</h2>
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-4">
-          <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">{tip ? tip.advice : '排好镜头后，可以请导演通看一遍，指出最值得改的一处。'}</p>
-          {tip ? (
-            <button
-              type="button"
-              onClick={() => {
-                void updateShot(project.id, tip.shot_id, tip.change);
-                setTip(null);
-              }}
-              className="btn-iris mt-4 w-full rounded-xl py-2 text-[13.5px] font-medium"
-            >
-              应用建议
-            </button>
-          ) : (
-            <button type="button" disabled={asking || shots.length === 0} onClick={() => void ask()} className="btn-iris mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-2 text-[13.5px] font-medium disabled:opacity-50">
-              {asking && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
-              <span>{asking ? '导演正在看' : '请导演看一遍'}</span>
-            </button>
-          )}
-        </div>
-        {addButton}
-      </aside>
+      <ResizableGroup orientation="horizontal" storageId="narralume-guided-split" className="min-h-[480px] flex-1">
+        <ResizablePanel id="guided-board" minSize={420} className="pr-2">
+          <div className="mb-4 space-y-4 empty:hidden">
+            <OutOfDate project={project} />
+          </div>
+          <NeedsYou project={project} items={doubts} />
+          {shots.length > 0 ? <ShotBoard project={project} fps={fps} /> : <p className="surface-card p-10 text-center text-[13.5px] text-[var(--muted)]">还没有镜头。回到“创意”让 AI 来排，或者自己一个个加。</p>}
+        </ResizablePanel>
+        <ResizableHandle orientation="horizontal" label={t('guided.resizeSidebar', { defaultValue: '调整分镜板与导演提示栏宽度' })} />
+        <ResizablePanel id="guided-sidebar" panelRef={sidebarRef} collapsible collapsedSize={0} defaultSize={290} minSize={220} maxSize={440} onResize={(size) => setSidebarCollapsed(size.inPixels <= 24)} className="pl-2">
+          <aside className="surface-card sticky top-4 flex h-fit max-h-[calc(100vh-8rem)] flex-col gap-4 overflow-y-auto p-5">
+            <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('guided.directorTips', { defaultValue: '导演提示' })}</h2>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-4">
+              <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">{tip ? tip.advice : '排好镜头后，可以请导演通看一遍，指出最值得改的一处。'}</p>
+              {tip ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void updateShot(project.id, tip.shot_id, tip.change);
+                    setTip(null);
+                  }}
+                  className="btn-iris mt-4 w-full rounded-xl py-2 text-[13.5px] font-medium"
+                >
+                  应用建议
+                </button>
+              ) : (
+                <button type="button" disabled={asking || shots.length === 0} onClick={() => void ask()} className="btn-iris mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-2 text-[13.5px] font-medium disabled:opacity-50">
+                  {asking && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
+                  <span>{asking ? '导演正在看' : '请导演看一遍'}</span>
+                </button>
+              )}
+            </div>
+            {addButton}
+          </aside>
+        </ResizablePanel>
+      </ResizableGroup>
     </div>
   );
 };
@@ -424,9 +503,10 @@ const kitsOf = (step: number, type: string) => {
 };
 
 export const GuidedPage: React.FC = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const project = useProject();
-  const { workflowRuns, updateGuidedStep, updateIdea, startRun, approveRunStep, restartFromStep, setToast } = useStudioStore();
+  const { workflowRuns, shortcuts, updateGuidedStep, updateIdea, startRun, approveRunStep, restartFromStep, rollbackProjectRevision, setToast } = useStudioStore();
   const [idea, setIdea] = useState<Idea>(() => ideaOf(project));
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -443,14 +523,51 @@ export const GuidedPage: React.FC = () => {
   const written = stateOf('script') === 'SUCCEEDED' || shots.length > 0;
   const go = (n: number) => updateGuidedStep(project.id, n);
 
+  const saveCurrent = async () => {
+    try {
+      if (step === 1 && dirty) {
+        if (await updateIdea(project.id, idea.prompt, ideaToSettings(idea))) setToast(t('guided.savedIdea', { defaultValue: '创意与参数已保存' }));
+        return;
+      }
+      if (step === 2 && Object.keys(edits).length > 0) {
+        await narralumeApi.editDirectorScript(project.id, edits);
+        setEdits({});
+        setToast(t('guided.savedScript', { defaultValue: '剧本已保存' }));
+        return;
+      }
+      setToast(t('guided.alreadySaved', { defaultValue: '当前更改已自动保存' }));
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : t('guided.saveFailed', { defaultValue: '保存失败' }));
+    }
+  };
+
+  const undoRevision = async () => {
+    try {
+      const { items } = await narralumeApi.listRevisions(project.id);
+      const current = items.find((r) => r.id === project.current_revision) ?? items[0];
+      const target = current?.parent_id ?? items[1]?.id;
+      if (!target) {
+        setToast(t('guided.noEarlierRevision', { defaultValue: '没有更早的版本可以撤销' }));
+        return;
+      }
+      await rollbackProjectRevision(project.id, target);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : t('guided.undoFailed', { defaultValue: '撤销失败' }));
+    }
+  };
+
+  const saveBinding = toHotkeysHookBinding(shortcuts['project.save']);
+  const undoBinding = toHotkeysHookBinding(shortcuts['edit.undo']);
+  useHotkeys(saveBinding || 'mod+s', () => void saveCurrent(), { scopes: ['workspace'], enableOnFormTags: true, preventDefault: true, enabled: Boolean(saveBinding) }, [step, dirty, idea, edits, project.id]);
+  useHotkeys(undoBinding || 'mod+z', () => void undoRevision(), { scopes: ['workspace'], enableOnFormTags: false, preventDefault: true, enabled: Boolean(undoBinding) }, [project.id, project.current_revision]);
+
   /** 每一步的主按钮：文字、能不能点、点了做什么。 */
   const main: { label: string; ready: boolean; act: () => Promise<unknown> } = [
     {
       label: !written && !active ? '让 AI 写剧本' : dirty ? '按新想法重写' : '下一步',
       ready: Boolean(idea.prompt.trim()),
       act: async () => {
-        const { prompt, ...settings } = idea;
-        if (dirty && !(await updateIdea(project.id, prompt, settings))) return;
+        if (dirty && !(await updateIdea(project.id, idea.prompt, ideaToSettings(idea)))) return;
         if ((dirty || !written) && !(active && !dirty) && !(await startRun(project.id, { mode: 'guided', rewrite: true }))) return;
         await go(2);
       },
@@ -533,12 +650,17 @@ export const GuidedPage: React.FC = () => {
           })}
         </ol>
 
-        <div data-testid="guided-kits" className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
-          <span>这一步用</span>
-          {kitsOf(step, idea.production_type).map((stage) => (
-            <StageKit key={stage} stage={stage} projectId={project.id} />
-          ))}
-        </div>
+        <details data-testid="advanced-settings" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/75 px-4 py-2 text-[13px]">
+          <summary className="cursor-pointer select-none font-medium text-[var(--muted)] hover:text-[var(--text)]">
+            {t('guided.advancedSettings', { defaultValue: '高级设置：模型、提示词与工作流' })}
+          </summary>
+          <div data-testid="guided-kits" className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[13px] text-[var(--muted)]">
+            <span>{t('guided.stepTools', { defaultValue: '这一步用' })}</span>
+            {kitsOf(step, idea.production_type).map((stage) => (
+              <StageKit key={stage} stage={stage} projectId={project.id} />
+            ))}
+          </div>
+        </details>
 
         {step === 1 && <IdeaStep idea={idea} onChange={(patch) => setIdea((cur) => ({ ...cur, ...patch }))} />}
         {step === 2 && <ScriptStep project={project} edits={edits} onEdit={(key, text) => setEdits((cur) => ({ ...cur, [key]: text }))} />}

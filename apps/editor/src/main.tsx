@@ -19,6 +19,7 @@ import { runExportJob } from '@/services/export-queue/export-queue-runner';
 import { readBrowserOutput } from '@/services/export-queue/export-queue-storage';
 import { runWithEncoderRetry } from '@/services/export-queue/transient-encoder-error';
 import { loadEngineModules } from '@/services/lazy-engines';
+import { keyboardShortcuts } from '@/services/keyboard-shortcuts';
 import { installRawWorker } from '@/services/raw-worker-client';
 import { useAIConnectionStore, type AIProvider } from '@/stores/ai-connection-store';
 import { useChatStore } from '@/stores/chat-store';
@@ -28,10 +29,13 @@ import { useSceneDetectionDialogStore } from '@/stores/scene-detection-dialog-st
 import { useThemeStore } from '@/stores/theme-store';
 import { useTimelineStore } from '@/stores/timeline-store';
 import { useUIStore } from '@/stores/ui-store';
+import { useWorkspaceLayoutStore } from '@/stores/workspace-layout-store';
 
 import { narralumeApi as api } from '../../web/src/lib/api';
+import { openPreviewChannel, type PreviewChannelHandle } from '../../web/src/lib/previewChannel';
+import { SHORTCUT_ACTIONS, SHORTCUTS_STORAGE_KEY, toOpenReelCombo } from '../../web/src/lib/shortcuts';
 import type { AssetRecord, SubtitleLook } from '../../web/src/lib/types';
-import { arrive, cuesOf, isMedia, open, toMedia, toTracks, type Source } from './project';
+import { arrive, cuesOf, isMedia, mediaFetchUrl, open, toMedia, toTracks, type Source } from './project';
 import './theme.css';
 
 const ScriptViewDialog = React.lazy(() => import('@/components/editor/ScriptViewDialog').then((m) => ({ default: m.ScriptViewDialog })));
@@ -75,6 +79,119 @@ let source: Source;
 let saving: Promise<void> = Promise.resolve();
 let timer = 0;
 let last: Project;
+let previewChannel: PreviewChannelHandle | null = null;
+const requestedProxies = new Set<string>();
+
+/** Sync NARRALUME shortcuts into OpenReel's native keyboardShortcuts service (A01-10). */
+function applyEditorShortcuts(map: Record<string, string>): void {
+  for (const meta of SHORTCUT_ACTIONS) {
+    if (!meta.openreelId || typeof map[meta.id] !== 'string') continue;
+    const combo = toOpenReelCombo(map[meta.id]);
+    if (!combo) continue;
+    const conflict = keyboardShortcuts.findConflict(combo, meta.openreelId);
+    if (conflict && conflict.id !== meta.openreelId) keyboardShortcuts.setShortcut(conflict.id, `alt+${conflict.defaultKey}`);
+    keyboardShortcuts.setShortcut(meta.openreelId, combo);
+  }
+}
+
+/** Broadcast throttled playhead/clip state over BroadcastChannel to PreviewWindowPage (A01-11). */
+function installPreviewSync(): void {
+  previewChannel?.close();
+  previewChannel = openPreviewChannel(projectId);
+  const broadcast = () => {
+    if (!previewChannel) return;
+    const { playheadPosition, playbackState } = useTimelineStore.getState();
+    const clip = useProjectStore.getState().project.timeline.tracks
+      .filter((t) => t.type === 'video' && t.role !== 'captions' && !t.hidden)
+      .flatMap((t) => t.clips)
+      .find((c) => playheadPosition >= c.startTime && playheadPosition <= c.startTime + c.duration);
+    const assetId = clip && !clip.mediaId.startsWith('shot:') ? clip.mediaId : null;
+    const shotClip = clip && source?.timeline.tracks.filter((t) => t.kind === 'video').flatMap((t) => t.clips).find((c) => c.id === clip.id || (assetId && c.asset_id === assetId));
+    const shotId = shotClip?.shot_id ?? (clip?.mediaId.startsWith('shot:') ? clip.mediaId.slice(5) : null);
+    previewChannel.post({ type: 'state', currentTime: playheadPosition, playing: playbackState === 'playing', shotId, assetId, source: 'editor' });
+  };
+  previewChannel.subscribe((msg) => { if (msg.type === 'ping') broadcast(); });
+  let lastSent = 0;
+  let pending = 0;
+  let prevPlaying = useTimelineStore.getState().playbackState === 'playing';
+  let prevTime = useTimelineStore.getState().playheadPosition;
+  useTimelineStore.subscribe((s) => {
+    const playing = s.playbackState === 'playing';
+    if (playing === prevPlaying && Math.abs(s.playheadPosition - prevTime) < 0.01) return;
+    const stateChanged = playing !== prevPlaying;
+    prevPlaying = playing;
+    prevTime = s.playheadPosition;
+    const now = Date.now();
+    if (stateChanged || now - lastSent >= 80) {
+      window.clearTimeout(pending);
+      pending = 0;
+      lastSent = now;
+      broadcast();
+    } else if (!pending) {
+      pending = window.setTimeout(() => { pending = 0; lastSent = Date.now(); broadcast(); }, 80 - (now - lastSent));
+    }
+  });
+  window.addEventListener('beforeunload', () => { previewChannel?.close(); previewChannel = null; });
+}
+
+/** Queue background proxy creation for >=1080p videos lacking proxies (A29-07). */
+async function ensureProxies(assets: Iterable<AssetRecord>): Promise<void> {
+  const todo: AssetRecord[] = [];
+  let ready = 0;
+  for (const a of assets) {
+    if (!a.mime.startsWith('video/')) continue;
+    if (a.proxy_url || a.proxy_ids?.length) { ready += 1; continue; }
+    if (Math.max(a.media_info?.video?.width ?? 0, a.media_info?.video?.height ?? 0) >= 1080 && !requestedProxies.has(a.id)) todo.push(a);
+  }
+  tell('proxy-status', { generating: todo.length, ready });
+  let generating = todo.length;
+  for (const asset of todo) {
+    requestedProxies.add(asset.id);
+    try {
+      const res = await api.createAssetProxy(asset.id);
+      if (res.proxy_ids?.length) ready += 1;
+    } catch (err) {
+      console.debug('[editor] proxy request skipped for', asset.id, err);
+    }
+    generating = Math.max(0, generating - 1);
+    tell('proxy-status', { generating, ready });
+  }
+}
+
+/** Drop an asset from NARRALUME into the timeline at the current playhead (A01-04). */
+async function dropAssetToTimeline(assetId: string): Promise<void> {
+  let asset = source.assets.get(assetId);
+  if (!asset) {
+    source.assets = new Map((await api.listAssets(projectId)).items.map((a) => [a.id, a]));
+    asset = source.assets.get(assetId);
+  }
+  if (!asset) {
+    const found = (await api.listAssets()).items.find((a) => a.id === assetId);
+    if (!found) throw new Error('找不到拖入的素材');
+    await api.linkAssets(projectId, [found.id]);
+    source.assets.set(found.id, found);
+    asset = found;
+  }
+  if (!isMedia(asset)) throw new Error('只支持拖入视频、音频或图片素材');
+  const fps = source.timeline.fps.num / source.timeline.fps.den;
+  const item = { ...toMedia(asset, fps, Boolean(source.preferProxy)), blob: await content(mediaFetchUrl(asset, Boolean(source.preferProxy))) };
+  const cur = useProjectStore.getState().project;
+  last = { ...cur, mediaLibrary: { ...cur.mediaLibrary, items: [...cur.mediaLibrary.items.filter((m) => m.id !== item.id), item] } };
+  useProjectStore.setState({ project: last });
+  const isAudio = asset.mime.startsWith('audio/');
+  const pickTrack = () => useProjectStore.getState().project.timeline.tracks.find((t) => !t.locked && (isAudio ? t.type === 'audio' : t.type === 'video' && t.role !== 'captions'));
+  let track = pickTrack();
+  if (!track) { await useProjectStore.getState().addTrack(isAudio ? 'audio' : 'video'); track = pickTrack(); }
+  const startTime = Math.max(0, useTimelineStore.getState().playheadPosition);
+  const placed = await useProjectStore.getState().placeMediaClip(asset.id, track?.id, startTime);
+  if (!placed.success && track) {
+    const added = await useProjectStore.getState().addClip(track.id, asset.id, startTime);
+    if (!added.success) throw new Error(added.error?.message ?? '无法插入到时间线');
+  }
+  last = useProjectStore.getState().project;
+  queue();
+  tell('dropped', { assetId: asset.id });
+}
 
 /** 存回主控：剪辑器里新导入的素材先进素材库，再存工程和轨道。 */
 async function save(): Promise<void> {
@@ -221,30 +338,41 @@ function focusChapter(chapterShotId: string | null): void {
 }
 
 async function start(): Promise<void> {
+  const headlessRender = Boolean(window.narralumeOrder);
   const [project, timeline, list, options] = await Promise.all([api.getProject(projectId), api.getTimeline(projectId), api.listAssets(projectId), api.platformOptions()]);
   const { width, height } = options.aspects.find((a) => a.id === (project.settings.aspect ?? options.aspects[0].id))!;
-  source = { project, timeline, assets: new Map(list.items.map((a) => [a.id, a])), size: { width, height }, subtitleSafe: options.subtitle.safe };
+  source = { project, timeline, assets: new Map(list.items.map((a) => [a.id, a])), size: { width, height }, subtitleSafe: options.subtitle.safe, preferProxy: !headlessRender };
   await loadEngineModules();
   const first = open(source);
   const used = new Set(first.timeline.tracks.flatMap((t) => t.clips.map((c) => c.mediaId)));
-  const ready = new Map(await Promise.all(first.mediaLibrary.items.filter((m) => used.has(m.id) && !m.isPlaceholder).map(async (m) => [m.id, await content(m.originalUrl!)] as const)));
-  useProjectStore.getState().loadProject({ ...first, mediaLibrary: { ...first.mediaLibrary, items: first.mediaLibrary.items.map((m) => ({ ...m, blob: ready.get(m.id) ?? null })) } });
+  if (headlessRender) {
+    const ready = new Map(await Promise.all(first.mediaLibrary.items.filter((m) => used.has(m.id) && !m.isPlaceholder).map(async (m) => [m.id, await content(m.originalUrl!)] as const)));
+    useProjectStore.getState().loadProject({ ...first, mediaLibrary: { ...first.mediaLibrary, items: first.mediaLibrary.items.map((m) => ({ ...m, blob: ready.get(m.id) ?? null })) } });
+    await useEngineStore.getState().initialize();
+    await addCaptions(options.subtitle);
+    window.narralumeReframe = reframeAll;
+    return draw(await window.narralumeOrder!());
+  }
+  useProjectStore.getState().loadProject(first);
   await useEngineStore.getState().initialize();
   await addCaptions(options.subtitle);
   window.narralumeReframe = reframeAll;
-  if (window.narralumeOrder) return draw(await window.narralumeOrder());
-  // 剪辑器自带的 AI 剪辑，问的是主控这边当前登录的总导演；连接都由主控从配置读出来
+  const usedItems = first.mediaLibrary.items.filter((m) => used.has(m.id) && !m.isPlaceholder && m.originalUrl);
+  for (let i = 0; i < usedItems.length; i += 3) {
+    const blobs = new Map(await Promise.all(usedItems.slice(i, i + 3).map(async (m) => [m.id, await content(m.originalUrl!).catch(() => content(`/api/v1/assets/${m.id}/content`))] as const)));
+    const cur = useProjectStore.getState().project;
+    last = { ...cur, mediaLibrary: { ...cur.mediaLibrary, items: cur.mediaLibrary.items.map((m) => (blobs.has(m.id) ? { ...m, blob: blobs.get(m.id)! } : m)) } };
+    useProjectStore.setState({ project: last });
+  }
   const ai = await api.cutConnection(projectId);
   useAIConnectionStore.getState().configure({ provider: ai.provider as AIProvider, baseUrl: `${location.origin}${ai.path}`, model: ai.model });
   jump(searchParam('shot'));
   focusChapter(searchParam('chapter'));
+  installPreviewSync();
   last = useProjectStore.getState().project;
-  useProjectStore.subscribe((s) => {
-    if (s.project === last) return;
-    last = s.project;
-    queue();
-  });
-  await fill();
+  useProjectStore.subscribe((s) => { if (s.project === last) return; last = s.project; queue(); });
+  void ensureProxies(source.assets.values());
+  void fill().catch((err: Error) => console.debug('[editor] background fill skipped:', err.message));
   if (ai.say && searchParam('cut') && timeline.tracks.every((t) => t.clips.length === 0)) {
     useUIStore.getState().setPanelVisible('agentChat', true);
     await useChatStore.getState().send(ai.say);
@@ -262,18 +390,19 @@ function jump(shotId: string | null): void {
   if (track) useUIStore.getState().select({ type: 'clip', id: clip.id, trackId: track.id });
 }
 
-/** 时间线上没用到的、后来新做好的素材，在后台放进剪辑器。 */
+/** Stream-fill unused/newly arrived assets in background batches (A29-07 / A29-14). */
 async function fill(): Promise<void> {
   const fps = source.timeline.fps.num / source.timeline.fps.den;
   source.assets = new Map((await api.listAssets(projectId)).items.map((a) => [a.id, a]));
   const known = new Set(Object.values(source.timeline.editor?.assets ?? {}));
-  for (const asset of source.assets.values()) {
-    const now = () => useProjectStore.getState().project.mediaLibrary.items;
-    if (!isMedia(asset) || known.has(asset.id) || now().find((m) => m.id === asset.id)?.blob) continue;
-    const item = { ...toMedia(asset, fps), blob: await content(`/api/v1/assets/${asset.id}/content`) };
+  const pendingAssets = [...source.assets.values()].filter((a) => isMedia(a) && !known.has(a.id) && !useProjectStore.getState().project.mediaLibrary.items.find((m) => m.id === a.id)?.blob);
+  for (let i = 0; i < pendingAssets.length; i += 2) {
+    const loaded = await Promise.all(pendingAssets.slice(i, i + 2).map(async (a) => ({ ...toMedia(a, fps, Boolean(source.preferProxy)), blob: await content(mediaFetchUrl(a, Boolean(source.preferProxy))) })));
+    const ids = new Set(loaded.map((x) => x.id));
     const { project } = useProjectStore.getState();
-    last = { ...project, mediaLibrary: { ...project.mediaLibrary, items: [...now().filter((m) => m.id !== item.id), item] } };
+    last = { ...project, mediaLibrary: { ...project.mediaLibrary, items: [...project.mediaLibrary.items.filter((m) => !ids.has(m.id)), ...loaded] } };
     useProjectStore.setState({ project: last });
+    await new Promise((done) => window.setTimeout(done, 0));
   }
   const latest = await api.getTimeline(projectId);
   const { project } = useProjectStore.getState();
@@ -285,9 +414,13 @@ async function fill(): Promise<void> {
 
 window.addEventListener(
   'message',
-  (e: MessageEvent<{ type: string; theme?: 'dark' | 'light'; width?: number; height?: number; subject?: ReframeSubjectMode; motion?: ReframeMotionPreset }>) => {
-    if (e.origin !== location.origin) return;
-    if (e.data.type === 'theme') useThemeStore.getState().setMode(e.data.theme!);
+  (e: MessageEvent<{ type: string; theme?: 'dark' | 'light'; locale?: 'zh-CN' | 'en'; map?: Record<string, string>; assetId?: string; width?: number; height?: number; subject?: ReframeSubjectMode; motion?: ReframeMotionPreset }>) => {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.type === 'theme' && e.data.theme) useThemeStore.getState().setMode(e.data.theme);
+    if (e.data.type === 'locale' && (e.data.locale === 'zh-CN' || e.data.locale === 'en')) languageStore.setPreference(e.data.locale);
+    if (e.data.type === 'shortcuts' && e.data.map) applyEditorShortcuts(e.data.map);
+    if (e.data.type === 'reset-layout') { useWorkspaceLayoutStore.getState().applyWorkspace('editing'); useWorkspaceLayoutStore.getState().resetActiveWorkspace(); }
+    if (e.data.type === 'drop-asset' && e.data.assetId && source) void dropAssetToTimeline(e.data.assetId).catch((err: Error) => tell('error', { message: `拖入素材没有成功：${err.message}` }));
     if (e.data.type === 'media' && source) void fill().catch((err: Error) => tell('error', { message: err.message }));
     if (e.data.type === 'export') useUIStore.getState().openModal('export');
     if (e.data.type === 'reframe' && source && e.data.width && e.data.height) {
@@ -324,9 +457,12 @@ const Editor: React.FC = () => {
 };
 
 initWebI18n();
-if (!localStorage.getItem('narralume-editor-language')) {
-  languageStore.setPreference('zh-CN');
-  localStorage.setItem('narralume-editor-language', '1');
+languageStore.setPreference(localStorage.getItem('narralume-locale') === 'en' ? 'en' : 'zh-CN');
+try {
+  const savedShortcuts = localStorage.getItem(SHORTCUTS_STORAGE_KEY);
+  if (savedShortcuts) applyEditorShortcuts(JSON.parse(savedShortcuts) as Record<string, string>);
+} catch {
+  // Ignore malformed localStorage shortcut entries and keep OpenReel defaults.
 }
 followLanguageDictionary();
 localStorage.setItem(ONBOARDING_KEY, 'true');

@@ -1,0 +1,89 @@
+{
+  "说明": "常用创作模板，只预设画幅、时长、片型与故事骨架，不绑定具体生成引擎或权重，具体能力由当前全局与项目设置动态决定。",
+  "templates": [
+    {
+      "id": "ad",
+      "name": "商品广告",
+      "description": "30 秒节奏紧凑的产品卖点与品牌形象短片",
+      "why": "开头 3 秒直给视觉记忆点、中间展示使用场景与核心卖点、结尾定版呼应品牌，适合带货与品牌宣传",
+      "recommended": false,
+      "production_type": "cinematic",
+      "default_aspect": "16:9",
+      "default_duration_seconds": 30,
+      "prompt_placeholder": "例如：清晨阳光洒在桌面上的冷萃咖啡瓶，水珠滑落，上班族打开喝下后精神一振，轻快高级的都市质感",
+      "starter_outline": [
+        {
+          "scene_id": "scene-01",
+          "title": "开场吸睛",
+          "summary": "用特写与光线质感在 3 秒内建立主体存在感"
+        },
+        {
+          "scene_id": "scene-02",
+          "title": "核心体验",
+          "summary": "展示真实使用场景与带来的直观改变"
+        },
+        {
+          "scene_id": "scene-03",
+          "title": "记忆收口",
+          "summary": "干净主体定格配合核心口号与声音落点"
+        }
+      ]
+    },
+    {
+      "id": "short_drama",
+      "name": "竖屏短剧",
+      "description": "60 秒强冲突、快反转的手机竖屏剧情短剧",
+      "why": "默认采用 9:16 手机全屏竖画幅与 60 秒单集节奏，自带悬念开场、矛盾升级与高潮反转结构，最适合抖音/小红书等竖屏平台",
+      "recommended": true,
+      "production_type": "drama",
+      "default_aspect": "9:16",
+      "default_duration_seconds": 60,
+      "prompt_placeholder": "例如：深夜便利店里，落魄外卖员递给独坐女孩一杯热豆浆，却在抬头瞬间发现她竟是三年前失踪的青梅竹马",
+      "starter_outline": [
+        {
+          "scene_id": "scene-01",
+          "title": "钩子开场",
+          "summary": "前 5 秒抛出异常情境或正面冲突，立刻留住观众"
+        },
+        {
+          "scene_id": "scene-02",
+          "title": "矛盾升级",
+          "summary": "双人交锋推进误会与情绪张力，埋下关键细节"
+        },
+        {
+          "scene_id": "scene-03",
+          "title": "反转留钩",
+          "summary": "揭开真相扭转局面，并在最后 3 秒留下下集悬念"
+        }
+      ]
+    },
+    {
+      "id": "music_video",
+      "name": "音乐视频",
+      "description": "90 秒围绕节拍与情绪流动的视觉氛围音乐短片",
+      "why": "以情绪段落和镜头韵律推进画面，弱化密集对白，强化光影色彩与剪辑节奏，适合歌曲 MV 与氛围短片",
+      "recommended": false,
+      "production_type": "cinematic",
+      "default_aspect": "16:9",
+      "default_duration_seconds": 90,
+      "prompt_placeholder": "例如：夏夜海边公路，霓虹倒映在湿润路面，乐队主唱在晚风与烟火中奔跑，胶片颗粒与梦幻蓝橙色调",
+      "starter_outline": [
+        {
+          "scene_id": "scene-01",
+          "title": "前奏入镜",
+          "summary": "舒缓空镜与人物出场，奠定主色调与情绪氛围"
+        },
+        {
+          "scene_id": "scene-02",
+          "title": "副歌爆发",
+          "summary": "加快切镜节奏，穿插大运动镜头与高光视觉意象"
+        },
+        {
+          "scene_id": "scene-03",
+          "title": "尾声余韵",
+          "summary": "回到安静长镜头，随音乐渐弱自然淡出"
+        }
+      ]
+    }
+  ]
+}

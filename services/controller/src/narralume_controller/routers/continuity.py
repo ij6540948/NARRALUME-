@@ -140,8 +140,8 @@ def fit_length(project_id: str, req: AskReq, db: Session = Depends(get_db)):
     fps, target = project_fps(project), _target(db, project)
     timing = timeline_timing_deltas(project.timeline_data)
     context = {
-        "timing": timing,
         "shots": [{"number": n, "frames": s.duration_frames, "locked": s.locked, "content": s.prompt, "lines": [x["text"] for x in s.sound_cues or []], "voices": [{"at": x["at"], "seconds": x["say"]["seconds"]} for x in s.sound_cues or [] if x.get("say")]} for n, s in enumerate(shots, 1)],
+        "timing": timing,
     }
     before = {n: (s.id, s.title, s.duration_frames, s.locked) for n, s in enumerate(shots, 1)}
     db.commit()

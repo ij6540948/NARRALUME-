@@ -62,7 +62,7 @@ def _restic(place: str, *args: str, ok: tuple[int, ...] = (0,)) -> str:
 
 def choose(place: str) -> None:
     if not Path(place).is_absolute():
-        raise BackupError("要写完整绝对路径，例如独立磁盘或文件服务器共享文件夹")
+        raise BackupError("要写完整的位置（完整绝对路径，例如独立磁盘或文件服务器共享文件夹）")
     if settings.resolved_data_dir().resolve() in [Path(place).resolve(), *Path(place).resolve().parents]:
         raise BackupError("不能存在叙光自己的数据文件夹里，那样坏了会一起没")
     if not Path(place, "config").is_file():

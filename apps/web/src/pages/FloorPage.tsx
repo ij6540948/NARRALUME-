@@ -1,18 +1,23 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Pause, Play } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { AppShell } from '@/components/AppShell';
 import { narralumeApi } from '@/lib/api';
 import { JOB_NAMES } from '@/lib/jobNames';
-import type { Floor } from '@/lib/types';
-import { useStudioStore } from '@/store/useStudioStore';
+import type { Floor, JobRecord } from '@/lib/types';
+import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
+
+type FloorMachineEx = Floor['machines'][number] & { throttle_reason?: string | null };
 
 const URGENCY = [
   [1, '加急'],
   [0, '平常'],
   [-1, '不急'],
 ] as const;
+const CTRL_BTN = 'inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
 const nameOf = (kind: string) => JOB_NAMES[kind] ?? kind;
 const card = (name: string) => name.replace(/NVIDIA GeForce |AMD Radeon /, '');
 /** 同一种显卡有好几台，带上电脑名才分得清。 */
@@ -23,10 +28,21 @@ const long = (s: number | null) => (s == null ? '' : s < 60 ? `${s} 秒` : `${Ma
 const Bar: React.FC<{ value: number | null; label: string }> = ({ value, label }) =>
   value == null ? <span className="block h-1 w-full rounded-full bg-[var(--surface-hover)]" /> : <progress max={1} value={value} aria-label={label} className="block h-1 w-full accent-[var(--accent)]" />;
 
-const Film: React.FC<{ film: Floor['films'][number]; machines: Floor['machines'] }> = ({ film, machines }) => {
+const Film: React.FC<{ film: Floor['films'][number]; machines: FloorMachineEx[]; jobs: JobRecord[] }> = ({ film, machines, jobs }) => {
+  const { t } = useTranslation();
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
-  const hurry = useMutation({ mutationFn: (u: number) => narralumeApi.setUrgency(film.id!, u), onSuccess: () => cache.invalidateQueries({ queryKey: ['floor'] }), onError: (err) => setToast(err.message) });
+  const refresh = () => {
+    void cache.invalidateQueries({ queryKey: ['floor'] });
+    void cache.invalidateQueries({ queryKey: ['floor-jobs'] });
+  };
+  const hurry = useMutation({ mutationFn: (u: number) => narralumeApi.setUrgency(film.id!, u), onSuccess: refresh, onError: (err: Error) => setToast(err.message) });
+  const pause = useMutation({ mutationFn: (jobId: string) => narralumeApi.pauseJob(jobId), onSuccess: () => { refresh(); setToast(t('floor.jobPaused', { defaultValue: '已暂停该任务' })); }, onError: (err: Error) => setToast(err.message) });
+  const resume = useMutation({ mutationFn: (jobId: string) => narralumeApi.resumeJob(jobId), onSuccess: () => { refresh(); setToast(t('floor.jobResumed', { defaultValue: '已继续该任务' })); }, onError: (err: Error) => setToast(err.message) });
+
+  const doingIds = new Set(film.doing.map((d) => d.job_id));
+  const extraJobs = jobs.filter((j) => !JOB_ENDED.includes(j.state) && !doingIds.has(j.id));
+
   return (
     <li data-testid="floor-film" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5">
       <div className="flex items-center gap-3">
@@ -47,17 +63,42 @@ const Film: React.FC<{ film: Floor['films'][number]; machines: Floor['machines']
           </div>
         )}
       </div>
-      {film.doing.map((d) => (
-        <div key={d.job_id} className="space-y-1.5 text-[13px]">
-          <div className="flex justify-between gap-3">
-            <span className="text-[var(--text)]">{nameOf(d.kind)}</span>
-            <span className="truncate text-[var(--muted)]">
-              在 {where(machines.find((m) => m.id === d.worker_id)) ?? d.worker_id} 上{d.seconds != null && `，做了 ${long(d.seconds)}`}
-            </span>
+      {film.doing.map((d) => {
+        const raw = jobs.find((j) => j.id === d.job_id);
+        const isPaused = raw?.state === 'paused';
+        const worker = machines.find((m) => m.id === d.worker_id);
+        return (
+          <div key={d.job_id} className="space-y-1.5 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[var(--text)]">{nameOf(d.kind)}</span>
+              <span className="flex items-center gap-2 text-[var(--muted)]">
+                <span className="truncate">
+                  在 {where(worker) ?? d.worker_id} 上{d.seconds != null && `，做了 ${long(d.seconds)}`}
+                </span>
+                {isPaused ? (
+                  <button type="button" data-testid={`floor-job-resume-${d.job_id}`} disabled={resume.isPending} onClick={() => resume.mutate(d.job_id)} className={CTRL_BTN}>
+                    <Play className="h-3 w-3" />{t('floor.resumeJob', { defaultValue: '继续' })}
+                  </button>
+                ) : (
+                  <button type="button" data-testid={`floor-job-pause-${d.job_id}`} disabled={pause.isPending} onClick={() => pause.mutate(d.job_id)} className={CTRL_BTN}>
+                    <Pause className="h-3 w-3" />{t('floor.pauseJob', { defaultValue: '暂停' })}
+                  </button>
+                )}
+              </span>
+            </div>
+            <Bar value={d.progress} label={`${nameOf(d.kind)}的进度`} />
+            {raw?.wait_reason && <p className="text-[12px] text-[var(--warning)]">{t('floor.waitReasonPrefix', { defaultValue: '等待原因：' })}{raw.wait_reason}</p>}
+            <details className="text-[12px] text-[var(--muted)]">
+              <summary className="cursor-pointer hover:text-[var(--text)]">{t('floor.runDetails', { defaultValue: '查看运行详情' })}</summary>
+              <div className="mt-1 space-y-0.5 rounded-lg bg-[var(--bg)] px-3 py-2">
+                <p>任务号：{d.job_id.slice(0, 12)} · 状态：{isPaused ? '已暂停' : '执行中'}{d.progress != null ? ` · 进度 ${Math.round(d.progress * 100)}%` : ''}</p>
+                {d.detail && <p>实时说明：{d.detail}</p>}
+                {worker?.throttle_reason && <p className="text-[var(--warning)]">节点限流：{worker.throttle_reason}</p>}
+              </div>
+            </details>
           </div>
-          <Bar value={d.progress} label={`${nameOf(d.kind)}的进度`} />
-        </div>
-      ))}
+        );
+      })}
       {film.waiting.map((w) => (
         <p key={w.kind + w.model} className="text-[13px] text-[var(--muted)]">
           <span className="text-[var(--text)]">
@@ -66,6 +107,35 @@ const Film: React.FC<{ film: Floor['films'][number]; machines: Floor['machines']
           {w.model && `，用 ${w.model}`}。{w.able ? `${w.able} 台电脑能做，轮到就开始` : '还没有在线的电脑能做它，装好或上线后自动开始'}
         </p>
       ))}
+      {extraJobs.length > 0 && (
+        <details className="border-t border-[var(--border-subtle)] pt-2 text-[12.5px] text-[var(--muted)]">
+          <summary className="cursor-pointer hover:text-[var(--text)]">
+            {t('floor.queuedAndPaused', { defaultValue: '排队与暂停任务明细' })}（{extraJobs.length}）
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {extraJobs.map((j) => (
+              <li key={j.id} className="space-y-1 rounded-xl bg-[var(--bg)] px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--text)]">
+                    {nameOf(j.kind)}
+                    <span className="ml-2 text-[12px] text-[var(--muted)]">{j.state === 'paused' ? '已暂停' : j.state === 'WAITING_DEVICE' ? '等待算力设备' : '排队中'}</span>
+                  </span>
+                  {j.state === 'paused' ? (
+                    <button type="button" data-testid={`floor-job-resume-${j.id}`} disabled={resume.isPending} onClick={() => resume.mutate(j.id)} className={CTRL_BTN}>
+                      <Play className="h-3 w-3" />{t('floor.resumeJob', { defaultValue: '继续' })}
+                    </button>
+                  ) : (
+                    <button type="button" data-testid={`floor-job-pause-${j.id}`} disabled={pause.isPending} onClick={() => pause.mutate(j.id)} className={CTRL_BTN}>
+                      <Pause className="h-3 w-3" />{t('floor.pauseJob', { defaultValue: '暂停' })}
+                    </button>
+                  )}
+                </div>
+                {j.wait_reason && <p className="text-[12px] text-[var(--warning)]">{j.wait_reason}</p>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </li>
   );
 };
@@ -78,8 +148,13 @@ const Vital: React.FC<{ name: string; value?: number; unit: string; hot?: boolea
     </span>
   );
 
-const Machine: React.FC<{ machine: Floor['machines'][number] }> = ({ machine: m }) => {
+const Machine: React.FC<{ machine: FloorMachineEx }> = ({ machine: m }) => {
+  const { t } = useTranslation();
   const v = m.vitals;
+  const throttled = Boolean(m.throttle_reason);
+  const baseStatus = !m.online ? '不在线' : m.doing.length ? '在忙' : '闲着';
+  const statusText = m.online && throttled ? `${baseStatus} · ${t('floor.throttled', { defaultValue: '已限流' })}` : baseStatus;
+  const statusClass = !m.online ? 'text-[var(--muted)]' : throttled ? 'text-[var(--warning)]' : m.doing.length ? 'text-[var(--accent)]' : 'text-[var(--success)]';
   return (
     <li data-testid="floor-machine" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5 text-[13px]">
       <div className="flex items-baseline justify-between gap-3">
@@ -87,9 +162,15 @@ const Machine: React.FC<{ machine: Floor['machines'][number] }> = ({ machine: m 
           {m.pool === 'cpu' ? '没有合用显卡的电脑' : card(m.name)}
           <span className="ml-2 text-[12.5px] font-normal text-[var(--muted)]">{place(m)}</span>
         </span>
-        <span className={m.online ? (m.doing.length ? 'text-[var(--accent)]' : 'text-[var(--success)]') : 'text-[var(--muted)]'}>{!m.online ? '不在线' : m.doing.length ? '在忙' : '闲着'}</span>
+        <span className={statusClass}>{statusText}</span>
       </div>
       <p className="text-[12.5px] text-[var(--muted)]">{m.role}</p>
+      {throttled && (
+        <p role="status" data-testid="machine-throttle-reason" className="flex items-start gap-2 rounded-xl border border-[var(--warning)] bg-[var(--bg)] px-3 py-2 text-[12.5px] text-[var(--warning)]">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{m.throttle_reason}</span>
+        </p>
+      )}
       {m.doing.map((d) => (
         <div key={d.job_id} className="space-y-1.5">
           <div className="flex justify-between gap-3">
@@ -119,21 +200,27 @@ const Machine: React.FC<{ machine: Floor['machines'][number] }> = ({ machine: m 
 
 /** 制作现场：几部片子一起往前走，谁在做、谁在等、哪台闲着，一眼看全。 */
 export const FloorPage: React.FC = () => {
+  const { t } = useTranslation();
   const { data, error } = useQuery({ queryKey: ['floor'], queryFn: narralumeApi.floor, refetchInterval: 3000 });
+  const jobsQuery = useQuery({ queryKey: ['floor-jobs'], queryFn: () => narralumeApi.listJobs(), refetchInterval: 3000 });
+  const allJobs = jobsQuery.data?.items ?? [];
+  const machines = (data?.machines ?? []) as FloorMachineEx[];
+  const jobsOf = (filmId: string | null) => allJobs.filter((j) => (filmId ? j.project_id === filmId : !j.project_id || j.project_id === 'desk'));
+
   return (
     <AppShell>
       <div className="mx-auto max-w-[1680px] space-y-6 px-8 py-7">
-        <h1 className="text-[24px] font-semibold text-[var(--text)]">制作现场</h1>
-        {error && <p className="text-[13.5px] text-[var(--error)]">{error.message}</p>}
+        <h1 className="text-[24px] font-semibold text-[var(--text)]">{t('floor.title', { defaultValue: '制作现场' })}</h1>
+        {(error || jobsQuery.error) && <p className="text-[13.5px] text-[var(--error)]">{((error ?? jobsQuery.error) as Error).message}</p>}
         <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
           <section className="min-w-0 space-y-3">
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">正在做的片子</h2>
-            {data && data.films.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">现在没有要做的活。开始出片后，每部片子做到哪都会显示在这里，几部可以一起做。</p>}
-            <ul className="space-y-3">{data?.films.map((f) => <Film key={f.id ?? 'desk'} film={f} machines={data.machines} />)}</ul>
+            <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('floor.filmsHeading', { defaultValue: '正在做的片子' })}</h2>
+            {data && data.films.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">{t('floor.emptyFilms', { defaultValue: '现在没有要做的活。开始出片后，每部片子做到哪都会显示在这里，几部可以一起做。' })}</p>}
+            <ul className="space-y-3">{data?.films.map((f) => <Film key={f.id ?? 'desk'} film={f} machines={machines} jobs={jobsOf(f.id)} />)}</ul>
           </section>
           <section className="min-w-0 space-y-3">
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">电脑和显卡</h2>
-            {data && data.machines.length === 0 && (
+            <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('floor.machinesHeading', { defaultValue: '电脑和显卡' })}</h2>
+            {data && machines.length === 0 && (
               <p className="text-[13.5px] text-[var(--muted)]">
                 还没有接入电脑。到
                 <Link to="/settings?at=machines" className="mx-1 text-[var(--accent)] hover:underline">
@@ -142,7 +229,7 @@ export const FloorPage: React.FC = () => {
                 里看怎么接。
               </p>
             )}
-            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">{data?.machines.map((m) => <Machine key={m.id} machine={m} />)}</ul>
+            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">{machines.map((m) => <Machine key={m.id} machine={m} />)}</ul>
           </section>
         </div>
       </div>

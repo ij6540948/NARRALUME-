@@ -16,10 +16,17 @@
     "quality": 95,
     "keyframeInterval": 24
   },
+  "delivery": {
+    "naming_template": "{project}_{version}_{aspect}_{preset}",
+    "version_prefix": "v",
+    "version_digits": 3
+  },
   "presets": {
     "h264_standard": {
       "name": "标准 1080p",
       "description": "日常发布用，清晰、文件小",
+      "why": "最稳妥的日常发布规格，手机、电脑和各大平台都能直接播，清晰且体积适中",
+      "recommended": true,
       "scale": 1,
       "consumer": {
         "vcodec": "libx264",
@@ -34,6 +41,8 @@
     "2160p_h264": {
       "name": "超清 4K",
       "description": "大屏和存档用，文件大、合成久",
+      "why": "适合大屏放映或高清存档，细节更锐利，但合成耗时久、文件体积明显增大",
+      "recommended": false,
       "scale": 2,
       "consumer": {
         "vcodec": "libx264",
@@ -48,6 +57,8 @@
     "1080p_master": {
       "name": "高码率母版",
       "description": "要拿去再剪、再调色时用",
+      "why": "保留更多画面细节，适合还要导进其他软件二次剪辑或调色时使用",
+      "recommended": false,
       "scale": 1,
       "consumer": {
         "vcodec": "libx264",
@@ -62,6 +73,8 @@
     "hevc_small": {
       "name": "小体积 H.265",
       "description": "同样清楚，文件小一半，老设备可能放不了",
+      "why": "发网盘或手机省空间时好用，画质相近体积减半，但较老的电脑可能不支持直接播放",
+      "recommended": false,
       "scale": 1,
       "consumer": {
         "vcodec": "libx265",
@@ -77,6 +90,8 @@
     "prores_mov": {
       "name": "MOV 母版",
       "description": "ProRes 422 HQ，交给专业软件调色，文件很大",
+      "why": "影视专业后期调色流程专用母版，画质几乎无损但体积非常大，日常发布不需要",
+      "recommended": false,
       "ext": "mov",
       "scale": 1,
       "consumer": {
@@ -90,6 +105,8 @@
     "webm_vp9": {
       "name": "WebM",
       "description": "放在网页里用",
+      "why": "适合直接嵌入网页播放，浏览器加载轻快",
+      "recommended": false,
       "ext": "webm",
       "scale": 1,
       "consumer": {
@@ -107,6 +124,8 @@
     "wav": {
       "name": "声音 WAV",
       "description": "整条片子的声音，不压缩",
+      "why": "只要整片原始无损音轨用于存档或再混音时选它",
+      "recommended": false,
       "kind": "sound",
       "ext": "wav",
       "scale": 1,
@@ -121,6 +140,8 @@
     "mp3": {
       "name": "声音 MP3",
       "description": "整条片子的声音，文件小",
+      "why": "只要整片声音且方便手机试听分享时选它，文件小巧",
+      "recommended": false,
       "kind": "sound",
       "ext": "mp3",
       "scale": 1,
@@ -136,6 +157,8 @@
     "png": {
       "name": "一张画面 PNG",
       "description": "字幕和调色都在，拿来做封面",
+      "why": "导出当前时间点带字幕与调色的高清静帧，适合直接拿去做视频封面",
+      "recommended": false,
       "kind": "picture",
       "ext": "png",
       "scale": 1,
@@ -150,15 +173,21 @@
   "loudness_targets": [
     {
       "id": "-14",
-      "name": "网络平台"
+      "name": "网络平台",
+      "why": "B 站、油管、视频号等主流网络平台通用音量标准，上传后不容易被平台压小声",
+      "recommended": true
     },
     {
       "id": "-16",
-      "name": "手机短视频"
+      "name": "手机短视频",
+      "why": "适合手机外放为主的短视频平台，听起来更柔和、不容易炸耳",
+      "recommended": false
     },
     {
       "id": "-23",
-      "name": "电视台"
+      "name": "电视台",
+      "why": "广播电视与专业播控标准，发到普通网络平台会感觉音量偏小",
+      "recommended": false
     }
   ],
   "loudness": {

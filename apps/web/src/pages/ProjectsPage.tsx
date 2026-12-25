@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Clapperboard, Check, FolderPlus, LayoutGrid, List, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { Check, Clapperboard, Download, FolderPlus, LayoutGrid, List, Loader2, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 
 import { MoreButton, RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
@@ -11,6 +14,8 @@ import type { ProjectRecord } from '@/lib/types';
 import { useProjectActions } from '@/lib/useProjectActions';
 import { editedAgo, useStudioStore } from '@/store/useStudioStore';
 import { Choice, clock, Option, PILL, PRIMARY } from './media/ui';
+
+const VIRTUALIZE_THRESHOLD = 40;
 
 const SHOWS = [
   ['all', '全部'],
@@ -32,8 +37,10 @@ export const projectState = (p: ProjectRecord) => {
 
 /** 项目墙：先看到作品，再谈管理。系列当分组用，角色到造型室去做。 */
 export const ProjectsPage: React.FC = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
-  const { projects, updateProjectTitle, backendOnline } = useStudioStore();
+  const cache = useQueryClient();
+  const { projects, updateProjectTitle, backendOnline, bootstrap, setToast, watchRun } = useStudioStore();
   const series = useQuery({ queryKey: ['series'], queryFn: narralumeApi.listSeries, enabled: backendOnline }).data?.items ?? [];
   const trashed = useQuery({ queryKey: ['trash'], queryFn: narralumeApi.listTrash, enabled: backendOnline }).data?.items ?? [];
   const [show, setShow] = useState<(typeof SHOWS)[number][0]>('all');
@@ -44,6 +51,11 @@ export const ProjectsPage: React.FC = () => {
   const [picked, setPicked] = useState<string[]>([]);
   const [renaming, setRenaming] = useState('');
   const [naming, setNaming] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [batchExporting, setBatchExporting] = useState(false);
+  const [gridCols, setGridCols] = useState(5);
+  const importRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const actions = useProjectActions(series, setRenaming);
   const inTrash = show === 'trash';
   const word = query.trim().toLowerCase();
@@ -52,10 +64,72 @@ export const ProjectsPage: React.FC = () => {
     .filter((p) => (!group || p.series_id === group) && `${p.title}\n${p.prompt}`.toLowerCase().includes(word))
     .sort((a, b) => (sort === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : String(b[sort]).localeCompare(String(a[sort]))));
   const chosen = picked.filter((id) => shown.some((p) => p.id === id));
+  const shouldVirtualize = shown.length > VIRTUALIZE_THRESHOLD;
+
+  useEffect(() => {
+    if (!shouldVirtualize || !scrollRef.current) return;
+    const el = scrollRef.current;
+    const measure = () => setGridCols(el.clientWidth >= 1480 ? 5 : el.clientWidth >= 960 ? 3 : 2);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [shouldVirtualize]);
+
+  const virtualizer = useVirtualizer({
+    count: shouldVirtualize ? (grid ? Math.ceil(shown.length / gridCols) : shown.length) : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => (grid ? 268 : 72),
+    overscan: 4,
+  });
+
   const toggle = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
   const change = (v: boolean) => (setGrid(v), window.localStorage.setItem(VIEW_KEY, v ? 'grid' : 'list'));
   const press = (e: React.MouseEvent, p: ProjectRecord) => (e.ctrlKey || e.metaKey || e.shiftKey || chosen.length || inTrash ? toggle(p.id) : actions.open(p));
   const act = (work: () => Promise<unknown>) => void actions.attempt(work).then(() => setPicked([]));
+
+  const handleImportBundle = async (file?: File) => {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const restored = await narralumeApi.importProjectBundle(file);
+      await bootstrap();
+      void cache.invalidateQueries({ queryKey: ['series'] });
+      void cache.invalidateQueries({ queryKey: ['trash'] });
+      toast(t('projects.bundleImported', { title: restored.title, defaultValue: '已恢复项目《{{title}}》' }), {
+        duration: 8000,
+        action: { label: t('projects.openImported', { defaultValue: '打开项目' }), onClick: () => navigate(`/projects/${restored.id}/${restored.active_mode || 'guided'}`) },
+      });
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : t('projects.bundleImportFailed', { defaultValue: '导入项目包失败' }));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleBatchExport = async () => {
+    if (!chosen.length || batchExporting) return;
+    setBatchExporting(true);
+    try {
+      const res = await narralumeApi.batchExport(chosen.map((project_id) => ({ project_id })));
+      const okItems = res.items.filter((x) => x.state !== 'failed');
+      const failItems = res.items.filter((x) => x.state === 'failed');
+      okItems.forEach((item) => void watchRun(item.project_id));
+      if (okItems.length > 0 && failItems.length === 0) {
+        toast(t('projects.batchExportSubmitted', { count: okItems.length, defaultValue: '已提交 {{count}} 个项目的批量导出任务' }));
+        setPicked([]);
+      } else if (okItems.length > 0) {
+        toast(t('projects.batchExportPartial', { ok: okItems.length, fail: failItems.length, reason: failItems[0]?.error || '', defaultValue: '已提交 {{ok}} 个导出任务，{{fail}} 个未提交：{{reason}}' }), { duration: 9000 });
+        setPicked([]);
+      } else {
+        setToast(t('projects.batchExportFailed', { reason: failItems[0]?.error || '没有可导出的项目', defaultValue: '批量导出未能提交：{{reason}}' }));
+      }
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : t('projects.batchExportError', { defaultValue: '批量导出提交失败' }));
+    } finally {
+      setBatchExporting(false);
+    }
+  };
 
   const name = (p: ProjectRecord) =>
     renaming === p.id ? (
@@ -80,11 +154,39 @@ export const ProjectsPage: React.FC = () => {
     </button>
   );
 
+  const renderItem = (p: ProjectRecord) => (
+    <RightClick key={p.id} actions={inTrash ? [{ label: '拿回来', icon: RotateCcw, run: () => act(() => narralumeApi.trashProjects([p.id], false)) }] : actions.of(p)}>
+      {grid ? (
+        <li data-testid="project-card" onClick={(e) => press(e, p)} className="group cursor-pointer">
+          <div className={`relative overflow-hidden rounded-2xl border ${chosen.includes(p.id) ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
+            <Frame src={p.cover_url} alt={p.title} className="aspect-video w-full object-cover" />
+            <span className="absolute left-2.5 top-2.5">{mark(p)}</span>
+            {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="absolute bottom-2 right-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
+          </div>
+          <div className="mt-3">{name(p)}</div>
+          <p className="mt-1 flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
+            <span className={`rounded-md px-2 py-0.5 text-[11.5px] ${projectState(p).done ? 'bg-[#65A983]/20 text-[var(--success)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>{projectState(p).done ? '已完成' : '进行中'}</span>
+            {projectState(p).text}
+          </p>
+        </li>
+      ) : (
+        <li data-testid="project-card" onClick={(e) => press(e, p)} className="group flex cursor-pointer items-center gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--surface)]">
+          {mark(p)}
+          <Frame src={p.cover_url} alt="" empty="" className="h-12 w-[84px] shrink-0 rounded-lg object-cover" />
+          <span className="min-w-0 flex-1">{name(p)}</span>
+          <span className="w-[160px] truncate text-[13px] text-[var(--muted)]">{series.find((s) => s.id === p.series_id)?.title}</span>
+          <span className="w-[190px] text-[13px] text-[var(--muted)]">{projectState(p).text}</span>
+          {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="text-[var(--muted)] hover:bg-[var(--surface-hover)]" />}
+        </li>
+      )}
+    </RightClick>
+  );
+
   return (
     <AppShell>
       <div className="mx-auto max-w-[1680px] space-y-6 px-8 py-7">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="mr-3 text-[24px] font-semibold text-[var(--text)]">项目</h1>
+          <h1 className="mr-3 text-[24px] font-semibold text-[var(--text)]">{t('projects.title', { defaultValue: '项目' })}</h1>
           {SHOWS.map(([id, label]) => (
             <button key={id} type="button" data-testid={`show-${id}`} aria-pressed={show === id} onClick={() => (setShow(id), setPicked([]))} className={PILL}>
               {label}
@@ -107,11 +209,16 @@ export const ProjectsPage: React.FC = () => {
           </div>
           <button type="button" onClick={() => navigate('/floor')} className={PILL}>
             <Clapperboard className="h-3.5 w-3.5" />
-            制作现场
+            {t('projects.floor', { defaultValue: '制作现场' })}
+          </button>
+          <input ref={importRef} type="file" accept=".zip" hidden data-testid="import-project-input" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; void handleImportBundle(file); }} />
+          <button type="button" data-testid="import-project-btn" disabled={importing} onClick={() => importRef.current?.click()} className={PILL}>
+            {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Upload className="h-3.5 w-3.5" />}
+            {importing ? t('projects.importingBundle', { defaultValue: '正在导入…' }) : t('projects.importBundle', { defaultValue: '导入项目包' })}
           </button>
           <button type="button" onClick={() => navigate('/')} className={PRIMARY}>
             <Plus className="h-4 w-4" />
-            新建项目
+            {t('projects.newProject', { defaultValue: '新建项目' })}
           </button>
         </div>
 
@@ -157,43 +264,52 @@ export const ProjectsPage: React.FC = () => {
         )}
 
         {shown.length === 0 ? (
-          <p className="py-24 text-center text-[14px] text-[var(--muted)]">
-            {inTrash ? '回收站是空的。' : word || group || show !== 'all' ? '没有符合的项目。' : <>还没有项目。到 <Link to="/" className="text-[var(--accent)] underline underline-offset-4">首页</Link> 写一句想法，就能开始第一部。</>}
-          </p>
+          <div data-testid="projects-empty-state" className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-[var(--border)] px-6 py-20 text-center">
+            <p className="text-[14.5px] text-[var(--muted)]">
+              {inTrash
+                ? t('projects.emptyTrash', { defaultValue: '回收站是空的。' })
+                : word || group || show !== 'all'
+                  ? t('projects.empty', { defaultValue: '还没有匹配的项目' })
+                  : t('projects.emptyAll', { defaultValue: '还没有项目。新建一部作品，或者导入已备份的项目包即可开始。' })}
+            </p>
+            {!inTrash && (
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {(word || group || show !== 'all') && (
+                  <button type="button" data-testid="clear-project-filters" onClick={() => { setQuery(''); setGroup(''); setShow('all'); }} className={PILL}>
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {t('projects.clearFilters', { defaultValue: '清空筛选' })}
+                  </button>
+                )}
+                <button type="button" data-testid="empty-new-project" onClick={() => navigate('/')} className={PRIMARY}>
+                  <Plus className="h-4 w-4" />
+                  {t('projects.newProject', { defaultValue: '新建项目' })}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : shouldVirtualize ? (
+          <div ref={scrollRef} data-testid="projects-virtual-scroller" className={`h-[calc(100vh-250px)] min-h-[420px] overflow-y-auto pr-1 ${grid ? '' : 'rounded-2xl border border-[var(--border)]'}`}>
+            <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
+              {virtualizer.getVirtualItems().map((vRow) => {
+                const items = grid ? shown.slice(vRow.index * gridCols, vRow.index * gridCols + gridCols) : shown.slice(vRow.index, vRow.index + 1);
+                return (
+                  <ul
+                    key={vRow.key}
+                    data-index={vRow.index}
+                    ref={virtualizer.measureElement}
+                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)`, ...(grid ? { gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` } : {}) }}
+                    className={grid ? 'grid gap-x-5 pb-7' : ''}
+                  >
+                    {items.map(renderItem)}
+                  </ul>
+                );
+              })}
+            </div>
+          </div>
         ) : grid ? (
-          <ul className="grid grid-cols-2 gap-x-5 gap-y-7 lg:grid-cols-3 2xl:grid-cols-5">
-            {shown.map((p) => (
-              <RightClick key={p.id} actions={inTrash ? [{ label: '拿回来', icon: RotateCcw, run: () => act(() => narralumeApi.trashProjects([p.id], false)) }] : actions.of(p)}>
-                <li data-testid="project-card" onClick={(e) => press(e, p)} className="group cursor-pointer">
-                  <div className={`relative overflow-hidden rounded-2xl border ${chosen.includes(p.id) ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
-                    <Frame src={p.cover_url} alt={p.title} className="aspect-video w-full object-cover" />
-                    <span className="absolute left-2.5 top-2.5">{mark(p)}</span>
-                    {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="absolute bottom-2 right-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
-                  </div>
-                  <div className="mt-3">{name(p)}</div>
-                  <p className="mt-1 flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
-                    <span className={`rounded-md px-2 py-0.5 text-[11.5px] ${projectState(p).done ? 'bg-[#65A983]/20 text-[var(--success)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>{projectState(p).done ? '已完成' : '进行中'}</span>
-                    {projectState(p).text}
-                  </p>
-                </li>
-              </RightClick>
-            ))}
-          </ul>
+          <ul className="grid grid-cols-2 gap-x-5 gap-y-7 lg:grid-cols-3 2xl:grid-cols-5">{shown.map(renderItem)}</ul>
         ) : (
-          <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)]">
-            {shown.map((p) => (
-              <RightClick key={p.id} actions={inTrash ? [{ label: '拿回来', icon: RotateCcw, run: () => act(() => narralumeApi.trashProjects([p.id], false)) }] : actions.of(p)}>
-                <li data-testid="project-card" onClick={(e) => press(e, p)} className="group flex cursor-pointer items-center gap-4 px-4 py-2.5 hover:bg-[var(--surface)]">
-                  {mark(p)}
-                  <Frame src={p.cover_url} alt="" empty="" className="h-12 w-[84px] shrink-0 rounded-lg object-cover" />
-                  <span className="min-w-0 flex-1">{name(p)}</span>
-                  <span className="w-[160px] truncate text-[13px] text-[var(--muted)]">{series.find((s) => s.id === p.series_id)?.title}</span>
-                  <span className="w-[190px] text-[13px] text-[var(--muted)]">{projectState(p).text}</span>
-                  {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="text-[var(--muted)] hover:bg-[var(--surface-hover)]" />}
-                </li>
-              </RightClick>
-            ))}
-          </ul>
+          <ul className="rounded-2xl border border-[var(--border)]">{shown.map(renderItem)}</ul>
         )}
       </div>
 
@@ -215,14 +331,18 @@ export const ProjectsPage: React.FC = () => {
             </>
           ) : (
             <>
+              <button type="button" data-testid="batch-export-btn" disabled={batchExporting} onClick={() => void handleBatchExport()} className={PILL}>
+                {batchExporting ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Download className="h-3.5 w-3.5" />}
+                {batchExporting ? t('projects.batchExporting', { defaultValue: '正在提交…' }) : t('projects.batchExport', { defaultValue: '批量导出' })}
+              </button>
               {series.length > 0 && (
-                <Choice label="放进系列" value="">
+                <Choice label={t('projects.moveToSeries', { defaultValue: '放进系列' })} value="">
                   {(close) => actions.moves(chosen, true).map((m) => <Option key={m.label} on={false} onClick={() => (m.run(), setPicked([]), close())}>{m.label}</Option>)}
                 </Choice>
               )}
               <button type="button" data-testid="trash-chosen" onClick={() => void actions.trash(chosen).then(() => setPicked([]))} className={PILL}>
                 <Trash2 className="h-3.5 w-3.5" />
-                删除
+                {t('projects.delete', { defaultValue: '删除' })}
               </button>
             </>
           )}

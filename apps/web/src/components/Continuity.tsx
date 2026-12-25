@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, Plus, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -52,24 +54,45 @@ const States: React.FC<{ kinds: string[]; number: number; given: ShotState[]; bu
   );
 };
 
-/** 总时长：现在多长、定好多长，差了就请 AI 重新分，看过再改。 */
+/** 总时长：现在多长、定好多长、成片实测帧差与 ±1 帧容差提示（A28-09）。 */
 const Length: React.FC<{ project: ProjectRecord; length: ContinuityRecord['length'] }> = ({ project, length }) => {
+  const { t } = useTranslation();
   const { updateShot, setToast } = useStudioStore();
   const [plan, setPlan] = useState<LengthPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const fps = fpsOf(project);
   const now = (project.shots ?? []).reduce((all, s) => all + s.duration_frames, 0);
   const moved = plan?.shots.filter((s) => s.frames !== s.was) ?? [];
+  const actualFilmFrames = typeof length.actual_film_frames === 'number' ? length.actual_film_frames : null;
+  const frameDiff =
+    typeof length.frame_diff === 'number'
+      ? length.frame_diff
+      : typeof length.film_delta_frames === 'number'
+        ? length.film_delta_frames
+        : typeof length.delta_frames === 'number'
+          ? length.delta_frames
+          : length.timeline - length.target;
+  const withinTolerance = typeof length.within_tolerance === 'boolean' ? length.within_tolerance : Math.abs(frameDiff) <= 1;
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
-    await work().catch((err: Error) => setToast(err.message));
-    setBusy(false);
+    try {
+      await work();
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : t('continuity.fitFailed', { defaultValue: '对齐时长失败' }));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
-    <div data-testid="fit-length" className="space-y-2 border-b border-[var(--border-subtle)] pb-3">
+    <div data-testid="fit-length" className="space-y-2.5 border-b border-[var(--border-subtle)] pb-3">
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] text-[var(--text)]">
           镜头加起来 {formatSeconds(now / fps)}，算上转场和声音是 {formatSeconds(length.timeline / fps)}，定好的是 {formatSeconds(length.target / fps)}
+          {actualFilmFrames !== null && (
+            <span data-testid="actual-film-frames" className="block text-[12px] text-[var(--muted)]">
+              {t('continuity.actualFilmLength', { time: formatSeconds(actualFilmFrames / fps), frames: actualFilmFrames, defaultValue: '实际成片 {{time}}（{{frames}} 帧）' })}
+            </span>
+          )}
           {length.edited && <span className="block text-[12px] text-[var(--muted)]">这条亲手剪过，长短到剪辑台里调。</span>}
         </p>
         <button type="button" disabled={busy || length.edited || !project.shots?.length} onClick={() => void act(async () => setPlan(await narralumeApi.fitLength(project.id, '')))} className={`${PILL} shrink-0`}>
@@ -77,6 +100,37 @@ const Length: React.FC<{ project: ProjectRecord; length: ContinuityRecord['lengt
           对齐时长
         </button>
       </div>
+      {withinTolerance ? (
+        <div data-testid="length-tolerance-ok" className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#65A983]/15 px-2.5 py-1.5 text-[12px] text-[var(--success)]">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{t('continuity.withinTolerance', { defaultValue: '总时长对齐（误差 ≤ 1 帧）' })}</span>
+          <span className="timecode text-[11.5px] opacity-85">({frameDiff >= 0 ? `+${frameDiff}` : frameDiff} 帧)</span>
+        </div>
+      ) : (
+        <div data-testid="length-tolerance-warn" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--warning)]/50 bg-[var(--warning)]/10 px-2.5 py-2 text-[12px] text-[var(--warning)]">
+          <span className="flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {t('continuity.overTolerance', {
+                direction: frameDiff > 0 ? '长' : '短',
+                frames: Math.abs(frameDiff),
+                seconds: Math.abs(frameDiff / fps).toFixed(2),
+                defaultValue: '超出 1 帧容差：比目标{{direction}}了 {{frames}} 帧（约 {{seconds}} 秒）',
+              })}
+            </span>
+          </span>
+          <span className="flex items-center gap-2">
+            {!length.edited && Boolean(project.shots?.length) && (
+              <button type="button" disabled={busy} onClick={() => void act(async () => setPlan(await narralumeApi.fitLength(project.id, '')))} className="underline underline-offset-2 hover:text-[var(--text)]">
+                {t('continuity.alignNow', { defaultValue: '重新测算' })}
+              </button>
+            )}
+            <Link to={`/projects/${project.id}/manual`} className="underline underline-offset-2 hover:text-[var(--text)]">
+              {t('continuity.tweakInEditor', { defaultValue: '进剪辑台微调' })}
+            </Link>
+          </span>
+        </div>
+      )}
       {plan && (
         <>
           {plan.say && <p className="text-[12.5px] text-[var(--muted)]">{plan.say}</p>}

@@ -15,6 +15,8 @@ export interface Source {
   assets: Map<string, AssetRecord>;
   size: { width: number; height: number };
   subtitleSafe?: number;
+  /** Prefer low-latency intra-frame proxy streams in interactive editing; always false in headless master renders. */
+  preferProxy?: boolean;
 }
 
 const fpsOf = (t: TimelineState) => t.fps.num / t.fps.den;
@@ -75,7 +77,17 @@ function toClip(c: TimelineClip, trackId: string, s: Source): Clip {
 }
 
 export const isMedia = (a: AssetRecord) => /^(video|audio|image)\//.test(a.mime);
-export function toMedia(a: AssetRecord, fps: number): MediaItem {
+
+/** Resolve playback fetch URL: prefers proxy for interactive video editing while keeping original asset ID for master export (A29-07). */
+export function mediaFetchUrl(a: AssetRecord, preferProxy: boolean): string {
+  if (preferProxy && a.mime.startsWith('video/')) {
+    if (a.proxy_url) return a.proxy_url;
+    if (a.proxy_ids && a.proxy_ids.length > 0) return `/api/v1/assets/${a.proxy_ids[0]}/content`;
+  }
+  return `/api/v1/assets/${a.id}/content`;
+}
+
+export function toMedia(a: AssetRecord, fps: number, preferProxy = false): MediaItem {
   const { video, audio, duration_s } = a.media_info;
   const type = a.mime.startsWith('audio/') ? 'audio' : a.mime.startsWith('video/') ? 'video' : 'image';
   return {
@@ -84,7 +96,7 @@ export function toMedia(a: AssetRecord, fps: number): MediaItem {
     type,
     fileHandle: null,
     blob: null,
-    originalUrl: `/api/v1/assets/${a.id}/content`,
+    originalUrl: mediaFetchUrl(a, preferProxy),
     thumbnailUrl: type === 'audio' ? null : `/api/v1/assets/${a.id}/thumbnail`,
     waveformData: null,
     metadata: { duration: duration_s ?? 0, width: video?.width ?? 0, height: video?.height ?? 0, frameRate: fps, codec: '', sampleRate: audio?.sample_rate ?? 0, channels: audio?.channels ?? 0, fileSize: a.size, hasVideo: type !== 'audio', hasAudio: Boolean(audio) },
@@ -153,7 +165,7 @@ export function open(s: Source): Project {
     modifiedAt: Date.now(),
     settings: { ...saved?.project.settings, ...size, frameRate: fps, sampleRate: timeline.audio_sample_rate, channels: 2 },
     mediaLibrary: { ...saved?.project.mediaLibrary, items: [
-        ...[...s.assets.values()].filter(isMedia).map((a) => toMedia(a, fps)),
+        ...[...s.assets.values()].filter(isMedia).map((a) => toMedia(a, fps, Boolean(s.preferProxy))),
         ...new Map(timeline.tracks.filter((t) => t.kind !== 'subtitle').flatMap((t) => t.clips.filter((c) => !c.asset_id).map((c) => [mediaIdOf(c), pending(c, fps, size)]))).values(),
       ],
     },

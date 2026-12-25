@@ -1,8 +1,10 @@
 import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Check, Download as DownloadIcon, FilePlus2, FolderInput, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Download as DownloadIcon, Eye, FilePlus2, FolderInput, Import, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -24,18 +26,38 @@ import type { AssetRecord, LibraryFind } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import { RoughCut } from './RoughCut';
 import { Finders, PutInCollection, Shelves, SuggestTags } from './Shelves';
-import { clock, HoverVideo, PILL, PRIMARY, Spin } from './ui';
+import { clock, PILL, PRIMARY, Spin } from './ui';
 
-const KINDS = [
-  ['', '全部'],
-  ['video', '视频'],
-  ['image', '图片'],
-  ['audio', '声音'],
-] as const;
+const KINDS = [['', '全部'], ['video', '视频'], ['image', '图片'], ['audio', '声音']] as const;
 const content = (a: AssetRecord) => `/api/v1/assets/${a.id}/content`;
+const proxySrcOf = (a: AssetRecord) => a.proxy_url ?? (a.proxy_ids?.[0] ? `/api/v1/assets/${a.proxy_ids[0]}/content` : content(a));
+const staleReasonOf = (a: AssetRecord) => (!a.stale ? null : typeof a.stale === 'object' ? (a.stale.stale === false ? null : (a.stale.reason || a.stale_reason || '上游素材已变更')) : (a.stale_reason || '上游素材已变更'));
 const isKind = (a: AssetRecord, kind: string) => a.mime.startsWith(kind);
 const GAP = 16;
 const VIEW_KEY = 'narralume-asset-view';
+
+const ProxyHoverVideo: React.FC<{ asset: AssetRecord; className?: string }> = ({ asset, className = '' }) => {
+  const [on, setOn] = useState(false);
+  return (
+    <div onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} className={`relative overflow-hidden bg-black ${className}`}>
+      <img src={`/api/v1/assets/${asset.id}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />
+      {on && <video autoPlay muted loop playsInline src={proxySrcOf(asset)} className="absolute inset-0 h-full w-full object-cover" />}
+    </div>
+  );
+};
+
+const DraggableAssetWrap: React.FC<{ asset: AssetRecord; className?: string; children: React.ReactNode }> = ({ asset, className = '', children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    return draggable({ element: ref.current, getInitialData: () => ({ assetId: asset.id, mime: asset.mime }) });
+  }, [asset.id, asset.mime]);
+  return (
+    <div ref={ref} draggable onDragStart={(e) => { e.dataTransfer.setData('application/x-narralume-asset', asset.id); e.dataTransfer.effectAllowed = 'copy'; }} className={className}>
+      {children}
+    </div>
+  );
+};
 
 /** 一段声音：真波形，点一下就听。 */
 const Sound: React.FC<{ asset: AssetRecord }> = ({ asset }) => {
@@ -81,6 +103,11 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
   const [at, setAt] = useState(0);
   const [sending, setSending] = useState<{ done: number; all: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dropPreview, setDropPreview] = useState<AssetRecord | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const previewZoneRef = useRef<HTMLDivElement>(null);
+  const [extOpen, setExtOpen] = useState(false);
+  const [ext, setExt] = useState({ provider: '', url: '', consent: false, file: null as File | null });
 
   const now = useDeferredValue(query.trim());
   const wanted: LibraryFind = { ...filter, kind, query: now, trashed: bin };
@@ -96,6 +123,35 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
   const count = (id: string) => (id ? (head?.counts[id] ?? 0) : Object.values(head?.counts ?? {}).reduce((a, b) => a + b, 0));
   const pictures = useMemo(() => shown.filter((a) => !isKind(a, 'audio/')), [shown]);
   const toggle = (a: AssetRecord) => setPicked((had) => (had.some((x) => x.id === a.id) ? had.filter((x) => x.id !== a.id) : [...had, a]));
+
+  useEffect(() => {
+    if (!previewZoneRef.current) return;
+    return dropTargetForElements({
+      element: previewZoneRef.current,
+      onDragEnter: () => setDragOver(true),
+      onDragLeave: () => setDragOver(false),
+      onDrop: ({ source }) => {
+        setDragOver(false);
+        const hit = shown.find((a) => a.id === String(source.data.assetId ?? ''));
+        if (hit) setDropPreview(hit);
+      },
+    });
+  }, [shown]);
+
+  const ackStale = useMutation({
+    mutationFn: (assetId: string) => narralumeApi.acknowledgeAssetStale(assetId),
+    onSuccess: () => { void cache.invalidateQueries({ queryKey: ['assets'] }); setToast('已标为已处理'); },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const importExternal = useMutation({
+    mutationFn: async () => {
+      const localIds = [...chosen];
+      if (ext.file) localIds.push((await narralumeApi.uploadAssetFile(ext.file)).id);
+      return narralumeApi.importProviderOutput({ provider_name: ext.provider.trim(), local_asset_ids: Array.from(new Set(localIds)), source_url: ext.url.trim() || null, consent: ext.consent, confirmation_token: crypto.randomUUID(), idempotency_key: crypto.randomUUID() });
+    },
+    onSuccess: (res) => { setExtOpen(false); setExt({ provider: '', url: '', consent: false, file: null }); void cache.invalidateQueries({ queryKey: ['assets'] }); setToast(`已导入来自“${res.provider}”的外部产出`); },
+    onError: (err: Error) => setToast(err.message),
+  });
 
   const attempt = async (what: string, action: () => Promise<void>) => {
     setBusy(true);
@@ -259,11 +315,35 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
             </button>
           ))}
         </div>
+        <button type="button" data-testid="library-provider-import" onClick={() => setExtOpen(true)} className={PILL}><Import className="h-4 w-4" />导入外部产出</button>
         <button type="button" disabled={Boolean(sending)} onClick={drop.open} className={PRIMARY}>
           {sending ? <Spin /> : <Upload className="h-4 w-4" />}
           {sending ? `正在传第 ${sending.done + 1} 个，共 ${sending.all} 个` : '上传'}
         </button>
       </div>
+      {!bin && (
+        <div
+          ref={previewZoneRef}
+          data-testid="library-drop-preview"
+          onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-narralume-asset')) { e.preventDefault(); setDragOver(true); } }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => { const aid = e.dataTransfer.getData('application/x-narralume-asset'); if (!aid) return; e.preventDefault(); e.stopPropagation(); setDragOver(false); const hit = shown.find((x) => x.id === aid); if (hit) setDropPreview(hit); }}
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed px-4 py-2.5 text-[12.5px] ${dragOver ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'}`}
+        >
+          <span className="flex items-center gap-2"><Eye className="h-4 w-4 text-[var(--accent)]" />{dropPreview ? `正在预览：${dropPreview.original_name}` : '把素材卡片拖到这里快速预览'}</span>
+          {dropPreview && (
+            <div className="flex items-center gap-2">
+              {!isKind(dropPreview, 'audio/') && <button type="button" onClick={() => setViewing(pictures.indexOf(dropPreview))} className={PILL}>大图查看</button>}
+              <button type="button" onClick={() => setDropPreview(null)} className={PILL}>收起</button>
+            </div>
+          )}
+          {dropPreview && (
+            <div className="w-full pt-2">
+              {isKind(dropPreview, 'video/') ? <video controls autoPlay muted playsInline src={proxySrcOf(dropPreview)} className="max-h-[240px] w-full rounded-xl bg-black object-contain" /> : isKind(dropPreview, 'audio/') ? <Sound asset={dropPreview} /> : <img src={content(dropPreview)} alt={dropPreview.original_name} className="max-h-[240px] rounded-xl object-contain" />}
+            </div>
+          )}
+        </div>
+      )}
 
       {!bin && head?.any && (
         <>
@@ -278,15 +358,21 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           const a = shown[v.index];
           const on = chosen.includes(a.id);
           const size = a.media_info.video;
+          const staleReason = staleReasonOf(a);
           if (!grid)
             return (
               <RightClick key={v.key} actions={actionsOf(a)}>
                 <li ref={virtual.measureElement} data-index={v.index} className={`group absolute left-0 top-0 flex h-[60px] w-full items-center gap-4 border-b border-[var(--border-subtle)] px-2 ${on ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface)]'}`} style={{ transform: `translateY(${v.start - box.top}px)` }}>
                   <input type="checkbox" checked={on} aria-label={`选中 ${a.original_name}`} onChange={() => toggle(a)} className="h-4 w-4 accent-[var(--accent)]" />
-                  <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => !isKind(a, 'audio/') && setViewing(pictures.indexOf(a))} className="h-11 w-[78px] shrink-0 overflow-hidden rounded-lg bg-[var(--surface-raised)]">
-                    {isKind(a, 'audio/') ? <Music className="mx-auto h-4 w-4 text-[var(--muted)]" /> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />}
-                  </button>
-                  <span className="min-w-0 flex-1 text-[13.5px] text-[var(--text)]">{title(a)}</span>
+                  <DraggableAssetWrap asset={a} className="shrink-0">
+                    <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => !isKind(a, 'audio/') && setViewing(pictures.indexOf(a))} className="h-11 w-[78px] shrink-0 overflow-hidden rounded-lg bg-[var(--surface-raised)]">
+                      {isKind(a, 'audio/') ? <Music className="mx-auto h-4 w-4 text-[var(--muted)]" /> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                    </button>
+                  </DraggableAssetWrap>
+                  <span className="min-w-0 flex-1 text-[13.5px] text-[var(--text)]">
+                    {title(a)}
+                    {staleReason && <span className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--warning)]" title={staleReason}><span>已过期/上游已变</span><button type="button" data-testid="ack-stale" onClick={() => ackStale.mutate(a.id)} className="underline">标为已处理</button></span>}
+                  </span>
                   <span className="w-[200px] truncate text-[12.5px] text-[var(--muted)]">{a.tags.join('、')}</span>
                   <span className="w-[110px] text-[12.5px] text-[var(--muted)]">{size ? `${size.width}×${size.height}` : ''}</span>
                   <span className="timecode w-[60px] text-[12.5px] text-[var(--muted)]">{clock(a.media_info.duration_s)}</span>
@@ -298,29 +384,18 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           return (
             <RightClick key={v.key} actions={actionsOf(a)}>
             <li ref={virtual.measureElement} data-index={v.index} className="group absolute left-0 top-0" style={{ width, transform: `translate(${v.lane * (width + GAP)}px, ${v.start - box.top}px)` }}>
-              <div className={`relative overflow-hidden rounded-2xl border ${on ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
-                {isKind(a, 'audio/') ? (
-                  <Sound asset={a} />
-                ) : (
+              <DraggableAssetWrap asset={a} className={`relative overflow-hidden rounded-2xl border ${on ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
+                {isKind(a, 'audio/') ? <Sound asset={a} /> : (
                   <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => (chosen.length ? toggle(a) : setViewing(pictures.indexOf(a)))} className="block w-full">
-                    {size ? (
-                      <div style={{ aspectRatio: `${size.width} / ${size.height}` }}>
-                        <HoverVideo assetId={a.id} className="h-full w-full" />
-                      </div>
-                    ) : (
-                      <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" className="w-full" />
-                    )}
+                    {size ? <div style={{ aspectRatio: `${size.width} / ${size.height}` }}><ProxyHoverVideo asset={a} className="h-full w-full" /></div> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" className="w-full" />}
                     {size && <span className="timecode absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 text-[11.5px] text-white">{clock(a.media_info.duration_s)}</span>}
                   </button>
                 )}
-                <button type="button" role="checkbox" aria-checked={on} aria-label={`选中 ${a.original_name}`} onClick={() => toggle(a)} className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border text-white ${on ? 'border-transparent bg-[var(--accent)]' : 'border-white/70 bg-black/45 opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>
-                  {on && <Check className="h-4 w-4" />}
-                </button>
+                {staleReason && <span title={staleReason} className="absolute bottom-2 left-2 flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] text-[var(--warning)]"><AlertTriangle className="h-3 w-3" />已过期/上游已变<button type="button" data-testid="ack-stale" onClick={(e) => { e.stopPropagation(); ackStale.mutate(a.id); }} className="ml-1 text-white underline">标为已处理</button></span>}
+                <button type="button" role="checkbox" aria-checked={on} aria-label={`选中 ${a.original_name}`} onClick={() => toggle(a)} className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border text-white ${on ? 'border-transparent bg-[var(--accent)]' : 'border-white/70 bg-black/45 opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>{on && <Check className="h-4 w-4" />}</button>
                 {!isKind(a, 'audio/') && <MoreButton label={`${a.original_name} 的操作`} actions={actionsOf(a)} className="absolute right-2 top-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
-              </div>
-              <div title={a.original_name} className="mt-1.5 pb-1 text-[12.5px] text-[var(--muted)]">
-                {title(a)}
-              </div>
+              </DraggableAssetWrap>
+              <div title={a.original_name} className="mt-1.5 pb-1 text-[12.5px] text-[var(--muted)]">{title(a)}</div>
             </li>
             </RightClick>
           );
@@ -329,11 +404,13 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
       {data && shown.length === 0 && (
         <div className="flex flex-col items-center gap-4 py-16 text-center">
           <p className="text-[15px] text-[var(--text)]">{bin ? '回收站是空的' : head?.any ? '没有找到这样的素材' : '把视频、图片、声音拖到这里'}</p>
-          {!bin && !head?.any && (
-            <button type="button" onClick={drop.open} className={PRIMARY}>
-              从电脑里选
-            </button>
+          {!bin && head?.any && (
+            <div className="flex flex-wrap justify-center gap-2.5">
+              <button type="button" data-testid="library-clear-filters" onClick={() => { setFilter({}); setKind(''); setQuery(''); }} className={PILL}>清空筛选条件</button>
+              <button type="button" data-testid="library-empty-upload" onClick={drop.open} className={PRIMARY}>上传新素材</button>
+            </div>
           )}
+          {!bin && !head?.any && <button type="button" onClick={drop.open} className={PRIMARY}>从电脑里选</button>}
         </div>
       )}
       {drop.isDragActive && (
@@ -457,6 +534,19 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           return v ? { type: 'video' as const, width: v.width, height: v.height, poster: `/api/v1/assets/${a.id}/thumbnail`, sources: [{ src: content(a), type: a.mime }], download } : { src: content(a), alt: a.original_name, download };
         })}
       />
+      <Dialog.Root open={extOpen} onOpenChange={setExtOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/60" />
+          <Dialog.Content data-testid="provider-import-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[81] w-[min(460px,92vw)] -translate-x-1/2 -translate-y-1/2 space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[13px] text-[var(--text)] shadow-2xl">
+            <div className="flex items-center justify-between"><Dialog.Title className="text-[16px] font-semibold">导入外部产出</Dialog.Title><Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)]"><X className="h-4 w-4" /></Dialog.Close></div>
+            <input value={ext.provider} onChange={(e) => setExt({ ...ext, provider: e.target.value })} aria-label="来源名称" placeholder="外部平台或工具名称" className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2" />
+            <input type="url" value={ext.url} onChange={(e) => setExt({ ...ext, url: e.target.value })} aria-label="来源链接" placeholder="来源链接（可选）" className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2" />
+            <label className="block space-y-1 text-[12.5px] text-[var(--muted)]"><span>附带本地文件（可选，已选素材 {chosen.length} 个将一并登记）</span><input type="file" accept="video/*,image/*,audio/*" onChange={(e) => setExt({ ...ext, file: e.target.files?.[0] ?? null })} className="block w-full text-[12.5px]" /></label>
+            <label className="flex items-start gap-2 text-[12.5px]"><input type="checkbox" checked={ext.consent} onChange={(e) => setExt({ ...ext, consent: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" /><span>我已确认拥有该外部产出的合法使用授权与隐私同意。</span></label>
+            <div className="flex justify-end gap-2 pt-1"><Dialog.Close className={PILL}>取消</Dialog.Close><button type="button" disabled={!ext.provider.trim() || !ext.consent || importExternal.isPending} onClick={() => importExternal.mutate()} className={PRIMARY}>{importExternal.isPending && <Spin />}确认导入</button></div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 };

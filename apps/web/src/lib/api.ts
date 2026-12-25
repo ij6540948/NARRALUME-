@@ -8,9 +8,11 @@ import type {
   BatchExportResponse,
   BatchShot,
   BlindTest,
+  CapabilitiesResponse,
   CastCard,
   CastItem,
   CastOptions,
+  ClusterPoolsResponse,
   ClusterWorker,
   Chapter,
   ContinuityRecord,
@@ -20,6 +22,7 @@ import type {
   DirectorTalk,
   DirectorTip,
   Eyes,
+  FeedbackOverview,
   Floor,
   FlowCard,
   FlowDraft,
@@ -36,16 +39,23 @@ import type {
   LibraryModel,
   LibraryPage,
   LoraFound,
+  LoraTrainRequest,
+  LoraTrainingStatus,
   MakeAsk,
   MakeKind,
   MakePreset,
   Mentioned,
+  ModelCacheOverview,
   ModelEntry,
   OldDraft,
   PlatformOptions,
+  PlatformStorageInfo,
+  PlatformVersionInfo,
   Preferences,
   ProjectActivity,
+  ProjectBundleExportResponse,
   ProjectRecord,
+  ProvidersOverview,
   PublishAccount,
   PublishPlatform,
   PublishPost,
@@ -58,6 +68,7 @@ import type {
   SearchHits,
   SeriesRecord,
   ShotClip,
+  ShotItem,
   ShotState,
   ShotTake,
   SoundDeskData,
@@ -122,6 +133,14 @@ export const narralumeApi = {
   setCheckpoint: (runId: string, stepId: string, on: boolean) =>
     apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/checkpoint`, { method: 'POST', body: JSON.stringify({ step_id: stepId, on }) }),
   getHealth: () => apiFetch<Record<string, unknown>>('/api/v1/health'),
+  getCapabilities: () => apiFetch<CapabilitiesResponse>('/api/v1/capabilities'),
+  listProjectShots: (projectId: string) => apiFetch<{ items: ShotItem[] }>(`/api/v1/projects/${projectId}/shots`),
+  exportProjectBundle: (projectId: string) => apiFetch<ProjectBundleExportResponse>(`/api/v1/projects/${projectId}/bundle`, { method: 'POST', body: '{}' }),
+  importProjectBundle: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiFetch<ProjectRecord>('/api/v1/projects/import', { method: 'POST', body: form, headers: {} });
+  },
   listProjects: (query?: string) =>
     apiFetch<{ items: ProjectRecord[]; total: number }>(
       `/api/v1/projects${query ? `?query=${encodeURIComponent(query)}` : ''}`,
@@ -173,10 +192,10 @@ export const narralumeApi = {
   pairingCode: (renew = false) =>
     apiFetch<{ pairing_code: string }>('/api/v1/pairing/code', renew ? { method: 'POST' } : undefined),
   createTakes: (projectId: string, shotIds: string[]) => apiFetch<{ items: Array<{ job: JobRecord; take_id: string }> }>(`/api/v1/projects/${projectId}/takes`, { method: 'POST', body: JSON.stringify({ shot_ids: shotIds }) }),
-  createShotTake: (projectId: string, shotId: string, expectedRevision?: string) =>
+  createShotTake: (projectId: string, shotId: string, expectedRevision?: string, seed?: number) =>
     apiFetch<{ job: Record<string, unknown>; take_id: string }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`, {
       method: 'POST',
-      body: JSON.stringify({ expected_revision: expectedRevision, capability: 'video.generate' }),
+      body: JSON.stringify({ expected_revision: expectedRevision, capability: 'video.generate', ...(seed !== undefined ? { seed, params: { seed } } : {}) }),
     }),
   useOwnMedia: (projectId: string, shotId: string, assetId: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/media`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) }),
@@ -212,6 +231,8 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
+  pauseJob: (jobId: string) => apiFetch<JobRecord>(`/api/v1/jobs/${jobId}/pause`, { method: 'POST' }),
+  resumeJob: (jobId: string) => apiFetch<JobRecord>(`/api/v1/jobs/${jobId}/resume`, { method: 'POST' }),
   /** 接着最近的对话聊；fresh 是另开一个。 */
   openTalk: (projectId: string, fresh = false) => apiFetch<DirectorTalk>('/api/v1/agent/sessions', { method: 'POST', body: JSON.stringify({ project_id: projectId, fresh }) }),
   listTalks: (projectId: string) => apiFetch<{ items: Array<Omit<DirectorTalk, 'messages'>> }>(`/api/v1/agent/sessions?project_id=${encodeURIComponent(projectId)}`),
@@ -493,4 +514,53 @@ export const narralumeApi = {
   suggestTags: (asset_ids: string[]) => apiFetch<{ items: Array<{ asset_id: string; name: string; tags: string[]; unsure: string[] }> }>('/api/v1/library/suggest', { method: 'POST', body: JSON.stringify({ asset_ids }) }),
   arrangeAssets: (asset_ids: string[], change: { name?: string; add_tags?: string[]; remove_tags?: string[]; starred?: boolean; trashed?: boolean }) => apiFetch<unknown>('/api/v1/assets/arrange', { method: 'POST', body: JSON.stringify({ asset_ids, ...change }) }),
   purgeAssets: (asset_ids: string[]) => apiFetch<{ deleted: number; kept: Array<{ name: string; used_in: string }> }>('/api/v1/assets/purge', { method: 'POST', body: JSON.stringify({ asset_ids }) }),
+
+  // Models / LoRA / Lineage / Cache (models_ops.py)
+  loraTrainingOptions: () => apiFetch<Record<string, unknown>>('/api/v1/loras/training/options'),
+  startLoraTraining: (body: LoraTrainRequest) => apiFetch<{ job: JobRecord; manifest_asset_id: string; manifest: Record<string, unknown> }>('/api/v1/loras/train', { method: 'POST', body: JSON.stringify(body) }),
+  getLoraTraining: (jobId: string) => apiFetch<LoraTrainingStatus>(`/api/v1/loras/train/${encodeURIComponent(jobId)}`),
+  cleanupLoraTraining: (jobId: string) => apiFetch<{ job_id: string; state: string; cleaned: boolean }>(`/api/v1/loras/train/${encodeURIComponent(jobId)}/cleanup`, { method: 'POST', body: '{}' }),
+  assetDependencies: (assetId: string) => apiFetch<Record<string, unknown>>(`/api/v1/assets/${encodeURIComponent(assetId)}/dependencies`),
+  projectAffectedAssets: (projectId: string) => apiFetch<Record<string, unknown>>(`/api/v1/projects/${encodeURIComponent(projectId)}/affected-assets`),
+  acknowledgeAssetStale: (assetId: string) => apiFetch<{ asset_id: string; acknowledged: boolean; cleared: string[] }>(`/api/v1/assets/${encodeURIComponent(assetId)}/acknowledge-stale`, { method: 'POST', body: '{}' }),
+  modelCacheOverview: () => apiFetch<ModelCacheOverview>('/api/v1/models/cache'),
+  updateCacheQuota: (body: { disk_quota_gb: number; warn_ratio?: number; worker_id?: string }) => apiFetch<{ model_cache: Record<string, unknown> }>('/api/v1/models/cache/quota', { method: 'PUT', body: JSON.stringify(body) }),
+  triggerCacheEviction: (body: { worker_id: string; quota_gb?: number; dry_run?: boolean }) => apiFetch<JobRecord>('/api/v1/models/cache/evict', { method: 'POST', body: JSON.stringify(body) }),
+
+  // Ops / Storage / Diagnostics / Bundles / Plugins / Restore (ops.py)
+  healthServices: () => apiFetch<Record<string, unknown>>('/api/v1/health/services'),
+  platformVersion: () => apiFetch<PlatformVersionInfo>('/api/v1/platform/version'),
+  platformStorage: () => apiFetch<PlatformStorageInfo>('/api/v1/platform/storage'),
+  updatePlatformStorage: (body: Record<string, unknown>) => apiFetch<PlatformStorageInfo>('/api/v1/platform/storage', { method: 'PUT', body: JSON.stringify(body) }),
+  storageGcDryRun: (retentionDays?: number) => apiFetch<Record<string, unknown>>(`/api/v1/platform/storage/gc/dry-run${retentionDays !== undefined ? `?retention_days=${retentionDays}` : ''}`),
+  storageGcRun: (body: { batch_id?: string; retention_days?: number } = {}) => apiFetch<Record<string, unknown>>('/api/v1/platform/storage/gc/run', { method: 'POST', body: JSON.stringify(body) }),
+  storageGcRestore: (batchId: string) => apiFetch<Record<string, unknown>>(`/api/v1/platform/storage/gc/restore/${encodeURIComponent(batchId)}`, { method: 'POST', body: '{}' }),
+  storageReclaimCache: () => apiFetch<Record<string, unknown>>('/api/v1/platform/storage/reclaim-cache', { method: 'POST', body: '{}' }),
+  platformDiagnostics: () => apiFetch<Record<string, unknown>>('/api/v1/platform/diagnostics'),
+  repairDiagnostics: (dryRun = true) => apiFetch<Record<string, unknown>>('/api/v1/platform/diagnostics/repair', { method: 'POST', body: JSON.stringify({ dry_run: dryRun }) }),
+  listBundles: () => apiFetch<{ bundles: Array<Record<string, unknown>> }>('/api/v1/platform/bundles'),
+  snapshotBundle: (body: { label?: string; app_version?: string } = {}) => apiFetch<Record<string, unknown>>('/api/v1/platform/bundles/snapshot', { method: 'POST', body: JSON.stringify(body) }),
+  rollbackBundle: (bundleId: string) => apiFetch<Record<string, unknown>>(`/api/v1/platform/bundles/${encodeURIComponent(bundleId)}/rollback`, { method: 'POST', body: '{}' }),
+  listPlugins: () => apiFetch<Record<string, unknown>>('/api/v1/plugins'),
+  validatePlugin: (manifest: Record<string, unknown>) => apiFetch<Record<string, unknown>>('/api/v1/plugins/validate', { method: 'POST', body: JSON.stringify({ manifest }) }),
+  registerPlugin: (manifest: Record<string, unknown>) => apiFetch<Record<string, unknown>>('/api/v1/plugins/register', { method: 'POST', body: JSON.stringify({ manifest }) }),
+  unregisterPlugin: (pluginId: string) => apiFetch<Record<string, unknown>>(`/api/v1/plugins/${encodeURIComponent(pluginId)}`, { method: 'DELETE' }),
+  updateWorkerModelDirs: (workerId: string, modelDirs: string[]) => apiFetch<{ worker_id: string; model_dirs: string[]; extra_model_paths_yaml: string; redownload_required: boolean }>(`/api/v1/workers/${encodeURIComponent(workerId)}/model-dirs`, { method: 'PUT', body: JSON.stringify({ model_dirs: modelDirs }) }),
+  confirmAfterRestore: (jobId: string, decision: string, confirmationToken: string) => apiFetch<Record<string, unknown>>(`/api/v1/jobs/${encodeURIComponent(jobId)}/confirm-after-restore`, { method: 'POST', body: JSON.stringify({ decision, confirmation_token: confirmationToken }) }),
+
+  // Cluster / Providers / Cognition / Network Bench / Feedback (v3_cluster_cognition.py, v3_viral_factory.py, core_v1.py)
+  clusterPools: () => apiFetch<ClusterPoolsResponse>('/api/v3/cluster/pools'),
+  previewClusterPolicy: (body: { policy_revision?: number; change: Record<string, unknown>; estimated_workload?: Record<string, unknown> }) => apiFetch<Record<string, unknown>>('/api/v3/cluster/policies/preview', { method: 'POST', body: JSON.stringify(body) }),
+  applyClusterPolicy: (body: { preview_id: string; operator_approval: boolean; expected_revision?: number; idempotency_key?: string }) => apiFetch<{ new_revision: number; queued_or_denied: string }>('/api/v3/cluster/policies/apply', { method: 'POST', body: JSON.stringify(body) }),
+  listProviders: () => apiFetch<ProvidersOverview>('/api/v3/providers'),
+  connectProvider: (body: { provider_id: string; official_flow_id?: string; consent_scope: string[]; idempotency_key?: string }) => apiFetch<{ connection_id: string; pending_or_ready: string; expires_at: string }>('/api/v3/providers/connect', { method: 'POST', body: JSON.stringify(body) }),
+  switchProvider: (body: { target_provider_or_null: string | null; drain_or_cancel?: string; expected_revision?: number; idempotency_key?: string }) => apiFetch<{ switch_state: string; pending_jobs: number; active_provider: string | null }>('/api/v3/providers/switch', { method: 'POST', body: JSON.stringify(body) }),
+  disconnectProvider: (body: { connection_id: string; drain_or_cancel?: string }) => apiFetch<{ state: string; revocation_status: string }>('/api/v3/providers/disconnect', { method: 'POST', body: JSON.stringify(body) }),
+  createCognitionTask: (body: { project_id: string; role: string; input_asset_ids?: string[]; context_version?: string; schema_id?: string; consent_id?: string | null; deadline?: string | null; prompt?: string; idempotency_key?: string }) => apiFetch<{ task_id: string; state: string; route_reason: string; handoff_id: string }>('/api/v3/cognition/tasks', { method: 'POST', body: JSON.stringify(body) }),
+  getCognitionTask: (taskId: string) => apiFetch<Record<string, unknown>>(`/api/v3/cognition/tasks/${encodeURIComponent(taskId)}`),
+  cognitionHandoff: (taskId: string, body: { action: 'export' | 'import'; artifact_id?: string; expected_schema?: string; payload?: Record<string, unknown>; handoff_id?: string; idempotency_key?: string; confirmation_token?: string }) => apiFetch<Record<string, unknown>>(`/api/v3/cognition/tasks/${encodeURIComponent(taskId)}/handoff`, { method: 'POST', body: JSON.stringify(body) }),
+  runNetworkBench: (body: { target_host?: string; port?: number; seconds?: number; bidir?: boolean; link_nominal_gbps?: number; iperf3_json?: Record<string, unknown> } = {}) => apiFetch<Record<string, unknown>>('/api/v3/cluster/network-bench', { method: 'POST', body: JSON.stringify(body) }),
+  getNetworkBench: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v3/cluster/network-bench'),
+  importProviderOutput: (body: { provider_name: string; local_asset_ids?: string[]; source_url?: string | null; consent: boolean; confirmation_token?: string; idempotency_key?: string }) => apiFetch<{ provider: string; asset_refs: string[]; source_url: string | null }>('/api/v1/providers/import', { method: 'POST', body: JSON.stringify(body) }),
+  listFeedback: (runId: string) => apiFetch<FeedbackOverview>(`/api/v3/production/runs/${encodeURIComponent(runId)}/feedback`),
 };

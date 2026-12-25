@@ -1,0 +1,359 @@
+{
+  "说明": "量化格式与执行后端/Loader 互认规则、GPU 最低计算能力要求、图像/视频二维质量-吞吐基准预设约束，以及 OOM 自动恢复策略。所有裁决只看客观指标与硬件实测能力，不写死任何具体模型名，禁止静默降质。",
+  "version": "1.0.0",
+  "no_silent_degradation": {
+    "allow_silent_downgrade": false,
+    "on_capability_shortfall": [
+      "wait_compatible_device",
+      "preview_parameter_change",
+      "explicit_fail"
+    ]
+  },
+  "oom_recovery_policy": {
+    "clear_vram_cache_before_retry": true,
+    "unload_idle_models": true,
+    "max_retries": 1,
+    "allow_unbounded_quality_downgrade": false,
+    "require_policy_step_for_downgrade": true,
+    "allowed_recovery_steps": [
+      "free_vram_cache",
+      "offload_text_encoder_to_cpu",
+      "explicit_fail_with_vram_diagnostic"
+    ],
+    "forbidden_actions": [
+      "silent_resolution_drop",
+      "silent_model_swap",
+      "silent_quant_downgrade",
+      "unbounded_oom_retry"
+    ]
+  },
+  "formats": {
+    "fp16": {
+      "canonical": "FP16",
+      "backends": [
+        "comfyui",
+        "wangp"
+      ],
+      "loaders": {
+        "comfyui": [
+          "checkpoint_loader_simple",
+          "unet_loader_default",
+          "diffusion_model_loader"
+        ],
+        "wangp": [
+          "wangp_fp16_loader",
+          "wangp_default_loader"
+        ]
+      },
+      "min_compute_capability": "sm_75",
+      "min_sm_version": 75,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell",
+        "cuda",
+        "cuda_aux",
+        "vulkan"
+      ],
+      "min_vram_gb": 12,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": [
+        "fp8",
+        "gguf"
+      ]
+    },
+    "bf16": {
+      "canonical": "BF16",
+      "backends": [
+        "comfyui",
+        "wangp"
+      ],
+      "loaders": {
+        "comfyui": [
+          "checkpoint_loader_simple",
+          "unet_loader_default",
+          "diffusion_model_loader"
+        ],
+        "wangp": [
+          "wangp_bf16_loader",
+          "wangp_default_loader"
+        ]
+      },
+      "min_compute_capability": "sm_80",
+      "min_sm_version": 80,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell",
+        "cuda"
+      ],
+      "min_vram_gb": 16,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": [
+        "fp16",
+        "fp8"
+      ]
+    },
+    "fp8": {
+      "canonical": "FP8",
+      "backends": [
+        "comfyui",
+        "wangp"
+      ],
+      "loaders": {
+        "comfyui": [
+          "unet_loader_fp8",
+          "diffusion_model_loader_fp8",
+          "comfy_fp8_scaled_loader"
+        ],
+        "wangp": [
+          "wangp_fp8_loader",
+          "wangp_quanto_fp8_loader"
+        ]
+      },
+      "min_compute_capability": "sm_89",
+      "min_sm_version": 89,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell",
+        "cuda"
+      ],
+      "min_vram_gb": 12,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": [
+        "int8",
+        "gguf"
+      ]
+    },
+    "gguf": {
+      "canonical": "GGUF",
+      "backends": [
+        "comfyui",
+        "wangp"
+      ],
+      "loaders": {
+        "comfyui": [
+          "unet_loader_gguf",
+          "comfyui_gguf_loader"
+        ],
+        "wangp": [
+          "wangp_gguf_loader"
+        ]
+      },
+      "min_compute_capability": "sm_70",
+      "min_sm_version": 70,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell",
+        "cuda",
+        "cuda_aux",
+        "vulkan",
+        "cpu_only"
+      ],
+      "min_vram_gb": 6,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": []
+    },
+    "int8": {
+      "canonical": "INT8",
+      "backends": [
+        "comfyui",
+        "wangp"
+      ],
+      "loaders": {
+        "comfyui": [
+          "comfy_int8_loader",
+          "torchao_int8_loader"
+        ],
+        "wangp": [
+          "wangp_int8_loader",
+          "wangp_quanto_int8_loader"
+        ]
+      },
+      "min_compute_capability": "sm_75",
+      "min_sm_version": 75,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell",
+        "cuda",
+        "cuda_aux"
+      ],
+      "min_vram_gb": 8,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": [
+        "gguf"
+      ]
+    },
+    "int4": {
+      "canonical": "INT4",
+      "backends": [
+        "comfyui",
+        "wangp"
+      ],
+      "loaders": {
+        "comfyui": [
+          "comfy_int4_loader",
+          "nunchaku_int4_loader"
+        ],
+        "wangp": [
+          "wangp_int4_loader",
+          "wangp_quanto_int4_loader"
+        ]
+      },
+      "min_compute_capability": "sm_75",
+      "min_sm_version": 75,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell",
+        "cuda",
+        "cuda_aux"
+      ],
+      "min_vram_gb": 8,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": [
+        "gguf"
+      ]
+    },
+    "nvfp4": {
+      "canonical": "NVFP4",
+      "backends": [
+        "comfyui",
+        "wangp"
+      ],
+      "loaders": {
+        "comfyui": [
+          "comfy_nvfp4_loader",
+          "unet_loader_nvfp4",
+          "nunchaku_nvfp4_loader"
+        ],
+        "wangp": [
+          "wangp_nvfp4_loader"
+        ]
+      },
+      "min_compute_capability": "sm_120",
+      "min_sm_version": 120,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell"
+      ],
+      "min_vram_gb": 16,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": [
+        "fp8",
+        "int8",
+        "gguf"
+      ]
+    },
+    "w6a8": {
+      "canonical": "W6A8",
+      "backends": [
+        "wangp",
+        "comfyui"
+      ],
+      "loaders": {
+        "wangp": [
+          "wangp_w6a8_loader"
+        ],
+        "comfyui": [
+          "comfy_w6a8_loader"
+        ]
+      },
+      "min_compute_capability": "sm_120",
+      "min_sm_version": 120,
+      "allowed_gpu_arches": [
+        "sm_120_blackwell"
+      ],
+      "min_vram_gb": 16,
+      "silent_downgrade_allowed": false,
+      "explicit_fallback_formats": [
+        "fp8",
+        "int8"
+      ]
+    }
+  },
+  "quality_throughput_presets": {
+    "image": {
+      "max_quality": {
+        "priority": "quality_first",
+        "preferred_quant_tiers": [
+          "bf16",
+          "fp16",
+          "fp8"
+        ],
+        "required_benchmark_fields": [
+          "dataset_version",
+          "seed",
+          "gpu_name",
+          "quant_format",
+          "peak_vram_mb",
+          "total_s",
+          "quality_score",
+          "failed_attempts",
+          "reviewer_kind"
+        ],
+        "requires_blind_comparison": true,
+        "selection_rule": "measured_metrics_only_never_model_name"
+      },
+      "balanced": {
+        "priority": "quality_per_second",
+        "preferred_quant_tiers": [
+          "fp8",
+          "nvfp4",
+          "int8",
+          "gguf"
+        ],
+        "required_benchmark_fields": [
+          "dataset_version",
+          "seed",
+          "gpu_name",
+          "quant_format",
+          "peak_vram_mb",
+          "total_s",
+          "quality_score",
+          "failed_attempts",
+          "reviewer_kind"
+        ],
+        "requires_blind_comparison": true,
+        "selection_rule": "measured_metrics_only_never_model_name"
+      }
+    },
+    "video": {
+      "max_quality": {
+        "priority": "quality_first",
+        "preferred_quant_tiers": [
+          "bf16",
+          "fp16",
+          "fp8"
+        ],
+        "required_benchmark_fields": [
+          "dataset_version",
+          "seed",
+          "gpu_name",
+          "quant_format",
+          "peak_vram_mb",
+          "total_s",
+          "quality_score",
+          "failed_attempts",
+          "reviewer_kind"
+        ],
+        "rerun_after_lock_required": true,
+        "requires_blind_comparison": true,
+        "selection_rule": "measured_metrics_only_never_model_name"
+      },
+      "balanced": {
+        "priority": "quality_per_second",
+        "preferred_quant_tiers": [
+          "nvfp4",
+          "w6a8",
+          "fp8",
+          "gguf"
+        ],
+        "required_benchmark_fields": [
+          "dataset_version",
+          "seed",
+          "gpu_name",
+          "quant_format",
+          "peak_vram_mb",
+          "total_s",
+          "quality_score",
+          "failed_attempts",
+          "reviewer_kind"
+        ],
+        "rerun_after_lock_required": true,
+        "requires_blind_comparison": true,
+        "selection_rule": "measured_metrics_only_never_model_name"
+      }
+    }
+  }
+}

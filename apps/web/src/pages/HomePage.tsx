@@ -1,30 +1,36 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, Paperclip, Plus, X } from 'lucide-react';
+import { ArrowRight, FileText, History, Paperclip, Plus, Sparkles, X } from 'lucide-react';
+import { useHotkeys } from 'react-hotkeys-hook';
+import { useTranslation } from 'react-i18next';
 
 import { MoreButton, RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { OpticalModeArt } from '@/components/OpticalModeIcons';
+import { PlainHint } from '@/components/PlainHint';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
+import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { useProjectActions } from '@/lib/useProjectActions';
 import { useStudioStore } from '@/store/useStudioStore';
 import { projectState } from './ProjectsPage';
-import type { CreationMode } from '@/lib/types';
+import type { CreationMode, TemplateOption } from '@/lib/types';
 
-const ENTRY_CARDS: Array<{ mode: CreationMode; title: string; subtitle: string }> = [
-  { mode: 'guided', title: '引导制作', subtitle: '按步骤推进，从想法到成片' },
-  { mode: 'assisted', title: 'AI 辅助', subtitle: '智能拓展创意，提供创作方案' },
-  { mode: 'manual', title: '专业手动', subtitle: '自由编辑，精准掌控细节' },
-  { mode: 'auto', title: '自动成片', subtitle: '一键整合素材，快速生成完整影片' },
-];
+const VALID_MODES: readonly CreationMode[] = ['guided', 'assisted', 'manual', 'auto'];
 
 export const HomePage: React.FC = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { projects, createProjectFromPrompt, selectProject, setToast, theme } = useStudioStore();
+  const optionsData = usePlatformOptions().data;
+  const templates = optionsData?.templates ?? [];
+  const recentSetup = optionsData?.recent_setup ?? null;
   const [prompt, setPrompt] = useState('');
   const [selectedMode, setSelectedMode] = useState<CreationMode>('guided');
+  const [activeTemplateId, setActiveTemplateId] = useState('');
+  const [usingRecent, setUsingRecent] = useState(false);
+  const [draftSettings, setDraftSettings] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -33,26 +39,79 @@ export const HomePage: React.FC = () => {
 
   const actions = useProjectActions();
   const recentShowcase = projects.filter((p) => !p.settings.workbench).slice(0, 3);
+  const activeTemplate = useMemo(() => templates.find((x) => x.id === activeTemplateId) ?? null, [templates, activeTemplateId]);
+  const entryCards = useMemo<Array<{ mode: CreationMode; title: string; subtitle: string }>>(
+    () => [
+      { mode: 'guided', title: t('modes.guided', { defaultValue: '引导制作' }), subtitle: t('home.modeGuidedDesc', { defaultValue: '按步骤推进，从想法到成片' }) },
+      { mode: 'assisted', title: t('modes.assisted', { defaultValue: 'AI 辅助' }), subtitle: t('home.modeAssistedDesc', { defaultValue: '智能拓展创意，提供创作方案' }) },
+      { mode: 'manual', title: t('modes.manual', { defaultValue: '专业手动' }), subtitle: t('home.modeManualDesc', { defaultValue: '自由编辑，精准掌控细节' }) },
+      { mode: 'auto', title: t('modes.auto', { defaultValue: '自动成片' }), subtitle: t('home.modeAutoDesc', { defaultValue: '一键整合素材，快速生成完整影片' }) },
+    ],
+    [t],
+  );
+
+  const applyTemplate = (tpl: TemplateOption) => {
+    if (activeTemplateId === tpl.id) {
+      setActiveTemplateId('');
+      setDraftSettings({});
+      return;
+    }
+    setUsingRecent(false);
+    setActiveTemplateId(tpl.id);
+    setDraftSettings({ aspect: tpl.default_aspect, duration_seconds: tpl.default_duration_seconds, production_type: tpl.production_type, template_id: tpl.id });
+    promptRef.current?.focus();
+  };
+
+  const applyRecentSetup = () => {
+    if (!recentSetup) return;
+    if (usingRecent) {
+      setUsingRecent(false);
+      setDraftSettings({});
+      return;
+    }
+    setActiveTemplateId('');
+    setUsingRecent(true);
+    const next: Record<string, unknown> = {};
+    if (typeof recentSetup.aspect === 'string' && recentSetup.aspect) next.aspect = recentSetup.aspect;
+    if (typeof recentSetup.duration_seconds === 'number' && recentSetup.duration_seconds > 0) next.duration_seconds = recentSetup.duration_seconds;
+    if (typeof recentSetup.production_type === 'string' && recentSetup.production_type) next.production_type = recentSetup.production_type;
+    if (typeof recentSetup.template_id === 'string' && recentSetup.template_id) next.template_id = recentSetup.template_id;
+    if (typeof recentSetup.active_mode === 'string' && VALID_MODES.includes(recentSetup.active_mode as CreationMode)) {
+      setSelectedMode(recentSetup.active_mode as CreationMode);
+    }
+    setDraftSettings(next);
+    promptRef.current?.focus();
+  };
 
   const handleStart = async () => {
     if (busy) return;
     if (!prompt.trim() && files.length === 0) {
-      setToast('先写一句想法，或者添加素材、文档');
+      setToast(t('home.needPromptToast', { defaultValue: '先写一句想法，或者添加素材、文档' }));
       promptRef.current?.focus();
       return;
     }
     setBusy(true);
     try {
-      const proj = await createProjectFromPrompt(prompt, selectedMode);
+      const settingsPayload = Object.keys(draftSettings).length > 0 ? draftSettings : undefined;
+      const proj = await createProjectFromPrompt(prompt, selectedMode, settingsPayload);
       if (!proj) return;
       for (const file of files) {
-        await narralumeApi.uploadAssetFile(file, proj.id).catch((err) => setToast(`${file.name} 没有传上去：${err.message}`));
+        await narralumeApi.uploadAssetFile(file, proj.id).catch((err: Error) => setToast(`${file.name} 没有传上去：${err.message}`));
       }
       navigate(`/projects/${proj.id}/${selectedMode}`);
     } finally {
       setBusy(false);
     }
   };
+
+  useHotkeys(
+    'mod+enter',
+    () => {
+      if (document.activeElement === promptRef.current) void handleStart();
+    },
+    { enableOnFormTags: ['TEXTAREA'], preventDefault: true },
+    [prompt, files, selectedMode, draftSettings, busy],
+  );
 
   const handleDocument = async (file?: File) => {
     if (!file) return;
@@ -101,7 +160,7 @@ export const HomePage: React.FC = () => {
         <div className="relative mx-auto max-w-[1280px] px-8 pb-10 pt-8">
           {/* Hero Prompt Composer */}
           <h1 className="mb-4 text-[30px] font-semibold tracking-tight text-[var(--text)]">
-            你想创作什么？
+            {t('home.title', { defaultValue: '写下你的想法，开始创作' })}
           </h1>
 
           <div data-speak className="surface-card mb-6 bg-[var(--glass-bg)] p-5 shadow-[var(--shadow-card)] backdrop-blur-md">
@@ -111,16 +170,71 @@ export const HomePage: React.FC = () => {
               rows={Math.min(8, Math.max(2, prompt.split('\n').length))}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                  handleStart();
-                }
-              }}
-              placeholder="写下你的想法，一句话就够；剧本、资料也可以直接贴进来……"
+              placeholder={activeTemplate?.prompt_placeholder || t('home.promptPlaceholder', { defaultValue: '写下你的想法，一句话就够；剧本、资料也可以直接贴进来……' })}
               className="w-full resize-none bg-transparent text-[16px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
             />
             <input ref={mediaRef} type="file" hidden multiple accept="video/*,image/*,audio/*" data-testid="home-media-input" onChange={(e) => { setFiles((cur) => [...cur, ...Array.from(e.target.files ?? [])]); e.target.value = ''; }} />
             <input ref={docRef} type="file" hidden accept=".txt,.md,.docx,.pdf,.pptx,.html" data-testid="home-doc-input" onChange={(e) => { void handleDocument(e.target.files?.[0]); e.target.value = ''; }} />
+            {(templates.length > 0 || recentSetup) && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-[12px] text-[var(--muted)]">{t('home.templates', { defaultValue: '创作模板' })}</span>
+                {templates.map((tpl) => {
+                  const selected = activeTemplateId === tpl.id;
+                  return (
+                    <span key={tpl.id} className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid={`template-chip-${tpl.id}`}
+                        aria-pressed={selected}
+                        onClick={() => applyTemplate(tpl)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] transition-colors ${selected ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'}`}
+                      >
+                        <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{tpl.name}</span>
+                        <span className="text-[11px] text-[var(--muted)]">{tpl.default_aspect} {tpl.default_duration_seconds}s</span>
+                      </button>
+                      <PlainHint why={tpl.why} recommended={tpl.recommended} label={tpl.name} />
+                    </span>
+                  );
+                })}
+                {recentSetup && (
+                  <span className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="recent-setup-chip"
+                      aria-pressed={usingRecent}
+                      onClick={applyRecentSetup}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] transition-colors ${usingRecent ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'}`}
+                    >
+                      <History className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>{t('home.useRecentSetup', { defaultValue: '沿用上次设置' })}</span>
+                      {typeof recentSetup.aspect === 'string' && (
+                        <span className="text-[11px] text-[var(--muted)]">
+                          {recentSetup.aspect}
+                          {typeof recentSetup.duration_seconds === 'number' ? ` ${recentSetup.duration_seconds}s` : ''}
+                        </span>
+                      )}
+                    </button>
+                    <PlainHint why={t('home.recentSetupWhy', { defaultValue: '一键沿用你上一部作品的画幅、目标时长与创作模式' })} label={t('home.useRecentSetup', { defaultValue: '沿用上次设置' })} />
+                  </span>
+                )}
+                {Object.keys(draftSettings).length > 0 && (
+                  <button
+                    type="button"
+                    aria-label={t('home.clearTemplate', { defaultValue: '清除预设' })}
+                    onClick={() => {
+                      setActiveTemplateId('');
+                      setUsingRecent(false);
+                      setDraftSettings({});
+                    }}
+                    className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>{t('common.reset', { defaultValue: '重置' })}</span>
+                  </button>
+                )}
+              </div>
+            )}
             {files.length > 0 && (
               <ul className="mt-2 flex flex-wrap gap-2 text-[12px]">
                 {files.map((f, i) => (
@@ -141,7 +255,7 @@ export const HomePage: React.FC = () => {
                   className="flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                 >
                   <Paperclip className="h-4 w-4" />
-                  <span>添加素材</span>
+                  <span>{t('home.addMedia', { defaultValue: '添加素材' })}</span>
                 </button>
                 <span className="h-3.5 w-px bg-[var(--border)]" />
                 <button
@@ -150,20 +264,20 @@ export const HomePage: React.FC = () => {
                   className="flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                 >
                   <FileText className="h-4 w-4" />
-                  <span>添加文档</span>
+                  <span>{t('home.addDocument', { defaultValue: '添加文档' })}</span>
                 </button>
                 <span className="h-3.5 w-px bg-[var(--border)]" />
-                <Mic label="口述" />
+                <Mic label={t('home.voiceInput', { defaultValue: '口述' })} />
               </div>
 
               <button
                 type="button"
                 data-testid="home-start-button"
                 disabled={busy}
-                onClick={handleStart}
+                onClick={() => void handleStart()}
                 className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium"
               >
-                <span>{busy ? '正在创建…' : '开始创作'}</span>
+                <span>{busy ? t('home.creating', { defaultValue: '正在创建…' }) : t('home.startCreating', { defaultValue: '开始创作' })}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -171,7 +285,7 @@ export const HomePage: React.FC = () => {
 
           {/* 4 Optical-Glass Entry Cards */}
           <div data-tour="modes" className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {ENTRY_CARDS.map((card) => {
+            {entryCards.map((card) => {
               const active = selectedMode === card.mode;
               return (
                 <button
@@ -202,7 +316,7 @@ export const HomePage: React.FC = () => {
           {/* Recent Projects Grid */}
           <div className="mb-4 flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <h2 className="text-[18px] font-semibold text-[var(--text)]">最近项目</h2>
+              <h2 className="text-[18px] font-semibold text-[var(--text)]">{t('home.recentProjects', { defaultValue: '最近项目' })}</h2>
               <span className="hidden h-px w-48 bg-[var(--border-subtle)] sm:inline-block" />
             </div>
             <button
@@ -211,7 +325,7 @@ export const HomePage: React.FC = () => {
               className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>新建项目</span>
+              <span>{t('projects.newProject', { defaultValue: '新建项目' })}</span>
             </button>
           </div>
 
@@ -225,23 +339,20 @@ export const HomePage: React.FC = () => {
               const completed = proj.status === 'completed';
               return (
                 <RightClick key={proj.id} actions={actions.of(proj)}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleOpenProject(proj.id, proj.active_mode || 'guided')}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleOpenProject(proj.id, proj.active_mode || 'guided');
-                  }}
-                  className="group relative aspect-[16/9.4] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#151515] text-left shadow-[var(--shadow-card)] transition-transform hover:-translate-y-0.5 hover:border-[var(--accent)]"
-                >
-                  <Frame
-                    src={proj.cover_url}
-                    alt={proj.title}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/25 to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 flex items-end justify-between p-4">
-                    <div>
+                <article className="group relative aspect-[16/9.4] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#151515] text-left shadow-[var(--shadow-card)] transition-transform hover:-translate-y-0.5 hover:border-[var(--accent)]">
+                  <button
+                    type="button"
+                    aria-label={proj.title}
+                    onClick={() => handleOpenProject(proj.id, proj.active_mode || 'guided')}
+                    className="block h-full w-full text-left"
+                  >
+                    <Frame
+                      src={proj.cover_url}
+                      alt={proj.title}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/25 to-transparent" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4 pr-12">
                       <div className="text-[17px] font-semibold text-[#F2F4F8]">{proj.title}</div>
                       <div className="mt-1.5 flex items-center gap-2 text-[12px] text-[#B7BDC8]">
                         <span
@@ -256,9 +367,11 @@ export const HomePage: React.FC = () => {
                         <span>{projectState(proj).text}</span>
                       </div>
                     </div>
+                  </button>
+                  <div className="absolute bottom-4 right-4 z-10">
                     <MoreButton label={`《${proj.title}》的操作`} actions={actions.of(proj)} className="bg-black/35 text-[#F2F4F8]/80 hover:bg-black/60" />
                   </div>
-                </div>
+                </article>
                 </RightClick>
               );
             })}

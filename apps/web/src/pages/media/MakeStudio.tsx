@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, ExternalLink, ListChecks, Lock, LockOpen, MessageSquareShare, Plus, RotateCcw, ScanSearch, Sparkles, Square, Undo2, WandSparkles, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
-import { StageKit } from '@/components/StageKit';
 import { NowWriting } from '@/components/LiveStage';
+import { PlainHint } from '@/components/PlainHint';
+import { StageKit } from '@/components/StageKit';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import { useWriting } from '@/lib/useActivity';
@@ -141,15 +143,18 @@ type DraftContent = { alternatives: Variant[]; script: { summary?: string; pick?
 
 /** 同款工作室：左边看懂它，右边写你的。拆解没完也能先写要求，拆完自动接着写方案。 */
 export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onClose: () => void; onStarted: () => void }> = ({ seed, options, onClose, onStarted }) => {
+  const { t } = useTranslation();
   const { setToast, bootstrap } = useStudioStore();
   const cache = useQueryClient();
-  const aspects = usePlatformOptions().data?.aspects ?? [];
+  const platformOpts = usePlatformOptions().data;
+  const aspects = platformOpts?.aspects ?? [];
   const [ids, setIds] = useState(seed.references);
   const [shown, setShown] = useState(seed.references[0] ?? '');
   const [request, setRequest] = useState(seed.idea ?? '');
   const [mode, setMode] = useState(seed.references.length > 1 ? 'multi_reference' : options.modes[0].id);
   const [market, setMarket] = useState(options.markets[0].id);
   const [aspect, setAspect] = useState(options.start.aspect);
+  const aspectMeta = aspects.find((a) => a.id === aspect);
   const [seconds, setSeconds] = useState(options.start.seconds);
   const [quantity, setQuantity] = useState(options.start.quantity);
   const [vary, setVary] = useState<string[]>([options.vary[0].id]);
@@ -392,13 +397,13 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
           <header className="flex h-[58px] shrink-0 items-center gap-4 border-b border-[var(--border-subtle)] px-6">
             <Dialog.Close className="flex items-center gap-2 text-[13.5px] text-[var(--muted)] hover:text-[var(--text)]">
               <ArrowLeft className="h-4 w-4" />
-              回到灵感
+              {t('makeStudio.backToRadar', { defaultValue: '回到灵感' })}
             </Dialog.Close>
             <Dialog.Title className="min-w-0 truncate text-[15px] font-medium">{title}</Dialog.Title>
             {(candidate?.provenance.source_receipt ?? current?.url) && (
               <a href={candidate?.provenance.source_receipt ?? current?.url ?? ''} target="_blank" rel="noreferrer" className="ml-auto flex shrink-0 items-center gap-1.5 text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]">
                 <ExternalLink className="h-3.5 w-3.5" />
-                看原帖
+                {t('makeStudio.viewSource', { defaultValue: '看原帖' })}
               </a>
             )}
           </header>
@@ -458,60 +463,81 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     你想拍什么
                   </label>
                   <textarea id="make-request" data-testid="make-request" rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder={watching ? '照着它的路子，你想讲什么、卖什么？比如：我家的手冲咖啡壶，想让上班族觉得早上也能很从容' : '想讲什么、卖什么、想让看的人有什么感觉？'} className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Mic />
                     {watching && (
-                      <Choice label="做法" value={manner.name} wide>
+                      <span className="inline-flex items-center gap-1">
+                        <Choice label={t('makeStudio.mode', { defaultValue: '做法' })} value={manner.name} wide>
+                          {(close) =>
+                            options.modes.map((m, idx) => (
+                              <Option key={m.id} on={m.id === mode} disabled={(m.needs ?? 1) > Math.max(1, ids.length)} hint={(m.needs ?? 1) > Math.max(1, ids.length) ? `要先在灵感里选 ${m.needs} 条` : m.hint} onClick={() => (setMode(m.id), close())}>
+                                <span>{m.name}</span>
+                                {idx === 0 && <PlainHint recommended />}
+                              </Option>
+                            ))
+                          }
+                        </Choice>
+                        <PlainHint why={manner.hint} recommended={mode === options.modes[0]?.id} label={t('makeStudio.modeHint', { defaultValue: '做法说明' })} />
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1">
+                      <Choice label={t('makeStudio.market', { defaultValue: '给谁看' })} value={place.name}>
                         {(close) =>
-                          options.modes.map((m) => (
-                            <Option key={m.id} on={m.id === mode} disabled={(m.needs ?? 1) > Math.max(1, ids.length)} hint={(m.needs ?? 1) > Math.max(1, ids.length) ? `要先在灵感里选 ${m.needs} 条` : m.hint} onClick={() => (setMode(m.id), close())}>
+                          options.markets.map((m) => (
+                            <Option key={m.id} on={m.id === market} onClick={() => (setMarket(m.id), close())}>
                               {m.name}
                             </Option>
                           ))
                         }
                       </Choice>
-                    )}
-                    <Choice label="给谁看" value={place.name}>
-                      {(close) =>
-                        options.markets.map((m) => (
-                          <Option key={m.id} on={m.id === market} onClick={() => (setMarket(m.id), close())}>
-                            {m.name}
-                          </Option>
-                        ))
-                      }
-                    </Choice>
-                    <Choice label="画面" value={aspect}>
-                      {(close) =>
-                        aspects.map((a) => (
-                          <Option key={a.id} on={a.id === aspect} onClick={() => (setAspect(a.id), close())}>
-                            <span className="flex h-8 w-9 items-center justify-center">
-                              <span className="rounded-[3px] border-2 border-[var(--muted)]" style={{ aspectRatio: `${a.width}/${a.height}`, [a.width >= a.height ? 'width' : 'height']: '30px' }} />
-                            </span>
-                            {a.id}
-                          </Option>
-                        ))
-                      }
-                    </Choice>
-                    <Choice label="多长" value={seconds < 60 ? `${seconds} 秒` : `${seconds / 60} 分钟`}>
-                      {(close) =>
-                        options.start.lengths.map((n) => (
-                          <Option key={n} on={n === seconds} onClick={() => (setSeconds(n), close())}>
-                            {n < 60 ? `${n} 秒` : `${n / 60} 分钟`}
-                          </Option>
-                        ))
-                      }
-                    </Choice>
-                    <Amount label="写几个版本" unit="个" value={quantity} max={options.max_variants} onPick={setQuantity} />
-                    {quantity > 1 && (
-                      <Choice label="版本之间换" value={options.vary.filter((v) => vary.includes(v.id)).map((v) => v.name).join('、') || '由 AI 决定'}>
-                        {() =>
-                          options.vary.map((v) => (
-                            <Option key={v.id} on={vary.includes(v.id)} onClick={() => setVary(toggle(vary, v.id))}>
-                              {v.name}
+                      <PlainHint why={t('makeStudio.marketHint', { defaultValue: '按观众所在地区自动定语言习惯与表达节奏。' })} label={t('makeStudio.market', { defaultValue: '给谁看' })} />
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Choice label={t('makeStudio.aspect', { defaultValue: '画面' })} value={aspect}>
+                        {(close) =>
+                          aspects.map((a) => (
+                            <Option key={a.id} on={a.id === aspect} hint={a.why} onClick={() => (setAspect(a.id), close())}>
+                              <span className="flex h-8 w-9 items-center justify-center">
+                                <span className="rounded-[3px] border-2 border-[var(--muted)]" style={{ aspectRatio: `${a.width}/${a.height}`, [a.width >= a.height ? 'width' : 'height']: '30px' }} />
+                              </span>
+                              <span>{a.id}</span>
+                              {a.recommended && <PlainHint recommended />}
                             </Option>
                           ))
                         }
                       </Choice>
+                      <PlainHint why={aspectMeta?.why ?? platformOpts?.setting_hints?.aspect?.why ?? t('makeStudio.aspectHint', { defaultValue: '竖屏适合手机短视频，横屏适合宽屏观看。' })} recommended={Boolean(aspectMeta?.recommended)} label={t('makeStudio.aspect', { defaultValue: '画面' })} />
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Choice label={t('makeStudio.duration', { defaultValue: '多长' })} value={seconds < 60 ? `${seconds} 秒` : `${seconds / 60} 分钟`}>
+                        {(close) =>
+                          options.start.lengths.map((n) => (
+                            <Option key={n} on={n === seconds} onClick={() => (setSeconds(n), close())}>
+                              <span>{n < 60 ? `${n} 秒` : `${n / 60} 分钟`}</span>
+                              {n === options.start.seconds && <PlainHint recommended />}
+                            </Option>
+                          ))
+                        }
+                      </Choice>
+                      <PlainHint why={t('makeStudio.durationHint', { defaultValue: '越短越容易完播，也出片更快；先按推荐时长试跑最稳。' })} recommended={seconds === options.start.seconds} label={t('makeStudio.duration', { defaultValue: '多长' })} />
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Amount label={t('makeStudio.quantity', { defaultValue: '写几个版本' })} unit="个" value={quantity} max={options.max_variants} onPick={setQuantity} />
+                      <PlainHint why={t('makeStudio.quantityHint', { defaultValue: '一次写多个版本，方便挑最好的一条或整批同时做出来比效果。' })} recommended={quantity === options.start.quantity} label={t('makeStudio.quantity', { defaultValue: '写几个版本' })} />
+                    </span>
+                    {quantity > 1 && (
+                      <span className="inline-flex items-center gap-1">
+                        <Choice label={t('makeStudio.vary', { defaultValue: '版本之间换' })} value={options.vary.filter((v) => vary.includes(v.id)).map((v) => v.name).join('、') || '由 AI 决定'}>
+                          {() =>
+                            options.vary.map((v) => (
+                              <Option key={v.id} on={vary.includes(v.id)} onClick={() => setVary(toggle(vary, v.id))}>
+                                {v.name}
+                              </Option>
+                            ))
+                          }
+                        </Choice>
+                        <PlainHint why={t('makeStudio.varyHint', { defaultValue: '决定几个版本主要拉开哪些差别，例如开头钩子、节奏或结尾。' })} label={t('makeStudio.vary', { defaultValue: '版本之间换' })} />
+                      </span>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -535,17 +561,17 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                   <div className="flex items-center justify-between gap-3">
                     <button type="button" data-testid="make-elsewhere" disabled={busy || (ids.length > 0 && !ready)} title={ids.length > 0 && !ready ? '拆完才能拿去问' : undefined} onClick={() => void ask()} className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50">
                       <MessageSquareShare className="h-3.5 w-3.5" />
-                      我自己找 AI 写
+                      {t('makeStudio.askElsewhere', { defaultValue: '我自己找 AI 写' })}
                     </button>
                     {watching && (
                       <button type="button" data-testid="make-recipe" disabled={busy} onClick={() => (recipe && recipe.references.length ? setShowRecipe(!showRecipe) : void begin('recipe'))} className={`${PILL} ml-auto`} aria-pressed={showRecipe}>
                         <ListChecks className="h-3.5 w-3.5" />
-                        能学什么
+                        {t('makeStudio.recipe', { defaultValue: '能学什么' })}
                       </button>
                     )}
                     <button type="button" data-testid="make-write" disabled={busy || !(request.trim() || watching)} onClick={() => void begin('write')} className={PRIMARY}>
                       {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
-                      {draft ? '换一批' : '写出我的版本'}
+                      {draft ? t('makeStudio.rewrite', { defaultValue: '换一批' }) : t('makeStudio.writeMine', { defaultValue: '写出我的版本' })}
                     </button>
                   </div>
                 </div>
@@ -675,12 +701,15 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                       </button>
                       <button type="button" data-testid="make-start" title="每个版本开成一部单独的片子，排好分镜会先给你看" disabled={busy || !draft.chosen.length} onClick={() => void start()} className={PILL}>
                         {stage === 'starting' && <Spin />}
-                        每条单独精做
+                        {t('makeStudio.startIndividually', { defaultValue: '每条单独精做' })}
                       </button>
-                      <button type="button" data-testid="make-together" title="几个版本共用的镜头只做一次，开做前先告诉你要做多少" disabled={busy || !draft.chosen.length} onClick={() => void together()} className={PRIMARY}>
-                        {stage === 'scripting' && <Spin />}
-                        一起批量做这 {draft.chosen.length} 条
-                      </button>
+                      <span className="inline-flex items-center gap-1">
+                        <button type="button" data-testid="make-together" title="几个版本共用的镜头只做一次，开做前先告诉你要做多少" disabled={busy || !draft.chosen.length} onClick={() => void together()} className={PRIMARY}>
+                          {stage === 'scripting' && <Spin />}
+                          {t('makeStudio.startTogether', { defaultValue: '一起批量做这 {{count}} 条', count: draft.chosen.length })}
+                        </button>
+                        <PlainHint why={t('makeStudio.togetherHint', { defaultValue: '共用的镜头只生成一次，更省时间与算力；开做前会先给出清单确认。' })} recommended label={t('makeStudio.startTogetherHint', { defaultValue: '一起批量做说明' })} />
+                      </span>
                     </>
                   )}
                 </footer>

@@ -3,15 +3,21 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import shutil
+import tempfile
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, or_, select, update
 from sqlalchemy.orm import Session
+
+from adapters.project_bundle import export_project_bundle, import_project_bundle
 
 from .. import casting, lineage, production, scheduling, toolbox
 from ..config import settings
@@ -64,6 +70,7 @@ class MakeReq(BaseModel):
     count: int = Field(default=1, ge=1, le=500)
     asset_ids: list[str] = Field(default_factory=list, max_length=500)
     look: str = ""  # 画风
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
     choice: dict[str, Any] | None = None  # 照以前存下来的模型和工作流做；不写就用现在选的
 
 
@@ -135,7 +142,23 @@ async def make(req: MakeReq, db: DbSession):
     asked = {**req.model_dump(exclude={"count", "choice"}), "choice": picked}
     if "then" in kind:  # 先配音，配好了接着拿这张照片出片
         params, files = params | {"photo": req.asset_ids[0]}, []
-    jobs = [production.add_job(db, DESK, capability, {**params, "seed": random.randrange(2**31), "made": req.kind, "asked": asked}, asset_ids=files, model_ids=[kind.get("model", "default")], kept=picked) for _ in range(req.count)]
+    jobs = [
+        production.add_job(
+            db,
+            DESK,
+            capability,
+            {
+                **params,
+                "seed": (req.seed + i) % (2**31) if req.seed is not None else random.randrange(2**31),
+                "made": req.kind,
+                "asked": asked,
+            },
+            asset_ids=files,
+            model_ids=[kind.get("model", "default")],
+            kept=picked,
+        )
+        for i in range(req.count)
+    ]
     db.commit()
     for job in jobs:
         await production.launch_job(db, job)
@@ -369,22 +392,136 @@ def delete_series(series_id: str, db: DbSession):
     return {"deleted": series_id}
 
 
+_SAFE_BUNDLE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+@router.post("/projects/{project_id}/bundle")
+def create_project_bundle(project_id: str, db: DbSession):
+    """导出单项目离线包 (.narralume.zip)：包含清单、分镜、版本历史、时间线与全部媒体。"""
+    proj = _projects(db, [project_id])[0]
+    bundle_id = uuid.uuid4().hex
+    out = production.vault().exports_dir / "bundles" / f"{bundle_id}.narralume.zip"
+    manifest = export_project_bundle(db, project_id, production.vault(), settings.resolved_data_dir() / "director", out)
+    filename = f"{production._safe_file_token(proj.title)}_{bundle_id[:8]}.narralume.zip"
+    return {
+        "bundle_id": bundle_id,
+        "filename": filename,
+        "download_url": f"/api/v1/projects/{project_id}/bundle/{bundle_id}",
+        "size_bytes": out.stat().st_size,
+        "manifest": manifest.model_dump(),
+    }
+
+
+@router.get("/projects/{project_id}/bundle/{bundle_id}")
+def download_project_bundle(project_id: str, bundle_id: str, db: DbSession):
+    """下载已生成的离线项目包。"""
+    if not _SAFE_BUNDLE_ID.fullmatch(bundle_id):
+        raise HTTPException(status_code=422, detail={"code": "invalid_bundle_id", "message": "无效的项目包编号"})
+    proj = _projects(db, [project_id])[0]
+    path = production.vault().exports_dir / "bundles" / f"{bundle_id}.narralume.zip"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "找不到对应的离线项目包"})
+    filename = f"{production._safe_file_token(proj.title)}_{bundle_id[:8]}.narralume.zip"
+    return FileResponse(path, media_type="application/zip", filename=filename)
+
+
+@router.post("/projects/import")
+async def import_project(db: DbSession, file: UploadFile = File(...)):
+    """离线导入项目包：防路径穿越、逐文件核对 SHA-256 并在单事务内恢复。"""
+    with tempfile.TemporaryDirectory(prefix="narralume-import-") as tmp:
+        tmp_zip = Path(tmp) / "bundle.zip"
+        with tmp_zip.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                out.write(chunk)
+        try:
+            new_proj, new_shots, summary = import_project_bundle(
+                db, tmp_zip, production.vault(), settings.resolved_data_dir() / "director"
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    return {
+        **_serialize_project(new_proj, new_shots),
+        "import_summary": summary,
+        "imported_revisions": summary["imported_revisions"],
+        "imported_assets": summary["imported_assets"],
+        "reused_assets": summary["reused_assets"],
+    }
+
+
+def _search_tools(word_low: str, limit: int) -> list[dict[str, str]]:
+    """从外置配置动态检索工作台、素材处理与工具能力，不写死工具名。"""
+    items: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def _consider(item_id: str, name: str, description: str, route: str, kind: str, extra: str = "") -> None:
+        if item_id in seen or len(items) >= limit:
+            return
+        hay = f"{item_id}\n{name}\n{description}\n{extra}".lower()
+        if word_low in hay:
+            seen.add(item_id)
+            items.append({"id": item_id, "name": name, "description": description, "route": route, "kind": kind})
+
+    for k in load_config("quick.json").get("kinds") or []:
+        _consider(
+            f"quick:{k['id']}",
+            str(k.get("name") or k["id"]),
+            str(k.get("hint") or k.get("needs") or ""),
+            f"/studio?kind={k['id']}",
+            "quick",
+            str(k.get("capability") or ""),
+        )
+    for grp in load_config("touchup.json").get("groups") or []:
+        gname = str(grp.get("name") or "")
+        for it in grp.get("items") or []:
+            _consider(
+                f"touchup:{it['id']}",
+                str(it.get("name") or it["id"]),
+                str(it.get("what") or gname),
+                f"/media/library?tool={it['id']}",
+                "touchup",
+                f"{gname} {it.get('capability') or ''}",
+            )
+    tools_cfg = load_config("tools.json")
+    for cap_id, entries in (tools_cfg.get("capabilities") or {}).items():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict) or not entry.get("name"):
+                continue
+            ename = str(entry["name"])
+            mode = (entry.get("when") or {}).get("mode") if isinstance(entry.get("when"), dict) else ""
+            desc = f"{cap_id} ({mode})" if mode else str(cap_id)
+            _consider(f"tool:{cap_id}:{ename}", ename, desc, "/settings", "capability", str(cap_id))
+    return items
+
+
 @router.get("/search")
 def search(q: str, db: DbSession, limit: int = 8):
-    """顶部搜索：任何页面都能搜到项目、镜头、素材、造型。"""
+    """顶部搜索：任何页面都能搜到项目、镜头、素材（含标签）、造型与工具。"""
     word = q.strip()
     if not word:
-        return {"projects": [], "shots": [], "assets": [], "cast": []}
-    top, like = max(1, min(limit, 30)), f"%{word}%"
+        return {"projects": [], "shots": [], "assets": [], "cast": [], "tools": []}
+    top, like, word_low = max(1, min(limit, 30)), f"%{word}%", word.lower()
     alive = [p for p in db.scalars(select(ProjectModel).order_by(desc(ProjectModel.updated_at))) if "trashed_at" not in (p.settings or {})]
     titles = {p.id: p.title for p in alive}
-    shots = db.scalars(select(ShotModel).where(ShotModel.project_id.in_(titles), or_(ShotModel.title.ilike(like), ShotModel.prompt.ilike(like))).limit(top)).all()
+    shots = db.scalars(select(ShotModel).where(ShotModel.project_id.in_(titles), or_(ShotModel.title.ilike(like), ShotModel.prompt.ilike(like))).limit(top)).all() if titles else []
     cast = db.scalars(select(CastModel).where(CastModel.name.ilike(like)).order_by(desc(CastModel.updated_at)).limit(top)).all()
-    assets = db.scalars(select(AssetModel).where(AssetModel.original_name.ilike(like)).order_by(desc(AssetModel.created_at)).limit(top)).all()
+    matched_assets: list[AssetModel] = []
+    for a in db.scalars(select(AssetModel).order_by(desc(AssetModel.created_at))):
+        if (a.source or {}).get("trashed"):
+            continue
+        tags = (a.source or {}).get("tags") or []
+        if word_low in (a.original_name or "").lower() or any(word_low in str(t).lower() for t in tags):
+            matched_assets.append(a)
+            if len(matched_assets) >= top:
+                break
     kinds = {k["id"]: k["name"] for k in load_config("cast.json")["kinds"]}
     return {
-        "projects": [{"id": p.id, "title": p.title, "mode": p.active_mode, "cover_url": p.cover_url} for p in alive if word.lower() in f"{p.title}\n{p.prompt}".lower()][:top],
+        "projects": [{"id": p.id, "title": p.title, "mode": p.active_mode, "cover_url": p.cover_url} for p in alive if word_low in f"{p.title}\n{p.prompt}".lower()][:top],
         "shots": [{"id": s.id, "title": s.title, "project_id": s.project_id, "project": titles[s.project_id], "preview_url": s.preview_url} for s in shots],
-        "assets": [{"id": a.id, "name": a.original_name, "mime": a.mime} for a in assets],
+        "assets": [{"id": a.id, "name": a.original_name, "mime": a.mime, "tags": (a.source or {}).get("tags", [])} for a in matched_assets],
         "cast": [{"id": c.id, "name": c.name, "kind": c.kind, "kind_name": kinds[c.kind]} for c in cast],
+        "tools": _search_tools(word_low, top),
     }

@@ -14,7 +14,7 @@ from . import production, viral
 from .config import settings
 from .db import init_db
 from .helpers import load_config, start_mdns_advertiser, stop_mdns_advertiser
-from .routers import assist, backup, blind, canvas, cast, chapters, clips, continuity, core_v1, desk, flows, library, models_ops, ops, publish, rough, shelf, sound, toolbox, touchup, v3_cluster_cognition, v3_viral_factory, voice
+from .routers import assist, backup, blind, canvas, cast, chapters, clips, continuity, core_v1, desk, flows, library, models_ops, ops, publish, rough, shelf, sound, toolbox, touchup, v3_cluster_cognition, v3_viral_factory, voice, wave3_ops
 from .worker_auth import lan_guard
 
 
@@ -66,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(voice.router)
     app.include_router(ops.router)
     app.include_router(models_ops.router)
+    app.include_router(wave3_ops.router)
 
     from .paths import find_static_dir
 

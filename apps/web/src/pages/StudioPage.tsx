@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Box, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, WandSparkles, Trash2, Workflow, X } from 'lucide-react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { ArrowLeft, Box, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, WandSparkles, Workflow, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { RightClick } from '@/components/Actions';
@@ -9,6 +11,7 @@ import { AppShell } from '@/components/AppShell';
 import { Better } from '@/components/Better';
 import { Frame } from '@/components/Frame';
 import { HowMade } from '@/components/HowMade';
+import { PlainHint } from '@/components/PlainHint';
 import { StageKit } from '@/components/StageKit';
 import { Waveform } from '@/components/WaveformTrack';
 import { Mic } from '@/components/Voice';
@@ -18,11 +21,15 @@ import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import { Amount, Choice, HoverVideo, Option, PILL, PRIMARY, Ring, Spin } from './media/ui';
 
+const MADE_VIRTUAL_THRESHOLD = 24;
+
 /** 不用先建项目：直接做一张图、一段视频、一句配音或一首音乐。 */
 const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: string }>; start?: Partial<MakeAsk>; onMade: () => void; onFill: (asked: MakeAsk) => void }> = ({ kinds, looks, start: filled, onMade, onFill }) => {
+  const { t } = useTranslation();
   const setToast = useStudioStore((s) => s.setToast);
   const platform = usePlatformOptions().data;
   const aspects = platform?.aspects ?? [];
+  const fpsOptions = platform?.fps_options ?? [];
   const [id, setId] = useState<MakeKind['id']>(filled?.kind ?? 'image');
   const kind = kinds.find((k) => k.id === id)!;
   const [text, setText] = useState(filled?.text ?? '');
@@ -30,6 +37,8 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   const [picked, setRatio] = useState(filled?.ratio ?? '');
   const [look, setLook] = useState(filled?.look ?? '');
   const [choice, setChoice] = useState(filled?.choice ?? null); // 照以前存下来的模型和工作流做
+  const [seedInput, setSeedInput] = useState('');
+  const [fpsValue, setFpsValue] = useState('');
   const ratio = picked || String(platform?.defaults.aspect ?? '');
   const [size, setSize] = useState(filled?.size ?? '');
   const [seconds, setSeconds] = useState(filled?.seconds ?? 0);
@@ -42,6 +51,10 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   const [length, setLength] = useState(filled?.length ?? '');
   const part = kind.lengths ? length || kind.length! : '';
   const many = Math.min(count, kind.max_count);
+  const activeAspect = aspects.find((a) => a.id === ratio);
+  const activeSizeMeta = platform?.shot_sizes.find((s) => s.id === level);
+  const activeFpsMeta = fpsOptions.find((f) => String(Math.round(f.num / f.den)) === fpsValue);
+  const isVideoKind = Boolean(kind.seconds || kind.lengths || kind.capability.startsWith('video.'));
   const attempt = async (work: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -73,11 +86,35 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   });
   const start = () =>
     attempt(async () => {
+      let parsedSeed: number | undefined;
+      if (seedInput.trim()) {
+        const n = Number(seedInput.trim());
+        if (!Number.isInteger(n) || n < 0 || n > 2147483647) {
+          setToast(t('studio.invalidSeed', { defaultValue: '随机种子需要是非负整数' }));
+          return;
+        }
+        parsedSeed = n;
+      }
+      const parsedFps = fpsValue ? Number(fpsValue) : undefined;
       const extra = kind.say ? { say: more } : kind.lyrics ? { lyrics: more } : { negative: more };
-      await narralumeApi.make({ kind: kind.id, text, ratio, size: level, seconds: kind.seconds ? long : null, length: part, count: many, asset_ids: files, look: kind.looks ? look : '', choice, ...extra });
+      await narralumeApi.make({
+        kind: kind.id,
+        text,
+        ratio,
+        size: level,
+        seconds: kind.seconds ? long : null,
+        length: part,
+        count: many,
+        asset_ids: files,
+        look: kind.looks ? look : '',
+        choice,
+        ...(parsedSeed !== undefined ? { seed: parsedSeed } : {}),
+        ...(parsedFps ? { fps: parsedFps } : {}),
+        ...extra,
+      });
       onMade();
     });
-  const side = kind.say ?? kind.lyrics ?? (kind.negative ? '不想出现什么？可以不写' : '');
+  const directExtra = kind.say ?? kind.lyrics ?? '';
   return (
     <form
       {...drop.getRootProps()}
@@ -99,7 +136,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
       </div>
       <textarea data-testid="make-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[15.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
       {(kind.id === 'video' || kind.id === 'image') && <Better key={kind.id} kind={kind.id === 'video' ? 'video' : files.length ? 'edit' : 'image'} text={text} onChange={setText} />}
-      {side && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={side} placeholder={side} className="mb-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-3 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}
+      {directExtra && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={directExtra} placeholder={directExtra} className="mb-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-3 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}
       {files.length > 0 && (
         <ul className="mb-3 flex flex-wrap gap-2.5">
           {files.map((f, i) => (
@@ -126,14 +163,20 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
           </button>
         )}
         {sizes.length > 0 && (
-          <Choice label="画幅" value={ratio}>
-            {(close) => aspects.map((a) => <Option key={a.id} on={a.id === ratio} onClick={() => (setRatio(a.id), close())}>{a.id}</Option>)}
-          </Choice>
+          <span className="inline-flex items-center gap-1">
+            <Choice label="画幅" value={ratio}>
+              {(close) => aspects.map((a) => <Option key={a.id} on={a.id === ratio} onClick={() => (setRatio(a.id), close())}>{a.id}</Option>)}
+            </Choice>
+            <PlainHint why={activeAspect?.why} recommended={activeAspect?.recommended} label="画幅说明" />
+          </span>
         )}
         {sizes.length > 0 && (
-          <Choice label="清晰度" value={level}>
-            {(close) => sizes.map((s) => <Option key={s} on={s === level} onClick={() => (setSize(s), close())}>{s}</Option>)}
-          </Choice>
+          <span className="inline-flex items-center gap-1">
+            <Choice label="清晰度" value={level}>
+              {(close) => sizes.map((s) => <Option key={s} on={s === level} onClick={() => (setSize(s), close())}>{s}</Option>)}
+            </Choice>
+            <PlainHint why={activeSizeMeta?.why} recommended={activeSizeMeta?.recommended} label="清晰度说明" />
+          </span>
         )}
         {kind.seconds && (
           <Choice label="多长" value={`${long} 秒`}>
@@ -152,17 +195,62 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
           </Choice>
         )}
         <Presets onPick={onFill} />
-        {choice ? (
+        {choice && (
           <button type="button" data-testid="drop-choice" title="点一下，改回用现在选的模型" onClick={() => setChoice(null)} className={PILL}>
             照存下来的模型做
             <X className="h-3 w-3" />
           </button>
-        ) : !kind.model && <StageKit key={kind.capability} stage={files.length && kind.with_files ? kind.with_files : kind.capability} className={PILL} />}
+        )}
         <button type="submit" data-testid="make-go" disabled={busy || !text.trim() || files.length < (kind.min_files ?? (kind.needs ? 1 : 0))} className={`${PRIMARY} ml-auto`}>
           {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
-          开始做
+          {t('studio.startMake', { defaultValue: '开始做' })}
         </button>
       </div>
+      <details data-testid="advanced-settings" className="mt-3.5 border-t border-[var(--border-subtle)] pt-3 text-[13px]">
+        <summary className="cursor-pointer select-none font-medium text-[var(--muted)] hover:text-[var(--text)]">
+          {t('studio.advancedSettings', { defaultValue: '高级设置：模型、反向描述、随机种子与帧率' })}
+        </summary>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {!choice && !kind.model && <StageKit key={kind.capability} stage={files.length && kind.with_files ? kind.with_files : kind.capability} className={PILL} />}
+          <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
+            <span>{t('studio.seedLabel', { defaultValue: '随机种子' })}</span>
+            <input
+              type="number"
+              min={0}
+              max={2147483647}
+              data-testid="studio-seed-input"
+              value={seedInput}
+              onChange={(e) => setSeedInput(e.target.value)}
+              placeholder={t('studio.seedPlaceholder', { defaultValue: '留空自动随机' })}
+              className="w-36 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+            />
+            <PlainHint why={t('studio.seedWhy', { defaultValue: '填写固定数字可在相同设置下尽量复现结果，留空则每次随机变化' })} label="随机种子说明" />
+          </label>
+          {isVideoKind && fpsOptions.length > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              <Choice label={t('studio.fpsLabel', { defaultValue: '帧率' })} value={activeFpsMeta?.label ?? t('studio.fpsDefault', { defaultValue: '默认' })}>
+                {(close) => [
+                  <Option key="auto" on={!fpsValue} onClick={() => (setFpsValue(''), close())}>{t('studio.fpsDefault', { defaultValue: '默认' })}</Option>,
+                  ...fpsOptions.map((f) => {
+                    const val = String(Math.round(f.num / f.den));
+                    return <Option key={val} on={fpsValue === val} onClick={() => (setFpsValue(val), close())}>{f.label}</Option>;
+                  }),
+                ]}
+              </Choice>
+              <PlainHint why={activeFpsMeta?.why} recommended={activeFpsMeta?.recommended} label="帧率说明" />
+            </span>
+          )}
+          {kind.negative && (
+            <input
+              value={more}
+              onChange={(e) => setMore(e.target.value)}
+              aria-label={t('studio.negativeLabel', { defaultValue: '不想出现什么？可以不写' })}
+              placeholder={t('studio.negativeLabel', { defaultValue: '不想出现什么？可以不写' })}
+              className="min-w-[240px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+            />
+          )}
+        </div>
+      </details>
     </form>
   );
 };
@@ -266,6 +354,7 @@ const small = (id?: string | null) => id && `/api/v1/assets/${id}/thumbnail`;
 
 /** 工作台：完整工具都在这里，不用先建项目也能直接做东西。 */
 export const StudioPage: React.FC = () => {
+  const { t } = useTranslation();
   const cache = useQueryClient();
   const { projects, activeProjectId } = useStudioStore();
   const options = useQuery({ queryKey: ['make-options'], queryFn: narralumeApi.makeOptions, staleTime: Infinity });
@@ -276,6 +365,24 @@ export const StudioPage: React.FC = () => {
   const runs = useQuery({ queryKey: ['productions'], queryFn: narralumeApi.runsAttention }).data?.items ?? [];
   const [filled, setFilled] = useState<{ n: number; asked?: Partial<MakeAsk> }>({ n: 0 });
   const [looking, setLooking] = useState('');
+  const [madeCols, setMadeCols] = useState(5);
+  const madeScrollRef = useRef<HTMLDivElement>(null);
+  const shouldVirtualizeMade = made.length > MADE_VIRTUAL_THRESHOLD;
+  useEffect(() => {
+    if (!shouldVirtualizeMade || !madeScrollRef.current) return;
+    const el = madeScrollRef.current;
+    const measure = () => setMadeCols(el.clientWidth >= 1280 ? 5 : el.clientWidth >= 768 ? 3 : 2);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [shouldVirtualizeMade]);
+  const madeVirtualizer = useVirtualizer({
+    count: shouldVirtualizeMade ? Math.ceil(made.length / madeCols) : 0,
+    getScrollElement: () => madeScrollRef.current,
+    estimateSize: () => 250,
+    overscan: 3,
+  });
   const fill = (asked: Partial<MakeAsk>) => {
     setFilled((was) => ({ n: was.n + 1, asked }));
     window.scrollTo({ top: 0 });
@@ -316,12 +423,35 @@ export const StudioPage: React.FC = () => {
 
         {made.length > 0 && (
           <section className="space-y-4">
-            <h2 className="text-[17px] font-semibold text-[var(--text)]">刚做的</h2>
-            <ul className="columns-2 gap-5 md:columns-3 xl:columns-5">
-              {made.map((j) => (
-                <Made key={j.id} job={j} onChange={reload} onLook={() => setLooking(j.id)} onRefer={() => fill({ kind: 'image', asset_ids: [j.outputs![0]] })} />
-              ))}
-            </ul>
+            <h2 className="text-[17px] font-semibold text-[var(--text)]">
+              {t('studio.recentlyMade', { defaultValue: '刚做的' })}
+              <span className="ml-2 text-[13px] font-normal text-[var(--muted)]">{made.length}</span>
+            </h2>
+            {shouldVirtualizeMade ? (
+              <div ref={madeScrollRef} data-testid="studio-made-virtual" className="h-[68vh] min-h-[420px] overflow-y-auto pr-1">
+                <div style={{ height: `${madeVirtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
+                  {madeVirtualizer.getVirtualItems().map((vRow) => (
+                    <ul
+                      key={vRow.key}
+                      data-index={vRow.index}
+                      ref={madeVirtualizer.measureElement}
+                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vRow.start}px)`, gridTemplateColumns: `repeat(${madeCols}, minmax(0, 1fr))` }}
+                      className="grid gap-5"
+                    >
+                      {made.slice(vRow.index * madeCols, vRow.index * madeCols + madeCols).map((j) => (
+                        <Made key={j.id} job={j} onChange={reload} onLook={() => setLooking(j.id)} onRefer={() => fill({ kind: 'image', asset_ids: [j.outputs![0]] })} />
+                      ))}
+                    </ul>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <ul className="columns-2 gap-5 md:columns-3 xl:columns-5">
+                {made.map((j) => (
+                  <Made key={j.id} job={j} onChange={reload} onLook={() => setLooking(j.id)} onRefer={() => fill({ kind: 'image', asset_ids: [j.outputs![0]] })} />
+                ))}
+              </ul>
+            )}
           </section>
         )}
       </div>

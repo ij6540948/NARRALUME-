@@ -52,6 +52,7 @@ export interface ContinuityRecord {
     target: number;
     timeline: number;
     delta_frames?: number;
+    frame_diff?: number;
     actual_film_frames?: number | null;
     film_delta_frames?: number | null;
     within_tolerance?: boolean;
@@ -350,14 +351,33 @@ export interface BackupState {
   items: Array<{ id: string; at: string; bytes: number | null; added: number | null }>;
 }
 
+export interface TemplateOption {
+  id: string;
+  name: string;
+  description: string;
+  why?: string;
+  recommended?: boolean;
+  production_type: string;
+  default_aspect: string;
+  default_duration_seconds: number;
+  prompt_placeholder?: string;
+  starter_outline?: Array<{ scene_id?: string; title: string; summary: string }>;
+}
+
+export interface SettingHint {
+  why: string;
+  recommended?: boolean;
+}
+
 export interface PlatformOptions {
-  aspects: Array<{ id: string; width: number; height: number }>;
-  render_presets: Array<{ id: string; name: string; description: string; kind: 'film' | 'sound' | 'picture'; ext: string; faster: boolean }>;
-  loudness_targets: Array<{ id: string; name: string }>;
+  aspects: Array<{ id: string; width: number; height: number; why?: string; recommended?: boolean }>;
+  render_presets: Array<{ id: string; name: string; description: string; kind: 'film' | 'sound' | 'picture'; ext: string; faster: boolean; why?: string; recommended?: boolean }>;
+  loudness_targets: Array<{ id: string; name: string; why?: string; recommended?: boolean }>;
+  fps_options?: Array<{ num: number; den: number; label: string; why?: string; recommended?: boolean }>;
   /** 各页面隔多久看一次新进度，毫秒。 */
   refresh_ms: { batch_shots: number; batch_films: number };
   /** 镜头生成时能选的清晰度。 */
-  shot_sizes: Array<{ id: string; name: string }>;
+  shot_sizes: Array<{ id: string; name: string; why?: string; recommended?: boolean }>;
   /** 单个镜头没自己选、照全片时显示的那一项。 */
   shot_size_unset: { id: string; name: string };
   /** 一个镜头最多挂几张参考图；没有上限是 null。 */
@@ -368,6 +388,11 @@ export interface PlatformOptions {
   clip_rule: { least: number; most: number; max: number };
   subtitle: SubtitleLook;
   defaults: Record<string, unknown>;
+  templates?: TemplateOption[];
+  recent_setup?: Record<string, unknown> | null;
+  default_shortcuts?: Record<string, string>;
+  delivery?: { naming_template: string; version_prefix: string; version_digits: number };
+  setting_hints?: Record<string, SettingHint>;
 }
 
 export interface SubtitleLook {
@@ -381,12 +406,23 @@ export interface SubtitleLook {
   safe: number;
 }
 
+export interface AssetStaleInfo {
+  stale?: boolean;
+  reason?: string;
+  at?: string;
+  upstream_asset_id?: string;
+  [k: string]: unknown;
+}
+
 export interface AssetRecord {
   id: string;
   project_id?: string | null;
   mime: string;
   original_name: string;
   proxy_ids?: string[];
+  proxy_url?: string | null;
+  stale?: boolean | AssetStaleInfo | null;
+  stale_reason?: string;
   tags: string[];
   starred: boolean;
   size: number;
@@ -923,11 +959,20 @@ export interface KitStageDetail extends KitStage {
   builtin: { prompt: string; skills: Array<{ name: string; body: string }>; workflows: Array<{ template: string; model: string }> };
 }
 
+export interface SearchToolHit {
+  id: string;
+  name: string;
+  description: string;
+  route: string;
+  kind: string;
+}
+
 export interface SearchHits {
   projects: Array<{ id: string; title: string; mode: CreationMode; cover_url: string | null }>;
   shots: Array<{ id: string; title: string; project_id: string; project: string; preview_url: string | null }>;
   assets: Array<{ id: string; name: string; mime: string }>;
   cast: Array<{ id: string; name: string; kind: CastKind; kind_name: string }>;
+  tools?: SearchToolHit[];
 }
 /** 工作台里直接能做的一种东西。 */
 export interface MakeKind {
@@ -1122,4 +1167,121 @@ export interface Floor {
     done: number;
     busy: number;
   }>;
+}
+
+export interface CapabilityEntry {
+  id: string;
+  engine_id: string;
+  engine_lock: string;
+  schema_version: string;
+  allowed_pools: string[];
+  offline: boolean;
+}
+
+export interface CapabilitiesResponse {
+  items: CapabilityEntry[];
+  total: number;
+  [k: string]: unknown;
+}
+
+export interface ProjectBundleExportResponse {
+  bundle_id?: string;
+  download_url: string;
+  filename?: string;
+  delivery_filename?: string;
+  manifest?: Record<string, unknown>;
+}
+
+export interface LoraTrainRequest {
+  name: string;
+  family: string;
+  trigger_word: string;
+  asset_ids: string[];
+  consent: { owner_confirmed: boolean; rights_basis: string; note?: string };
+  character_id?: string;
+  cast_id?: string;
+  project_id?: string;
+  steps?: number | null;
+  learning_rate?: number | null;
+  rank?: number | null;
+  strength?: number;
+  existing_lora_item_id?: string;
+  resume_from_job_id?: string;
+}
+
+export interface LoraTrainingStatus {
+  job: JobRecord;
+  manifest: Record<string, unknown> | null;
+  manifest_asset_id: string | null;
+  checkpoints: Array<Record<string, unknown>>;
+  base_model_hash: string;
+  lora_item_id: string | null;
+  resumable: boolean;
+  cleaned: boolean;
+}
+
+export interface ModelCacheOverview {
+  policy: Record<string, unknown>;
+  workers: Array<{
+    worker_id: string;
+    pool: string;
+    online: boolean;
+    used_bytes: number;
+    quota_gb: number;
+    remaining_bytes: number | null;
+    over_quota: boolean;
+    warn: boolean;
+    sources: Record<string, unknown>;
+    stats: { vram_hits: number; vram_misses: number; disk_hits: number; disk_misses: number };
+  }>;
+  evictions: Array<{ id: number; at: string; payload: Record<string, unknown> }>;
+}
+
+export interface PlatformVersionInfo {
+  app_version: string;
+  schema_version: string;
+  alembic_revision: string | null;
+  head_revision: string | null;
+  offline_mode: boolean;
+  bundles: Array<Record<string, unknown>>;
+}
+
+export interface PlatformStorageInfo {
+  config: Record<string, unknown>;
+  vault: Record<string, unknown>;
+  quota: { ok: boolean; [k: string]: unknown };
+}
+
+export interface ClusterPoolsResponse {
+  version: string | null;
+  pools: Array<{
+    pool_id: string;
+    devices_spec: unknown[];
+    device_role: string | null;
+    capabilities: string[];
+    denied: string[];
+    online_devices: Array<{ worker_id: string; device_uuid: string; gpu_name: string; vram_bytes: number; health: string }>;
+    qualification: Array<{ id: string; device_uuid: string; task_type: string; model_lock: string }>;
+    resource_budget: Record<string, unknown>;
+    hold_reason: string | null;
+  }>;
+}
+
+export interface ProvidersOverview {
+  active_provider_or_null: { connection_id: string; provider_id: string; official_flow_id: string; consent_scope: string[]; state: string; revision: number } | null;
+  clients: Preferences['ai'];
+  eligibility: string;
+  capabilities: string[];
+  quota_observed: unknown;
+  modes: string[];
+}
+
+export interface FeedbackOverview {
+  run_id: string;
+  observations: Array<Record<string, unknown>>;
+  variant_comparison: Array<Record<string, unknown>>;
+  min_samples_required: number;
+  promotion_eligible: boolean;
+  reason: string;
+  unknown_fields_policy: string;
 }

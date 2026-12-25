@@ -793,6 +793,7 @@ test('口播和哼成歌：没给照片或录音开不了工，给了就排上',
 test('每个环节各存各的提示词：新建、改、恢复旧版、选用，只影响这一部片子', async ({ page }) => {
   await page.goto(`/projects/${projectId}/guided`);
   await page.getByTestId('guided-step-3').click();
+  await page.getByTestId('advanced-settings').first().locator('summary').click();
   await page.getByTestId('kit-storyboard').click();
   await page.getByRole('radio', { name: '只这部片子' }).click();
   await page.getByTestId('kit-tab-prompt').click();
@@ -981,6 +982,7 @@ test('口述：点麦克风说话，边说边出字，说完放进输入框；�
   await expect(page.getByTestId('home-prompt-input')).toHaveValue(before);
   // 弹窗里没有固定麦克风的框，光标点进去就有；点它、按 Esc 都不会把弹窗关掉
   await page.goto('/studio');
+  await page.getByTestId('advanced-settings').first().locator('summary').click();
   await page.locator('[data-testid^="kit-"]').first().click();
   await page.getByTestId('kit-tab-prompt').click();
   await page.getByTestId('kit-new').click();
@@ -1137,7 +1139,7 @@ test('画风与人物：贴链接先看是什么，存进来就能用，本机�
   await expect(page.getByTestId('lora-found')).toContainText('页面上写的是 MiniMax H3');
   await expect(page.getByTestId('lora-found').getByPlaceholder('没有就空着')).toHaveValue('shuimo');
   await page.screenshot({ path: path.join(SHOTS_DIR, '37-导入画风.png') });
-  await page.getByTestId('lora-file').setInputFiles({ name: '我的人物.safetensors', mimeType: 'application/octet-stream', buffer: Buffer.from('示例') });
+  await page.getByTestId('lora-file').setInputFiles({ name: '我的人物.safetensors', mimeType: 'application/octet-stream', buffer: Buffer.concat([Buffer.from([2, 0, 0, 0, 0, 0, 0, 0]), Buffer.from('{}')]) });
   await expect(page.getByTestId('lora-found').locator('input').first()).toHaveValue('我的人物');
   await page.getByLabel('给哪个模型用').click();
   await page.getByRole('option', { name: 'MiniMax H3' }).click();

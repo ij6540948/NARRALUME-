@@ -355,6 +355,7 @@ class ProjectCreateReq(BaseModel):
     active_mode: str = "guided"
     series_id: str | None = None
     episode_number: int = 1
+    template_id: str | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
     idempotency_key: str | None = None
 
@@ -365,10 +366,22 @@ def create_project(req: ProjectCreateReq, db: Session = Depends(get_db)):
     if cached is not None:
         return cached
 
-    proj = production.create_project(db, **req.model_dump(exclude={"idempotency_key"}))
+    create_kwargs = req.model_dump(exclude={"idempotency_key", "template_id"})
+    template_id = req.template_id or (req.settings or {}).get("template_id")
+    if template_id and "template_id" not in create_kwargs["settings"]:
+        create_kwargs["settings"] = {**create_kwargs["settings"], "template_id": template_id}
+    proj = production.create_project(db, **create_kwargs)
     resp = _serialize_project(proj, [])
     save_idempotency(db, "create_project", req.idempotency_key, req.model_dump(), resp)
     db.commit()
+    recent_setup: dict[str, Any] = {
+        "aspect": proj.settings.get("aspect"),
+        "duration_seconds": proj.settings.get("duration_seconds"),
+        "active_mode": proj.active_mode,
+        "production_type": proj.settings.get("production_type"),
+        "template_id": template_id,
+    }
+    save_preference("platform.json", {"project_defaults": {"recent_setup": recent_setup}})
     return resp
 
 
@@ -577,6 +590,7 @@ def restore_project(project_id: str, req: RestoreReq, db: Session = Depends(get_
 
 
 def asset_row(a: AssetModel) -> dict[str, Any]:
+    proxy_ids = list(a.proxy_ids or [])
     return {
         "id": a.id,
         "project_id": a.project_id,
@@ -589,10 +603,14 @@ def asset_row(a: AssetModel) -> dict[str, Any]:
         "source": a.source,
         "stale": lineage.stale_info(a),
         "immutable": a.immutable,
-        "proxy_ids": a.proxy_ids,
+        "proxy_ids": proxy_ids,
+        "proxy_url": f"/api/v1/assets/{proxy_ids[0]}/content" if proxy_ids else None,
         "original_name": a.original_name,
         "created_at": a.created_at.isoformat(),
     }
+
+
+_serialize_asset = asset_row
 
 
 # 9. GET /api/v1/assets
@@ -865,7 +883,12 @@ async def create_proxy(asset_id: str, req: ProxyReq, db: Session = Depends(get_d
         db.commit()
         await production.launch_job(db, job)
         db.commit()
-    return {"job": _serialize_job(job), "proxy_ids": asset.proxy_ids}
+    proxy_ids = list(asset.proxy_ids or [])
+    return {
+        "job": _serialize_job(job),
+        "proxy_ids": proxy_ids,
+        "proxy_url": f"/api/v1/assets/{proxy_ids[0]}/content" if proxy_ids else None,
+    }
 
 
 # 15. GET /api/v1/capabilities
@@ -1521,6 +1544,7 @@ class TakeCreateReq(BaseModel):
     expected_revision: str | None = None
     capability: str = "video.generate"
     params: dict[str, Any] = Field(default_factory=dict)
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
     idempotency_key: str | None = None
 
 
@@ -1535,11 +1559,14 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
         raise HTTPException(status_code=409, detail={"code": "locked", "message": f"镜头 {shot.order_index} 锁定了，先解锁再拍"})
 
     spec = production.shot_job(proj, shot)
+    merged_params = {**spec["params"], **req.params}
+    if req.seed is not None:
+        merged_params["seed"] = req.seed
     job_model = production.add_job(
         db,
         project_id,
         req.capability,
-        {**spec["params"], **req.params},
+        merged_params,
         asset_ids=spec["asset_ids"],
         model_ids=spec["model_ids"],
         idempotency_key=req.idempotency_key,
@@ -1547,17 +1574,18 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
         extra_lora_ids=spec.get("extra_lora_ids"),
     )
     job_resp = _serialize_job(job_model)
-    save_idempotency(db, "create_job", req.idempotency_key, {**spec["params"], **req.params}, job_resp)
+    save_idempotency(db, "create_job", req.idempotency_key, merged_params, job_resp)
     db.commit()
     await production.launch_job(db, job_model)
     job_resp = _serialize_job(job_model)
     take = db.scalar(select(TakeModel).where(TakeModel.shot_id == shot_id, TakeModel.job_id == job_resp["id"]))
     if take is None:
+        take_params = {**req.params, **({"seed": req.seed} if req.seed is not None else {})}
         take = TakeModel(
             shot_id=shot_id,
             job_id=job_resp["id"],
             input_digest=job_resp["input_digest"],
-            params=req.params,
+            params=take_params,
             model_lock_ids=job_resp["model_ids"],
         )
         shot.status = "waiting_device" if job_resp["state"] == "WAITING_DEVICE" else "queued"
@@ -2068,17 +2096,54 @@ def use_advice(project_id: str, shot_id: str, db: Session = Depends(get_db)):
 
 @router.get("/platform/options")
 def platform_options():
-    """界面上可选的画幅、做法说明等，全部来自配置。"""
-    cfg, render = production.load_config("platform.json"), production.load_config("render.json")
+    """界面上可选的画幅、模板、快捷键、交付命名与平常话说明，全部来自配置。"""
+    cfg = production.load_config("platform.json")
+    render = production.load_config("render.json")
+    templates_cfg = production.load_config("templates.json")
+    aspect_hints = cfg.get("aspect_hints") or {}
     return {
-        "aspects": [{"id": k, "width": w, "height": h} for k, (w, h) in cfg["aspects"].items()],
-        "render_presets": [{"id": k, "name": v["name"], "description": v["description"], "kind": v.get("kind", "film"), "ext": v.get("ext", "mp4"), "faster": v["consumer"].get("vcodec") in render["faster"]} for k, v in render["presets"].items()],
+        "aspects": [
+            {
+                "id": k,
+                "width": w,
+                "height": h,
+                "why": (aspect_hints.get(k) or {}).get("why", ""),
+                "recommended": bool((aspect_hints.get(k) or {}).get("recommended", False)),
+            }
+            for k, (w, h) in cfg["aspects"].items()
+        ],
+        "render_presets": [
+            {
+                "id": k,
+                "name": v["name"],
+                "description": v["description"],
+                "why": v.get("why", ""),
+                "recommended": bool(v.get("recommended", False)),
+                "kind": v.get("kind", "film"),
+                "ext": v.get("ext", "mp4"),
+                "faster": v["consumer"].get("vcodec") in render["faster"],
+            }
+            for k, v in render["presets"].items()
+        ],
         "loudness_targets": render["loudness_targets"],
         "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")} | {"safe": render["subtitle_safe"]},
         "defaults": cfg["project_defaults"],
+        "recent_setup": cfg["project_defaults"].get("recent_setup"),
+        "templates": templates_cfg.get("templates", []),
+        "default_shortcuts": cfg.get("default_shortcuts", {}),
+        "delivery": render.get("delivery", {}),
+        "setting_hints": cfg.get("setting_hints", {}),
         "fps_options": cfg.get("fps_options", []),
         "refresh_ms": cfg["refresh_ms"],
-        "shot_sizes": [{"id": s["id"], "name": s["name"]} for s in cfg["shot_sizes"]],
+        "shot_sizes": [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "why": s.get("why", ""),
+                "recommended": bool(s.get("recommended", False)),
+            }
+            for s in cfg["shot_sizes"]
+        ],
         "shot_size_unset": cfg["shot_size_unset"],
         "beside_shape": cfg["beside"]["shape"],
         "clip_rule": production.clip_rule(),
@@ -2105,7 +2170,8 @@ class PreferencesReq(BaseModel):
 @router.put("/platform/preferences")
 def put_preferences(req: PreferencesReq):
     known = get_preferences()
-    if req.ai is not None and req.ai not in {c["id"] for c in known["ai"]} or not set(req.defaults) <= set(known["defaults"]):
+    allowed_defaults = set(known["defaults"]) | {"recent_setup", "shortcuts"}
+    if req.ai is not None and req.ai not in {c["id"] for c in known["ai"]} or not set(req.defaults) <= allowed_defaults:
         raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这个选项"})
     if req.ai is not None:
         save_preference("director.json", {"active": req.ai})

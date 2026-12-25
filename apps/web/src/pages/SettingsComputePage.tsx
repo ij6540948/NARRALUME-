@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Check, Copy, Loader2, Moon, RefreshCw, Sun } from 'lucide-react';
+import { Check, Copy, Keyboard, Languages, Loader2, Moon, RefreshCw, RotateCcw, Sun } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
 import { Backup } from '@/components/Backup';
 import { ModelShelf } from '@/components/ModelShelf';
+import { PlainHint } from '@/components/PlainHint';
+import { ClusterProvidersPanel } from '@/components/settings/ClusterProvidersPanel';
+import { ModelCachePanel } from '@/components/settings/ModelCachePanel';
+import { OpsStoragePanel } from '@/components/settings/OpsStoragePanel';
+import { ShortcutsDialog } from '@/components/ShortcutsDialog';
 import { StageList } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -26,14 +32,22 @@ const JobLine: React.FC<{ job: Pick<JobRecord, 'state' | 'progress' | 'wait_reas
 );
 
 const BUTTON = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
+const ENGINE_LABELS: Record<string, string> = {
+  comfyui_wangp: '本地视频双引擎',
+  aux_media_audio: '辅助影音引擎',
+  controller_cpu: '主控本机处理',
+};
 const PLACES = [
-  ['ai', '写内容的 AI'],
-  ['stages', '各环节的模型和方法'],
-  ['machines', '电脑和显卡'],
-  ['models', '模型'],
-  ['defaults', '新项目默认'],
-  ['backup', '备份和恢复'],
-  ['look', '外观'],
+  ['ai', 'settings.ai', '写内容的 AI'],
+  ['stages', 'settings.stages', '各环节的模型和方法'],
+  ['machines', 'settings.machines', '电脑和显卡'],
+  ['cluster', 'settings.cluster', '算力与集群'],
+  ['models', 'settings.models', '模型'],
+  ['defaults', 'settings.defaults', '新项目默认'],
+  ['backup', 'settings.backup', '备份和恢复'],
+  ['ops', 'settings.opsStorage', '存储与运维'],
+  ['capabilities', 'settings.capabilities', '能力状态'],
+  ['look', 'settings.appearanceAndLanguage', '外观与语言'],
 ] as const;
 
 const Section: React.FC<{ title: string; hint: string; children: React.ReactNode }> = ({ title, hint, children }) => (
@@ -135,9 +149,8 @@ const Engines: React.FC<{ worker: ClusterWorker; jobs: JobRecord[] }> = ({ worke
       {worker.engines.map((e) => (
         <li key={e.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[13.5px]">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[15px] font-medium text-[var(--text)]">
+            <span className="text-[15px] font-medium text-[var(--text)]" title={e.upstream}>
               {e.name}
-              <span className="ml-2 text-[12.5px] font-normal text-[var(--muted)]">{e.upstream}</span>
             </span>
             {e.installed && !e.problem ? (
               <span className="text-[12.5px] text-[var(--success)]">能用</span>
@@ -244,12 +257,23 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobR
 };
 
 export const SettingsComputePage: React.FC = () => {
-  const { theme, setTheme, setToast } = useStudioStore();
+  const { t } = useTranslation();
+  const { theme, setTheme, locale, setLocale, triggerResetLayout, capabilities: cachedCaps, backendOnline, setToast } = useStudioStore();
   const cache = useQueryClient();
   const options = usePlatformOptions().data;
+  const [params, setParams] = useSearchParams();
+  const at = params.get('at') ?? 'ai';
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
   const prefs = useQuery({ queryKey: ['preferences'], queryFn: narralumeApi.preferences });
   const machines = useQuery({ queryKey: ['cluster'], queryFn: narralumeApi.getCluster, refetchInterval: 10_000 });
-  const pairing = useQuery({ queryKey: ['pairing'], queryFn: () => narralumeApi.pairingCode() });
+  const pairing = useQuery({ queryKey: ['pairing'], queryFn: () => narralumeApi.pairingCode(), enabled: at === 'machines' });
+  const capsQuery = useQuery({
+    queryKey: ['capabilities'],
+    queryFn: narralumeApi.getCapabilities,
+    enabled: at === 'capabilities',
+    initialData: cachedCaps ?? undefined,
+  });
   const save = useMutation({
     mutationFn: narralumeApi.savePreferences,
     onSuccess: (data) => {
@@ -270,21 +294,27 @@ export const SettingsComputePage: React.FC = () => {
       setRenewing(false);
     }
   };
-  const [params, setParams] = useSearchParams();
-  const at = params.get('at') ?? 'ai';
   const d = prefs.data?.defaults ?? {};
   const setDefault = (defaults: Record<string, unknown>) => save.mutate({ defaults });
   const workers = machines.data?.workers ?? [];
+  const onlinePools = new Set(workers.filter((w) => w.health === 'online').map((w) => w.pool));
   const jobOf = (w: ClusterWorker, kind = '') => machines.data?.active_jobs.find((j) => (j.worker_id === w.id || j.params.worker_id === w.id) && (!kind || j.kind === kind));
   const offline = prefs.error ?? machines.error;
+  const fpsObj = (d.fps && typeof d.fps === 'object' ? d.fps : null) as { num?: number; den?: number } | null;
+  const fpsValue = fpsObj?.num ? `${fpsObj.num}/${fpsObj.den ?? 1}` : options?.fps_options?.[0] ? `${options.fps_options[0].num}/${options.fps_options[0].den}` : '24/1';
+  const currentAspect = options?.aspects.find((a) => a.id === String(d.aspect));
+  const currentShotSize = options?.shot_sizes.find((s) => s.id === String(d.shot_size));
+  const currentPreset = options?.render_presets.find((p) => p.id === String(d.render_preset));
+  const currentFps = options?.fps_options?.find((f) => `${f.num}/${f.den}` === fpsValue);
+
   return (
     <AppShell>
       <div className="mx-auto grid max-w-[1180px] grid-cols-[190px_minmax(0,1fr)] gap-10 px-8 py-8">
-        <nav aria-label="设置分类" className="space-y-1">
-          <h1 className="mb-5 px-3 text-[22px] font-semibold text-[var(--text)]">设置</h1>
-          {PLACES.map(([id, label]) => (
+        <nav aria-label={t('settings.navLabel', { defaultValue: '设置分类' })} className="space-y-1">
+          <h1 className="mb-5 px-3 text-[22px] font-semibold text-[var(--text)]">{t('settings.title', { defaultValue: '设置' })}</h1>
+          {PLACES.map(([id, key, fallback]) => (
             <button key={id} type="button" data-testid={`settings-${id}`} aria-current={at === id ? 'page' : undefined} onClick={() => setParams({ at: id })} className="block w-full rounded-xl px-3 py-2 text-left text-[14px] text-[var(--muted)] hover:text-[var(--text)] aria-[current=page]:bg-[var(--accent-soft)] aria-[current=page]:text-[var(--text)]">
-              {label}
+              {t(key, { defaultValue: fallback })}
             </button>
           ))}
         </nav>
@@ -310,6 +340,7 @@ export const SettingsComputePage: React.FC = () => {
               <Models key={w.id} worker={w} job={jobOf(w, 'model.download')} removing={jobOf(w, 'model.remove')} installing={(machines.data?.active_jobs ?? []).filter((j) => j.kind === 'engine.install' && j.params.worker_id === w.id)} />
             ))}
             {machines.data && !workers.some((w) => w.vram_bytes > 0) && <p className="text-[13.5px] text-[var(--muted)]">还没有接入带显卡的电脑。</p>}
+            <ModelCachePanel />
           </Section>
         )}
 
@@ -343,18 +374,50 @@ export const SettingsComputePage: React.FC = () => {
         </Section>
         )}
 
+        {at === 'cluster' && (
+          <Section title={t('settings.cluster', { defaultValue: '算力与集群' })} hint="查看各硬件池准入状态、节点测速、模型目录切换、调度策略以及外部单订阅和人工交接。">
+            <ClusterProvidersPanel workers={workers} />
+          </Section>
+        )}
+
         {at === 'defaults' && (
         <Section title="新项目默认" hint="只影响以后新建的项目，每个项目里还可以单独改。">
           {options && prefs.data && (
             <>
               <Row label="画幅">
-                <StudioSelect ariaLabel="默认画幅" testId="default-aspect" value={String(d.aspect)} onValueChange={(aspect) => setDefault({ aspect })} options={options.aspects.map((a) => ({ value: a.id, label: a.id }))} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <PlainHint why={currentAspect?.why} recommended={currentAspect?.recommended} />
+                  <StudioSelect ariaLabel="默认画幅" testId="default-aspect" value={String(d.aspect)} onValueChange={(aspect) => setDefault({ aspect })} options={options.aspects.map((a) => ({ value: a.id, label: a.id }))} />
+                </div>
               </Row>
               <Row label="镜头清晰度">
-                <StudioSelect ariaLabel="默认镜头清晰度" testId="default-shot-size" value={String(d.shot_size)} onValueChange={(shot_size) => setDefault({ shot_size })} options={options.shot_sizes.map((x) => ({ value: x.id, label: x.name }))} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <PlainHint why={currentShotSize?.why} recommended={currentShotSize?.recommended} />
+                  <StudioSelect ariaLabel="默认镜头清晰度" testId="default-shot-size" value={String(d.shot_size)} onValueChange={(shot_size) => setDefault({ shot_size })} options={options.shot_sizes.map((x) => ({ value: x.id, label: x.name }))} />
+                </div>
               </Row>
+              {options.fps_options && options.fps_options.length > 0 && (
+                <Row label={t('settings.defaultFps', { defaultValue: '默认帧率' })}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <PlainHint why={currentFps?.why} recommended={currentFps?.recommended} />
+                    <StudioSelect
+                      ariaLabel="默认帧率"
+                      testId="default-fps"
+                      value={fpsValue}
+                      onValueChange={(val) => {
+                        const [numStr, denStr] = val.split('/');
+                        setDefault({ fps: { num: Number(numStr) || 24, den: Number(denStr) || 1 } });
+                      }}
+                      options={options.fps_options.map((f) => ({ value: `${f.num}/${f.den}`, label: f.label }))}
+                    />
+                  </div>
+                </Row>
+              )}
               <Row label="成片规格">
-                <StudioSelect ariaLabel="默认成片规格" value={String(d.render_preset)} onValueChange={(render_preset) => setDefault({ render_preset })} options={options.render_presets.filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <PlainHint why={currentPreset?.why} recommended={currentPreset?.recommended} />
+                  <StudioSelect ariaLabel="默认成片规格" value={String(d.render_preset)} onValueChange={(render_preset) => setDefault({ render_preset })} options={options.render_presets.filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
+                </div>
               </Row>
             </>
           )}
@@ -367,25 +430,116 @@ export const SettingsComputePage: React.FC = () => {
           </Section>
         )}
 
+        {at === 'ops' && (
+          <Section title={t('settings.opsStorage', { defaultValue: '存储与运维' })} hint="查看服务健康、分级存储配额、安全垃圾回收、一键自检修复、发行快照回滚与插件登记。">
+            <OpsStoragePanel />
+          </Section>
+        )}
+
+        {at === 'capabilities' && (
+          <Section title={t('settings.capabilities', { defaultValue: '能力状态' })} hint="按当前真实在线硬件与主控连接状态列明每项能力的就绪情况，不会虚报可用。">
+            {capsQuery.error && <p role="alert" className="text-[13px] text-[var(--error)]">{(capsQuery.error as Error).message}</p>}
+            {capsQuery.data && (
+              <ul data-testid="capabilities-list" className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+                {capsQuery.data.items.map((cap) => {
+                  const EXTRA_CAP_LABELS: Record<string, string> = {
+                    'lora.train': '训练人物专属模型',
+                    'model.cache_evict': '模型缓存自动清理',
+                    'trend.normalize': '热点数据整理',
+                    'trend.rank': '热点榜单聚合',
+                    'scene.detect': '自动切分场景镜头',
+                    'asr.diarize': '多说话人语音分离',
+                    'ocr.extract': '画面字幕提取',
+                    'vision.light': '画面快速识别',
+                    'vision.deep': '深度逐镜拉片',
+                    'market.interpret': '市场选题解读',
+                    'script.adapt': '爆款剧本改写',
+                    'director.plan': '导演统筹编排',
+                    'agent.plan': '智能导演规划',
+                    'agent.review': '智能导演审片',
+                    'embedding.light': '素材语义索引',
+                    'image.keyframe': '关键帧生图',
+                    'video.condition': '条件控制出片',
+                    'video.required_keyframe': '首尾帧定向出片',
+                    'video.required_enhance': '成片画质增强',
+                    'color.grade': '画面调色',
+                    'quality.semantic': '画面语义质检',
+                    'orchestration.control': '主控流程调度',
+                    'llm.light': '轻量文本整理',
+                    'variant.build': '批量生成多版本',
+                    'variant.subtitle': '多语言字幕版本',
+                  };
+                  const label = JOB_NAMES[cap.id] ?? EXTRA_CAP_LABELS[cap.id] ?? cap.id.replace(/lora/gi, '专属模型');
+                  const localOnly = cap.engine_id === 'controller_cpu';
+                  const ready = backendOnline && (localOnly || cap.allowed_pools.some((p) => onlinePools.has(p)));
+                  const reason = !backendOnline
+                    ? '主控离线'
+                    : ready
+                      ? localOnly
+                        ? '已就绪（主控本机执行）'
+                        : `已就绪（在线节点池：${cap.allowed_pools.filter((p) => onlinePools.has(p)).join('、')}）`
+                      : `离线（需接入 ${cap.allowed_pools.join(' / ')} 节点池）`;
+                  return (
+                    <li key={cap.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
+                      <div className="min-w-0">
+                        <span className="font-medium text-[var(--text)]">{label}</span>
+                        <span className="ml-2 text-[12px] text-[var(--muted)]">{ENGINE_LABELS[cap.engine_id] ?? '执行引擎'}</span>
+                      </div>
+                      <span className={ready ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{reason}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+        )}
+
         {at === 'look' && (
-        <Section title="外观" hint="深色和浅色随时切换。">
-          <div role="radiogroup" aria-label="外观" className="flex gap-3">
-            {(
-              [
-                ['dark', '深色', Moon],
-                ['light', '浅色', Sun],
-              ] as const
-            ).map(([id, label, Icon]) => (
-              <button key={id} type="button" role="radio" aria-checked={theme === id} onClick={() => setTheme(id)} className={`${BUTTON} ${theme === id ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
+        <Section title={t('settings.appearanceAndLanguage', { defaultValue: '外观与语言' })} hint="深浅外观、界面语言、自定义快捷键与面板布局随时可调。">
+          <Row label={t('topbar.appearance', { defaultValue: '外观' })}>
+            <div role="radiogroup" aria-label="外观" className="flex gap-3">
+              {(
+                [
+                  ['dark', '深色', Moon],
+                  ['light', '浅色', Sun],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <button key={id} type="button" role="radio" aria-checked={theme === id} onClick={() => setTheme(id)} className={`${BUTTON} ${theme === id ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label={t('topbar.language', { defaultValue: '界面语言' })}>
+            <div role="radiogroup" aria-label={t('topbar.language', { defaultValue: '界面语言' })} className="flex gap-3">
+              <button type="button" role="radio" data-testid="settings-locale-zh-CN" aria-checked={locale === 'zh-CN'} onClick={() => setLocale('zh-CN')} className={`${BUTTON} ${locale === 'zh-CN' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
+                <Languages className="h-3.5 w-3.5" />
+                <span>中文</span>
               </button>
-            ))}
-          </div>
+              <button type="button" role="radio" data-testid="settings-locale-en" aria-checked={locale === 'en'} onClick={() => setLocale('en')} className={`${BUTTON} ${locale === 'en' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
+                <Languages className="h-3.5 w-3.5" />
+                <span>English</span>
+              </button>
+            </div>
+          </Row>
+          <Row label={t('settings.shortcuts', { defaultValue: '快捷键' })}>
+            <button type="button" data-testid="settings-open-shortcuts" onClick={() => setShortcutsOpen(true)} className={BUTTON}>
+              <Keyboard className="h-3.5 w-3.5" />
+              <span>{t('settings.customizeShortcuts', { defaultValue: '自定义快捷键' })}</span>
+            </button>
+          </Row>
+          <Row label={t('settings.layout', { defaultValue: '工作区布局' })}>
+            <button type="button" data-testid="settings-reset-layout" onClick={triggerResetLayout} className={BUTTON}>
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{t('settings.resetLayout', { defaultValue: '恢复默认布局' })}</span>
+            </button>
+          </Row>
         </Section>
         )}
         </div>
       </div>
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </AppShell>
   );
 };

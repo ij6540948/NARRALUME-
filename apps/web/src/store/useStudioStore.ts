@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { toast } from 'sonner';
+import i18n, { getInitialLocale, LOCALE_STORAGE_KEY, normalizeLocale, setDocumentLocale, type SupportedLocale } from '@/i18n';
 import { ApiError, narralumeApi } from '@/lib/api';
+import { loadShortcuts, resetShortcutsToDefault, saveShortcutsToStorage, type ShortcutMap } from '@/lib/shortcuts';
 import type {
-  ColorConfig,
+  CapabilitiesResponse,
   CreationMode,
   Mentioned,
   Publishing,
@@ -11,14 +13,24 @@ import type {
   ProjectRecord,
   ShotItem,
   ThemeMode,
-  TimelineState,
-  TimelineTrack,
   WorkflowRunState,
 } from '@/lib/types';
 
 const THEME_KEY = 'narralume-theme';
+export const LAYOUT_STORAGE_PREFIXES = ['react-resizable-panels:', 'narralume-layout:', 'narralume-sidebar'];
 export const RUN_ENDED = ['SUCCEEDED', 'FAILED', 'CANCELED'];
 export const JOB_ENDED = ['succeeded', 'failed', 'cancelled'];
+
+function runFingerprint(run: WorkflowRunState | undefined, jobs: JobRecord[] | undefined): string {
+  const runPart = run ? `${run.id}:${run.state}:${run.steps.map((s) => `${s.step_id}=${s.state}`).join(',')}` : 'none';
+  const jobPart = (jobs ?? [])
+    .map((j) => {
+      const updated = (j as JobRecord & { updated_at?: string }).updated_at ?? j.created_at ?? '';
+      return `${j.id}=${j.state}:${j.progress ?? ''}:${updated}:${j.outputs?.length ?? 0}`;
+    })
+    .join(',');
+  return `${runPart}|${jobPart}`;
+}
 
 function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
@@ -43,6 +55,10 @@ export function editedAgo(iso?: string): string {
 
 interface StudioState {
   theme: ThemeMode;
+  locale: SupportedLocale;
+  shortcuts: ShortcutMap;
+  resetLayoutVersion: number;
+  capabilities: CapabilitiesResponse | null;
   ready: boolean;
   backendOnline: boolean;
   hardwareNotice: string;
@@ -57,6 +73,11 @@ interface StudioState {
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
+  setLocale: (locale: SupportedLocale) => void;
+  setShortcuts: (shortcuts: ShortcutMap) => void;
+  resetShortcuts: () => void;
+  triggerResetLayout: () => void;
+  loadCapabilities: () => Promise<CapabilitiesResponse | null>;
   setToast: (msg: string) => void;
   touching: Touching | null;
   setTouching: (touching: Touching | null) => void;
@@ -77,7 +98,7 @@ interface StudioState {
   sketchProposal: (projectId: string, key: string, prompt: string) => Promise<void>;
   selectTake: (projectId: string, shotId: string, takeId: string) => Promise<void>;
   rollbackProjectRevision: (projectId: string, targetRevision: string) => Promise<void>;
-  submitShotGenerate: (projectId: string, shotId: string) => Promise<boolean>;
+  submitShotGenerate: (projectId: string, shotId: string, seed?: number) => Promise<boolean>;
   filmShots: (projectId: string, shotIds: string[]) => Promise<void>;
   filmScene: (projectId: string, sceneId: string) => Promise<void>;
   useOwnMedia: (projectId: string, shotId: string, file: File) => Promise<void>;
@@ -157,6 +178,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
   return {
     theme: loadInitialTheme(),
+    locale: getInitialLocale(),
+    shortcuts: loadShortcuts(),
+    resetLayoutVersion: 0,
+    capabilities: null,
     ready: false,
     backendOnline: false,
     hardwareNotice: '',
@@ -179,15 +204,75 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ theme });
     },
     toggleTheme: () => get().setTheme(get().theme === 'dark' ? 'light' : 'dark'),
+    setLocale: (locale) => {
+      const next = normalizeLocale(locale);
+      if (typeof window !== 'undefined') window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+      setDocumentLocale(next);
+      void i18n.changeLanguage(next);
+      set({ locale: next });
+      if (get().backendOnline) {
+        void narralumeApi.savePreferences({ defaults: { locale: next } }).catch((err: unknown) => {
+          console.debug('[studio] savePreferences(locale) skipped:', err);
+        });
+      }
+    },
+    setShortcuts: (next) => {
+      saveShortcutsToStorage(next);
+      set({ shortcuts: next });
+      if (get().backendOnline) {
+        void narralumeApi.savePreferences({ defaults: { shortcuts: next } }).catch((err: unknown) => {
+          console.debug('[studio] savePreferences(shortcuts) skipped:', err);
+        });
+      }
+    },
+    resetShortcuts: () => {
+      const defaults = resetShortcutsToDefault();
+      set({ shortcuts: defaults });
+      if (get().backendOnline) {
+        void narralumeApi.savePreferences({ defaults: { shortcuts: defaults } }).catch((err: unknown) => {
+          console.debug('[studio] savePreferences(resetShortcuts) skipped:', err);
+        });
+      }
+    },
+    triggerResetLayout: () => {
+      if (typeof window !== 'undefined') {
+        const toRemove: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const key = window.localStorage.key(i);
+          if (key && (LAYOUT_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix)) || key === 'openreel-workspaces')) {
+            toRemove.push(key);
+          }
+        }
+        toRemove.forEach((key) => window.localStorage.removeItem(key));
+      }
+      set((s) => ({ resetLayoutVersion: s.resetLayoutVersion + 1 }));
+      toast(i18n.t('common.layoutResetDone'));
+    },
+    loadCapabilities: async () => {
+      try {
+        const caps = await narralumeApi.getCapabilities();
+        set({ capabilities: caps });
+        return caps;
+      } catch (err) {
+        console.debug('[studio] loadCapabilities failed:', err);
+        return get().capabilities;
+      }
+    },
     setActiveMode: (mode) => set({ activeMode: mode }),
 
     bootstrap: async () => {
       applyThemeToDom(get().theme);
+      setDocumentLocale(get().locale);
       try {
-        const [health, page] = await Promise.all([narralumeApi.getHealth(), narralumeApi.listProjects()]);
+        const [health, page, caps] = await Promise.all([
+          narralumeApi.getHealth(),
+          narralumeApi.listProjects(),
+          narralumeApi.getCapabilities().catch(() => null),
+        ]);
         const hw = (health.hardware_honesty ?? {}) as Record<string, unknown>;
         set((s) => ({
           backendOnline: true,
+          capabilities: caps ?? s.capabilities,
           videoWorkersOnline: Number(hw.video_50xx_online ?? 0),
           hardwareNotice: String(hw.notice ?? ''),
           projects: page.items.map((p) => ({ ...p, shots: s.projects.find((x) => x.id === p.id)?.shots })),
@@ -274,8 +359,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
       void get().watchRun(projectId);
       toast(res.items.some((x) => x.job.state === 'WAITING_DEVICE') ? `${res.items.length} 个镜头已排队，等显卡机上线后自动开始` : `${res.items.length} 个镜头已开始出片`);
     },
-    submitShotGenerate: async (projectId, shotId) => {
-      const res = await attempt('提交出片', () => enqueue(projectId, () => narralumeApi.createShotTake(projectId, shotId, find(projectId)?.current_revision)), projectId);
+    submitShotGenerate: async (projectId, shotId, seed) => {
+      const res = await attempt('提交出片', () => enqueue(projectId, () => narralumeApi.createShotTake(projectId, shotId, find(projectId)?.current_revision, seed)), projectId);
       if (!res) return false;
       await refresh(projectId);
       void get().watchRun(projectId);
@@ -320,19 +405,21 @@ export const useStudioStore = create<StudioState>((set, get) => {
       void get().watchRun(projectId);
       return true;
     },
-    /** 盯着流程和任务直到都结束，界面上的进度全部来自主控。 */
+    /** Poll active workflow and job progress using a lightweight state fingerprint (A29-14). */
     watchRun: async (projectId) => {
       if (watching.has(projectId)) return;
       watching.add(projectId);
       try {
         for (;;) {
-          const seen = JSON.stringify([get().workflowRuns[projectId]?.steps, get().jobs[projectId]?.map((j) => j.state)]);
+          const prevFingerprint = runFingerprint(get().workflowRuns[projectId], get().jobs[projectId]);
           const [run, page] = await Promise.all([narralumeApi.latestRun(projectId), narralumeApi.listJobs(projectId)]);
           if (run) putRun(projectId, run);
           set((s) => ({ jobs: { ...s.jobs, [projectId]: page.items } }));
-          if (seen !== JSON.stringify([run?.steps, page.items.map((j) => j.state)])) await refresh(projectId);
+          const nextFingerprint = runFingerprint(run ?? undefined, page.items);
+          if (prevFingerprint !== nextFingerprint) await refresh(projectId);
           if ((!run || RUN_ENDED.includes(run.state)) && page.items.every((j) => JOB_ENDED.includes(j.state))) return;
-          await new Promise((done) => window.setTimeout(done, 2500));
+          const waitMs = typeof document !== 'undefined' && document.hidden ? 6000 : 2500;
+          await new Promise((done) => window.setTimeout(done, waitMs));
         }
       } catch {
         set({ backendOnline: false });

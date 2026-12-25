@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, Pencil, Play, Proportions, RotateCcw, ScanEye, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, Gauge, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, PanelRightClose, PanelRightOpen, Pause, Pencil, Play, Proportions, RotateCcw, ScanEye, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
 import { ChiefNotes, DeliveryNote, LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
+import { PlainHint } from '@/components/PlainHint';
+import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
 import { ShotPlayer } from '@/components/ShotPlayer';
 import { StageList } from '@/components/StageKit';
@@ -55,13 +58,28 @@ const StepMark: React.FC<{ state: string }> = ({ state }) => {
 };
 
 const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: (open: boolean) => void }> = ({ project, open, onOpenChange }) => {
+  const { t } = useTranslation();
   const { jobs, workflowRuns, watchRun, setToast } = useStudioStore();
-  const act = async (job: JobRecord, cancel: boolean) => {
+  const [busyId, setBusyId] = useState('');
+  const act = async (job: JobRecord, action: 'cancel' | 'retry' | 'pause' | 'resume') => {
+    setBusyId(job.id);
     try {
-      await (cancel ? narralumeApi.cancelJob(job.id) : narralumeApi.retryJob(job.id));
+      if (action === 'cancel') await narralumeApi.cancelJob(job.id);
+      else if (action === 'retry') await narralumeApi.retryJob(job.id);
+      else if (action === 'pause') {
+        await narralumeApi.pauseJob(job.id);
+        setToast(t('auto.jobPaused', { defaultValue: '任务已暂停' }));
+      } else {
+        await narralumeApi.resumeJob(job.id);
+        setToast(t('auto.jobResumed', { defaultValue: '任务已继续' }));
+      }
+      const page = await narralumeApi.listJobs(project.id);
+      useStudioStore.setState((s) => ({ jobs: { ...s.jobs, [project.id]: page.items } }));
       void watchRun(project.id);
     } catch (err) {
-      setToast((err as Error).message);
+      setToast(err instanceof Error ? err.message : t('auto.jobActionFailed', { defaultValue: '任务操作失败' }));
+    } finally {
+      setBusyId('');
     }
   };
   const nameOf = (job: JobRecord) => job.params.sheet ?? project.shots?.find((s) => s.id === job.params.shot_id)?.title ?? '';
@@ -71,10 +89,10 @@ const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: 
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65" />
-        <Dialog.Content data-testid="task-drawer" className="fixed bottom-4 right-4 top-4 z-50 flex w-[calc(100%-32px)] max-w-[460px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-2xl">
+        <Dialog.Content data-testid="task-drawer" className="fixed bottom-4 right-4 top-4 z-50 flex w-[calc(100%-32px)] max-w-[480px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-2xl">
           <div className="mb-3 flex items-center justify-between">
-            <Dialog.Title className="text-[16px] font-semibold">任务</Dialog.Title>
-            <Dialog.Close aria-label="关闭" className="text-[var(--muted)] hover:text-[var(--text)]">
+            <Dialog.Title className="text-[16px] font-semibold">{t('auto.tasksTitle', { defaultValue: '任务' })}</Dialog.Title>
+            <Dialog.Close aria-label={t('common.close', { defaultValue: '关闭' })} className="text-[var(--muted)] hover:text-[var(--text)]">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
@@ -82,29 +100,46 @@ const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: 
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
             <ul className="space-y-2">
               {rows.length === 0 && <li className="text-[13px] text-[var(--muted)]">还没有任务。</li>}
-              {rows.map((j) => (
-                <li key={j.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3.5 py-2.5 text-[13px]">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="truncate">
-                      {JOB_NAMES[j.kind] ?? j.kind} {nameOf(j)}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2 text-[12px] text-[var(--muted)]">
-                      {j.state === 'succeeded' ? '已完成' : jobText(j)}
-                      {!JOB_ENDED.includes(j.state) && (
-                        <button type="button" aria-label="取消这个任务" onClick={() => void act(j, true)} className="hover:text-[var(--text)]">
-                          <Square className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {(j.state === 'failed' || j.state === 'cancelled') && (
-                        <button type="button" aria-label="重试这个任务" onClick={() => void act(j, false)} className="hover:text-[var(--text)]">
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                  {j.wait_reason && j.state !== 'succeeded' && <p className="mt-1 break-words text-[12px] text-[var(--muted)]">{j.wait_reason}</p>}
-                </li>
-              ))}
+              {rows.map((j) => {
+                const isEnded = JOB_ENDED.includes(j.state);
+                const isPaused = j.state === 'paused';
+                const rowBusy = busyId === j.id;
+                return (
+                  <li key={j.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3.5 py-2.5 text-[13px]">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="truncate">
+                        {JOB_NAMES[j.kind] ?? j.kind} {nameOf(j)}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2 text-[12px] text-[var(--muted)]">
+                        {j.state === 'succeeded' ? '已完成' : jobText(j)}
+                        {!isEnded && !isPaused && (
+                          <button type="button" data-testid={`pause-job-${j.id}`} disabled={rowBusy} aria-label={t('auto.pauseJob', { defaultValue: '暂停这个任务' })} title={t('auto.pauseJob', { defaultValue: '暂停任务' })} onClick={() => void act(j, 'pause')} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40">
+                            <Pause className="h-3 w-3" />
+                            <span>{t('auto.pause', { defaultValue: '暂停' })}</span>
+                          </button>
+                        )}
+                        {isPaused && (
+                          <button type="button" data-testid={`resume-job-${j.id}`} disabled={rowBusy} aria-label={t('auto.resumeJob', { defaultValue: '继续这个任务' })} title={t('auto.resumeJob', { defaultValue: '继续任务' })} onClick={() => void act(j, 'resume')} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11.5px] text-[var(--text)] disabled:opacity-40">
+                            <Play className="h-3 w-3" />
+                            <span>{t('auto.resume', { defaultValue: '继续' })}</span>
+                          </button>
+                        )}
+                        {!isEnded && (
+                          <button type="button" disabled={rowBusy} aria-label="取消这个任务" onClick={() => void act(j, 'cancel')} className="hover:text-[var(--text)] disabled:opacity-40">
+                            <Square className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {(j.state === 'failed' || j.state === 'cancelled') && (
+                          <button type="button" disabled={rowBusy} aria-label="重试这个任务" onClick={() => void act(j, 'retry')} className="hover:text-[var(--text)] disabled:opacity-40">
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                    {j.wait_reason && j.state !== 'succeeded' && <p className="mt-1 break-words text-[12px] text-[var(--muted)]">{j.wait_reason}</p>}
+                  </li>
+                );
+              })}
             </ul>
             {logs.length > 0 && (
               <section>
@@ -126,35 +161,59 @@ const TaskList: React.FC<{ project: ProjectRecord; open: boolean; onOpenChange: 
   );
 };
 
-const Setting: React.FC<{ icon: React.ElementType; label: string; children: React.ReactNode }> = ({ icon: Icon, label, children }) => (
+const Setting: React.FC<{ icon: React.ElementType; label: string; why?: string; recommended?: boolean; children: React.ReactNode }> = ({ icon: Icon, label, why, recommended, children }) => (
   <div className="flex items-center justify-between gap-3">
-    <span className="flex items-center gap-2.5 text-[13.5px] text-[var(--text)]">
-      <Icon className="h-4 w-4 text-[var(--muted)]" />
-      {label}
+    <span className="flex min-w-0 items-center gap-2 text-[13.5px] text-[var(--text)]">
+      <Icon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+      <span className="truncate">{label}</span>
+      <PlainHint why={why} recommended={recommended} label={`${label}说明`} />
     </span>
     {children}
   </div>
 );
 
 const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ project, locked }) => {
+  const { t } = useTranslation();
   const { updateProjectSettings, videoWorkersOnline } = useStudioStore();
   const options = usePlatformOptions().data;
   const set = (patch: Record<string, unknown>) => void updateProjectSettings(project.id, patch);
   const s = project.settings;
+  const hints = options?.setting_hints ?? {};
+  const fpsOptions = options?.fps_options ?? [];
+  const rawFps = (s.fps as { num: number; den: number } | undefined) ?? project.timeline_data?.fps ?? { num: 24, den: 1 };
+  const currentFpsKey = `${rawFps.num}/${rawFps.den}`;
+  const currentAspect = options?.aspects.find((a) => a.id === String(s.aspect));
+  const currentShotSize = options?.shot_sizes.find((x) => x.id === String(s.shot_size ?? options?.defaults.shot_size));
+  const currentPreset = options?.render_presets.find((p) => p.id === String(s.render_preset));
+  const currentFps = fpsOptions.find((f) => `${f.num}/${f.den}` === currentFpsKey) ?? fpsOptions[0];
   return (
     <aside className="surface-card space-y-4 p-5">
-      <h2 className="text-[16px] font-semibold text-[var(--text)]">制作设置</h2>
+      <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('auto.settingsTitle', { defaultValue: '制作设置' })}</h2>
       <fieldset disabled={locked} className="space-y-3 disabled:opacity-60">
-        <Setting icon={Proportions} label="输出画幅">
+        <Setting icon={Proportions} label="输出画幅" why={currentAspect?.why} recommended={currentAspect?.recommended}>
           <StudioSelect ariaLabel="输出画幅" value={String(s.aspect)} onValueChange={(aspect) => set({ aspect })} options={(options?.aspects ?? []).map((a) => ({ value: a.id, label: a.id }))} />
         </Setting>
-        <Setting icon={ScanEye} label="镜头清晰度">
+        <Setting icon={ScanEye} label="镜头清晰度" why={currentShotSize?.why} recommended={currentShotSize?.recommended}>
           <StudioSelect ariaLabel="镜头清晰度" value={String(s.shot_size ?? options?.defaults.shot_size)} onValueChange={(shot_size) => set({ shot_size })} options={(options?.shot_sizes ?? []).map((x) => ({ value: x.id, label: x.name }))} />
         </Setting>
-        <Setting icon={Maximize} label="导出规格">
+        <Setting icon={Maximize} label="导出规格" why={currentPreset?.why} recommended={currentPreset?.recommended}>
           <StudioSelect ariaLabel="导出规格" value={String(s.render_preset)} onValueChange={(render_preset) => set({ render_preset })} options={(options?.render_presets ?? []).filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
         </Setting>
-        <Setting icon={Timer} label="成片时长">
+        {fpsOptions.length > 0 && (
+          <Setting icon={Gauge} label={t('auto.fps', { defaultValue: '帧率' })} why={currentFps?.why} recommended={currentFps?.recommended}>
+            <StudioSelect
+              ariaLabel="帧率"
+              testId="auto-fps-select"
+              value={currentFps ? `${currentFps.num}/${currentFps.den}` : currentFpsKey}
+              onValueChange={(val) => {
+                const [num, den] = val.split('/').map(Number);
+                if (Number.isFinite(num) && Number.isFinite(den) && den > 0) set({ fps: { num, den } });
+              }}
+              options={fpsOptions.map((f) => ({ value: `${f.num}/${f.den}`, label: f.label }))}
+            />
+          </Setting>
+        )}
+        <Setting icon={Timer} label="成片时长" why={hints.duration_seconds?.why} recommended={Number(s.duration_seconds) === Number(hints.duration_seconds?.recommended)}>
           <span className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]">
             <input
               key={String(s.duration_seconds)}
@@ -170,22 +229,22 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
         </Setting>
       </fieldset>
       <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-        <Setting icon={Clapperboard} label="生成前确认分镜">
+        <Setting icon={Clapperboard} label="生成前确认分镜" why={hints.confirm_storyboard_before_generate?.why} recommended={Boolean(hints.confirm_storyboard_before_generate?.recommended)}>
           <StudioSwitch ariaLabel="生成前确认分镜" checked={s.confirm_storyboard_before_generate !== false} onCheckedChange={(v) => set({ confirm_storyboard_before_generate: v })} />
         </Setting>
-        <Setting icon={ScanSearch} label="检查没过自动重拍">
+        <Setting icon={ScanSearch} label="检查没过自动重拍" why={hints.auto_redo?.why} recommended={Number(s.auto_redo ?? 1) === Number(hints.auto_redo?.recommended)}>
           <StudioSelect ariaLabel="检查没过自动重拍" value={String(s.auto_redo ?? 1)} onValueChange={(v) => set({ auto_redo: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `最多 ${n} 次` : '不重拍' }))} />
         </Setting>
-        <Setting icon={Eye} label="请 AI 看画面审片">
+        <Setting icon={Eye} label="请 AI 看画面审片" why={hints.auto_review?.why} recommended={Boolean(hints.auto_review?.recommended)}>
           <StudioSwitch ariaLabel="请 AI 看画面审片" checked={s.auto_review !== false} onCheckedChange={(v) => set({ auto_review: v })} />
         </Setting>
         <Setting icon={Megaphone} label="总导演把关">
           <StudioSelect ariaLabel="总导演把关" value={String(s.chief_rounds ?? 1)} onValueChange={(v) => set({ chief_rounds: Number(v) })} options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `每关最多退回 ${n} 次` : '不把关' }))} />
         </Setting>
-        <Setting icon={Music} label="自动配乐">
+        <Setting icon={Music} label="自动配乐" why={hints.auto_music?.why} recommended={Boolean(hints.auto_music?.recommended)}>
           <StudioSwitch ariaLabel="自动配乐" checked={s.auto_music !== false} onCheckedChange={(v) => set({ auto_music: v })} />
         </Setting>
-        <Setting icon={Mic} label="对白统一重新配">
+        <Setting icon={Mic} label="对白统一重新配" why={hints.auto_dub?.why} recommended={Boolean(hints.auto_dub?.recommended)}>
           <StudioSwitch ariaLabel="对白统一重新配" checked={Boolean(s.auto_dub)} onCheckedChange={(v) => set({ auto_dub: v })} />
         </Setting>
       </div>
@@ -203,6 +262,7 @@ const Settings: React.FC<{ project: ProjectRecord; locked: boolean }> = ({ proje
 };
 
 export const AutoProducePage: React.FC = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const project = useProject();
   const { workflowRuns, jobs, startRun, updateGuidedStep } = useStudioStore();
@@ -210,6 +270,19 @@ export const AutoProducePage: React.FC = () => {
   const [tasks, setTasks] = useState(false);
   const [picked, setPicked] = useState('');
   const [starting, setStarting] = useState(false);
+  const [settingsCollapsed, setSettingsCollapsed] = useState(false);
+  const settingsPanelRef = usePanelRef();
+  const toggleSettings = () => {
+    const panel = settingsPanelRef.current;
+    if (!panel) return;
+    if (panel.isCollapsed()) {
+      panel.expand();
+      setSettingsCollapsed(false);
+    } else {
+      panel.collapse();
+      setSettingsCollapsed(true);
+    }
+  };
   const shots = project.shots ?? [];
   const run = workflowRuns[project.id];
   const active = Boolean(run && !RUN_ENDED.includes(run.state));
@@ -269,51 +342,62 @@ export const AutoProducePage: React.FC = () => {
   return (
     <AppShell inWorkspace>
       <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-6 py-5">
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <section className="surface-card grid grid-cols-1 items-center gap-7 p-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-            {writing ? (
-              <NowWriting writing={writing} className="aspect-video w-full" />
-            ) : film && !picked ? (
-              <video data-testid="film" controls src={`/api/v1/assets/${film}/content`} className="aspect-video w-full rounded-xl bg-black" />
-            ) : (
-              <div className="relative">
-                <ShotPlayer shot={shot} className="aspect-video w-full rounded-xl" empty={shots.length ? '出片后在这里看画面' : '开始后，画面会出现在这里'} />
-                <ShotLive item={items.find((i) => i.shot_id === shot?.id) ?? working} />
-              </div>
-            )}
-            <div className="min-w-0 space-y-4 pr-3">
-              <h1 data-testid="auto-heading" className="text-[24px] font-semibold text-[var(--text)]">
-                {heading}
-              </h1>
-              <div className="flex items-center gap-3">
-                <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="整体进度" className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
-                  <div className="h-full w-full origin-left rounded-full bg-[var(--accent)]" style={{ transform: `scaleX(${percent / 100})` }} />
+        <ResizableGroup orientation="horizontal" storageId="narralume-auto-split" className="items-stretch">
+          <ResizablePanel id="auto-main" minSize={480} className="pr-2">
+            <section className="surface-card grid h-full grid-cols-1 items-center gap-7 p-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+              {writing ? (
+                <NowWriting writing={writing} className="aspect-video w-full" />
+              ) : film && !picked ? (
+                <video data-testid="film" controls src={`/api/v1/assets/${film}/content`} className="aspect-video w-full rounded-xl bg-black" />
+              ) : (
+                <div className="relative">
+                  <ShotPlayer shot={shot} className="aspect-video w-full rounded-xl" empty={shots.length ? '出片后在这里看画面' : '开始后，画面会出现在这里'} />
+                  <ShotLive item={items.find((i) => i.shot_id === shot?.id) ?? working} />
                 </div>
-                <span className="timecode text-[14px] text-[var(--text)]">{percent}%</span>
-              </div>
-              <p className="line-clamp-4 text-[13.5px] leading-relaxed text-[var(--muted)]">{detail}</p>
-              {!active && <DeliveryNote projectId={project.id} />}
-              <div className="flex flex-wrap items-center gap-2.5">
-                {(!run || run.state === 'SUCCEEDED') && (
-                  <button type="button" data-testid="auto-start" disabled={starting || !(project.prompt || shots.length)} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium disabled:opacity-50">
-                    {starting ? <Spin className="h-4 w-4 text-white" /> : <Play className="h-4 w-4" />}
-                    <span>{run ? '再做一遍' : '开始自动成片'}</span>
+              )}
+              <div className="min-w-0 space-y-4 pr-3">
+                <div className="flex items-start justify-between gap-2">
+                  <h1 data-testid="auto-heading" className="text-[24px] font-semibold text-[var(--text)]">
+                    {heading}
+                  </h1>
+                  <button type="button" data-testid="toggle-auto-settings" onClick={toggleSettings} title={settingsCollapsed ? t('auto.expandSettings', { defaultValue: '展开制作设置' }) : t('auto.collapseSettings', { defaultValue: '收起制作设置' })} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+                    {settingsCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
+                    <span>{settingsCollapsed ? t('auto.settingsTitle', { defaultValue: '制作设置' }) : t('auto.collapse', { defaultValue: '收起' })}</span>
                   </button>
-                )}
-                {run?.state !== 'FAILED' && <RunControls projectId={project.id} />}
-                <button type="button" data-testid="auto-variants" onClick={() => navigate(`/media?from=${project.id}`)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>做多个版本</span>
-                </button>
-                <button type="button" data-testid="auto-tasks" onClick={() => setTasks(true)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
-                  <ListTodo className="h-3.5 w-3.5" />
-                  <span>查看任务</span>
-                </button>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="整体进度" className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
+                    <div className="h-full w-full origin-left rounded-full bg-[var(--accent)]" style={{ transform: `scaleX(${percent / 100})` }} />
+                  </div>
+                  <span className="timecode text-[14px] text-[var(--text)]">{percent}%</span>
+                </div>
+                <p className="line-clamp-4 text-[13.5px] leading-relaxed text-[var(--muted)]">{detail}</p>
+                {!active && <DeliveryNote projectId={project.id} />}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {(!run || run.state === 'SUCCEEDED') && (
+                    <button type="button" data-testid="auto-start" disabled={starting || !(project.prompt || shots.length)} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium disabled:opacity-50">
+                      {starting ? <Spin className="h-4 w-4 text-white" /> : <Play className="h-4 w-4" />}
+                      <span>{run ? '再做一遍' : '开始自动成片'}</span>
+                    </button>
+                  )}
+                  {run?.state !== 'FAILED' && <RunControls projectId={project.id} />}
+                  <button type="button" data-testid="auto-variants" onClick={() => navigate(`/media?from=${project.id}`)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>做多个版本</span>
+                  </button>
+                  <button type="button" data-testid="auto-tasks" onClick={() => setTasks(true)} className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]">
+                    <ListTodo className="h-3.5 w-3.5" />
+                    <span>查看任务</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          </section>
-          <Settings project={project} locked={active} />
-        </div>
+            </section>
+          </ResizablePanel>
+          <ResizableHandle orientation="horizontal" label={t('auto.resizeSettings', { defaultValue: '调整制作设置栏宽度' })} />
+          <ResizablePanel id="auto-settings" panelRef={settingsPanelRef} collapsible collapsedSize={0} defaultSize={356} minSize={260} maxSize={480} onResize={(s) => setSettingsCollapsed(s.inPixels <= 24)} className="pl-2">
+            <Settings project={project} locked={active} />
+          </ResizablePanel>
+        </ResizableGroup>
 
         <NeedsYou project={project} items={activity?.attention ?? []} />
         <ChiefNotes steps={run?.steps ?? []} />

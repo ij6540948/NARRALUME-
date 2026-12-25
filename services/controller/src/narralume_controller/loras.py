@@ -148,7 +148,7 @@ def bring_in(db: Session, stage_id: str, *, family: str, name: str, words: str, 
             raise toolbox._refuse("wrong_file", f"只收 {SAFE} 格式的文件")
         vault = AssetVault(settings.resolved_data_dir() / "vault")
         if (obj := vault.object_path(asset.sha256)).is_file():
-            verify_lora_trust(obj, expected_sha256=asset.sha256, allowed_roots=[vault.objects_dir])
+            verify_lora_trust(obj, expected_sha256=asset.sha256, allowed_roots=[vault.objects_dir], filename=asset.original_name)
         file, page = {"filename": asset.original_name, "asset_id": asset.id, "sha256": asset.sha256, "size": asset.size}, ""
     else:
         found = look_up(link)

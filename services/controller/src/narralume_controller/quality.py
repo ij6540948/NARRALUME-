@@ -7,18 +7,24 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import tempfile
 from collections import defaultdict
+from fractions import Fraction
+from pathlib import Path
 from typing import Any
 
 from rapidfuzz import fuzz, utils
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.media_engine import find_ffmpeg_binary, probe_media
 from adapters.timeline_exchange import media_frames, timeline_length
 
 from . import production
 from .helpers import load_config
 from .models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkflowRunModel
+from .paths import find_resource
 
 LOOK, SCORE, LIPS, MATCH, SAID = "quality.technical", "quality.score", "quality.lips", "quality.match", "asr.transcribe"
 FILMS = {"render.final", "variant.build"}
@@ -189,11 +195,32 @@ def _record(db: Session, job: JobModel) -> list[JobModel]:
             if expected is None and tl.get("tracks"):
                 tl_frames = timeline_length(tl)
                 expected = tl_frames if tl_frames > 0 else None
+            film_asset = db.get(AssetModel, job.input_assets[0]) if job.input_assets else None
+            media_info = (film_asset.media_info or {}) if film_asset else {}
+            video_meta = media_info.get("video") or {}
+            fps_val = _parse_fps_float(video_meta.get("fps")) or round(float(fps["num"]) / float(fps["den"]), 4)
+            black_spans = _spans(files.get("video.txt", ""), "lavfi.black", length)
+            freeze_spans = _spans(files.get("video.txt", ""), "lavfi.freezedetect.freeze", length)
+            tech_facts: dict[str, Any] = {
+                "fps": round(fps_val, 4),
+                "duration_s": round(float(length), 4),
+                "has_audio": bool(media_info.get("audio")) or ("audio.txt" in files),
+                "black_frames": int(round(sum(max(0.0, b - a) for a, b in black_spans) * fps_val)),
+                "freeze_frames": int(round(sum(max(0.0, b - a) for a, b in freeze_spans) * fps_val)),
+                "decode_ok": not bool(media_info.get("probe_error")),
+            }
+            if video_meta.get("width") and video_meta.get("height"):
+                sw, sh = film_meta.get("source_widths") or [], film_meta.get("source_heights") or []
+                if sw and sh:
+                    tech_facts.update(classify_resolution_source(int(video_meta["width"]), int(video_meta["height"]), sw, sh))
+                else:
+                    tech_facts["is_4k"] = max(int(video_meta["width"]), int(video_meta["height"])) >= 3840
             project.settings = {
                 **project.settings,
                 "film": {
                     **film_meta,
                     "check": look(files, length, None, False, film=True, target_frames=expected, fps=fps),
+                    "technical_facts": tech_facts,
                 },
             }
         return []
@@ -317,3 +344,125 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     seen_ok = bool(film.get("seen")) and film.get("seen_asset_id", film["asset_id"]) == film["asset_id"] and not hard_missing
     state = "checking" if busy else "wrong" if hard_missing else "seen" if seen_ok else "wrong" if wrong else "unchecked" if missing else "ok"
     return {"asset_id": film["asset_id"], "state": state, "reasons": [*wrong, *missing], "said": (project.settings.get("review") or {}).get("overall", "")}
+
+
+def _locate_media_tool(name: str) -> str | None:
+    """Resolve locked Shotcut/FFmpeg runtime binary before PATH fallback."""
+    for cand in (find_resource("runtime", "shotcut", "Shotcut", f"{name}.exe"), find_resource("runtime", "shotcut", "Shotcut", name)):
+        if cand and cand.is_file():
+            return str(cand)
+    return find_ffmpeg_binary(name)
+
+
+def _parse_fps_float(raw: Any) -> float | None:
+    if isinstance(raw, (int, float)) and raw > 0:
+        return float(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            val = float(Fraction(raw.strip()))
+            return val if val > 0 else None
+        except (ValueError, ZeroDivisionError):
+            return None
+    return None
+
+
+def classify_resolution_source(
+    target_width: int, target_height: int,
+    source_widths: list[int] | tuple[int, ...], source_heights: list[int] | tuple[int, ...],
+) -> dict[str, Any]:
+    """Classify output resolution source as native vs upscaled; never label upscaled 4K as native (A16-03)."""
+    tw, th = int(target_width), int(target_height)
+    t_long, t_short = max(tw, th), min(tw, th)
+    is_4k = t_long >= 3840
+    pairs = [(int(w), int(h)) for w, h in zip(source_widths, source_heights, strict=False) if int(w) > 0 and int(h) > 0]
+    native_n = sum(1 for sw, sh in pairs if max(sw, sh) >= t_long and min(sw, sh) >= t_short)
+    upscaled_n = len(pairs) - native_n
+    source = "native" if pairs and upscaled_n == 0 else "upscaled"
+    label = ("原生 4K" if source == "native" else "放大 4K") if is_4k else ("原生分辨率" if source == "native" else "放大分辨率")
+    return {
+        "is_4k": is_4k, "target_width": tw, "target_height": th, "resolution_source": source,
+        "native_source_count": native_n, "upscaled_source_count": upscaled_n, "label": label,
+    }
+
+
+def _ffprobe_json(path: Path) -> dict[str, Any] | None:
+    ffprobe = _locate_media_tool("ffprobe")
+    if not ffprobe:
+        return None
+    proc = subprocess.run([ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60)
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    try:
+        return json.loads(proc.stdout)
+    except ValueError:
+        return None
+
+
+def check_film(
+    path: Path | str, *, files: dict[str, str] | None = None,
+    source_widths: list[int] | None = None, source_heights: list[int] | None = None,
+    target_frames: int | None = None, fps: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Deterministic ffprobe/FFmpeg/PyAV technical QC: fps, duration_s, has_audio, black/freeze frames & decode_ok (A24-04)."""
+    target = Path(path)
+    if not target.is_file():
+        return {"ok": False, "decode_ok": False, "fps": 0.0, "duration_s": 0.0, "width": None, "height": None, "has_audio": False, "black_frames": 0, "freeze_frames": 0, "checks": [], "error": f"文件不存在：{target}"}
+
+    probe_tool, ff_data = "ffprobe", _ffprobe_json(target)
+    width = height = None
+    fps_val, fps_rational, duration_s, has_audio, probe_error = None, "24/1", 0.0, False, ""
+    if ff_data is not None:
+        streams = ff_data.get("streams") or []
+        v_s = next((s for s in streams if s.get("codec_type") == "video"), None)
+        has_audio = any(s.get("codec_type") == "audio" for s in streams)
+        if v_s:
+            width, height = int(v_s.get("width") or 0) or None, int(v_s.get("height") or 0) or None
+            fps_rational = str(v_s.get("avg_frame_rate") or v_s.get("r_frame_rate") or "24/1")
+            fps_val = _parse_fps_float(fps_rational)
+            duration_s = float(v_s.get("duration") or (ff_data.get("format") or {}).get("duration") or 0.0)
+        else:
+            duration_s = float((ff_data.get("format") or {}).get("duration") or 0.0)
+    else:
+        probe_tool, pm = "pyav", probe_media(target)
+        probe_error, duration_s, has_audio = str(pm.get("probe_error") or ""), float(pm.get("duration_s") or 0.0), pm.get("audio") is not None
+        if v_info := pm.get("video"):
+            width, height = int(v_info.get("width") or 0) or None, int(v_info.get("height") or 0) or None
+            fps_rational = str(v_info.get("fps") or "24/1")
+            fps_val = _parse_fps_float(fps_rational)
+
+    fps_float = round(fps_val or 24.0, 4)
+    filter_files = dict(files) if files is not None else {}
+    decode_ok, decode_error = (not probe_error and (width is not None or has_audio)), probe_error
+    if files is None and (ffmpeg := _locate_media_tool("ffmpeg")):
+        with tempfile.TemporaryDirectory(prefix="narralume-qc-") as tmp:
+            v_log, a_log = Path(tmp) / "video.txt", Path(tmp) / "audio.txt"
+            cmd = [ffmpeg, "-v", "error", "-i", str(target)]
+            if width is not None:
+                cmd += ["-vf", f"blackdetect=d=0.2:pix_th=0.08,freezedetect=n=-60dB:d=1,metadata=print:file={v_log.name}"]
+            if has_audio:
+                cmd += ["-af", f"silencedetect=n=-50dB:d=0.5,ametadata=print:file={a_log.name}"]
+            proc = subprocess.run([*cmd, "-f", "null", "-"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=180)
+            decode_ok = proc.returncode == 0
+            decode_error = "" if decode_ok else (proc.stderr or proc.stdout).strip()[:400]
+            if v_log.is_file():
+                filter_files["video.txt"] = v_log.read_text(encoding="utf-8", errors="replace")
+            if a_log.is_file():
+                filter_files["audio.txt"] = a_log.read_text(encoding="utf-8", errors="replace")
+
+    black_spans = _spans(filter_files.get("video.txt", ""), "lavfi.black", duration_s)
+    freeze_spans = _spans(filter_files.get("video.txt", ""), "lavfi.freezedetect.freeze", duration_s)
+    frac = Fraction(fps_rational) if "/" in fps_rational else Fraction(fps_float).limit_denominator(1001)
+    checks = look(filter_files, duration_s, None, False, film=True, target_frames=target_frames, fps=fps or {"num": frac.numerator, "den": frac.denominator}) if decode_ok else []
+    out: dict[str, Any] = {
+        "ok": decode_ok and all(c["ok"] or c.get("soft") or c.get("ask_user") for c in checks),
+        "decode_ok": decode_ok, "fps": fps_float, "fps_rational": fps_rational,
+        "duration_s": round(duration_s, 4), "width": width, "height": height, "has_audio": has_audio,
+        "black_frames": int(round(sum(max(0.0, b - a) for a, b in black_spans) * fps_float)),
+        "freeze_frames": int(round(sum(max(0.0, b - a) for a, b in freeze_spans) * fps_float)),
+        "black_spans": black_spans, "freeze_spans": freeze_spans, "probe_tool": probe_tool, "checks": checks,
+    }
+    if decode_error:
+        out["error"] = decode_error
+    if width and height:
+        out.update(classify_resolution_source(width, height, source_widths, source_heights) if source_widths is not None and source_heights is not None else {"is_4k": max(width, height) >= 3840, "resolution_source": "unknown"})
+    return out

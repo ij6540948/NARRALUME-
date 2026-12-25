@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import * as Popover from '@radix-ui/react-popover';
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Box, Clapperboard, FolderOpen, History, Home, Layers, LayoutGrid, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
+import { Box, Clapperboard, FolderOpen, History, Home, Layers, LayoutGrid, Monitor, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
+import { useHotkeys } from 'react-hotkeys-hook';
+import { useTranslation } from 'react-i18next';
 
 import { BrandLogo } from './BrandLogo';
 import { ExportModal } from './ExportModal';
+import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from './ResizableShell';
 import { RevisionList } from './RevisionList';
 import { AccountMenu, GlobalSearch, ProjectSwitch, TopBell } from './TopBar';
+import { toHotkeysHookBinding } from '@/lib/shortcuts';
 import { startTour, tourSeen } from '@/lib/tour';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
@@ -13,18 +18,29 @@ import type { CreationMode } from '@/lib/types';
 interface AppShellProps {
   children: React.ReactNode;
   inWorkspace?: boolean;
-  /** 当前页自己的操作，放在导出旁边 */
+  /** Page-specific actions shown beside Export. */
   actions?: React.ReactNode;
-  /** 当前页自己有导出窗口时用它的 */
+  /** Custom export modal handler when the active page owns export (e.g. ManualEditor). */
   onExport?: () => void;
 }
 
-const MODE_TABS: Array<{ id: CreationMode; testId: string; label: string; icon: React.ReactNode }> = [
-  { id: 'guided', testId: 'mode-guided', label: '引导制作', icon: <Layers className="h-3.5 w-3.5" /> },
-  { id: 'assisted', testId: 'mode-assisted', label: 'AI 辅助', icon: <Sparkles className="h-3.5 w-3.5" /> },
-  { id: 'manual', testId: 'mode-manual', label: '专业手动', icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
-  { id: 'auto', testId: 'mode-auto', label: '自动成片', icon: <Clapperboard className="h-3.5 w-3.5" /> },
+const MODE_TABS: Array<{ id: CreationMode; testId: string; labelKey: string; icon: React.ReactNode }> = [
+  { id: 'guided', testId: 'mode-guided', labelKey: 'modes.guided', icon: <Layers className="h-3.5 w-3.5" /> },
+  { id: 'assisted', testId: 'mode-assisted', labelKey: 'modes.assisted', icon: <Sparkles className="h-3.5 w-3.5" /> },
+  { id: 'manual', testId: 'mode-manual', labelKey: 'modes.manual', icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
+  { id: 'auto', testId: 'mode-auto', labelKey: 'modes.auto', icon: <Clapperboard className="h-3.5 w-3.5" /> },
 ];
+
+const COMPACT_BREAKPOINT = 1440;
+
+function isCompactViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < COMPACT_BREAKPOINT;
+}
+
+function openDetachedPreview(projectId: string): void {
+  const win = window.open(`/projects/${projectId}/preview`, `narralume-preview-${projectId}`, 'popup,width=1280,height=720');
+  win?.focus();
+}
 
 export const AppShell: React.FC<AppShellProps> = ({
   children,
@@ -32,6 +48,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   actions,
   onExport,
 }) => {
+  const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const params = useParams<{ projectId?: string }>();
@@ -43,9 +60,15 @@ export const AppShell: React.FC<AppShellProps> = ({
     activeProjectId,
     activeMode,
     setActiveMode,
+    shortcuts,
+    resetLayoutVersion,
   } = useStudioStore();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [compactViewport, setCompactViewport] = useState<boolean>(isCompactViewport);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(isCompactViewport);
+  const sidebarPanelRef = usePanelRef();
 
   const currentProjectId = params.projectId || activeProjectId;
   const currentProject = projects.find((p) => p.id === currentProjectId);
@@ -55,10 +78,35 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (online && location.pathname === '/' && !tourSeen()) startTour();
   }, [online, location.pathname]);
 
+  useEffect(() => {
+    const onResize = () => setCompactViewport(isCompactViewport());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (resetLayoutVersion > 0) setSidebarCollapsed(isCompactViewport());
+  }, [resetLayoutVersion]);
+
   const isStudioRoute =
     inWorkspace ||
     location.pathname.startsWith('/projects/') ||
     ['/guided', '/assisted', '/manual', '/auto'].includes(location.pathname);
+
+  const previewBinding = toHotkeysHookBinding(shortcuts['preview.window']);
+  useHotkeys(
+    previewBinding || 'mod+shift+p',
+    () => {
+      if (currentProject) openDetachedPreview(currentProject.id);
+    },
+    {
+      scopes: ['workspace'],
+      enableOnFormTags: false,
+      preventDefault: true,
+      enabled: Boolean(isStudioRoute && currentProject && previewBinding),
+    },
+    [isStudioRoute, currentProject?.id, previewBinding],
+  );
 
   const currentModeFromPath: CreationMode = location.pathname.includes('assisted')
     ? 'assisted'
@@ -75,35 +123,58 @@ export const AppShell: React.FC<AppShellProps> = ({
     navigate(currentProjectId ? `/projects/${currentProjectId}/${mode}` : `/${mode}`);
   };
 
+  const toggleSidebar = () => {
+    const panel = sidebarPanelRef.current;
+    if (!panel) {
+      setSidebarCollapsed((v) => !v);
+      return;
+    }
+    if (panel.isCollapsed()) {
+      panel.expand();
+      setSidebarCollapsed(false);
+    } else {
+      panel.collapse();
+      setSidebarCollapsed(true);
+    }
+  };
+
   const navItems = [
-    { to: '/', id: 'home', label: '首页', icon: Home, active: location.pathname === '/' },
-    { to: '/projects', id: 'projects', label: '项目', icon: FolderOpen, active: isStudioRoute || location.pathname === '/projects' },
-    { to: '/media', id: 'media', label: '素材', icon: Layers, active: location.pathname === '/media' },
-    { to: '/studio', id: 'studio', label: '工作台', icon: LayoutGrid, active: location.pathname === '/studio' },
+    { to: '/', id: 'home', label: t('nav.home'), icon: Home, active: location.pathname === '/' },
+    { to: '/projects', id: 'projects', label: t('nav.projects'), icon: FolderOpen, active: isStudioRoute || location.pathname === '/projects' },
+    { to: '/media', id: 'media', label: t('nav.media'), icon: Layers, active: location.pathname === '/media' },
+    { to: '/studio', id: 'studio', label: t('nav.studio'), icon: LayoutGrid, active: location.pathname === '/studio' },
   ];
 
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
-      {/* Unified Single-Logo Top Header Bar matching reference 01_创作首页.png */}
-      <header className="flex h-[58px] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-5">
-        <div className="flex min-w-0 items-center gap-3">
+      <a
+        href="#main-content"
+        data-testid="skip-to-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-[var(--accent)] focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-medium focus:text-[var(--on-accent)] focus:shadow-lg"
+      >
+        {t('nav.skipToMain')}
+      </a>
+
+      {/* Unified Single-Logo Top Header Bar */}
+      <header className="flex h-[58px] shrink-0 items-center justify-between gap-2 xl:gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-3.5 xl:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Link to="/" className="shrink-0">
             <BrandLogo />
           </Link>
           {isStudioRoute && currentProject && (
             <>
-              <span className="h-4 w-px bg-[var(--border)]" />
+              <span className="h-4 w-px shrink-0 bg-[var(--border)]" />
               <ProjectSwitch project={currentProject} place={location.pathname.split('/')[3] ?? 'guided'} />
             </>
           )}
         </div>
 
-        {/* 项目里：四种做法随时切换 */}
+        {/* Workspace creation mode switcher */}
         {isStudioRoute ? (
           <div
             role="tablist"
-            aria-label="创作模式切换"
-            className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1"
+            aria-label={t('topbar.modeSwitch')}
+            className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1"
           >
             {MODE_TABS.map((tab) => {
               const isAct = currentModeFromPath === tab.id && !/\/(canvas|stage)$/.test(location.pathname);
@@ -115,14 +186,14 @@ export const AppShell: React.FC<AppShellProps> = ({
                   aria-selected={isAct}
                   data-testid={tab.testId}
                   onClick={() => handleModeSwitch(tab.id)}
-                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all ${
+                  className={`flex items-center gap-1.5 rounded-full px-2.5 2xl:px-3.5 py-1.5 text-[12.5px] 2xl:text-[13px] font-medium whitespace-nowrap transition-colors ${
                     isAct
                       ? 'btn-iris text-white'
                       : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                   }`}
                 >
                   {tab.icon}
-                  <span>{tab.label}</span>
+                  <span>{t(tab.labelKey)}</span>
                 </button>
               );
             })}
@@ -130,39 +201,79 @@ export const AppShell: React.FC<AppShellProps> = ({
         ) : null}
 
         {/* Right Action Controls */}
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           {isStudioRoute && currentProject && (
             <>
-              <nav aria-label="画布和预演" className="flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
+              <nav aria-label={t('nav.canvasAndStage')} className="hidden min-[1440px]:flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
                 {[
-                  { to: 'canvas', label: '画布', icon: Waypoints },
-                  { to: 'stage', label: '三维预演', icon: Box },
+                  { to: 'canvas', label: t('nav.canvas'), icon: Waypoints },
+                  { to: 'stage', label: t('nav.stage'), icon: Box },
                 ].map(({ to, label, icon: Icon }) => (
                   <NavLink key={to} title={label} aria-label={label} to={`/projects/${currentProject.id}/${to}`} className={({ isActive }) => `flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium ${isActive ? 'bg-[var(--surface-raised)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
                     <Icon className="h-3.5 w-3.5" />
-                    <span className="hidden xl:inline">{label}</span>
+                    <span className="hidden 2xl:inline">{label}</span>
                   </NavLink>
                 ))}
               </nav>
+
+              {/* Compact overflow menu for secondary studio destinations below 1440px (A29-02) */}
+              <Popover.Root open={moreOpen} onOpenChange={setMoreOpen}>
+                <Popover.Trigger
+                  data-testid="topbar-more-btn"
+                  aria-label={t('nav.moreActions')}
+                  title={t('nav.moreActions')}
+                  className="flex min-[1440px]:hidden h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content align="end" sideOffset={8} className="z-[70] w-[190px] rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-1.5 text-[var(--text)] shadow-2xl">
+                    {[
+                      { to: 'canvas', label: t('nav.canvas'), icon: Waypoints },
+                      { to: 'stage', label: t('nav.stage'), icon: Box },
+                    ].map(({ to, label, icon: Icon }) => (
+                      <Link key={to} to={`/projects/${currentProject.id}/${to}`} onClick={() => setMoreOpen(false)} className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] text-[var(--text)] hover:bg-[var(--surface-hover)]">
+                        <Icon className="h-4 w-4 text-[var(--muted)]" />
+                        <span>{label}</span>
+                      </Link>
+                    ))}
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+
               {actions}
+
+              <button
+                type="button"
+                data-testid="open-preview-window"
+                onClick={() => openDetachedPreview(currentProject.id)}
+                title={t('topbar.openPreviewWindow')}
+                aria-label={t('topbar.openPreviewWindow')}
+                className="flex h-8 w-8 2xl:w-auto 2xl:px-3 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[13px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                <Monitor className="h-4 w-4 shrink-0" />
+                <span className="hidden 2xl:inline">{t('topbar.previewWindow')}</span>
+              </button>
+
               <button
                 type="button"
                 data-testid="topbar-history-btn"
                 onClick={() => setHistoryOpen(!historyOpen)}
-                title="版本历史"
-                aria-label="版本历史"
+                title={t('topbar.history')}
+                aria-label={t('topbar.history')}
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
               >
                 <History className="h-4 w-4" />
               </button>
+
               <button
                 type="button"
                 data-testid="topbar-export-btn"
                 onClick={() => (onExport ? onExport() : setExportOpen(true))}
-                className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium"
+                className="btn-iris flex items-center gap-1.5 rounded-full px-3.5 xl:px-4 py-1.5 text-[13px] font-medium whitespace-nowrap"
               >
                 <Upload className="h-3.5 w-3.5" />
-                <span>导出</span>
+                <span>{t('topbar.export')}</span>
               </button>
             </>
           )}
@@ -175,79 +286,115 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {ready && !backendOnline && (
         <div role="alert" className="flex shrink-0 items-center justify-center gap-3 border-b border-[var(--border)] bg-[var(--surface-raised)] px-5 py-2 text-[13px] text-[var(--text)]">
-          <span>主控没有连接，现在的操作不会保存。</span>
+          <span>{t('topbar.offlineBanner')}</span>
           <button type="button" onClick={() => void bootstrap()} className="text-[var(--accent)] underline underline-offset-2">
-            重新连接
+            {t('topbar.reconnect')}
           </button>
         </div>
       )}
 
-      {/* Body Row: Left Fixed Navigation Rail (NO duplicate Logo) + Main Viewport */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="flex w-[156px] shrink-0 flex-col justify-between border-r border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-4">
-          <nav aria-label="主导航" className="flex flex-col gap-1.5">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.label}
-                  data-testid={`nav-${item.id}`}
-                  to={item.to}
-                  className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-colors ${
-                    item.active
-                      ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-sm ring-1 ring-[var(--border-subtle)]'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <Icon className="h-[17px] w-[17px] shrink-0" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+      {/* Body Row: Resizable & Collapsible Left Navigation Rail + Main Viewport */}
+      <ResizableGroup orientation="horizontal" storageId="shell-nav" className="flex min-h-0 flex-1 overflow-hidden">
+        <ResizablePanel
+          id="shell-sidebar"
+          panelRef={sidebarPanelRef}
+          collapsible
+          collapsedSize={60}
+          minSize={164}
+          maxSize={240}
+          defaultSize={compactViewport ? 60 : 164}
+          onResize={(size) => setSidebarCollapsed(size.inPixels <= 84)}
+          className="flex h-full flex-col bg-[var(--bg)]"
+        >
+          <aside className={`flex h-full flex-col justify-between py-4 ${sidebarCollapsed ? 'items-center px-2' : 'px-3'}`}>
+            <nav aria-label={t('nav.mainNav')} className="flex w-full flex-col gap-1.5">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.id}
+                    data-testid={`nav-${item.id}`}
+                    to={item.to}
+                    title={sidebarCollapsed ? item.label : undefined}
+                    aria-label={item.label}
+                    className={`flex items-center rounded-xl py-2.5 text-[14px] font-medium transition-colors ${
+                      sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+                    } ${
+                      item.active
+                        ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-sm ring-1 ring-[var(--border-subtle)]'
+                        : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <Icon className="h-[17px] w-[17px] shrink-0" />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </Link>
+                );
+              })}
+            </nav>
 
-          <div className="border-t border-[var(--border-subtle)] pt-3">
-            <Link
-              to="/settings"
-              data-testid="nav-settings"
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-colors ${
-                location.pathname === '/settings'
-                  ? 'bg-[var(--surface-raised)] text-[var(--text)]'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
-              }`}
-            >
-              <Settings className="h-[17px] w-[17px] shrink-0" />
-              <span>设置</span>
-            </Link>
-          </div>
-        </aside>
+            <div className="flex w-full flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-3">
+              <Link
+                to="/settings"
+                data-testid="nav-settings"
+                title={sidebarCollapsed ? t('nav.settings') : undefined}
+                aria-label={t('nav.settings')}
+                className={`flex items-center rounded-xl py-2.5 text-[14px] font-medium transition-colors ${
+                  sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+                } ${
+                  location.pathname === '/settings'
+                    ? 'bg-[var(--surface-raised)] text-[var(--text)]'
+                    : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Settings className="h-[17px] w-[17px] shrink-0" />
+                {!sidebarCollapsed && <span className="truncate">{t('nav.settings')}</span>}
+              </Link>
+              <button
+                type="button"
+                data-testid="toggle-sidebar"
+                onClick={toggleSidebar}
+                aria-label={sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
+                title={sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
+                className={`flex items-center rounded-xl py-2 text-[13px] text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)] ${
+                  sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+                }`}
+              >
+                {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4 shrink-0" /> : <PanelLeftClose className="h-4 w-4 shrink-0" />}
+                {!sidebarCollapsed && <span className="truncate">{t('nav.collapseSidebar')}</span>}
+              </button>
+            </div>
+          </aside>
+        </ResizablePanel>
 
-        <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-          {children}
+        <ResizableHandle orientation="horizontal" label={t('nav.mainNav')} className="border-r border-[var(--border-subtle)]" />
 
-          {historyOpen && currentProject && (
-            <aside className="fixed bottom-4 right-4 top-[68px] z-40 flex w-[336px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl">
-              <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="flex items-center gap-2 text-[14.5px] font-semibold">
-                  <History className="h-4 w-4 text-[var(--accent)]" />
-                  <span>项目版本历史</span>
+        <ResizablePanel id="shell-main" minSize={400} className="flex h-full min-w-0 flex-1 flex-col">
+          <main id="main-content" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-clip">
+            {children}
+
+            {historyOpen && currentProject && (
+              <aside className="fixed bottom-4 right-4 top-[68px] z-40 flex w-[336px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl">
+                <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
+                  <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                    <History className="h-4 w-4 text-[var(--accent)]" />
+                    <span>{t('topbar.versionHistory')}</span>
+                  </div>
+                  <button type="button" aria-label={t('common.close')} onClick={() => setHistoryOpen(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-                <button type="button" onClick={() => setHistoryOpen(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="flex-1 space-y-2 overflow-y-auto text-[12.5px]">
-                <RevisionList project={currentProject} />
-              </div>
-            </aside>
-          )}
+                <div className="flex-1 space-y-2 overflow-y-auto text-[12.5px]">
+                  <RevisionList project={currentProject} />
+                </div>
+              </aside>
+            )}
 
-          {currentProject && (
-            <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={currentProject} />
-          )}
-
-        </main>
-      </div>
+            {currentProject && (
+              <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={currentProject} />
+            )}
+          </main>
+        </ResizablePanel>
+      </ResizableGroup>
     </div>
   );
 };

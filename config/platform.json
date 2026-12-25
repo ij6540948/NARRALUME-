@@ -79,26 +79,104 @@
     "timeout_s": 300,
     "shape": [32, 9]
   },
+  "default_shortcuts": {
+    "playback.toggle": "space",
+    "edit.undo": "mod+z",
+    "edit.redo": "mod+shift+z",
+    "timeline.split": "s",
+    "project.save": "mod+s",
+    "global.search": "mod+k",
+    "global.help": "shift+?",
+    "preview.window": "mod+shift+p"
+  },
+  "aspect_hints": {
+    "16:9": {
+      "why": "标准横屏，适合电脑、电视、B 站和油管等横屏平台，构图视野开阔",
+      "recommended": true
+    },
+    "9:16": {
+      "why": "手机全屏竖屏，适合抖音、快手、小红书和视频号竖屏短剧",
+      "recommended": false
+    },
+    "1:1": {
+      "why": "正方形画幅，适合图文信息流、朋友圈和双端兼容展示",
+      "recommended": false
+    },
+    "4:3": {
+      "why": "复古胶片与老电视比例，适合怀旧、纪录和纪实氛围",
+      "recommended": false
+    },
+    "3:4": {
+      "why": "竖版杂志比例，适合小红书图文封面与人物特写展示",
+      "recommended": false
+    },
+    "3:2": {
+      "why": "经典相机画幅，画面自然耐看，适合摄影风短片",
+      "recommended": false
+    },
+    "2:3": {
+      "why": "竖版海报与人像摄影比例，主体突出",
+      "recommended": false
+    },
+    "21:9": {
+      "why": "宽银幕电影画幅，适合大片感预告与宏大场景，手机观看上下会有黑边",
+      "recommended": false
+    }
+  },
+  "setting_hints": {
+    "auto_redo": {
+      "why": "画面自动质检不合格时帮你重拍的次数，默认 1 次既能救回废片又不会一直重拍耗时间",
+      "recommended": 1
+    },
+    "auto_review": {
+      "why": "开启后会自动检查黑屏、卡帧、时长偏差等常见毛病，有问题提前提醒你重拍",
+      "recommended": true
+    },
+    "auto_music": {
+      "why": "自动给全片配贴合情绪的背景音乐，有人说话时会自动压低音量不盖住人声",
+      "recommended": true
+    },
+    "auto_dub": {
+      "why": "想把台词全部重配成新音色并对口型时再打开；保留镜头原声时保持关闭即可",
+      "recommended": false
+    },
+    "confirm_storyboard_before_generate": {
+      "why": "先写出分镜停下来给你看一遍，确认方向对了再正式出片，避免白等",
+      "recommended": true
+    },
+    "duration_seconds": {
+      "why": "整部片子的目标总时长，系统会按它自动分配镜头数与每镜时长，默认 60 秒适合一条完整短片",
+      "recommended": 60
+    }
+  },
   "fps_options": [
     {
       "num": 24,
       "den": 1,
-      "label": "24 fps（电影）"
+      "label": "24 fps（电影）",
+      "why": "电影和短剧最常用的自然节奏，画面有质感且生成最快",
+      "recommended": true
     },
     {
       "num": 25,
       "den": 1,
-      "label": "25 fps（PAL）"
+      "label": "25 fps（PAL）",
+      "why": "国内广播电视和欧洲常见制式，需要电视播出时选它",
+      "recommended": false
     },
     {
       "num": 30,
       "den": 1,
-      "label": "30 fps（短视频常用）"
+      "label": "30 fps（短视频常用）",
+      "why": "手机短视频和日常分享常用，画面观感轻快流畅",
+      "recommended": false
     },
     {
       "num": 60,
       "den": 1,
-      "label": "60 fps（高帧率）"
+      "label": "60 fps（高帧率）",
+      "why": "动作非常顺滑，适合高速运动与游戏画面，但文件更大、耗时更久",
+      "recommended": false
     }
   ],
   "max_resolution": {
@@ -134,19 +212,25 @@
       "id": "480p",
       "name": "480p 最快",
       "megapixels": 0.41,
-      "min_vram_gb": 12
+      "min_vram_gb": 12,
+      "why": "默认先用它快速看画面效果，出片快、省显存，满意后再换高清",
+      "recommended": true
     },
     {
       "id": "720p",
       "name": "720p 较清楚",
       "megapixels": 0.92,
-      "min_vram_gb": 15
+      "min_vram_gb": 15,
+      "why": "清晰度与速度均衡，适合定好分镜后的正式试看",
+      "recommended": false
     },
     {
       "id": "1080p",
       "name": "1080p 最清楚",
       "megapixels": 2.07,
-      "min_vram_gb": 16
+      "min_vram_gb": 16,
+      "why": "细节最完整，适合定稿精出，但耗时更长、需要更大显存",
+      "recommended": false
     }
   ],
   "jianying": {

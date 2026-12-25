@@ -12,7 +12,7 @@
   --surface-hover: #2E333C;
   --text: #F2F4F8;
   --muted: #B7BDC8;
-  --muted-dim: #7C8494;
+  --muted-dim: #959DAC;
   --border: #3B414B;
   --border-subtle: rgba(183, 189, 200, 0.14);
   --accent: #8295E8;
@@ -39,7 +39,7 @@
   --surface-hover: #E1E6F0;
   --text: #202328;
   --muted: #505966;
-  --muted-dim: #7B8494;
+  --muted-dim: #596270;
   --border: #CDD3DF;
   --border-subtle: rgba(32, 35, 40, 0.1);
   --accent: #5066C2;
@@ -69,7 +69,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
   background-color: var(--bg);
   color: var(--text);
   font-family: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -122,11 +122,34 @@ body,
 
 .btn-iris:focus-visible,
 button:focus-visible,
+a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-select:focus-visible {
+select:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="checkbox"]:focus-visible,
+[role="radio"]:focus-visible,
+[role="separator"]:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  transition: none;
+}
+
+/* Resizable panel handle states (react-resizable-panels v4 data-separator) */
+[data-separator] {
+  position: relative;
+  background-color: var(--border-subtle);
+  transition: background-color 120ms ease;
+}
+
+[data-separator]:hover,
+[data-separator][data-separator="hover"],
+[data-separator][data-separator="active"],
+[data-separator]:focus-visible {
+  background-color: var(--accent);
 }
 
 .surface-card {
@@ -145,7 +168,9 @@ select:focus-visible {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
