@@ -267,7 +267,7 @@ test('前后接得上：请 AI 查一遍，照着改，自己定的留住，总�
   await expect(first).toContainText('你定的');
   await panel.getByRole('button', { name: '对齐时长' }).click();
   await panel.getByRole('button', { name: '照这个改' }).click();
-  await expect(panel.getByTestId('fit-length')).toContainText('镜头加起来 00:20，定好的是 00:20', { timeout: 20_000 });
+  await expect(panel.getByTestId('fit-length')).toContainText('镜头加起来 00:20，算上转场和声音是 00:20，定好的是 00:20', { timeout: 20_000 });
   await page.screenshot({ path: path.join(SHOTS_DIR, '68-时长对齐.png') });
 });
 
@@ -1156,6 +1156,55 @@ test('照着片段拍：选一段视频，框几秒，加进镜头', async ({ pa
   await expect(clips.getByRole('button', { name: '不照“舞蹈参考.mp4”拍' })).toBeVisible({ timeout: 20_000 });
   const saved = (await (await request.get(`/api/v1/projects/${id}`)).json()).shots.find((s: { id: string }) => s.id === shot);
   expect(saved.camera.clips).toHaveLength(1);
+});
+
+test('混剪、分章、和基准图比：文案让 AI 写，几件素材合成一件任务；分好的章到了剪辑台就是章节标记', async ({ page, request }) => {
+  await page.goto('/media?at=library');
+  await page.getByTestId('assets-upload').setInputFiles([clip('混剪一.mp4', '20'), still('混剪二.png', 'teal')]);
+  for (const name of ['混剪一.mp4', '混剪二.png']) await page.getByRole('checkbox', { name: `选中 ${name}` }).click();
+  await page.getByTestId('asset-touchup').click();
+  const box = page.getByTestId('touchup');
+  await box.getByTestId('tool-mix').click();
+  await box.getByTestId('touchup-write').click();
+  await expect(box.getByTestId('touchup-text')).toHaveValue(/测试替身/, { timeout: 20_000 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '70-混剪成短视频.png') });
+  const [sent] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/v1/touchup') && r.request().method() === 'POST'), box.getByTestId('touchup-go').click()]);
+  const mixed = (await sent.json()).items;
+  expect(mixed).toHaveLength(1);
+  expect(mixed[0].input_assets).toHaveLength(2);
+
+  const id = (await (await request.post('/api/v1/projects', { data: { title: '长片' } })).json()).id;
+  const command = (name: string, payload: Record<string, unknown>) => request.post(`/api/v1/projects/${id}/commands`, { data: { command: name, payload } });
+  for (const title of ['靠岸', '上岸', '进城', '回头']) await command('add_shot', { title, prompt: `船夫${title}` });
+  const film = async () => (await request.get(`/api/v1/projects/${id}`)).json();
+  const shots = (await film()).shots;
+  await request.post(`/api/v1/projects/${id}/shots/${shots[0].id}/media`, { data: { asset_id: await upload(request, clip('靠岸.mp4', '80'), 'video/mp4', id) } });
+  await command('update_script', { sheets: { 船夫: { kind: 'character', prompt: '船夫', asset_id: await upload(request, still('船夫基准图.png', 'navy'), 'image/png', id) } } });
+  await command('update_shot', { shot_id: shots[0].id, camera: { references: ['船夫'] } });
+
+  await command('update_meta', { guided_step: 3 });
+  await page.goto(`/projects/${id}/guided`);
+  const chapters = page.getByTestId('chapters');
+  await chapters.getByTestId('chapters-ask').click();
+  await expect(chapters.getByTestId('chapter')).toHaveCount(2, { timeout: 20_000 });
+  await chapters.getByLabel('第 2 章叫什么').fill('进城以后');
+  await page.keyboard.press('Tab');
+  await expect.poll(async () => (await film()).settings.chapters[1].name).toBe('进城以后');
+  await chapters.getByTestId('chapter').nth(1).getByRole('button', { name: '选中还差的' }).click();
+  await expect(page.getByRole('toolbar', { name: '批量操作' })).toContainText('选了 2 个镜头');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '71-长片分章.png') });
+
+  await page.goto(`/projects/${id}/assisted`);
+  await page.getByTestId('ai-takes-compare-btn').click();
+  await page.getByTestId('against-basis').getByRole('button', { name: '船夫' }).click();
+  await expect(page.getByTestId('compare')).toContainText('船夫的基准图');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '72-和基准图比.png') });
+
+  await page.goto(`/projects/${id}/manual`);
+  await expect(page.frameLocator('iframe').locator('[data-testid=ruler-marker][title="进城以后"] > div').first()).toBeVisible({ timeout: 45_000 }); // 外框宽度是零，认里面的小旗
+  await page.screenshot({ path: path.join(SHOTS_DIR, '73-剪辑台章节标记.png') });
 });
 
 test('只重做其中几秒：拖两头框住，片子跟着停到那一帧，说一句就开始', async ({ page, request }) => {

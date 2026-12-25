@@ -237,6 +237,16 @@
           "path": "fit_length"
         },
         {
+          "id": "chapters",
+          "name": "长片分章",
+          "path": "chapters"
+        },
+        {
+          "id": "mix_script",
+          "name": "写混剪文案",
+          "path": "mix_script"
+        },
+        {
           "id": "translate_lines",
           "name": "翻译台词",
           "path": "translate_lines"

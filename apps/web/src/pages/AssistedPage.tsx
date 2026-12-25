@@ -98,12 +98,29 @@ const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ pr
   const ready = data?.items.filter((t) => t.preview_url) ?? [];
   const now = ready.find((t) => t.selected);
   const other = ready.find((t) => t.id === look && !t.selected) ?? ready.find((t) => !t.selected);
+  const sheets = project.script_data?.sheets ?? {};
+  const names = ((shot.camera.references as string[] | undefined) ?? []).filter((n) => sheets[n]?.asset_id);
+  const [base, setBase] = useState('');
+  const basis = names.includes(base) ? sheets[base].asset_id! : '';
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
       <Blind key={shot.id} project={project} shot={shot} />
       {ready.length === 0 && <p className="text-[12.5px] text-[var(--muted)]">这个镜头还没有出过画面。</p>}
       {ready.length === 1 && <p className="text-[12.5px] text-[var(--muted)]">只有这一版。再出一版就能并着比。</p>}
-      {now && other && (
+      {now && names.length > 0 && (
+        <div data-testid="against-basis" className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
+            <span className="text-[var(--muted)]">和基准图比：</span>
+            {names.map((n) => (
+              <button key={n} type="button" aria-pressed={n === base} onClick={() => setBase(n === base ? '' : n)} className={`${PILL} aria-pressed:border-[var(--accent)]`}>
+                {n}
+              </button>
+            ))}
+          </div>
+          {basis && <Compare key={`${basis}${now.id}`} left={{ asset: basis, url: `/api/v1/assets/${basis}/content`, video: false, label: `${base}的基准图` }} right={side(now, '在用的')} />}
+        </div>
+      )}
+      {now && other && !basis && (
         <Compare key={`${now.id}${other.id}`} left={side(now, '在用的')} right={side(other, '选中的')}>
           <button type="button" data-testid="use-take" disabled={shot.locked} onClick={() => void selectTake(project.id, shot.id, other.id)} className="btn-iris rounded-full px-4 py-1.5 text-[12.5px] font-medium disabled:opacity-50">
             换成右边这版

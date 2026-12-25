@@ -1423,6 +1423,16 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
     return {"job": job_resp, "take_id": take.id}
 
 
+class TakesReq(BaseModel):
+    shot_ids: list[str] = Field(min_length=1)
+
+
+@router.post("/projects/{project_id}/takes")
+async def create_takes(project_id: str, req: TakesReq, db: Session = Depends(get_db)):
+    """选中的镜头一起出片：每个都照单个出片交给 Temporal。"""
+    return {"items": [await create_shot_take(project_id, shot_id, TakeCreateReq(), db=db) for shot_id in req.shot_ids]}
+
+
 @router.post("/projects/{project_id}/scenes/{scene_id}/film")
 async def film_scene_in_one_go(project_id: str, scene_id: str, db: Session = Depends(get_db)):
     """这一场的几个镜头连着拍，人、声音和地点前后一样；拍完自动切回每个镜头。"""
@@ -1787,7 +1797,7 @@ def platform_options():
         "aspects": [{"id": k, "width": w, "height": h} for k, (w, h) in cfg["aspects"].items()],
         "render_presets": [{"id": k, "name": v["name"], "description": v["description"], "kind": v.get("kind", "film"), "ext": v.get("ext", "mp4"), "faster": v["consumer"].get("vcodec") in render["faster"]} for k, v in render["presets"].items()],
         "loudness_targets": render["loudness_targets"],
-        "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")},
+        "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")} | {"safe": render["subtitle_safe"]},
         "defaults": cfg["project_defaults"],
         "refresh_ms": cfg["refresh_ms"],
         "shot_sizes": [{"id": s["id"], "name": s["name"]} for s in cfg["shot_sizes"]],

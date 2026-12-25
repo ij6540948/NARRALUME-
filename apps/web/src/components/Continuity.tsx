@@ -53,7 +53,7 @@ const States: React.FC<{ kinds: string[]; number: number; given: ShotState[]; bu
 };
 
 /** 总时长：现在多长、定好多长，差了就请 AI 重新分，看过再改。 */
-const Length: React.FC<{ project: ProjectRecord }> = ({ project }) => {
+const Length: React.FC<{ project: ProjectRecord; length: ContinuityRecord['length'] }> = ({ project, length }) => {
   const { updateShot, setToast } = useStudioStore();
   const [plan, setPlan] = useState<LengthPlan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,9 +69,10 @@ const Length: React.FC<{ project: ProjectRecord }> = ({ project }) => {
     <div data-testid="fit-length" className="space-y-2 border-b border-[var(--border-subtle)] pb-3">
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] text-[var(--text)]">
-          镜头加起来 {formatSeconds(now / fps)}，定好的是 {formatSeconds(Number(project.settings.duration_seconds))}
+          镜头加起来 {formatSeconds(now / fps)}，算上转场和声音是 {formatSeconds(length.timeline / fps)}，定好的是 {formatSeconds(length.target / fps)}
+          {length.edited && <span className="block text-[12px] text-[var(--muted)]">这条亲手剪过，长短到剪辑台里调。</span>}
         </p>
-        <button type="button" disabled={busy || !project.shots?.length} onClick={() => void act(async () => setPlan(await narralumeApi.fitLength(project.id, '')))} className={PILL}>
+        <button type="button" disabled={busy || length.edited || !project.shots?.length} onClick={() => void act(async () => setPlan(await narralumeApi.fitLength(project.id, '')))} className={PILL}>
           {busy && <Spin />}
           对齐时长
         </button>
@@ -130,7 +131,7 @@ export const Continuity: React.FC<{ project: ProjectRecord }> = ({ project }) =>
   if (!data) return null;
   return (
     <div data-testid="continuity" className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-      <Length project={project} />
+      <Length project={project} length={data.length} />
       <div className="flex items-center justify-between gap-3">
         <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">衣服、伤、道具、站位这些要前后接上的，记在每个镜头上，出片时照着画。</p>
         <button type="button" data-testid="continuity-ask" disabled={act.isPending || !data.shots.length} onClick={() => act.mutate(() => narralumeApi.checkContinuity(project.id, ''))} className={`${PILL} shrink-0`}>

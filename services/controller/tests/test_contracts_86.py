@@ -2073,6 +2073,55 @@ def test_wall_finds_things_among_many(client: TestClient, monkeypatch):
     assert look(query="成片素材1.png")["items"][0]["tags"] == [], "没点头就不贴"
 
 
+def test_mix_chapters_and_length(client: TestClient, tmp_path: Path, monkeypatch):
+    """混剪整批素材只开一件任务；分章只认自己的镜头；一批镜头一起出片；总长算上转场和声音，亲手剪过的不再乱改。"""
+    from adapters.timeline_exchange import timeline_length
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import ProjectModel
+    from narralume_controller.routers import chapters, touchup
+
+    made = []
+    for name, source, more in (("甲.mp4", "small_film", []), ("乙.png", "small_picture", ["-frames:v", "1"])):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", NAMES[source], *more, str(tmp_path / name)], check=True)
+        made.append(_upload(client, tmp_path / name)["id"])
+    jobs = client.post("/api/v1/touchup", json={"id": "mix", "asset_ids": made, "text": "雾散了。"}).json()["items"]
+    assert len(jobs) == 1 and jobs[0]["input_assets"] == made and jobs[0]["params"]["script"] == "雾散了。"
+    asked = []
+    monkeypatch.setattr(touchup, "ask_ai", lambda name, context, *a, **k: asked.append((name, context)) or {"script": "写好的"})
+    assert client.post("/api/v1/touchup/script", json={"asset_ids": made}).json() == {"script": "写好的"}
+    assert asked[0][0] == "mix_script" and [m["name"] for m in asked[0][1]["materials"]] == ["甲.mp4", "乙.png"]
+
+    pid = client.post("/api/v1/projects", json={"title": "长片", "settings": {"duration_seconds": 10}}).json()["id"]
+    url = f"/api/v1/projects/{pid}"
+    for title in ("一", "二", "三"):
+        project = client.post(f"{url}/commands", json={"command": "add_shot", "payload": {"title": title, "prompt": title}}).json()["project"]
+    first, second, third = (s["id"] for s in project["shots"])
+    monkeypatch.setattr(chapters, "ask_ai", lambda *a, **k: {"chapters": [{"name": "开头", "first": 1}, {"name": "后来", "first": 3}]})
+    assert [c["shot_id"] for c in client.post(f"{url}/chapters", json={}).json()["chapters"]] == [first, third]
+    assert client.put(f"{url}/chapters", json={"chapters": [{"name": "缺头", "shot_id": second}]}).status_code == 422
+    assert client.put(f"{url}/chapters", json={"chapters": [{"name": "倒着", "shot_id": first}, {"name": "二", "shot_id": third}, {"name": "三", "shot_id": second}]}).status_code == 422
+    assert client.get(url).json()["settings"]["chapters"][1]["name"] == "后来"
+    monkeypatch.setattr(chapters, "ask_ai", lambda *a, **k: {"chapters": [{"name": "没有的", "first": 9}]})
+    assert client.post(f"{url}/chapters", json={}).status_code == 502
+    assert len(client.post(f"{url}/takes", json={"shot_ids": [first, third]}).json()["items"]) == 2
+
+    length = client.get(f"{url}/continuity").json()["length"]
+    assert length["timeline"] == sum(s["duration_frames"] for s in project["shots"]) and not length["edited"]
+
+    def clip(start: int, frames: int) -> dict:
+        return {"timeline_start_frame": start, "timeline_duration_frames": frames}
+
+    tracks = [{"kind": "video", "clips": [clip(0, 48), clip(36, 48)]}, {"kind": "audio", "clips": [clip(0, 90)]}, {"kind": "subtitle", "clips": [clip(0, 200)]}]
+    assert timeline_length({"fps": {"num": 24, "den": 1}, "tracks": tracks}) == 90
+    assert timeline_length({"fps": {"num": 24, "den": 1}, "tracks": tracks[:1]}) == 84, "重叠的转场只算一次"
+    with SessionLocal() as db:
+        kept = db.get(ProjectModel, pid)
+        kept.timeline_data = {**kept.timeline_data, "edited": True}
+        db.commit()
+    assert client.post(f"{url}/fit", json={}).json()["detail"]["code"] == "edited"
+    assert client.get("/api/v1/platform/options").json()["subtitle"]["safe"] > 0
+
+
 def test_backup_brings_everything_back(client: TestClient, tmp_path: Path):
     """备份：没做完的位置当场拒绝；存一份、改坏、恢复，项目和素材都回来；做到一半的标成没做完。放最后，它会换掉整个库。"""
     import asyncio

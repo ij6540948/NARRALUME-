@@ -7,8 +7,11 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from opentimelineio.opentime import RationalTime
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+
+from adapters.timeline_exchange import timeline_length
 
 from .. import production
 from ..db import get_db
@@ -32,11 +35,17 @@ def _by_number(answer: list[dict[str, Any]], shots: list[ShotModel]) -> dict[int
     return known
 
 
+def _target(db: Session, project: ProjectModel) -> int:
+    """定好的片长是多少格，由 OpenTimelineIO 按这部片子的帧率换。"""
+    return RationalTime.from_seconds(float(production.project_setting(db, project.id, "duration_seconds")), float(project_fps(project))).to_frames()
+
+
 def _now(db: Session, project: ProjectModel) -> dict[str, Any]:
     kept, shots = project.settings.get("continuity") or {}, _shots(db, project.id)
     numbers = {s.id: (n, s) for n, s in enumerate(shots, 1)}
     open_ones = [c for c in kept.get("conflicts", []) if c["shot_id"] in numbers and numbers[c["shot_id"]][1].prompt == c["was"]]  # 描述改过的就是处理过了
     return {
+        "length": {"target": _target(db, project),"timeline": timeline_length(project.timeline_data), "edited": bool(project.timeline_data.get("edited"))},
         "asked": bool(kept),
         "kinds": _kinds(),
         "locks": kept.get("locks", []),
@@ -112,9 +121,10 @@ def fit_length(project_id: str, req: AskReq, db: Session = Depends(get_db)):
     project, shots = _get(db, ProjectModel, project_id, "项目"), _shots(db, project_id)
     if not shots:
         raise HTTPException(status_code=409, detail={"code": "no_shots", "message": "还没有镜头"})
-    fps = project_fps(project)
-    target = round({**load_config("platform.json")["project_defaults"], **project.settings}["duration_seconds"] * fps)
-    context = {"shots": [{"number": n, "frames": s.duration_frames, "locked": s.locked, "content": s.prompt, "lines": [x["text"] for x in s.sound_cues or []]} for n, s in enumerate(shots, 1)]}
+    if project.timeline_data.get("edited"):  # 亲手剪过以后，改镜头时长不会再动时间线
+        raise HTTPException(status_code=409, detail={"code": "edited", "message": "这条时间线亲手剪过，长短到剪辑台里调，这里会跟着显示"})
+    fps, target = project_fps(project), _target(db, project)
+    context = {"shots": [{"number": n, "frames": s.duration_frames, "locked": s.locked, "content": s.prompt, "lines": [x["text"] for x in s.sound_cues or []], "voices": [{"at": x["at"], "seconds": x["say"]["seconds"]} for x in s.sound_cues or [] if x.get("say")]} for n, s in enumerate(shots, 1)]}
     before = {n: (s.id, s.title, s.duration_frames, s.locked) for n, s in enumerate(shots, 1)}
     db.commit()
     answer = ask_ai("fit_length", context, req.want, project_id, target=str(target), fps=str(float(fps)))

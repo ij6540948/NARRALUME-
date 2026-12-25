@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { Better } from '@/components/Better';
+import { Chapters } from '@/components/Chapters';
 import { MoreButton, RightClick, type Action } from '@/components/Actions';
 import { Frame } from '@/components/Frame';
 import { ShotClips } from '@/components/ShotClips';
@@ -222,7 +223,7 @@ const SceneHead: React.FC<{ scene: Scene; number: number; fps: number; open: boo
 /** 分镜板：按场分组，能拖着换顺序、换场，能一批一起改，每一步都能撤回。 */
 export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ project, fps }) => {
   const navigate = useNavigate();
-  const { jobs, setTouching, changeShots, rollbackProjectRevision, submitShotGenerate, useOwnMedia, putAssetOnShot, filmScene } = useStudioStore();
+  const { jobs, setTouching, changeShots, rollbackProjectRevision, submitShotGenerate, useOwnMedia, putAssetOnShot, filmScene, filmShots } = useStudioStore();
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState('');
   const [closed, setClosed] = useState<string[]>([]);
@@ -273,6 +274,7 @@ export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ p
 
   return (
     <div className="space-y-7">
+      <Chapters project={project} fps={fps} onPick={setPicked} drawable={drawable} />
       {scenes.map((scene, n) => {
         const key = `${scene.id}:${scene.shots[0].id}`;
         const open = !closed.includes(key);
@@ -324,7 +326,7 @@ export const ShotBoard: React.FC<{ project: ProjectRecord; fps: number }> = ({ p
           <button type="button" onClick={() => setPicked(shots.map((s) => s.id))} className={PILL}>
             全选
           </button>
-          <button type="button" disabled={!chosen.some(drawable)} onClick={() => void chosen.filter(drawable).reduce((before, s) => before.then((ok) => ok && submitShotGenerate(project.id, s.id)), Promise.resolve(true))} className={PILL}>
+          <button type="button" disabled={!chosen.some(drawable)} onClick={() => void filmShots(project.id, chosen.filter(drawable).map((s) => s.id))} className={PILL}>
             <Sparkles className="h-3.5 w-3.5" />
             出片
           </button>

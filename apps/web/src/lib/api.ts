@@ -10,6 +10,7 @@ import type {
   CastItem,
   CastOptions,
   ClusterWorker,
+  Chapter,
   ContinuityRecord,
   Delivery,
   DirectorScript,
@@ -169,6 +170,7 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ pairing_code: pairingCode, worker_public_id: workerPublicId, nonce }),
     }),
+  createTakes: (projectId: string, shotIds: string[]) => apiFetch<{ items: Array<{ job: JobRecord; take_id: string }> }>(`/api/v1/projects/${projectId}/takes`, { method: 'POST', body: JSON.stringify({ shot_ids: shotIds }) }),
   createShotTake: (projectId: string, shotId: string, expectedRevision?: string) =>
     apiFetch<{ job: Record<string, unknown>; take_id: string }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`, {
       method: 'POST',
@@ -237,6 +239,8 @@ export const narralumeApi = {
   checkContinuity: (projectId: string, want: string) => apiFetch<ContinuityRecord>(`/api/v1/projects/${projectId}/continuity`, { method: 'POST', body: JSON.stringify({ want }) }),
   setStates: (projectId: string, shotId: string, states: ShotState[]) => apiFetch<ContinuityRecord>(`/api/v1/projects/${projectId}/shots/${shotId}/states`, { method: 'PUT', body: JSON.stringify({ states }) }),
   fitLength: (projectId: string, want: string) => apiFetch<LengthPlan>(`/api/v1/projects/${projectId}/fit`, { method: 'POST', body: JSON.stringify({ want }) }),
+  splitChapters: (projectId: string) => apiFetch<{ chapters: Chapter[] }>(`/api/v1/projects/${projectId}/chapters`, { method: 'POST', body: JSON.stringify({}) }),
+  keepChapters: (projectId: string, chapters: Chapter[]) => apiFetch<{ chapters: Chapter[] }>(`/api/v1/projects/${projectId}/chapters`, { method: 'PUT', body: JSON.stringify({ chapters }) }),
   /** 用户看过成片，说可以交付。 */
   filmSeen: (projectId: string) => apiFetch<Delivery>(`/api/v1/projects/${projectId}/film/seen`, { method: 'POST' }),
   /** 请 AI 看一遍做好的镜头，只提意见。 */
@@ -463,6 +467,7 @@ export const narralumeApi = {
   cutConnection: (projectId: string) => apiFetch<{ provider: string; path: string; model: string; say: string | null }>(`/api/v1/rough/${projectId}/connection`),
   touchupOptions: () => apiFetch<{ groups: Array<{ name: string; items: TouchupTool[] }> }>('/api/v1/touchup/options'),
   touchUp: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup', { method: 'POST', body: JSON.stringify(body) }),
+  writeScript: (assetIds: string[], want: string) => apiFetch<{ script: string }>('/api/v1/touchup/script', { method: 'POST', body: JSON.stringify({ asset_ids: assetIds, want }) }),
   words: (assetId: string) => apiFetch<{ lines: WordLine[]; job: JobRecord | null; duration_s: number | null; ask: { count: number[]; seconds: number[] }; languages: string[] }>(`/api/v1/touchup/words?asset_id=${assetId}`),
   translate: (body: { language: string; lines: WordLine[]; want: string }) => apiFetch<{ lines: string[] }>('/api/v1/touchup/translate', { method: 'POST', body: JSON.stringify(body) }),
   subtitled: (body: { project_id: string; language: string; aspects: string[] }) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup/subtitled', { method: 'POST', body: JSON.stringify(body) }),

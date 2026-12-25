@@ -78,6 +78,7 @@ interface StudioState {
   selectTake: (projectId: string, shotId: string, takeId: string) => Promise<void>;
   rollbackProjectRevision: (projectId: string, targetRevision: string) => Promise<void>;
   submitShotGenerate: (projectId: string, shotId: string) => Promise<boolean>;
+  filmShots: (projectId: string, shotIds: string[]) => Promise<void>;
   filmScene: (projectId: string, sceneId: string) => Promise<void>;
   useOwnMedia: (projectId: string, shotId: string, file: File) => Promise<void>;
   runAudioJob: (projectId: string, kind: string, params: Record<string, unknown>, assetIds?: string[]) => Promise<void>;
@@ -265,6 +266,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
       await refresh(projectId);
       void get().watchRun(projectId);
       toast(res.job.state === 'WAITING_DEVICE' ? '已排队，等装了第二引擎的显卡机上线后自动开始' : '开始连着拍这一场，拍完自动分到每个镜头');
+    },
+    filmShots: async (projectId, shotIds) => {
+      const res = await attempt('提交出片', () => narralumeApi.createTakes(projectId, shotIds));
+      await refresh(projectId);
+      if (!res) return;
+      void get().watchRun(projectId);
+      toast(res.items.some((x) => x.job.state === 'WAITING_DEVICE') ? `${res.items.length} 个镜头已排队，等显卡机上线后自动开始` : `${res.items.length} 个镜头已开始出片`);
     },
     submitShotGenerate: async (projectId, shotId) => {
       const res = await attempt('提交出片', () => enqueue(projectId, () => narralumeApi.createShotTake(projectId, shotId, find(projectId)?.current_revision)), projectId);

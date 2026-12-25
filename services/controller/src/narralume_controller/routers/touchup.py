@@ -163,6 +163,12 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
     given_assets = [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]
     if tool.get("rights"):
         may_use(db, given_assets)
+    if tool.get("together"):  # 选中的素材整批交给上游，怎么剪由它定
+        params = _params(tool, req, given_assets[0]) | {"touchup": tool["id"], "source_asset": given_assets[0].id}
+        job = production.add_job(db, req.project_id or DESK, tool["capability"], params, asset_ids=[a.id for a in given_assets])
+        db.commit()
+        await production.launch_job(db, job)
+        return {"items": [_serialize_job(job)]}
     jobs = []
     for asset in given_assets:
         start = take_frame(db, asset) if tool.get("last_frame") else asset
@@ -213,6 +219,20 @@ def ask_ai(name: str, context: Any, want: str, project_id: str = "", **fields: s
             return d.consult(name, d.question(name, context, want, **fields), Path(tmp))
         except (DirectorError, ValueError) as exc:
             raise HTTPException(status_code=503, detail={"code": "director_unavailable", "message": str(exc)}) from exc
+
+
+class ScriptReq(BaseModel):
+    asset_ids: list[str] = Field(min_length=1)
+    want: str = ""
+
+
+@router.post("/script")
+def mix_script(req: ScriptReq, db: Session = Depends(get_db)):
+    """请 AI 照选中的素材写混剪要念的文案，给用户看着改。"""
+    assets = [_asset(db, a, _tools()["mix"]["takes"]) for a in dict.fromkeys(req.asset_ids)]
+    materials = [{"name": a.original_name, "tags": (a.source or {}).get("tags", []), "words": [x["text"] for x in _lines(db, a.id)[1]]} for a in assets]
+    db.commit()  # 问的时候不占着数据库
+    return ask_ai("mix_script", {"materials": materials}, req.want)
 
 
 class TranslateReq(BaseModel):

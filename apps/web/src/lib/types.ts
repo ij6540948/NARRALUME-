@@ -40,7 +40,15 @@ export interface ShotState {
   mine?: boolean;
 }
 
+/** 长片的一章：名字，从哪个镜头开始。 */
+export interface Chapter {
+  name: string;
+  shot_id: string;
+}
+
 export interface ContinuityRecord {
+  /** 定好多少格、时间线实际多少格（转场和声音都算进去）、是不是亲手剪过。 */
+  length: { target: number; timeline: number; edited: boolean };
   asked: boolean;
   kinds: string[];
   locks: Array<{ name: string; phrase: string; shot_ids: string[] }>;
@@ -137,6 +145,7 @@ export interface ProjectRecord {
     film?: { asset_id: string; seconds?: number; check?: QualityCheck[] };
     /** 从素材库点“剪成片子”开的项目：选了哪种剪法、要剪辑台做什么。 */
     cut?: { style: string; say: string };
+    chapters?: Chapter[];
     [k: string]: unknown;
   };
   script_data?: {
@@ -315,6 +324,8 @@ export interface SubtitleLook {
   olcolour: string;
   outline: string;
   valign: string;
+  /** 字幕离四边至少留画面的几分之几。 */
+  safe: number;
 }
 
 export interface AssetRecord {
@@ -929,7 +940,8 @@ export interface TouchupTool {
   name: string;
   what: string;
   takes: string[];
-  text?: { hint: string; optional?: boolean };
+  /** write：能请 AI 照选中的素材写。 */
+  text?: { hint: string; optional?: boolean; write?: boolean };
   more?: { hint: string; required?: boolean };
   with?: { kind: string; name: string };
   choices?: Array<{ id: string; name: string; items: Array<{ name: string }> }>;

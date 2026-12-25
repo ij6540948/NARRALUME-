@@ -1066,6 +1066,209 @@
             "video"
           ],
           "capability": "video.pose"
+        },
+        {
+          "id": "mix",
+          "name": "混剪成短视频",
+          "what": "给一段文案，配音、字幕、配乐都做好，用选中的素材直接出成品；想逐段改就用“剪成片子”",
+          "takes": [
+            "video",
+            "image"
+          ],
+          "together": true,
+          "rights": true,
+          "capability": "media.proxy",
+          "params": {
+            "mode": "mix",
+            "stop_at": "video"
+          },
+          "text": {
+            "param": "script",
+            "hint": "念什么？写好整段文案，或者写个主题让 AI 写",
+            "write": true
+          },
+          "choices": [
+            {
+              "id": "shape",
+              "name": "画幅",
+              "items": [
+                {
+                  "name": "竖屏",
+                  "params": {
+                    "shape": "9:16"
+                  }
+                },
+                {
+                  "name": "横屏",
+                  "params": {
+                    "shape": "16:9"
+                  }
+                },
+                {
+                  "name": "方的",
+                  "params": {
+                    "shape": "1:1"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "voice",
+              "name": "声音",
+              "items": [
+                {
+                  "name": "女声",
+                  "params": {
+                    "voice": "zh-CN-XiaoxiaoNeural-Female"
+                  }
+                },
+                {
+                  "name": "男声",
+                  "params": {
+                    "voice": "zh-CN-YunxiNeural-Male"
+                  }
+                },
+                {
+                  "name": "英语女声",
+                  "params": {
+                    "voice": "en-US-JennyNeural-Female"
+                  }
+                },
+                {
+                  "name": "英语男声",
+                  "params": {
+                    "voice": "en-US-GuyNeural-Male"
+                  }
+                },
+                {
+                  "name": "不配音",
+                  "params": {
+                    "voice": "no-voice"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "order",
+              "name": "画面顺序",
+              "items": [
+                {
+                  "name": "打乱",
+                  "params": {
+                    "order": "random"
+                  }
+                },
+                {
+                  "name": "照选的先后",
+                  "params": {
+                    "order": "sequential"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "transition",
+              "name": "转场",
+              "items": [
+                {
+                  "name": "直接切",
+                  "params": {
+                    "transition": "none"
+                  }
+                },
+                {
+                  "name": "淡入",
+                  "params": {
+                    "transition": "fade-in"
+                  }
+                },
+                {
+                  "name": "滑入",
+                  "params": {
+                    "transition": "slide-in"
+                  }
+                },
+                {
+                  "name": "换着来",
+                  "params": {
+                    "transition": "shuffle"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "clip",
+              "name": "每段最长",
+              "items": [
+                {
+                  "name": "5 秒",
+                  "params": {
+                    "clip_seconds": 5
+                  }
+                },
+                {
+                  "name": "3 秒",
+                  "params": {
+                    "clip_seconds": 3
+                  }
+                },
+                {
+                  "name": "10 秒",
+                  "params": {
+                    "clip_seconds": 10
+                  }
+                }
+              ]
+            },
+            {
+              "id": "music",
+              "name": "配乐",
+              "items": [
+                {
+                  "name": "配一首",
+                  "params": {
+                    "music": "random"
+                  }
+                },
+                {
+                  "name": "不要",
+                  "params": {
+                    "music": "none"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "count",
+              "name": "出几条",
+              "items": [
+                {
+                  "name": "1 条",
+                  "params": {
+                    "count": 1
+                  }
+                },
+                {
+                  "name": "3 条",
+                  "params": {
+                    "count": 3
+                  }
+                },
+                {
+                  "name": "5 条",
+                  "params": {
+                    "count": 5
+                  }
+                },
+                {
+                  "name": "10 条",
+                  "params": {
+                    "count": 10
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },

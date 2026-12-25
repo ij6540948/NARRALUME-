@@ -92,6 +92,7 @@ def run(
     out.mkdir(exist_ok=True)
     values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix()} | {"input" if i == 0 else f"input{i + 1}": p.as_posix() for i, p in enumerate(inputs)}
     values["pictures"] = "".join(f"{p.as_posix()}," for p in inputs if (mimetypes.guess_type(p.name)[0] or "").startswith("image/"))  # 有的工具一次看好几张，用逗号接着写
+    values["inputs"] = ",".join(p.as_posix() for p in inputs)  # 有的工具一次收下全部素材
     if "source" in tool:
         home = LocalEngine(tool["dir"], tool)
         if not home.python():

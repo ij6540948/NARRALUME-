@@ -33,6 +33,9 @@ if (asked.includes('你是剪辑指导。这部片子要正好')) {
   const last = shots.findLast((s) => !s.locked).number;
   say({ say: '测试替身：差的都加在最后', shots: shots.map((s) => ({ number: s.number, frames: s.frames + (s.number === last ? left : 0), why: s.number === last ? '测试替身' : '' })) });
 }
+// 只查分章和写文案接没接通：章固定从第 1、第 3 个镜头开始，文案写明是替身
+if (asked.includes('你是剪辑指导，把这部片子分成几章')) say({ chapters: [{ name: '测试替身：开头', first: 1 }, { name: '测试替身：后来', first: 3 }] });
+if (asked.includes('用户要拿自己的素材混剪一条短视频')) say({ script: '测试替身：这是写好的文案。' });
 // 只查配字幕的任务接没接通：每个编号回一句写明是替身的话，不翻译
 if (asked.includes('把下面的台词稿译成')) say({ lines: [...asked.matchAll(/"(\d+)": "限 /g)].map((m) => ({ n: Number(m[1]), text: `Stand-in line ${m[1]}` })) });
 if (asked.includes('照上面的方法把它写成专业的描述')) {

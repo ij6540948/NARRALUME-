@@ -388,6 +388,28 @@ def test_joining_a_redone_part_keeps_every_frame(tmp_path):
         assert int(seen.stdout.strip(", \n")) == 120
 
 
+def test_mix_runs_official_cli(tmp_path):
+    """混剪：登记里的那条命令，MoneyPrinterTurbo 自己真收、真处理两件素材；到素材处理为止，不出片。"""
+    import subprocess
+
+    ffmpeg, film, picture, out = shutil.which("ffmpeg"), tmp_path / "a.mp4", tmp_path / "b.png", tmp_path / "out"
+    out.mkdir()
+    for file, more in ((film, []), (picture, ["-frames:v", "1"])):
+        subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", NAMES["mix_film"], *more, str(file)], check=True)
+    item = next(i for g in json.loads(config_path("touchup.json").read_text(encoding="utf-8"))["groups"] for i in g["items"] if i["id"] == "mix")
+    params = item["params"] | {k: v for c in item["choices"] for k, v in c["items"][0]["params"].items()} | {"script": "渡口的雾散了。船夫撑开了船。", "voice": NAMES["mix_voice"], "stop_at": NAMES["mix_stop"]}
+    tool = tool_runner._choose(tool_runner.load(config_path("tools.json")), "media.proxy", params)
+    home = tool_runner.LocalEngine(tool["dir"], tool)
+    if not home.python():
+        home.install(os.environ["PATH"], lambda *a: None, threading.Event())
+    line = tool_runner._command(tool, {**params, "inputs": f"{film.as_posix()},{picture.as_posix()}", "home": home.dir}, os.environ["PATH"])
+    env = {**os.environ, "PYTHONUTF8": "1", **{k: v.format(out=out.as_posix()) for k, v in tool["env"].items()}}
+    done = subprocess.run(line, cwd=out, env=env, capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert len(json.loads(done.stdout)["result"]["materials"]) == 2
+    assert not list(out.glob(tool["outputs"][0])), "只到素材处理，不该出片"
+
+
 @pytest.mark.skipif(not shutil.which("melt"), reason="要有 MLT")
 def test_shaky_film_becomes_steady(tmp_path):
     """防抖：帧数和大小不变，晃动明显变小。"""

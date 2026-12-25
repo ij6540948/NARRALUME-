@@ -63,7 +63,10 @@ def watch(project_id: str, stop: threading.Event | None = None, only_new: bool =
             rows, about = [r for r in _in_use(db, project_id) if not only_new or r[1].id in fresh], production.director_context(db, db.get(ProjectModel, project_id))
             takes = {shot.order_index: take.id for shot, take, _ in rows}
             seen = [(moments(film, Path(tmp) / f"{s.order_index:03d}.jpg", cfg), {"number": s.order_index, "content": (s.camera or {}).get("summary") or s.title, "prompt": s.prompt, "references": (s.camera or {}).get("references", []), "lines": [x["text"] for x in s.sound_cues or []], "must_match": s.character_states or [], "heard": next((c["detail"] for c in t.scores or [] if c["id"] == "said"), ""), "found_by_tools": [f"{c['name']} {c['detail']}".strip() for c in t.scores or [] if not c["ok"] and c["id"] != "director"], "earlier": _earlier(db, s, t)}) for s, t, film in rows]
-        whole = {**{k: about[k] for k in ("title", "idea", "characters", "sheets")}, "all_shots": [f"{x['number']} {x['content']}" for x in about["shots"]]}
+            render = production.load_config("render.json")
+            look = {**render["subtitle"], **(db.get(ProjectModel, project_id).settings.get("subtitle") or {})}
+            shape = {"aspect": production.project_setting(db, project_id, "aspect"), "safe": render["subtitle_safe"], "subtitle": look["valign"]}
+        whole = {**{k: about[k] for k in ("title", "idea", "characters", "sheets")}, "frame": shape,"all_shots": [f"{x['number']} {x['content']}" for x in about["shots"]]}
         for start in range(0, len(seen), cfg["per_ask"]):  # 问的时候不占着数据库
             part = seen[start : start + cfg["per_ask"]]
             shots = [{"picture": n, **s} for n, (_, s) in enumerate(part, 1)]

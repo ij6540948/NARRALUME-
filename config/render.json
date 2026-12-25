@@ -1,5 +1,5 @@
 {
-  "说明": "成片规格、调色与特效都对应 MLT 自带功能，改这里即可，不用改代码。 presets 里 kind 是导出来的东西：不写是整条片子，sound 只要声音，picture 是一张画面。faster 是能用显卡加快的编码，按顺序试，都不行就照原来的用处理器。edited 是剪辑台画整片时的画质，画完还要再压一次，所以给得高。 edited_stuck_s 是按剪辑台的样子出画面时，多久没动静就算卡住（秒）。 edited_browser 是后台打开剪辑器时给浏览器的开关：没有显卡也能用处理器画。",
+  "说明": "成片规格、调色与特效都对应 MLT 自带功能，改这里即可，不用改代码。 presets 里 kind 是导出来的东西：不写是整条片子，sound 只要声音，picture 是一张画面。faster 是能用显卡加快的编码，按顺序试，都不行就照原来的用处理器。edited 是剪辑台画整片时的画质，画完还要再压一次，所以给得高。 edited_stuck_s 是按剪辑台的样子出画面时，多久没动静就算卡住（秒）。 edited_browser 是后台打开剪辑器时给浏览器的开关：没有显卡也能用处理器画。 subtitle_safe 是剪辑台里字幕离四边至少留画面的几分之几，审片时人脸和要紧东西也按它看。",
   "subtitle_versions": {
     "说明": "给成片配别的语言的字幕。capability 是 tools.json 里做这件事的那一项；preset 是用下面哪个成片规格；translate 是请外接 AI 译台词：最多等几秒、多久没动静算断了、一共试几次。",
     "capability": "variant.subtitle",
@@ -179,6 +179,7 @@
     "halign": "center",
     "valign": "bottom"
   },
+  "subtitle_safe": 0.08,
   "color": {
     "mlt_service": "avfilter.eq",
     "map": {

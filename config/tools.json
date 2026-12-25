@@ -448,6 +448,66 @@
         ]
       },
       {
+        "name": "MoneyPrinterTurbo",
+        "dir": "moneyprinterturbo",
+        "when": {
+          "mode": "mix"
+        },
+        "source": {
+          "url": "https://codeload.github.com/harry0703/MoneyPrinterTurbo/tar.gz/{revision}",
+          "revision": "f9262ee76670aa503b73369f83b4def8d9a8688c"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "sync",
+            "--python",
+            "3.12",
+            "--frozen"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/cli.py",
+          "--video-script",
+          "{script}",
+          "--video-source",
+          "local",
+          "--video-materials",
+          "{inputs}",
+          "--video-aspect",
+          "{shape}",
+          "--video-concat-mode",
+          "{order}",
+          "--video-transition-mode",
+          "{transition}",
+          "--video-clip-duration",
+          "{clip_seconds}",
+          "--video-count",
+          "{count}",
+          "--voice-name",
+          "{voice}",
+          "--bgm-type",
+          "{music}",
+          "--stop-at",
+          "{stop_at}"
+        ],
+        "env": {
+          "MPT_HOME": "{out}"
+        },
+        "outputs": [
+          "storage/tasks/*/final-*.mp4"
+        ]
+      },
+      {
         "name": "FFmpeg",
         "command": [
           "ffmpeg",

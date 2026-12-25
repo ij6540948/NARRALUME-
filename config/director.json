@@ -1552,7 +1552,7 @@
     "methods": [
       "references/storyboard-pass.md"
     ],
-    "prompt": "你是剪辑指导。这部片子要正好 {target} 格，每秒 {fps} 格。shots 是现在每个镜头的格数，locked 是 true 的不许动。按《storyboard-pass》的节奏要求重新分配：台词要说得完，重要的动作留够，能短的短，长短相间，不要平均摊。每个镜头都要给 frames，全部加起来必须正好等于 {target}；why 用平常话说为什么这样改，没改的留空。靠改时长实在对不齐，就在 say 里说清该删哪个镜头或加什么。\n\n{message}\n\n{context}",
+    "prompt": "你是剪辑指导。这部片子要正好 {target} 格，每秒 {fps} 格。shots 是现在每个镜头的格数，locked 是 true 的不许动。按《storyboard-pass》的节奏要求重新分配：台词要说得完，voices 是这个镜头里已经配好的每句声音，at 是从第几秒开始、seconds 是念多少秒，镜头要装得下；重要的动作留够，能短的短，长短相间，不要平均摊。每个镜头都要给 frames，全部加起来必须正好等于 {target}；why 用平常话说为什么这样改，没改的留空。靠改时长实在对不齐，就在 say 里说清该删哪个镜头或加什么。\n\n{message}\n\n{context}",
     "schema": {
       "type": "object",
       "required": [
@@ -1587,6 +1587,60 @@
               }
             }
           }
+        }
+      }
+    }
+  },
+  "chapters": {
+    "title": "长片分章",
+    "skill": "novel-storyboard",
+    "methods": [
+      "references/storyboard-pass.md"
+    ],
+    "prompt": "你是剪辑指导，把这部片子分成几章，方便一章一章地拍和看。shots 是按顺序排的镜头，seconds 是每个镜头的秒数。每一章是一段完整的情节，在换地方、换时间或者事情有了结果的地方分开，不要从一句话、一个动作中间切断；短片不用硬分。chapters 按先后写：name 是这一章的名字，几个字，不剧透；first 是这一章从第几个镜头开始，第一章必须从 1 开始，后面一章比一章大。\n\n{message}\n\n{context}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "chapters"
+      ],
+      "properties": {
+        "chapters": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "first"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "first": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "mix_script": {
+    "title": "写混剪文案",
+    "methods": [],
+    "prompt": "用户要拿自己的素材混剪一条短视频，请写配音念的文案。第一句就要让人停下来，后面一句接一句把话说清楚，像真人在说话，结尾有个落点。只写要念出来的字，不写镜头说明、标题、小标题和表情符号，用句号、问号、逗号断句。materials 是素材的名字、标签和里面说过的话，文案要和这些画面对得上；没有依据的数字、功效和经历不要编。用户没说多长，就写念起来半分钟左右。\n\n素材：\n{context}\n\n用户的要求：{message}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "script"
+      ],
+      "properties": {
+        "script": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }
@@ -1783,7 +1837,7 @@
       "references/shot-writing.md",
       "references/h3-ref2va-prompt.md"
     ],
-    "prompt": "你是独立看片的审稿人，按《成片看片与返工分流指南》看每个镜头。附的图按顺序对应 shots 里的 picture，一张图从左到右、从上到下是这个镜头按时间排的几个时刻。对照 content 和设定，看人物是不是那个人、脸和手脚有没有变形、动作有没有做到。前后接不接得上以 must_match 为准：那是场记已经定好的、这个镜头开始时每个人和道具该有的样子，逐条对着画面看，对不上就是毛病，why 里写清是哪一条，不要另定标准；must_match 是空的，才自己看和前后镜头接不接得上。只评看得见的；声音听不到，heard 里有听写结果才评台词。每个镜头给一个 handling：看不出毛病写“没问题”，有毛病按指南的分流判定标准选。why 用平常话说清在哪、什么毛病、影响什么，“没问题”就留空。found_by_tools 是工具量到的事实，不等于毛病：剧情需要的黑场、定格、突然切换都不算，画面真的坏了、卡住了才算，由你判断。earlier 是这个镜头以前几版被指出的毛病：同样的毛病又出现，就换挂图、改动作或拆短，不要只加形容词。handling 是“建议重抽”或“必须重新生成”时，prompt 写改好的完整出片提示词，按方法里的参考图写法，一次把看清的毛病都改掉，原来好的地方原样留着；references 从 sheets 里挑用到的名字，顺序和提示词里 Picture 1、Picture 2 一致。其他情况 prompt 留空，references 留空数组。overall 用两三句平常话说整条片子现在怎么样、最该改什么。{message}\n\n{context}",
+    "prompt": "你是独立看片的审稿人，按《成片看片与返工分流指南》看每个镜头。附的图按顺序对应 shots 里的 picture，一张图从左到右、从上到下是这个镜头按时间排的几个时刻。对照 content 和设定，看人物是不是那个人、脸和手脚有没有变形、动作有没有做到。前后接不接得上以 must_match 为准：那是场记已经定好的、这个镜头开始时每个人和道具该有的样子，逐条对着画面看，对不上就是毛病，why 里写清是哪一条，不要另定标准；must_match 是空的，才自己看和前后镜头接不接得上。只评看得见的；声音听不到，heard 里有听写结果才评台词。frame 里 aspect 是成片的画幅，safe 是四边各要让出画面的几分之几，subtitle 是字幕放在上面还是下面：人脸、手里要紧的东西和画面上要看清的字跑到让出的边上，或者会被字幕挡住，算毛病。每个镜头给一个 handling：看不出毛病写“没问题”，有毛病按指南的分流判定标准选。why 用平常话说清在哪、什么毛病、影响什么，“没问题”就留空。found_by_tools 是工具量到的事实，不等于毛病：剧情需要的黑场、定格、突然切换都不算，画面真的坏了、卡住了才算，由你判断。earlier 是这个镜头以前几版被指出的毛病：同样的毛病又出现，就换挂图、改动作或拆短，不要只加形容词。handling 是“建议重抽”或“必须重新生成”时，prompt 写改好的完整出片提示词，按方法里的参考图写法，一次把看清的毛病都改掉，原来好的地方原样留着；references 从 sheets 里挑用到的名字，顺序和提示词里 Picture 1、Picture 2 一致。其他情况 prompt 留空，references 留空数组。overall 用两三句平常话说整条片子现在怎么样、最该改什么。{message}\n\n{context}",
     "schema": {
       "type": "object",
       "required": [

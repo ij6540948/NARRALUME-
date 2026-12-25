@@ -1,5 +1,6 @@
 /** 叙光时间线和 OpenReel 工程之间的对应。时间线怎么剪、怎么播、怎么导出都由 OpenReel 完成。 */
-import type { Clip, MediaItem, Project, Track } from '@openreel/core/types';
+import { markerColorFromName } from '@openreel/core';
+import type { Clip, Marker, MediaItem, Project, Track } from '@openreel/core/types';
 import type { AssetRecord, ProjectRecord, TimelineClip, TimelineState, TimelineTrack } from '../../web/src/lib/types';
 
 /** 存在时间线里的剪辑工程。base 是当时的轨道，用来认出别的做法后来改过什么。 */
@@ -23,6 +24,8 @@ const decibel = (g: number) => (g > 0 ? 20 * Math.log10(g) : -60);
 
 /** 还没有画面的镜头：在剪辑器里是一段“素材待补”，长度和位置照样能调，画面做好后自动换上。 */
 const PENDING = 'shot:';
+/** 分镜板上分的章，在剪辑器里就是它自带的章节标记。 */
+const CHAPTER = 'chapter:';
 const mediaIdOf = (c: TimelineClip) => c.asset_id ?? `${PENDING}${c.shot_id ?? c.id}`;
 const pending = (c: TimelineClip, fps: number, size: Source['size']): MediaItem => ({
   id: mediaIdOf(c),
@@ -128,6 +131,12 @@ export function open(s: Source): Project {
     return [same(base.get(x.id), cue) ? x : { ...x, text: cue.text ?? cue.label, startTime: cue.timeline_start_frame / fps, duration: cue.timeline_duration_frames / fps }];
   });
   const captions = saved?.project.timeline.tracks.filter((x) => x.role === 'captions') ?? [];
+  const opened = new Map(tracks.flatMap((t) => t.clips.map((c) => [c.id, c])));
+  const opening = new Map(timeline.tracks.flatMap((t) => (t.kind === 'video' ? t.clips : [])).reverse().map((c) => [c.shot_id, opened.get(c.id)]));
+  const chapters = (s.project.settings.chapters ?? []).flatMap(({ name, shot_id }): Marker[] => {
+    const clip = opening.get(shot_id);
+    return clip ? [{ id: `${CHAPTER}${shot_id}`, time: clip.startTime, label: name, color: markerColorFromName(name), kind: 'chapter' }] : [];
+  });
   const end = Math.max(0, ...timeline.tracks.flatMap((t) => t.clips.map((c) => c.timeline_start_frame + c.timeline_duration_frames)));
   return {
     ...(saved?.project ?? { createdAt: Date.now() }),
@@ -141,8 +150,8 @@ export function open(s: Source): Project {
       ],
     },
     timeline: {
-      markers: [],
       ...saved?.project.timeline,
+      markers: [...(saved?.project.timeline.markers ?? []).filter((m) => !m.id.startsWith(CHAPTER)), ...chapters],
       duration: end / fps,
       tracks: [...captions, ...tracks],
       subtitles: saved?.project.timeline.subtitles ?? [],

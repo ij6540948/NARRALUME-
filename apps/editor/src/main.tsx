@@ -99,7 +99,7 @@ async function addCaptions(look: SubtitleLook): Promise<void> {
   const missing = cuesOf(source.timeline).filter((c) => !have.has(c.id));
   if (!missing.length) return;
   if (!store().project.timeline.tracks.some((t) => t.role === 'captions')) await store().addTrack('video', 0, { role: 'captions', name: '字幕轨' });
-  const style = { fontFamily: look.family, fontSize: (Number(look.size) * source.size.height) / 1080, color: `#${look.fgcolour.slice(3)}`, backgroundColor: '', strokeColor: `#${look.olcolour.slice(3)}`, strokeWidth: Number(look.outline), position: look.valign === 'middle' ? ('center' as const) : (look.valign as 'top' | 'bottom') };
+  const style = { fontFamily: look.family, fontSize: (Number(look.size) * source.size.height) / 1080, color: `#${look.fgcolour.slice(3)}`, backgroundColor: '', strokeColor: `#${look.olcolour.slice(3)}`, strokeWidth: Number(look.outline), position: look.valign === 'middle' ? ('center' as const) : (look.valign as 'top' | 'bottom'), safeMargin: look.safe };
   const names = new Map<string, string>();
   for (const c of missing) {
     const start = c.timeline_start_frame / fps;

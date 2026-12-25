@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import zipfile
+from functools import partial, reduce
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,13 @@ import opentimelineio as otio
 import pysubs2
 
 Media = dict[str, tuple[str, Path]]
+
+
+def timeline_length(timeline: dict[str, Any]) -> int:
+    """整条时间线多少格，由 OpenTimelineIO 合并各段的范围得出：转场重叠只算一次，声音拖尾也在内。"""
+    at = partial(otio.opentime.RationalTime, rate=timeline["fps"]["num"] / timeline["fps"]["den"])
+    spans = [otio.opentime.TimeRange(at(c["timeline_start_frame"]), at(c["timeline_duration_frames"])) for t in timeline["tracks"] if t["kind"] != "subtitle" for c in t["clips"]]
+    return reduce(otio.opentime.TimeRange.extended_by, spans, otio.opentime.TimeRange(at(0), at(0))).duration.to_frames()
 
 
 def build_otio_timeline(title: str, timeline: dict[str, Any], media: Media | None = None) -> otio.schema.Timeline:

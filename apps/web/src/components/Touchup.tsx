@@ -172,6 +172,12 @@ const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => 
   const [seconds, setSeconds] = useState(tool.lengths?.[1] ?? 0);
   const [part, setPart] = useState<[number, number]>([0, Math.min(long, 3)]);
   const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const write = async () => {
+    setWriting(true);
+    await narralumeApi.writeScript(touching!.assets.map((a) => a.id), text).then((r) => setText(r.script), (err: Error) => setToast(err.message));
+    setWriting(false);
+  };
   const lacking = Boolean((tool.text && !tool.text.optional && !text.trim()) || (tool.more?.required && !more.trim()) || (tool.with && !other) || (tool.part && long < tool.part.least));
   const start = async () => {
     setBusy(true);
@@ -203,6 +209,12 @@ const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => 
       {tool.part && long > 0 && <PartPicker long={long} rule={tool.part} value={part} onChange={setPart} onLook={onLook} onPlay={() => onSeek(...part)} />}
       {tool.with && <PickAsset kind={tool.with.kind} label={tool.with.name} value={other} onPick={setOther} />}
       {tool.text && <textarea autoFocus data-testid="touchup-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={tool.text.hint} placeholder={tool.text.hint} className={`${FIELD} resize-none`} />}
+      {tool.text?.write && (
+        <button type="button" data-testid="touchup-write" disabled={writing} onClick={() => void write()} className={PILL}>
+          {writing ? <Spin /> : <Sparkles className="h-3.5 w-3.5" />}
+          {text.trim() ? '照上面写的，让 AI 写成文案' : '让 AI 看着素材写'}
+        </button>
+      )}
       {tool.more && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={tool.more.hint} placeholder={tool.more.hint} className={FIELD} />}
       <div className="flex flex-wrap gap-2">
         {tool.choices?.map((c) => (
