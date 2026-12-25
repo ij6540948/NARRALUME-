@@ -19,6 +19,7 @@
   "gc": {
     "retention_days": 14,
     "quarantine_days": 7,
+    "safe_gc_interval_hours": 6,
     "require_backup_for_originals": true
   },
   "storage_host_backpressure": {

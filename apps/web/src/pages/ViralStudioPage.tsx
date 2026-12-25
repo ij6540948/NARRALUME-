@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, Flame, GitCompare, Layers, Rocket, Users } from 'lucide-react';
+import { Activity, Award, BookOpen, Flame, GitCompare, Globe2, Layers, Rocket, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -9,8 +9,12 @@ import { AppShell } from '@/components/AppShell';
 import { ReferenceComparePanel } from '@/components/ReferenceComparePanel';
 import { SeriesLiveMonitor } from '@/components/SeriesLiveMonitor';
 import { UnifiedProductionWorkbench } from '@/components/UnifiedProductionWorkbench';
+import { GoldenRecipeFeedbackPanel } from '@/components/viral/GoldenRecipeFeedbackPanel';
+import { OverseasDubbingPanel } from '@/components/viral/OverseasDubbingPanel';
+import { SeriesRefImportPanel } from '@/components/viral/SeriesRefImportPanel';
 import { narralumeApi } from '@/lib/api';
 import { sanitizeVisibleText } from '@/lib/studioExtTypes';
+import type { RecipeLibraryItem } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import { MakeStudio } from './media/MakeStudio';
 import { Production } from './media/Production';
@@ -19,6 +23,9 @@ import { Radar, type StudioSeed } from './media/Radar';
 const VIRAL_TABS = [
   ['radar', 'viral.tabs.radar', '爆款雷达与采集', Flame],
   ['launch', 'viral.tabs.launch', '统一渐进开工台', Rocket],
+  ['series-ref', 'viral.tabs.seriesRef', '参考剧批量解析', BookOpen],
+  ['overseas', 'viral.tabs.overseas', '海外批量译制', Globe2],
+  ['recipes', 'viral.tabs.recipes', '黄金配方与回流', Award],
   ['monitor', 'viral.tabs.monitor', '整剧与批量实时监控', Activity],
   ['compare', 'viral.tabs.compare', '原片对照与剪辑派生', GitCompare],
 ] as const;
@@ -37,6 +44,7 @@ export const ViralStudioPage: React.FC = () => {
     staleTime: Infinity,
   });
   const [seed, setSeed] = useState<StudioSeed | null>(null);
+  const [pickedRecipe, setPickedRecipe] = useState<RecipeLibraryItem | null>(null);
 
   const rawTab = params.get('tab');
   const activeTab: ViralTabId = VIRAL_TABS.some(([id]) => id === rawTab) ? (rawTab as ViralTabId) : 'radar';
@@ -45,7 +53,7 @@ export const ViralStudioPage: React.FC = () => {
   const switchTab = (next: string, seriesId?: string) => {
     const nextParams: Record<string, string> = { tab: next };
     if (seriesId) nextParams.series = seriesId;
-    else if (next === 'monitor' && focusedSeriesId) nextParams.series = focusedSeriesId;
+    else if ((next === 'monitor' || next === 'overseas') && focusedSeriesId) nextParams.series = focusedSeriesId;
     setParams(nextParams);
   };
 
@@ -113,8 +121,29 @@ export const ViralStudioPage: React.FC = () => {
           <Tabs.Content value="launch" className="mt-6 focus:outline-none">
             <UnifiedProductionWorkbench
               options={options}
+              initialRecipe={pickedRecipe}
+              onClearInitialRecipe={() => setPickedRecipe(null)}
               onOpenMakeStudio={setSeed}
               onSwitchToMonitor={(sid) => switchTab('monitor', sid)}
+              onSwitchTab={(next, sid) => switchTab(next, sid)}
+              onNavigateTab={(next, sid) => switchTab(next, sid)}
+            />
+          </Tabs.Content>
+
+          <Tabs.Content value="series-ref" className="mt-6 focus:outline-none">
+            <SeriesRefImportPanel />
+          </Tabs.Content>
+
+          <Tabs.Content value="overseas" className="mt-6 focus:outline-none">
+            <OverseasDubbingPanel initialSeriesId={focusedSeriesId} />
+          </Tabs.Content>
+
+          <Tabs.Content value="recipes" className="mt-6 focus:outline-none">
+            <GoldenRecipeFeedbackPanel
+              onUseRecipe={(recipe) => {
+                setPickedRecipe(recipe);
+                switchTab('launch');
+              }}
             />
           </Tabs.Content>
 

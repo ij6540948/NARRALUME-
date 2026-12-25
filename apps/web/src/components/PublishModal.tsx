@@ -83,6 +83,8 @@ export const PublishModal: React.FC = () => {
   const [adding, setAdding] = useState<PublishPlatform | null>(null);
   const [name, setName] = useState('');
   const [sure, setSure] = useState(false);
+  const submitKeyRef = useRef('');
+  const clearSubmitKey = () => { submitKeyRef.current = ''; };
   const refresh = () => cache.invalidateQueries({ queryKey: KEY });
   const failed = { onError: (err: Error) => setToast(err.message) };
 
@@ -98,8 +100,10 @@ export const PublishModal: React.FC = () => {
       subtitle_language: custom.subtitle_language ?? '',
     };
   };
-  const setAccountPatch = (accountId: string, patch: Partial<{ title: string; desc: string; tags: string; locale: string; subtitle_language: string }>) =>
+  const setAccountPatch = (accountId: string, patch: Partial<{ title: string; desc: string; tags: string; locale: string; subtitle_language: string }>) => {
+    clearSubmitKey();
     setPerAccount((prev) => ({ ...prev, [accountId]: { ...prev[accountId], ...patch } }));
+  };
   const tooLongAccount = chosen.find((a) => {
     const lim = platformOf(a.platform).title;
     return lim !== null && postDraftOf(a.id).title.trim().length > lim;
@@ -119,13 +123,21 @@ export const PublishModal: React.FC = () => {
   const write = useMutation({
     mutationFn: () => narralumeApi.publishCopy({ project_id: publishing!.projectId!, account_ids: chosen.map((a) => a.id) }),
     onSuccess: (r) => {
+      clearSubmitKey();
       setTitle(r.title);
       setDesc(r.desc);
       setTags(r.tags.join(' '));
     },
     ...failed,
   });
-  const shoot = useMutation({ mutationFn: () => narralumeApi.publishCover(publishing!.assetId, player.current?.currentTime ?? 0), onSuccess: (r) => setCover(r.asset_id), ...failed });
+  const shoot = useMutation({
+    mutationFn: () => narralumeApi.publishCover(publishing!.assetId, player.current?.currentTime ?? 0),
+    onSuccess: (r) => {
+      clearSubmitKey();
+      setCover(r.asset_id);
+    },
+    ...failed,
+  });
   const add = useMutation({
     mutationFn: () => narralumeApi.addPublishAccount({ platform: adding!.id, name: name.trim() || '我的账号' }),
     onSuccess: async () => {
@@ -153,13 +165,17 @@ export const PublishModal: React.FC = () => {
     ...failed,
   });
   const send = useMutation({
-    mutationFn: (more: Record<string, true>) =>
-      narralumeApi.publish({
+    mutationFn: (more: Record<string, true>) => {
+      if (!submitKeyRef.current) submitKeyRef.current = crypto.randomUUID();
+      return narralumeApi.publish({
         ...more,
         asset_id: publishing!.assetId,
         project_id: publishing!.projectId ?? '',
         cover_id: cover,
         schedule: when || null,
+        ...(publishing!.runId ? { run_id: publishing!.runId } : {}),
+        ...(publishing!.variantId ? { variant_id: publishing!.variantId } : {}),
+        idempotency_key: submitKeyRef.current,
         posts: chosen.map((a) => {
           const d = postDraftOf(a.id);
           return {
@@ -167,13 +183,20 @@ export const PublishModal: React.FC = () => {
             title: d.title,
             desc: d.desc,
             tags: d.tags.split(/[\s,，#]+/).filter(Boolean),
+            ...(publishing!.runId ? { run_id: publishing!.runId } : {}),
+            ...(publishing!.variantId ? { variant_id: publishing!.variantId } : {}),
             ...(d.locale.trim() ? { locale: d.locale.trim() } : {}),
             ...(d.subtitle_language.trim() ? { subtitle_language: d.subtitle_language.trim() } : {}),
           };
         }),
-      }),
-    onSuccess: () => {
+      });
+    },
+    onSuccess: (res) => {
+      clearSubmitKey();
       stopAsking();
+      if (res?.idempotent_replay) {
+        setToast('检测到相同发布单已提交，已复用原发布任务防止重复发送');
+      }
       return refresh();
     },
     onError: (err: Error) => {
@@ -194,6 +217,7 @@ export const PublishModal: React.FC = () => {
     send.mutate(more);
   };
   const close = () => {
+    clearSubmitKey();
     setPublishing(null);
     setTitle('');
     setDesc('');
@@ -213,6 +237,11 @@ export const PublishModal: React.FC = () => {
         <Dialog.Content data-testid="publish-modal" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 grid h-[min(780px,92vh)] w-[calc(100%-32px)] max-w-[1080px] -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl">
           <div className="min-h-0 space-y-4 overflow-y-auto bg-[var(--surface-raised)] p-5">
             <Dialog.Title className="text-[17px] font-semibold">发布《{publishing.title}》</Dialog.Title>
+            {(publishing.runId || publishing.variantId) && (
+              <p data-testid="publish-attribution-badge" className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent)]">
+                已自动绑定归因：{publishing.runId ? `批次 ${publishing.runId.slice(0, 10)}` : ''}{publishing.runId && publishing.variantId ? ' / ' : ''}{publishing.variantId ? `版本 ${publishing.variantId.slice(0, 10)}` : ''}（防重提交保护已开启）
+              </p>
+            )}
             {publishing.projectId && <DeliveryNote projectId={publishing.projectId} assetId={publishing.assetId} />}
             <video ref={player} controls playsInline src={`/api/v1/assets/${publishing.assetId}/content`} className="max-h-[360px] w-full rounded-xl bg-black" />
             <div className="flex items-center gap-3">
@@ -222,7 +251,7 @@ export const PublishModal: React.FC = () => {
                 {cover ? '换成现在这一帧' : '用现在这一帧当封面'}
               </button>
               {cover && (
-                <button type="button" onClick={() => setCover('')} className="text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]">
+                <button type="button" onClick={() => (clearSubmitKey(), setCover(''))} className="text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]">
                   不要封面
                 </button>
               )}
@@ -296,9 +325,9 @@ export const PublishModal: React.FC = () => {
                     </button>
                   )}
                 </div>
-                <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="标题" placeholder="标题（默认同步到全部勾选平台）" className={FIELD} />
-                <textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} aria-label="正文" placeholder="正文" className={`${FIELD} resize-none`} />
-                <input value={tags} onChange={(e) => setTags(e.target.value)} aria-label="话题" placeholder="话题，用空格隔开" className={FIELD} />
+                <input value={title} onChange={(e) => (clearSubmitKey(), setTitle(e.target.value))} aria-label="标题" placeholder="标题（默认同步到全部勾选平台）" className={FIELD} />
+                <textarea rows={3} value={desc} onChange={(e) => (clearSubmitKey(), setDesc(e.target.value))} aria-label="正文" placeholder="正文" className={`${FIELD} resize-none`} />
+                <input value={tags} onChange={(e) => (clearSubmitKey(), setTags(e.target.value))} aria-label="话题" placeholder="话题，用空格隔开" className={FIELD} />
                 {chosen.length > 0 && (
                   <div className="space-y-2 pt-1">
                     {chosen.map((acc) => {
@@ -358,7 +387,7 @@ export const PublishModal: React.FC = () => {
                 ) : data.accounts.length ? (
                   <ul className="mt-2">
                     {data.accounts.map((a) => (
-                      <Account key={a.id} account={a} platform={platformOf(a.platform)} on={picked.includes(a.id)} onToggle={() => setPicked((now) => (now.includes(a.id) ? now.filter((x) => x !== a.id) : [...now, a.id]))} />
+                      <Account key={a.id} account={a} platform={platformOf(a.platform)} on={picked.includes(a.id)} onToggle={() => (clearSubmitKey(), setPicked((now) => (now.includes(a.id) ? now.filter((x) => x !== a.id) : [...now, a.id])))} />
                     ))}
                   </ul>
                 ) : (
@@ -368,13 +397,13 @@ export const PublishModal: React.FC = () => {
               <section className="space-y-3">
                 <h3 className="text-[15px] font-semibold">什么时候发</h3>
                 <div className="flex flex-wrap items-center gap-3">
-                  <button type="button" aria-pressed={!when} onClick={() => setWhen('')} className={PILL}>
+                  <button type="button" aria-pressed={!when} onClick={() => (clearSubmitKey(), setWhen(''))} className={PILL}>
                     现在就发
                   </button>
                   {(when || chosen.every((a) => platformOf(a.platform).schedule)) && (
                     <label className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
                       定时
-                      <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[13px] text-[var(--text)]" />
+                      <input type="datetime-local" value={when} onChange={(e) => (clearSubmitKey(), setWhen(e.target.value))} className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[13px] text-[var(--text)]" />
                     </label>
                   )}
                 </div>
@@ -400,7 +429,7 @@ export const PublishModal: React.FC = () => {
                   <button type="button" onClick={close} className={PILL}>
                     先不发
                   </button>
-                  <button type="button" data-testid="publish-go" disabled={Boolean(wrong)} onClick={() => setSure(true)} className={PRIMARY}>
+                  <button type="button" data-testid="publish-go" disabled={Boolean(wrong)} onClick={() => { if (!submitKeyRef.current) submitKeyRef.current = crypto.randomUUID(); setSure(true); }} className={PRIMARY}>
                     <Send className="h-4 w-4" />
                     发布
                   </button>

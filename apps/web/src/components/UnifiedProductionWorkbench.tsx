@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Sparkles, Users } from 'lucide-react';
+import { ChevronDown, ChevronUp, Sparkles, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { narralumeApi } from '@/lib/api';
 import { sanitizeVisibleText } from '@/lib/studioExtTypes';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
-import type { SeriesSplitNovelResponse, ViralOptions } from '@/lib/types';
+import type { RecipeLibraryItem, SeriesSplitNovelResponse, ViralOptions } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { StudioSeed } from '@/pages/media/Radar';
 import { PILL } from '@/pages/media/ui';
@@ -27,32 +27,45 @@ import {
 
 export interface UnifiedProductionWorkbenchProps {
   options?: ViralOptions;
+  initialRecipe?: RecipeLibraryItem | null;
+  onClearInitialRecipe?: () => void;
   onOpenMakeStudio: (seed: StudioSeed) => void;
   onSwitchToMonitor: (seriesId?: string) => void;
+  onSwitchTab?: (tab: string, seriesId?: string) => void;
+  onNavigateTab?: (tab: string, seriesId?: string) => void;
 }
 
 const toggle = <T,>(list: T[], val: T) => (list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
 
-/** Composable progressive production workbench spanning single-shot to full-series orchestration. */
+/** Composable progressive production workbench spanning full 9x10x11 V4 orchestration matrix. */
 export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProps> = ({
+  initialRecipe,
+  onClearInitialRecipe,
   onOpenMakeStudio,
   onSwitchToMonitor,
+  onSwitchTab,
+  onNavigateTab,
 }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const { backendOnline, bootstrap, setToast } = useStudioStore();
+  const { backendOnline, bootstrap, projects, setToast } = useStudioStore();
   const platformOpts = usePlatformOptions().data;
 
   const seriesList = useQuery({ queryKey: ['series'], queryFn: narralumeApi.listSeries, enabled: backendOnline }).data?.items ?? [];
   const references = useQuery({ queryKey: ['references'], queryFn: narralumeApi.listReferences, enabled: backendOnline }).data?.items ?? [];
+  const recipes = useQuery({ queryKey: ['recipes', 'workbench'], queryFn: () => narralumeApi.listRecipes({ limit: 50 }), enabled: backendOnline, retry: false }).data?.items ?? [];
   const castList = useQuery({ queryKey: ['cast', 'character'], queryFn: () => narralumeApi.listCast('character'), enabled: backendOnline }).data?.items ?? [];
   const characterList = useQuery({ queryKey: ['characters-all'], queryFn: () => narralumeApi.listCharacters(), enabled: backendOnline }).data?.items ?? [];
 
   const [activePreset, setActivePreset] = useState('full_series');
+  const [matrixExpanded, setMatrixExpanded] = useState(false);
   const [scope, setScope] = useState<ProductionScope>('full_series');
   const [source, setSource] = useState<CreationSource>('novel_split');
   const [strategy, setStrategy] = useState<ProductionStrategy>('pilot_then_scale');
+  const [selectedRecipeId, setSelectedRecipeId] = useState('');
+  const [pickedRecipeTitle, setPickedRecipeTitle] = useState('');
+  const [baseProjectId, setBaseProjectId] = useState('');
   const [selectedSeriesId, setSelectedSeriesId] = useState('__new__');
   const [newSeriesTitle, setNewSeriesTitle] = useState('');
   const [newSeriesLogline, setNewSeriesLogline] = useState('');
@@ -72,8 +85,34 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
   const [splitting, setSplitting] = useState(false);
   const [launching, setLaunching] = useState(false);
 
+  useEffect(() => {
+    if (!initialRecipe) return;
+    const preset = WORKBENCH_PRESETS.find((p) => p.id === 'golden_direct');
+    setActivePreset('golden_direct');
+    setScope(preset?.scope ?? 'single_episode');
+    setSource('existing_project_recipe');
+    setStrategy('verified_recipe_direct');
+    setPilotGateAfter(preset?.pilotGateAfter ?? 0);
+    setAspect(preset?.aspect ?? '9:16');
+    setDurationSeconds(preset?.durationSeconds ?? 45);
+    setSelectedRecipeId(initialRecipe.recipe_id || initialRecipe.id || '');
+    setPickedRecipeTitle(initialRecipe.title || initialRecipe.name || '');
+    const refIds = Array.from(
+      new Set([
+        ...((initialRecipe.references ?? []).map((r) => r.id).filter(Boolean)),
+        ...(initialRecipe.source_reference_id ? [initialRecipe.source_reference_id] : []),
+      ]),
+    );
+    if (refIds.length) setSelectedRefIds(refIds);
+    onClearInitialRecipe?.();
+  }, [initialRecipe, onClearInitialRecipe]);
+
   const isSeriesScope = scope === 'selected_episodes' || scope === 'full_series' || scope === 'multi_series_queue';
   const isReferenceSource = source === 'single_reference' || source === 'reference_series' || source === 'viral_structure' || source === 'multi_reference';
+  const activeRecipe = useMemo(() => recipes.find((r) => (r.recipe_id || r.id) === selectedRecipeId) ?? null, [recipes, selectedRecipeId]);
+  const visibleScopes = useMemo(() => (matrixExpanded ? SCOPE_ITEMS : SCOPE_ITEMS.filter((i) => i.primary || i.id === scope)), [matrixExpanded, scope]);
+  const visibleSources = useMemo(() => (matrixExpanded ? SOURCE_ITEMS : SOURCE_ITEMS.filter((i) => i.primary || i.id === source)), [matrixExpanded, source]);
+  const visibleStrategies = useMemo(() => (matrixExpanded ? STRATEGY_ITEMS : STRATEGY_ITEMS.filter((i) => i.primary || i.id === strategy)), [matrixExpanded, strategy]);
   const effectiveSeriesId = selectedSeriesId !== '__new__' ? selectedSeriesId : '';
   const existingEpisodes = useQuery({
     queryKey: ['series-projects', effectiveSeriesId],
@@ -143,26 +182,63 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
 
   const handleLaunch = async () => {
     if (launching) return;
-    if (scope === 'single_shot') return navigate('/studio');
+    if (source === 'overseas_localize') {
+      const targetSeries = effectiveSeriesId || undefined;
+      const seriesTitle = seriesList.find((s) => s.id === targetSeries)?.title;
+      const goTab = onNavigateTab ?? onSwitchTab;
+      toast(seriesTitle ? `已带入剧集《${seriesTitle}》与当前配置，切至海外批量译制台` : '已带入当前剧集与配置，切至海外批量译制台');
+      if (goTab) {
+        goTab('overseas', targetSeries);
+      } else {
+        navigate(targetSeries ? `/viral?tab=overseas&series=${encodeURIComponent(targetSeries)}` : '/viral?tab=overseas');
+      }
+      return;
+    }
+    const recipeRefs = [
+      ...((activeRecipe?.references ?? []).map((r) => r.id).filter(Boolean)),
+      ...(activeRecipe?.source_reference_id ? [activeRecipe.source_reference_id] : []),
+    ];
+    const effectiveRefIds = Array.from(new Set(selectedRefIds.length ? selectedRefIds : recipeRefs));
+    if (scope === 'single_shot' || scope === 'single_specialty') return navigate('/studio');
     if (scope === 'batch_variants' || (!isSeriesScope && isReferenceSource)) {
-      return onOpenMakeStudio({ references: selectedRefIds, idea: brief.trim() || undefined });
+      return onOpenMakeStudio({
+        references: effectiveRefIds,
+        idea: brief.trim() || activeRecipe?.title || activeRecipe?.name || pickedRecipeTitle || undefined,
+      });
     }
     setLaunching(true);
     try {
       if (!isSeriesScope) {
-        const ideaText = brief.trim() || newSeriesLogline.trim();
-        if (!ideaText) return setToast('请先写下创意梗概或剧本要点');
-        const res = await narralumeApi.oneClickProject({ idea: ideaText, title: newSeriesTitle.trim() || undefined, aspect, duration_seconds: durationSeconds, budget_cap: budgetCap, confirm_storyboard_before_generate: strategy === 'script_first' || pilotGateAfter > 0 });
+        if (source === 'existing_project_recipe' && baseProjectId) {
+          toast('已打开所选基础工程');
+          return navigate(`/projects/${baseProjectId}/${strategy === 'script_first' ? 'guided' : 'auto'}`);
+        }
+        const ideaText = brief.trim() || newSeriesLogline.trim() || activeRecipe?.title || activeRecipe?.name || pickedRecipeTitle || (selectedRecipeId ? '按已选黄金配方制作' : '');
+        if (!ideaText) return setToast('请先写下创意梗概、剧本片段或选定黄金配方');
+        const effectiveDuration = scope === 'single_clip' ? Math.min(durationSeconds, 20) : durationSeconds;
+        const res = await narralumeApi.oneClickProject({
+          idea: ideaText,
+          title: newSeriesTitle.trim() || undefined,
+          aspect,
+          duration_seconds: effectiveDuration,
+          budget_cap: budgetCap,
+          confirm_storyboard_before_generate: strategy === 'script_first' || strategy === 'partial_trial' || strategy === 'low_cost_validation' || pilotGateAfter > 0,
+          scope,
+          source,
+          strategy,
+          ...(selectedRecipeId ? { recipe_id: selectedRecipeId } : {}),
+          ...(effectiveRefIds.length ? { reference_ids: effectiveRefIds } : {}),
+        });
         await bindCast([res.project.id]);
         await bootstrap();
-        toast('单集制作已启动');
+        toast(scope === 'single_clip' ? '单片段快拍已启动' : '单集制作已启动');
         return navigate(`/projects/${res.project.id}/${strategy === 'script_first' ? 'guided' : 'auto'}`);
       }
       const sid = await ensureSeriesId();
-      if (selectedRefIds.length > 0) {
+      if (effectiveRefIds.length > 0) {
         await narralumeApi.updateSeries(sid, {
-          style_lock: { reference_ids: selectedRefIds },
-          static_bible: { reference_ids: selectedRefIds },
+          style_lock: { reference_ids: effectiveRefIds },
+          static_bible: { reference_ids: effectiveRefIds },
         });
       }
       let epIds = existingEpisodes.map((e) => e.id);
@@ -177,14 +253,14 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
           title,
           prompt: brief.trim() || newSeriesLogline.trim() || title,
           active_mode: strategy === 'script_first' ? 'guided' : 'auto',
-          settings: { aspect, duration_seconds: durationSeconds, ...(selectedRefIds.length ? { reference_ids: selectedRefIds } : {}) },
+          settings: { aspect, duration_seconds: durationSeconds, ...(effectiveRefIds.length ? { reference_ids: effectiveRefIds } : {}), ...(selectedRecipeId ? { recipe_id: selectedRecipeId } : {}) },
           idempotency_key: crypto.randomUUID(),
         });
         await narralumeApi.arrangeProjects([ep.id], { series_id: sid });
         epIds = [ep.id];
-      } else if (selectedRefIds.length > 0) {
+      } else if (effectiveRefIds.length > 0) {
         for (const pid of epIds) {
-          await narralumeApi.projectCommand(pid, { command: 'update_meta', payload: { settings: { reference_ids: selectedRefIds } } });
+          await narralumeApi.projectCommand(pid, { command: 'update_meta', payload: { settings: { reference_ids: effectiveRefIds } } });
         }
       }
       await bindCast(epIds);
@@ -196,7 +272,18 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
         mode: strategy === 'script_first' ? 'guided' : 'auto',
         budget_cap: { max_jobs: budgetCap },
         video_queue_watermark: videoWatermark,
-        ...(selectedRefIds.length ? { reference_ids: selectedRefIds, policy: { reference_ids: selectedRefIds } } : {}),
+        scope,
+        source,
+        strategy,
+        ...(selectedRecipeId ? { recipe_id: selectedRecipeId } : {}),
+        ...(effectiveRefIds.length ? { reference_ids: effectiveRefIds } : {}),
+        policy: {
+          scope,
+          source,
+          strategy,
+          ...(effectiveRefIds.length ? { reference_ids: effectiveRefIds } : {}),
+          ...(selectedRecipeId ? { recipe_id: selectedRecipeId } : {}),
+        },
         ...(scope === 'multi_series_queue' && queuedSeriesIds.length > 0 ? { queue_series_ids: queuedSeriesIds.filter((q) => q !== sid) } : {}),
       });
       await Promise.all([bootstrap(), cache.invalidateQueries({ queryKey: ['series'] }), cache.invalidateQueries({ queryKey: ['series-status', sid] })]);
@@ -237,27 +324,36 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
         <section className="surface-card space-y-5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+            <span className="text-[13.5px] font-semibold text-[var(--text)]">
+              自由组合矩阵（{SCOPE_ITEMS.length} 范围 × {SOURCE_ITEMS.length} 来源 × {STRATEGY_ITEMS.length} 策略）
+            </span>
+            <button type="button" data-testid="workbench-matrix-toggle" aria-expanded={matrixExpanded} onClick={() => setMatrixExpanded((v) => !v)} className={PILL}>
+              {matrixExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <span>{matrixExpanded ? '收起常用项' : '展开全部 9×10×11 选项'}</span>
+            </button>
+          </div>
           <div className="space-y-4">
             <div className="space-y-2">
-              <span className="block text-[13px] font-medium text-[var(--text)]">生产范围</span>
+              <span className="block text-[13px] font-medium text-[var(--text)]">生产范围（{SCOPE_ITEMS.length} 档）</span>
               <div role="group" aria-label="生产范围" className="flex flex-wrap gap-2">
-                {SCOPE_ITEMS.map((item) => (
+                {visibleScopes.map((item) => (
                   <button key={item.id} type="button" data-testid={`scope-${item.id}`} aria-pressed={scope === item.id} onClick={() => (setActivePreset(''), setScope(item.id))} className={PILL}>{item.label}</button>
                 ))}
               </div>
             </div>
             <div className="space-y-2">
-              <span className="block text-[13px] font-medium text-[var(--text)]">创作来源</span>
+              <span className="block text-[13px] font-medium text-[var(--text)]">创作来源（{SOURCE_ITEMS.length} 类）</span>
               <div role="group" aria-label="创作来源" className="flex flex-wrap gap-2">
-                {SOURCE_ITEMS.map((item) => (
+                {visibleSources.map((item) => (
                   <button key={item.id} type="button" data-testid={`source-${item.id}`} aria-pressed={source === item.id} onClick={() => (setActivePreset(''), setSource(item.id))} className={PILL}>{item.label}</button>
                 ))}
               </div>
             </div>
             <div className="space-y-2">
-              <span className="block text-[13px] font-medium text-[var(--text)]">生产策略</span>
+              <span className="block text-[13px] font-medium text-[var(--text)]">生产策略（{STRATEGY_ITEMS.length} 种）</span>
               <div role="group" aria-label="生产策略" className="flex flex-wrap gap-2">
-                {STRATEGY_ITEMS.map((item) => (
+                {visibleStrategies.map((item) => (
                   <button key={item.id} type="button" data-testid={`strategy-${item.id}`} aria-pressed={strategy === item.id} onClick={() => (setActivePreset(''), setStrategy(item.id))} className={PILL}>{item.label}</button>
                 ))}
               </div>
@@ -271,6 +367,9 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
             brief={brief} onBrief={setBrief} novelText={novelText} onNovelText={setNovelText} maxEpisodes={maxEpisodes} onMaxEpisodes={setMaxEpisodes}
             splitting={splitting} splitResult={splitResult} onSplitNovel={() => void handleSplitNovel()}
             references={references} selectedRefIds={selectedRefIds} onToggleRef={(id) => setSelectedRefIds((cur) => (source === 'multi_reference' ? toggle(cur, id) : cur.includes(id) ? [] : [id]))}
+            recipes={recipes} selectedRecipeId={selectedRecipeId} onSelectRecipe={(id) => (setSelectedRecipeId(id), setPickedRecipeTitle(''))}
+            projects={projects} baseProjectId={baseProjectId} onSelectBaseProject={setBaseProjectId}
+            onSwitchTab={(onNavigateTab ?? onSwitchTab) ? (tab) => (onNavigateTab ?? onSwitchTab)?.(tab, tab === 'overseas' ? effectiveSeriesId || undefined : undefined) : undefined}
             existingEpisodes={existingEpisodes} selectedEpisodeNums={selectedEpisodeNums} onToggleEpisode={(n) => setSelectedEpisodeNums((cur) => toggle(cur, n))}
             queuedSeriesIds={queuedSeriesIds} onToggleQueuedSeries={(id) => setQueuedSeriesIds((cur) => toggle(cur, id))}
           />
@@ -278,6 +377,7 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
 
         <WorkbenchGuardCard
           scope={scope} source={source} strategy={strategy} isSeriesScope={isSeriesScope} isReferenceSource={isReferenceSource}
+          activeRecipeTitle={activeRecipe?.title || activeRecipe?.name || pickedRecipeTitle || (selectedRecipeId ? `配方 ${selectedRecipeId.slice(0, 8)}` : '')}
           aspect={aspect} onAspect={setAspect} aspectOptions={aspectOptions} durationSeconds={durationSeconds} onDurationSeconds={setDurationSeconds}
           pilotGateAfter={pilotGateAfter} onPilotGateAfter={setPilotGateAfter} budgetCap={budgetCap} onBudgetCap={setBudgetCap}
           videoWatermark={videoWatermark} onVideoWatermark={setVideoWatermark}

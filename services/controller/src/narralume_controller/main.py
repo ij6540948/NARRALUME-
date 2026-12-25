@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from . import inbox_watch, production, series_activities, storage_gc, viral
 from .config import settings
 from .db import init_db
 from .helpers import configure_logging, load_config, start_mdns_advertiser, stop_mdns_advertiser
-from .routers import assist, backup, blind, canvas, cast, chapters, clips, color_motion, continuity, core_v1, desk, flows, hypit_ops, library, models_ops, ops, publish, rough, series_ops, shelf, sound, stock, studio_ext, toolbox, touchup, tus_upload, v3_cluster_cognition, v3_viral_factory, voice, wave3_ops
+from .routers import assist, backup, blind, canvas, cast, chapters, clips, color_motion, continuity, core_v1, desk, flows, hypit_ops, library, models_ops, ops, publish, rough, s3_commercial, series_ops, shelf, sound, stock, studio_ext, toolbox, touchup, tus_upload, v3_cluster_cognition, v3_viral_factory, voice, wave3_ops
 from .worker_auth import lan_guard
 
 log = configure_logging()
@@ -36,11 +37,14 @@ async def _on_inbox_file(event_id: str, path: Path) -> dict[str, object]:
 
 
 async def _bg_storage_gc_loop(stop_event: asyncio.Event) -> None:
-    """Periodic disk quota monitor that triggers rebuildable cache reclaim below warn_free_gb."""
+    """Periodic disk quota monitor + low-frequency safe GC sweep/quarantine purge."""
     cfg = load_config("storage.json")
-    default_minutes = float((cfg.get("gc") or {}).get("interval_minutes") or 60)
-    interval_s = float(os.getenv("NARRALUME_BG_GC_INTERVAL_SECONDS") or (default_minutes * 60.0))
-    interval_s = max(0.05, interval_s)
+    gc_cfg = cfg.get("gc") or {}
+    default_minutes = float(gc_cfg.get("interval_minutes") or 60)
+    interval_s = max(0.05, float(os.getenv("NARRALUME_BG_GC_INTERVAL_SECONDS") or (default_minutes * 60.0)))
+    safe_gc_hours = float(gc_cfg.get("safe_gc_interval_hours") or 6.0)
+    safe_gc_interval_s = max(0.05, float(os.getenv("NARRALUME_BG_SAFE_GC_INTERVAL_SECONDS") or (safe_gc_hours * 3600.0)))
+    last_safe_gc = time.monotonic()
     while not stop_event.is_set():
         try:
             with suppress(TimeoutError):
@@ -48,12 +52,23 @@ async def _bg_storage_gc_loop(stop_event: asyncio.Event) -> None:
             if stop_event.is_set():
                 break
 
+            run_safe_now = (time.monotonic() - last_safe_gc) >= safe_gc_interval_s
+
             def _check_once() -> list[str]:
                 with dbm.SessionLocal() as db:
                     res = storage_gc.run_periodic_disk_check(db)
+                    if run_safe_now:
+                        try:
+                            storage_gc.run_safe_gc(db)
+                            db.commit()
+                        except Exception as safe_exc:
+                            db.rollback()
+                            log.warning("storage_safe_gc_periodic_failed", error=str(safe_exc))
                     return list(res.get("released_job_ids") or [])
 
             released_ids = await asyncio.to_thread(_check_once)
+            if run_safe_now:
+                last_safe_gc = time.monotonic()
             for jid in released_ids:
                 with dbm.SessionLocal() as db:
                     job = db.get(production.JobModel, jid)
@@ -139,6 +154,7 @@ def create_app() -> FastAPI:
     app.include_router(cast.router)
     app.include_router(toolbox.router)
     app.include_router(v3_cluster_cognition.router)
+    app.include_router(s3_commercial.router)
     app.include_router(v3_viral_factory.router)
     app.include_router(v3_viral_factory.eyes_router)
     app.include_router(voice.router)

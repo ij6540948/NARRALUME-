@@ -1,10 +1,11 @@
 import React from 'react';
-import { AlertTriangle, Clapperboard, Eye, Film, Loader2, Lock } from 'lucide-react';
+import { AlertTriangle, Clapperboard, Eye, Film, Loader2, Lock, Send } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { translateSeriesRunState } from '@/lib/studioExtTypes';
 import type { SeriesProductionStatus } from '@/lib/types';
 import { HoverVideo } from '@/pages/media/ui';
+import { useStudioStore } from '@/store/useStudioStore';
 
 export function stateBadgeTone(state?: string | null): string {
   if (!state) return 'bg-[var(--surface-raised)] text-[var(--muted)]';
@@ -28,7 +29,9 @@ export const SeriesEpisodesList: React.FC<SeriesEpisodesListProps> = ({
   loading,
   currentProjectId,
   onPreview,
-}) => (
+}) => {
+  const setPublishing = useStudioStore((s) => s.setPublishing);
+  return (
   <section className="surface-card overflow-hidden">
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-3.5">
       <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
@@ -124,6 +127,17 @@ export const SeriesEpisodesList: React.FC<SeriesEpisodesListProps> = ({
               </div>
 
               <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {ep.film_asset_id && (
+                  <button
+                    type="button"
+                    data-testid={`monitor-episode-publish-${ep.episode_number}`}
+                    onClick={() => setPublishing({ title: `第 ${ep.episode_number} 集 ${ep.title}`, assetId: ep.film_asset_id!, projectId: ep.project_id, runId: ep.run_id ?? undefined })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <Send className="h-3 w-3" />
+                    <span>发布</span>
+                  </button>
+                )}
                 {([['guided', '引导'], ['assisted', '辅助'], ['manual', '剪辑'], ['auto', '自动']] as const).map(([m, label]) => (
                   <Link key={m} to={`/projects/${ep.project_id}/${m}`} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]">
                     {label}
@@ -136,4 +150,5 @@ export const SeriesEpisodesList: React.FC<SeriesEpisodesListProps> = ({
       </ul>
     )}
   </section>
-);
+  );
+};

@@ -4,7 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { AlertTriangle, Check, Download as DownloadIcon, Eye, FilePlus2, FolderInput, GitBranch, Import, LayoutGrid, List, Music, Pencil, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Download as DownloadIcon, Eye, FilePlus2, FolderInput, Gauge, GitBranch, Import, LayoutGrid, List, Music, Pencil, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Timer, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -27,6 +27,7 @@ import { MediaVideoPlayer } from '@/components/ShotPlayer';
 import { StudioSwitch } from '@/components/StudioControls';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
+import { sanitizeVisibleText } from '@/lib/studioExtTypes';
 import type { AssetRecord, LibraryFind, TusUploadControl, UploadProgressInfo } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import { RoughCut } from './RoughCut';
@@ -235,6 +236,24 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
       await cache.invalidateQueries({ queryKey: ['references'] });
       onStudy(id);
     });
+  const makeProxy = (a: AssetRecord) =>
+    attempt('生成轻量化代理', async () => {
+      await narralumeApi.createAssetProxy(a.id);
+      await cache.invalidateQueries({ queryKey: ['assets'] });
+      setToast(`已为《${a.original_name}》排入轻量化代理生成队列，完成后悬停预览与剪辑更流畅`);
+    });
+  const normalizeVideo = (a: AssetRecord) =>
+    attempt('帧率与时间轴规整', async () => {
+      const res = await narralumeApi.normalizeAsset(a.id);
+      await cache.invalidateQueries({ queryKey: ['assets'] });
+      if (res.already_cfr || res.status === 'already_cfr') {
+        setToast(res.message ? sanitizeVisibleText(res.message) : `《${a.original_name}》已是恒定帧率，无需重复规整`);
+      } else if (res.normalized || res.status === 'normalized') {
+        setToast(res.message ? sanitizeVisibleText(res.message) : `《${a.original_name}》帧率与时间轴规整已完成`);
+      } else {
+        setToast(res.message ? sanitizeVisibleText(res.message) : `已为《${a.original_name}》排入帧率与时间轴规整任务，完成后自动更新`);
+      }
+    });
   const putIn = (projectId: string, title: string) =>
     attempt('放进项目', async () => {
       await narralumeApi.linkAssets(projectId, chosen);
@@ -285,6 +304,8 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           { label: '查看引用关系', icon: GitBranch, run: () => setLineageAsset(a) },
           { label: '到画布上改', icon: WandSparkles, off: isKind(a, 'audio/'), run: () => void retouch([a]) },
           ...(isKind(a, 'video/') ? [{ label: '逐镜拆解', icon: ScanSearch, run: () => void study(a) }] : []),
+          ...(isKind(a, 'video/') ? [{ label: '生成轻量化代理', icon: Gauge, run: () => void makeProxy(a) }] : []),
+          ...(isKind(a, 'video/') ? [{ label: '帧率与时间轴规整', icon: Timer, run: () => void normalizeVideo(a) }] : []),
           ...(isKind(a, 'video/') ? [{ label: '发布到平台', icon: Send, run: () => setPublishing({ title: a.original_name.replace(/\.\w+$/, ''), assetId: a.id, projectId: projects.find((p) => p.id === a.project_id)?.id }) }] : []),
           { label: a.starred ? '取消收藏' : '收藏', icon: Star, run: () => void arrange([a.id], { starred: !a.starred }) },
           { label: '改名', icon: Pencil, run: () => setNaming(a.id) },
@@ -487,10 +508,20 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
                 剪成片子
               </button>
           {picked.length === 1 && isKind(picked[0], 'video/') && (
-            <button type="button" disabled={busy} onClick={() => void study(picked[0])} className={PILL}>
-              <ScanSearch className="h-4 w-4" />
-              逐镜拆解
-            </button>
+            <>
+              <button type="button" disabled={busy} onClick={() => void study(picked[0])} className={PILL}>
+                <ScanSearch className="h-4 w-4" />
+                逐镜拆解
+              </button>
+              <button type="button" data-testid="asset-create-proxy" disabled={busy} onClick={() => void makeProxy(picked[0])} className={PILL}>
+                <Gauge className="h-4 w-4" />
+                生成轻量化代理
+              </button>
+              <button type="button" data-testid="asset-normalize-cfr" disabled={busy} onClick={() => void normalizeVideo(picked[0])} className={PILL}>
+                <Timer className="h-4 w-4" />
+                帧率与时间轴规整
+              </button>
+            </>
           )}
           <button type="button" data-testid="asset-retouch" disabled={busy} onClick={() => void retouch(picked)} className={PILL}>
             <WandSparkles className="h-4 w-4" />

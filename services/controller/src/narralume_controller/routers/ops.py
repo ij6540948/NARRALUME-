@@ -96,11 +96,14 @@ def storage_gc_dry_run(retention_days: int | None = Query(default=None, ge=0, le
 class GcRunReq(BaseModel):
     batch_id: str | None = None
     retention_days: int | None = Field(default=None, ge=0, le=3650)
+    quarantine_days: int | None = Field(default=None, ge=0, le=3650)
 
 
 @router.post("/platform/storage/gc/run", dependencies=[Depends(local_only)])
 def storage_gc_run(req: GcRunReq, db: Session = Depends(get_db)):
-    return storage_gc.gc_sweep(db, batch_id=req.batch_id, retention_days=req.retention_days)
+    res = storage_gc.run_safe_gc(db, batch_id=req.batch_id, retention_days=req.retention_days, quarantine_days=req.quarantine_days)
+    db.commit()
+    return res
 
 
 @router.post("/platform/storage/gc/restore/{batch_id}", dependencies=[Depends(local_only)])

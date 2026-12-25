@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import time
 from datetime import UTC, datetime
@@ -80,6 +81,42 @@ def _check_runtime_binaries() -> dict[str, Any]:
     return {"ok": not mismatched, "present": present, "missing": missing, "mismatched": mismatched}
 
 
+def _check_gated_checkpoints(cfg_root: Path) -> list[dict[str, Any]]:
+    """Honest diagnostic for HF-gated checkpoints (e.g. SAM3) reporting exact missing target path without fallback."""
+    wf_file = cfg_root / "generation_workflows.json"
+    if not wf_file.is_file():
+        return []
+    try:
+        caps = (json.loads(wf_file.read_text(encoding="utf-8")).get("capabilities") or {})
+    except (OSError, ValueError):
+        return []
+    roots: list[Path] = []
+    if env_dir := os.getenv("NARRALUME_MODELS_DIR"):
+        roots.append(Path(env_dir))
+    eng_root = Path(os.getenv("NARRALUME_ENGINES_DIR") or os.path.expandvars("%ProgramData%/Narralume/engines"))
+    roots.append(eng_root / "comfyui" / "ComfyUI_windows_portable" / "ComfyUI" / "models")
+    items: list[dict[str, Any]] = []
+    for cap, entries in caps.items():
+        for entry in entries or []:
+            for req in entry.get("gated_checkpoints") or []:
+                folder, fname = str(req.get("folder") or "checkpoints"), str(req.get("filename") or "")
+                if not fname:
+                    continue
+                found = next((r / folder / fname for r in roots if (r / folder / fname).is_file() and (r / folder / fname).stat().st_size > 0), None)
+                target = str(roots[0] / folder / fname)
+                is_gated = bool(req.get("hf_gated"))
+                repo_id = str(req.get("repo_id") or "")
+                items.append({
+                    "capability": cap, "model": str(entry.get("model") or ""), "hf_gated": is_gated,
+                    "repo_id": repo_id, "mirror_repo_id": str(req.get("mirror_repo_id") or ""),
+                    "filename": fname, "folder": folder, "target_path": target, "present": found is not None,
+                    "code": "ok" if found else ("hf_gated_checkpoint_missing" if is_gated else "checkpoint_missing"),
+                    "silent_fallback": False,
+                    "message": "" if found else f"缺少 HF 受限权重 {fname}（{repo_id}），请获批授权后放置到目标路径：{target}",
+                })
+    return items
+
+
 def run_diagnostics(
     db: Session | None = None,
     *,
@@ -94,6 +131,7 @@ def run_diagnostics(
     port_conflicts = [c for c in port_checks if c["conflict"]]
     config_issues = _check_json_dir(cfg_root, "config") + _check_json_dir(pref_root, "preference")
     binaries = _check_runtime_binaries()
+    gated_models = _check_gated_checkpoints(cfg_root)
     disk_ok, disk_detail = check_disk_quota()
     db_ok = False
     if db is not None:
@@ -109,6 +147,7 @@ def run_diagnostics(
         "port_conflicts": port_conflicts,
         "config_issues": config_issues,
         "binaries": binaries,
+        "gated_models": gated_models,
         "disk_quota": {"ok": disk_ok, **disk_detail},
         "database_ok": db_ok,
         "offline_mode": settings.is_offline_mode(),

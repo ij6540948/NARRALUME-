@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, CheckCircle2, GitBranch, Layers, Pause, Play, RefreshCw, ShieldAlert, SlidersHorizontal, Square } from 'lucide-react';
+import { Activity, BookOpen, CheckCircle2, GitBranch, Layers, Pause, Play, RefreshCw, ShieldAlert, SlidersHorizontal, Square } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -12,6 +12,7 @@ import { sanitizeVisibleText, translateSeriesRunState, translateWaitReason } fro
 import type { SeriesControlResponse } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import { PILL, PRIMARY } from '@/pages/media/ui';
+import { SeriesBibleDialog } from './viral/SeriesBibleDialog';
 import { SeriesDevicesLedger } from './viral/SeriesDevicesLedger';
 import { SeriesEpisodesList, stateBadgeTone } from './viral/SeriesEpisodesList';
 import { SeriesMonitorDialogs } from './viral/SeriesMonitorDialogs';
@@ -69,6 +70,7 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [reconcile, setReconcile] = useState({ reason: '', cost: 0, episodes: [] as number[], result: null as SeriesControlResponse | null });
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [bibleOpen, setBibleOpen] = useState(false);
   const [ledgerDraft, setLedgerDraft] = useState({ episode: 1, ending: '', author: '总编剧' });
   const [previewAsset, setPreviewAsset] = useState<{ title: string; assetId: string } | null>(null);
 
@@ -174,6 +176,7 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
             <button type="button" data-testid="series-stop-btn" disabled={Boolean(busyAction) || runState === 'IDLE' || runState === 'CANCELED'} onClick={() => void handleStop()} className={`${PILL} text-[var(--error)]`}><Square className="h-3.5 w-3.5" />停止</button>
             <button type="button" data-testid="series-approve-gate-btn" disabled={Boolean(busyAction)} onClick={() => void runControl('approve_gate', '已放行试制样片确认门')} className={PILL}><CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" />放行试制门</button>
             <button type="button" data-testid="series-reconcile-btn" onClick={() => (setReconcile((r) => ({ ...r, result: null })), setReconcileOpen(true))} className={PILL}><GitBranch className="h-3.5 w-3.5 text-[var(--accent)]" />跨集联动</button>
+            <button type="button" data-testid="series-bible-toolbar-btn" onClick={() => setBibleOpen(true)} className={PILL}><BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />静态圣经</button>
             <button type="button" data-testid="series-policy-btn" onClick={openPolicy} className={PILL}><SlidersHorizontal className="h-3.5 w-3.5" />在线调策略</button>
           </div>
         </div>
@@ -223,8 +226,19 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)]">
         <SeriesEpisodesList episodes={episodes} loading={statusQuery.isLoading} currentProjectId={currentProjectId} onPreview={setPreviewAsset} />
-        <SeriesDevicesLedger workers={workers} activeDevices={status?.active_devices ?? []} ledger={ledger} ledgerRevision={status?.ledger_revision ?? 0} onOpenCommit={() => (setLedgerDraft((d) => ({ ...d, episode: Math.max(1, episodes.length) })), setLedgerOpen(true))} />
+        <SeriesDevicesLedger workers={workers} activeDevices={status?.active_devices ?? []} ledger={ledger} ledgerRevision={status?.ledger_revision ?? 0} onOpenCommit={() => (setLedgerDraft((d) => ({ ...d, episode: Math.max(1, episodes.length) })), setLedgerOpen(true))} onOpenBible={() => setBibleOpen(true)} />
       </div>
+
+      <SeriesBibleDialog
+        open={bibleOpen}
+        onOpenChange={setBibleOpen}
+        seriesId={activeSeriesId}
+        seriesTitle={status?.title}
+        staticBible={ledger?.static_bible}
+        onSaved={async () => {
+          await Promise.all([cache.invalidateQueries({ queryKey: ['series'] }), refreshAll()]);
+        }}
+      />
 
       <SeriesMonitorDialogs
         busyAction={busyAction} episodes={episodes} ledgerRevision={ledger?.ledger_revision ?? status?.ledger_revision ?? 0}

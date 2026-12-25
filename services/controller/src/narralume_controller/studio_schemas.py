@@ -17,6 +17,11 @@ class OneClickReq(BaseModel):
     aspect: str | None = None
     budget_cap: float | None = Field(default=None, ge=0.0)
     confirm_storyboard_before_generate: bool = True
+    scope: str | None = Field(default=None, max_length=60)
+    source: str | None = Field(default=None, max_length=60)
+    strategy: str | None = Field(default=None, max_length=60)
+    recipe_id: str | None = Field(default=None, max_length=120)
+    reference_ids: list[str] = Field(default_factory=list)
 
 
 class RoleSpecReq(BaseModel):

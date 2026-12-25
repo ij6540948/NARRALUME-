@@ -232,3 +232,30 @@ def resolve_comfy_asset_hashes(url: str, models: list[dict[str, Any]]) -> dict[s
         else:
             out[filename] = "pending_scan"
     return out
+
+
+def diagnose_missing_checkpoints(entry: dict[str, Any], model_roots: list[Path] | None = None) -> dict[str, Any]:
+    """Honest check for HF-gated or required checkpoints (e.g. SAM3); never falls back silently."""
+    reqs = [r for r in (entry.get("gated_checkpoints") or []) if isinstance(r, dict) and r.get("filename")]
+    if not reqs:
+        return {"ok": True, "code": "ok", "hf_gated": False, "missing": [], "present": [], "silent_fallback": False, "message": ""}
+    roots = [Path(r) for r in (model_roots or []) if str(r).strip()]
+    if not roots:
+        if env_dir := os.getenv("NARRALUME_MODELS_DIR"):
+            roots.append(Path(env_dir))
+        eng_root = Path(os.getenv("NARRALUME_ENGINES_DIR") or os.path.expandvars("%ProgramData%/Narralume/engines"))
+        roots.append(eng_root / "comfyui" / "ComfyUI_windows_portable" / "ComfyUI" / "models")
+    missing, present = [], []
+    for req in reqs:
+        folder, fname = str(req.get("folder") or "checkpoints"), str(req["filename"])
+        found = next((r / folder / fname for r in roots if (r / folder / fname).is_file() and (r / folder / fname).stat().st_size > 0), None)
+        target_path = str(roots[0] / folder / fname)
+        if found is not None:
+            present.append({"folder": folder, "filename": fname, "path": str(found)})
+            continue
+        is_gated = bool(req.get("hf_gated"))
+        repo_id = str(req.get("repo_id") or "")
+        code = "hf_gated_checkpoint_missing" if is_gated else "checkpoint_missing"
+        msg = f"缺少 Hugging Face 受限权重 {fname}（{repo_id}），请先获批授权并下载至目标路径：{target_path}" if is_gated else f"缺少必需权重 {fname}，目标路径：{target_path}"
+        missing.append({"code": code, "hf_gated": is_gated, "model": str(entry.get("model") or ""), "repo_id": repo_id, "mirror_repo_id": str(req.get("mirror_repo_id") or ""), "access_url": str(req.get("access_url") or ""), "folder": folder, "filename": fname, "target_path": target_path, "silent_fallback": False, "message": msg})
+    return {"ok": not missing, "code": missing[0]["code"] if missing else "ok", "hf_gated": any(m["hf_gated"] for m in missing), "missing": missing, "present": present, "silent_fallback": False, "message": "；".join(m["message"] for m in missing)}

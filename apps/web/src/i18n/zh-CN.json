@@ -492,7 +492,12 @@
     "verifyLog": "最近备份校验记录",
     "pendingConfirm": "恢复后待人工核实任务",
     "confirmContinue": "确认继续执行",
-    "skipCancel": "取消并跳过"
+    "skipCancel": "取消并跳过",
+    "secondaryConfirmAction": "恢复后二次确认",
+    "secondaryConfirmTitle": "恢复后二次确认",
+    "secondaryConfirmDesc": "请先核实“{{label}}”在外部平台的真实状态，确认未重复执行后再放行重跑。",
+    "secondaryConfirmBtn": "已核实，二次确认放行",
+    "secondaryConfirmed": "已完成恢复后二次确认，任务状态已安全更新"
   },
   "egress": {
     "title": "项目外发数据授权",
@@ -551,6 +556,8 @@
     "portableTools": "可移植迁移、回归检查与事件触发",
     "exportPortable": "导出无密可移植包",
     "importPortable": "导入可移植包",
+    "exportPortablePack": "导出便携流程包",
+    "importPortablePack": "导入便携流程包",
     "regressionCheck": "节点兼容性回归检查",
     "triggerEvent": "手动触发事件测试"
   },
@@ -809,6 +816,9 @@
     "tabs": {
       "radar": "爆款雷达与采集",
       "launch": "统一渐进开工台",
+      "seriesRef": "参考剧批量解析",
+      "overseas": "海外批量译制",
+      "recipes": "黄金配方与回流",
       "monitor": "整剧与批量实时监控",
       "compare": "原片对照与剪辑派生"
     },

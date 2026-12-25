@@ -144,6 +144,7 @@ class NarralumeWorkerAgent:
         self._prefetch_concurrency = max(1, int(prefetch_cfg.get("concurrency") or 2))
         self._prefetch_pool = ThreadPoolExecutor(max_workers=self._prefetch_concurrency, thread_name_prefix="nrlm-prefetch")
         self._prefetch_lock = threading.Lock()
+        self._cache_lock = threading.Lock()
         self._prefetch_inflight: set[str] = set()
         os.environ["UV_TORCH_BACKEND"] = self.hardware["acceleration"]["torch_backend"]
         bundled = getattr(sys, "_MEIPASS", None)  # 安装包里自带 uv
@@ -198,6 +199,10 @@ class NarralumeWorkerAgent:
                     if "engine" in entry:
                         continue
                     name = entry["template"]
+                    gated = model_trust.diagnose_missing_checkpoints(entry)
+                    if not gated["ok"]:
+                        missing[name] = gated["missing"]
+                        continue
                     if name not in missing and up:
                         try:
                             tpl = comfy.fetch_template(url, name, Path(tmp) / f"{name}.json")
@@ -339,44 +344,45 @@ class NarralumeWorkerAgent:
 
     def _prune_evicted_blobs(self, keep_shas: set[str] | None = None) -> int:
         """Delete blob files evicted from diskcache and enforce total blob byte quota (prevents blobs/ disk leak)."""
-        blobs = self._input_cache_dir / "blobs"
-        if not blobs.is_dir():
-            return 0
-        pinned = set(keep_shas or ())
-        live: dict[str, list[str]] = {}
-        for key in list(self._input_cache.iterkeys()):
-            meta = self._input_cache.get(key)
-            if isinstance(meta, dict) and (sha := meta.get("sha256")):
-                live.setdefault(str(sha), []).append(str(key))
-        removed = 0
-        surviving: list[tuple[float, int, str, Path]] = []
-        for fp in list(blobs.rglob("*")):
-            if not fp.is_file() or fp.suffix == ".part":
-                continue
-            sha = fp.name
-            if sha not in live and sha not in pinned:
-                fp.unlink(missing_ok=True)
-                removed += 1
-            else:
-                try:
-                    st = fp.stat()
-                    surviving.append((float(st.st_atime or st.st_mtime or 0.0), int(st.st_size), sha, fp))
-                except OSError:
+        with self._cache_lock:
+            blobs = self._input_cache_dir / "blobs"
+            if not blobs.is_dir():
+                return 0
+            pinned = set(keep_shas or ())
+            live: dict[str, list[str]] = {}
+            for key in list(self._input_cache.iterkeys()):
+                meta = self._input_cache.get(key)
+                if isinstance(meta, dict) and (sha := meta.get("sha256")):
+                    live.setdefault(str(sha), []).append(str(key))
+            removed = 0
+            surviving: list[tuple[float, int, str, Path]] = []
+            for fp in list(blobs.rglob("*")):
+                if not fp.is_file() or fp.suffix == ".part":
                     continue
-        limit = int(self._input_cache.size_limit or 0)
-        total = sum(sz for _, sz, _, _ in surviving)
-        if limit > 0 and total > limit:
-            for _, sz, sha, fp in sorted(surviving, key=lambda row: row[0]):
-                if total <= limit:
-                    break
-                if sha in pinned:
-                    continue
-                fp.unlink(missing_ok=True)
-                for ref_key in live.get(sha, ()):
-                    self._input_cache.delete(ref_key)
-                total -= sz
-                removed += 1
-        return removed
+                sha = fp.name
+                if sha not in live and sha not in pinned:
+                    fp.unlink(missing_ok=True)
+                    removed += 1
+                else:
+                    try:
+                        st = fp.stat()
+                        surviving.append((float(st.st_atime or st.st_mtime or 0.0), int(st.st_size), sha, fp))
+                    except OSError:
+                        continue
+            limit = int(self._input_cache.size_limit or 0)
+            total = sum(sz for _, sz, _, _ in surviving)
+            if limit > 0 and total > limit:
+                for _, sz, sha, fp in sorted(surviving, key=lambda row: row[0]):
+                    if total <= limit:
+                        break
+                    if sha in pinned:
+                        continue
+                    fp.unlink(missing_ok=True)
+                    for ref_key in live.get(sha, ()):
+                        self._input_cache.delete(ref_key)
+                    total -= sz
+                    removed += 1
+            return removed
 
     def _cached_asset_ids(self) -> list[str]:
         cache = getattr(self, "_input_cache", None)
@@ -410,11 +416,14 @@ class NarralumeWorkerAgent:
         sha = (r.headers.get("x-asset-sha256") or hashlib.sha256(r.content).hexdigest()).lower()
         blob = blobs / sha[:2] / sha
         blob.parent.mkdir(parents=True, exist_ok=True)
-        if not blob.is_file():
-            tmp = blob.with_suffix(f".{threading.get_ident()}.part")
-            tmp.write_bytes(r.content)
-            tmp.replace(blob)
-        self._input_cache.set(ref, {"sha256": sha, "ext": ext, "size": len(r.content)})
+        tmp = blob.with_suffix(f".{threading.get_ident()}.part")
+        tmp.write_bytes(r.content)
+        with self._cache_lock:
+            if not blob.is_file():
+                tmp.replace(blob)
+            else:
+                tmp.unlink(missing_ok=True)
+            self._input_cache.set(ref, {"sha256": sha, "ext": ext, "size": len(r.content)})
         return blob, sha, ext
 
     def _prefetch_one(self, asset_id: str) -> bool:
@@ -578,6 +587,10 @@ class NarralumeWorkerAgent:
                         self._resident_key = res_key
                         extra |= {"engine_revision": self.catalog["engines"]["wangp"]["source"]["revision"], "cache": {"vram_cache_hit": vram_hit, "disk_cache_hit": True}}
                     else:
+                        gated = model_trust.diagnose_missing_checkpoints(entry)
+                        if not gated["ok"]:
+                            emit("failed", None, f"[{gated['code']}] {gated['message']}"[:1500])
+                            raise RuntimeError(f"{gated['code']}: {gated['message']}")
                         if self.second:
                             self.second.close()
                         if self.resting:

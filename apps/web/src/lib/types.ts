@@ -1166,6 +1166,33 @@ export interface Publishing {
   title: string;
   assetId: string;
   projectId?: string;
+  runId?: string;
+  variantId?: string;
+}
+
+export interface PublishPostRequest {
+  account_id: string;
+  title: string;
+  desc?: string;
+  tags?: string[];
+  run_id?: string;
+  variant_id?: string;
+  locale?: string;
+  subtitle_language?: string;
+  platform_post_id?: string | null;
+}
+
+export interface PublishRequest {
+  asset_id: string;
+  project_id?: string;
+  cover_id?: string;
+  schedule?: string | null;
+  posts: PublishPostRequest[];
+  again?: boolean;
+  seen?: boolean;
+  run_id?: string;
+  variant_id?: string;
+  idempotency_key?: string;
 }
 
 interface FloorJob {
@@ -1334,6 +1361,8 @@ export interface SeriesUpdateRequest {
   style_lock?: Record<string, unknown>;
   themes?: string[];
   static_bible?: Record<string, unknown>;
+  replace_glossary?: boolean;
+  replace_style_lock?: boolean;
 }
 
 export interface SeriesLedgerView {
@@ -1392,6 +1421,10 @@ export interface SeriesProduceRequest {
   max_history_events?: number;
   queue_series_ids?: string[];
   reference_ids?: string[];
+  recipe_id?: string;
+  scope?: string;
+  source?: string;
+  strategy?: string;
   policy?: Record<string, unknown>;
   force_rewrite?: boolean;
 }
@@ -1599,3 +1632,4 @@ export interface FeedbackOverview {
 export * from './governanceTypes';
 export * from './upstreamTypes';
 export * from './studioExtTypes';
+export * from './s3ViralTypes';

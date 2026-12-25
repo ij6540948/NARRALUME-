@@ -11,6 +11,7 @@ export function sanitizeVisibleText(raw: string | null | undefined): string {
     .replace(/ComfyUI/gi, '本地视觉引擎')
     .replace(/WanGP/gi, '第二视频引擎')
     .replace(/\bJSON\b/gi, '结构化配置')
+    .replace(/\bCSV\b/gi, '表格文件')
     .replace(/localhost/gi, '本机服务')
     .replace(/sageattn/gi, '快速注意力加速')
     .replace(/NVFP4/gi, '新一代四位高压缩')
@@ -85,7 +86,9 @@ export interface OneClickProjectRequest {
   idea: string; title?: string; asset_ids?: string[]; goal?: string;
   production_type?: string; style_skill?: string; duration_seconds?: number;
   aspect?: string; budget_cap?: number | null; confirm_storyboard_before_generate?: boolean;
+  scope?: string; source?: string; strategy?: string; recipe_id?: string; reference_ids?: string[];
 }
+export type OneClickPayload = OneClickProjectRequest;
 export interface OneClickProjectResponse {
   project: ProjectRecord; run: WorkflowRunState;
   linked_assets: string[]; setup: Record<string, unknown>;

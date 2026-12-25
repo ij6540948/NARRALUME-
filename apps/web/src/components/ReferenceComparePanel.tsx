@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Film, Lock, Pause, Play, RefreshCw, RotateCcw, ShieldBan, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
+import { Check, Film, Lock, Pause, Play, RefreshCw, RotateCcw, Send, ShieldBan, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -24,7 +24,7 @@ const ELEMENT_ACTIONS = [['keep', '保留'], ['swap', '替换'], ['lock', '锁�
 export const ReferenceComparePanel: React.FC<ReferenceComparePanelProps> = ({ projectId }) => {
   const { t } = useTranslation();
   const cache = useQueryClient();
-  const { projects, backendOnline, setToast } = useStudioStore();
+  const { projects, backendOnline, setPublishing, setToast } = useStudioStore();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
   const [pickedProjectId, setPickedProjectId] = useState(projectId ?? '');
@@ -132,6 +132,25 @@ export const ReferenceComparePanel: React.FC<ReferenceComparePanelProps> = ({ pr
           {!projectId && projects.length > 0 && <StudioSelect testId="compare-project-select" ariaLabel="选择对照项目" value={activeProjectId} onValueChange={setPickedProjectId} options={projects.map((p) => ({ value: p.id, label: p.title }))} className="min-w-[200px]" />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {data?.generated_asset_id && (
+            <button
+              type="button"
+              data-testid="compare-panel-publish-btn"
+              onClick={() =>
+                setPublishing({
+                  title: activeProject?.title || data.project_title || '成片作品',
+                  assetId: data.generated_asset_id!,
+                  projectId: activeProjectId,
+                  runId: typeof activeProject?.settings?.selected_batch_run_id === 'string' ? activeProject.settings.selected_batch_run_id : undefined,
+                  variantId: typeof activeProject?.settings?.selected_variant_id === 'string' ? activeProject.settings.selected_variant_id : undefined,
+                })
+              }
+              className={PRIMARY}
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>一键发布成片</span>
+            </button>
+          )}
           {data?.reference_id && !data.revoked && (
             <>
               <StudioSelect testId="revoke-scope-select" ariaLabel="撤权范围" value={revokeScope} onValueChange={(v) => setRevokeScope(v as ReferenceRevokeRequest['scope'])} options={[{ value: 'stop_future_only', label: '仅停止后续复用' }, { value: 'invalidate_derived', label: '作废派生（保原创）' }]} />

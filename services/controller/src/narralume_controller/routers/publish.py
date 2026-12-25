@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .. import production, quality, rights
 from ..db import get_db
-from ..helpers import check_idempotency, load_config, save_idempotency
+from ..helpers import check_idempotency, emit_event, load_config, save_idempotency
 from ..models import (
     AssetModel,
     JobModel,
@@ -206,6 +206,8 @@ class PublishReq(BaseModel):
     posts: list[Post] = Field(min_length=1, max_length=30)
     again: bool = False  # 用户到平台看过了，还是要发
     seen: bool = False  # 没有检查记录的视频，用户说自己看过了
+    run_id: str | None = None
+    variant_id: str | None = None
     idempotency_key: str | None = None
 
 
@@ -236,7 +238,19 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
     db.scalars(select(PublishAccountModel).where(PublishAccountModel.id.in_(ids)).order_by(PublishAccountModel.id).with_for_update()).all()  # 两下同时点，后一下等前一下记完再核对
     payload = req.model_dump(mode="json")
     if (cached := check_idempotency(db, "publish", req.idempotency_key, payload)) is not None:
-        return cached
+        return {**cached, "idempotent_replay": True}
+    if req.idempotency_key:
+        prior_posts = db.scalars(select(JobModel).where(JobModel.kind == KIND, JobModel.params["mode"].as_string() == "post").order_by(JobModel.created_at)).all()
+        keyed = [j for j in prior_posts if ((j.params or {}).get("attribution") or {}).get("client_idempotency_key") == req.idempotency_key]
+        if keyed:
+            want_sig = sorted((p.account_id, p.title.strip(), p.desc.strip()) for p in req.posts)
+            got_sig = sorted((str((j.params or {}).get("account") or ""), str((j.params or {}).get("title") or "").strip(), str((j.params or {}).get("desc") or "").strip()) for j in keyed)
+            want_sched = when.strftime("%Y-%m-%d %H:%M") if when else ""
+            same_asset = all(film.id in (j.input_assets or []) or (j.params or {}).get("asset_sha256") == film.sha256 for j in keyed)
+            same_sched = all(str((j.params or {}).get("schedule") or "") == want_sched for j in keyed)
+            if same_asset and got_sig == want_sig and same_sched:
+                return {"items": [_serialize_job(j) for j in keyed], "idempotent_replay": True}
+            raise HTTPException(status_code=409, detail={"code": "idempotency_conflict", "message": "相同的 idempotency_key 已被用于不同的发布参数（素材/账号/文案/定时不一致）"})
     for post in req.posts:
         account = _account(db, post.account_id)
         p = platforms[account.platform]
@@ -251,12 +265,28 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
             ask.append(("already_sent", f"这条片子已经发过{p['name']}“{account.name}”了"))
         elif any(j.attempt_id and not _expired(j) for j in past):  # 有电脑领走做过，发没发成只有平台知道，问用户
             ask.append(("maybe_sent", f"上次发{p['name']}“{account.name}”没有做完，可能已经发出去了，先到平台里看一眼"))
-        todo.append((account, {"mode": "post", "asset_sha256": film.sha256, "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else "", "run_id": post.run_id, "variant_id": post.variant_id, "locale": post.locale, "subtitle_language": post.subtitle_language, "platform_post_id": post.platform_post_id}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
+        eff_run_id = post.run_id or req.run_id
+        eff_variant_id = post.variant_id or req.variant_id
+        attribution = {"run_id": eff_run_id, "variant_id": eff_variant_id, "client_idempotency_key": req.idempotency_key}
+        todo.append((account, {"mode": "post", "asset_sha256": film.sha256, "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else "", "run_id": eff_run_id, "variant_id": eff_variant_id, "attribution": attribution, "locale": post.locale, "subtitle_language": post.subtitle_language, "platform_post_id": post.platform_post_id}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
     if ask:  # 几个账号一次说全，用户点一次头管的就是看到的这些
         raise HTTPException(status_code=409, detail={"code": ask[0][0], "agree": "again", "message": "；".join(why for _, why in ask)})
     if not (ready and ready["asset_id"] == film.id) and not req.seen:
         raise HTTPException(status_code=409, detail={"code": "not_checked", "agree": "seen", "message": "这条视频没有检查过。你从头到尾看过一遍再发"})
     jobs = [_add(db, account, params, project_id=req.project_id or "desk", asset_ids=files) for account, params, files in todo]
+    emit_event(
+        db,
+        "publish.attribution.recorded",
+        {
+            "asset_id": film.id,
+            "run_id": req.run_id,
+            "variant_id": req.variant_id,
+            "client_idempotency_key": req.idempotency_key,
+            "job_ids": [j.id for j in jobs],
+            "posts": [{"job_id": j.id, "platform": j.params["platform"], "run_id": j.params.get("run_id"), "variant_id": j.params.get("variant_id")} for j in jobs],
+        },
+        project_id=req.project_id or film.project_id,
+    )
     resp = {"items": [_serialize_job(j) for j in jobs]}
     save_idempotency(db, "publish", req.idempotency_key, payload, resp)
     db.commit()
@@ -264,7 +294,7 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
     errs = [x for x in said if isinstance(x, Exception)]
     if len(errs) == len(jobs):
         raise errs[0]
-    out: dict[str, Any] = {"items": [_serialize_job(j) for j in jobs]}
+    out: dict[str, Any] = {"items": [_serialize_job(j) for j in jobs], "idempotent_replay": False}
     if errs:
         out["partial_errors"] = [str(x) for x in errs]
     return out

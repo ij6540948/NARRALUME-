@@ -34,7 +34,9 @@ class SeriesUpdateReq(BaseModel):
     genre: str | None = Field(default=None, max_length=80)
     world_rules: str | None = None
     glossary: dict[str, Any] | None = None
+    replace_glossary: bool = False
     style_lock: dict[str, Any] | None = None
+    replace_style_lock: bool = False
     themes: list[str] | None = None
     static_bible: dict[str, Any] | None = None
 
@@ -55,9 +57,16 @@ def update_series(series_id: str, req: SeriesUpdateReq, db: Session = Depends(ge
     if req.world_rules is not None:
         static["world_rules"] = req.world_rules
     if req.glossary is not None:
-        static["glossary"] = {**dict(static.get("glossary") or {}), **req.glossary}
+        static["glossary"] = dict(req.glossary) if req.replace_glossary else {**dict(static.get("glossary") or {}), **req.glossary}
     if req.style_lock is not None:
-        static["style_lock"] = {**dict(static.get("style_lock") or {}), **req.style_lock}
+        prev_lock = dict(static.get("style_lock") or {})
+        if req.replace_style_lock:
+            new_lock = dict(req.style_lock)
+            if "reference_ids" not in new_lock and "reference_ids" in prev_lock:
+                new_lock["reference_ids"] = prev_lock["reference_ids"]
+            static["style_lock"] = new_lock
+        else:
+            static["style_lock"] = {**prev_lock, **req.style_lock}
     if req.themes is not None:
         static["themes"] = list(req.themes)
     bible["static_bible"] = static
@@ -119,6 +128,12 @@ class SeriesProduceReq(BaseModel):
     pilot_gate_after: int = Field(default=0, ge=0, le=500)
     policy_preset: str = Field(default="balanced", max_length=60)
     mode: str = Field(default="auto", max_length=40)
+    scope: str | None = Field(default=None, max_length=60)
+    source: str | None = Field(default=None, max_length=60)
+    strategy: str | None = Field(default=None, max_length=60)
+    recipe_id: str | None = Field(default=None, max_length=120)
+    reference_ids: list[str] = Field(default_factory=list)
+    policy: dict[str, Any] = Field(default_factory=dict)
     budget_cap: dict[str, Any] | float | None = None
     video_queue_watermark: int | None = Field(default=None, ge=1, le=500)
     aux_backlog_limit: int | None = Field(default=None, ge=1, le=500)
@@ -149,8 +164,14 @@ async def produce_series(series_id: str, req: SeriesProduceReq, db: Session = De
     gen = int(prev_run.get("generation") or 0) + 1
     batch_id = f"series-run-{series_id}-g{gen}"
     policy = {
+        **dict(req.policy or {}),
         "policy_preset": req.policy_preset, "mode": req.mode, "pilot_gate_after": req.pilot_gate_after,
         "force_rewrite": req.force_rewrite,
+        **({"scope": req.scope} if req.scope else {}),
+        **({"source": req.source} if req.source else {}),
+        **({"strategy": req.strategy} if req.strategy else {}),
+        **({"recipe_id": req.recipe_id} if req.recipe_id else {}),
+        **({"reference_ids": list(dict.fromkeys(req.reference_ids))} if req.reference_ids else {}),
         **({"budget_cap": req.budget_cap} if req.budget_cap is not None else {}),
         **({"video_queue_watermark": req.video_queue_watermark} if req.video_queue_watermark is not None else {}),
         **({"aux_backlog_limit": req.aux_backlog_limit} if req.aux_backlog_limit is not None else {}),
@@ -166,14 +187,14 @@ async def produce_series(series_id: str, req: SeriesProduceReq, db: Session = De
     bible["production_policy"] = policy
     bible["production_run"] = {"workflow_id": batch_id, "batch_id": batch_id, "generation": gen, "state": "RUNNING", "episode_project_ids": [e.id for e in eps], "queued_series_ids": list(req.queue_series_ids), "started_at": datetime.now(UTC).isoformat()}
     s.story_bible = bible
-    emit_event(db, "series.production.started", {"series_id": series_id, "workflow_id": batch_id, "generation": gen, "episode_count": len(eps), "queued_series_ids": req.queue_series_ids})
+    emit_event(db, "series.production.started", {"series_id": series_id, "workflow_id": batch_id, "generation": gen, "episode_count": len(eps), "queued_series_ids": req.queue_series_ids, "production_policy": policy})
     try:
         await production.orchestrator.start_series_production(batch_id, state)
     except (OrchestratorUnavailable, RPCError) as exc:
         db.rollback()
         raise production.unavailable(exc) from exc
     db.commit()
-    return {"series_id": series_id, "workflow_id": batch_id, "batch_id": batch_id, "generation": gen, "episode_count": len(eps), "episode_project_ids": [e.id for e in eps], "queued_series_ids": list(req.queue_series_ids), "policy": policy, "state": "RUNNING"}
+    return {"series_id": series_id, "workflow_id": batch_id, "batch_id": batch_id, "generation": gen, "episode_count": len(eps), "episode_project_ids": [e.id for e in eps], "queued_series_ids": list(req.queue_series_ids), "policy": policy, "production_policy": policy, "state": "RUNNING"}
 
 
 @router.get("/{series_id}/production-status")

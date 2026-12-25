@@ -8,12 +8,51 @@ import { NowWriting } from '@/components/LiveStage';
 import { StudioSelect } from '@/components/StudioControls';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
+import { sanitizeVisibleText, translateSeriesRunState } from '@/lib/studioExtTypes';
 import type { FlowDraft } from '@/lib/types';
 import { useWriting } from '@/lib/useActivity';
 import { editedAgo, useStudioStore } from '@/store/useStudioStore';
 import { PILL, PRIMARY, Spin } from './media/ui';
 
 const FIELD = 'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
+const SAMPLE_PORTABLE_WORKFLOW = { name: 'sample_portable_flow', version: '1.0.0', nodes: [], edges: [] };
+
+const summarizePortableExport = (res: Record<string, unknown>, label: string, fallbackName: string) => {
+  const wf = (res.workflow && typeof res.workflow === 'object' ? res.workflow : {}) as Record<string, unknown>;
+  const rawName = String(wf.name ?? wf.id ?? (fallbackName || '示例流程'));
+  const wfName = rawName === 'sample_portable_flow' ? '示例便携流程' : sanitizeVisibleText(rawName);
+  const nodesCount = Array.isArray(wf.nodes) ? wf.nodes.length : wf.nodes && typeof wf.nodes === 'object' ? Object.keys(wf.nodes).length : 0;
+  const version = sanitizeVisibleText(String(res.version ?? wf.version ?? '1.0.0'));
+  const modelsCount = Array.isArray(res.models) ? res.models.length : 0;
+  return `${label}：流程「${wfName}」（版本 ${version}，${nodesCount} 个节点，关联模型 ${modelsCount} 项），已自动剔除密钥与本机路径`;
+};
+
+const summarizePortableImport = (res: Record<string, unknown>, dryRun: boolean, prefix: string) => {
+  const checksumOk = res.checksum_ok !== false;
+  const missingModels = Array.isArray(res.missing_models) ? res.missing_models.length : 0;
+  const unapprovedNodes = Array.isArray(res.unapproved_custom_nodes) ? res.unapproved_custom_nodes.length : 0;
+  const exists = Boolean(res.already_exists);
+  const importedId = typeof res.imported_workflow_id === 'string' && res.imported_workflow_id ? res.imported_workflow_id : '';
+  const parts = [
+    `${prefix}${dryRun ? '预检' : '导入'}完成`,
+    checksumOk ? '完整性校验通过' : '完整性校验未通过',
+    missingModels > 0 ? `缺少模型 ${missingModels} 项` : '模型齐备',
+    unapprovedNodes > 0 ? `存在未授权节点 ${unapprovedNodes} 项` : '节点合规',
+    dryRun ? (exists ? '流程库已有同结构定义' : '可正式导入') : exists ? '已复用库中同结构流程' : '已写入流程库',
+  ];
+  if (importedId) parts.push(`流程编号 ${importedId.slice(0, 12)}`);
+  return parts.join('，');
+};
+
+const summarizeRegression = (res: Record<string, unknown>) => {
+  const ok = Boolean(res.ok);
+  const total = Number(res.total ?? 0);
+  const passed = Number(res.passed ?? 0);
+  const drifted = Number(res.drifted ?? 0);
+  const reports = Array.isArray(res.reports) ? (res.reports as Array<Record<string, unknown>>) : [];
+  const issueCount = reports.reduce((acc, r) => acc + (Array.isArray(r.issues) ? r.issues.length : 0), 0);
+  return `回归检查完成：共检查 ${total} 套流程，通过 ${passed} 套，异常 ${drifted} 套，发现兼容问题 ${issueCount} 项（${ok ? '全部节点兼容' : '存在缺失或不兼容节点，请更新或锁定对应节点版本'}）`;
+};
 
 /** 编辑器整个是 n8n，单独开一页：连线、分支、循环、试跑、版本、导入导出都在里面。先占住新页，免得被浏览器当成弹窗拦掉。 */
 const inNewTab = async (flow: () => Promise<string>) => {
@@ -63,15 +102,29 @@ export const FlowsPage: React.FC = () => {
       throw new Error(`${label}格式有误，请检查结构化内容`);
     }
   };
+  const portableExportPayload = () =>
+    exportWfId.trim()
+      ? { workflow_id: exportWfId.trim() }
+      : { workflow: SAMPLE_PORTABLE_WORKFLOW };
   const doPortableExport = useMutation({
-    mutationFn: () => narralumeApi.exportPortableFlow({ workflow_id: exportWfId.trim() || undefined }),
-    onSuccess: (res) => { const txt = JSON.stringify(res, null, 2); setPortableText(txt); setPortableOut('已生成去密可移植工作流包（已自动剔除密钥与本机路径）'); setToast('可移植工作流已导出'); },
-    onError: (err: Error) => setToast(err.message),
+    mutationFn: () => narralumeApi.exportPortableFlow(portableExportPayload()),
+    onSuccess: (res) => { const txt = JSON.stringify(res, null, 2); setPortableText(txt); setPortableOut(summarizePortableExport(res, '已生成去密可移植工作流包', exportWfId.trim())); setToast('可移植工作流已导出'); },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
   });
   const doPortableImport = useMutation({
     mutationFn: (dryRun: boolean) => narralumeApi.importPortableFlow(parseObj(portableText, '工作流包'), dryRun),
-    onSuccess: (res, dryRun) => { setPortableOut(`${dryRun ? '试运行预检' : '正式导入'}完成：${JSON.stringify(res)}`); setToast(dryRun ? '预检完成' : '工作流包已导入'); },
-    onError: (err: Error) => setToast(err.message),
+    onSuccess: (res, dryRun) => { setPortableOut(summarizePortableImport(res, dryRun, '工作流包')); setToast(dryRun ? '预检完成' : '工作流包已导入'); },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
+  });
+  const doWorkflowPortableExport = useMutation({
+    mutationFn: () => narralumeApi.exportPortableWorkflow(portableExportPayload()),
+    onSuccess: (res) => { const txt = JSON.stringify(res, null, 2); setPortableText(txt); setPortableOut(summarizePortableExport(res, '已导出主流程便携包', exportWfId.trim())); setToast('便携流程包已导出'); },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
+  });
+  const doWorkflowPortableImport = useMutation({
+    mutationFn: (dryRun: boolean) => narralumeApi.importPortableWorkflow(parseObj(portableText, '便携流程包'), dryRun),
+    onSuccess: (res, dryRun) => { setPortableOut(summarizePortableImport(res, dryRun, '便携流程包')); setToast(dryRun ? '便携流程包预检完成' : '便携流程包已导入'); },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
   });
   const doRegression = useMutation({
     mutationFn: () => {
@@ -79,28 +132,28 @@ export const FlowsPage: React.FC = () => {
       const info = parseObj(regNodesText || '{}', '节点清单');
       return narralumeApi.checkWorkflowRegression({ workflows: [wf], object_info: info });
     },
-    onSuccess: (res) => { setRegOut(`回归检查完成：${res.ok ? '全部节点兼容' : '存在缺失或不兼容节点'} · ${JSON.stringify(res)}`); setToast('节点回归检查已完成'); },
-    onError: (err: Error) => setToast(err.message),
+    onSuccess: (res) => { setRegOut(summarizeRegression(res)); setToast('节点回归检查已完成'); },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
   });
   const doTriggerEvent = useMutation({
     mutationFn: () => narralumeApi.triggerFlowEvent({ event_id: evtId.trim() || `evt-${Date.now()}`, timezone: evtTz.trim() || 'UTC', source: evtSource.trim() || 'inbox', payload: { manual_test: true } }),
-    onSuccess: (res) => { setEvtOut(`触发结果：${res.deduplicated ? '已去重忽略重复事件' : '已接收新事件'} · 时间 ${String(res.triggered_at ?? '')}`); setToast('事件触发测试已完成'); },
-    onError: (err: Error) => setToast(err.message),
+    onSuccess: (res) => { setEvtOut(`触发结果：${res.deduplicated ? '已去重忽略重复事件' : '已接收新事件'}，触发时间 ${String(res.triggered_at ?? '')}`); setToast('事件触发测试已完成'); },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
   });
   const doRegisterWf = useMutation({
     mutationFn: () => narralumeApi.createWorkflow({ schema: parseObj(wfDefText || '{}', '自定义流程定义'), idempotency_key: crypto.randomUUID() }),
     onSuccess: (res) => { setWfIdInput(res.id); setRunStatusOut(`已登记工作流定义：${res.id}（版本 ${res.version}）`); setToast('工作流定义已登记'); },
-    onError: (err: Error) => setToast(err.message),
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
   });
   const doRunWf = useMutation({
     mutationFn: () => narralumeApi.startCustomWorkflowRun(wfIdInput.trim() || 'film', { project_id: wfRunProject || projects[0]?.id || 'desk' }),
-    onSuccess: (res) => { setRunIdInput(res.id); setRunStatusOut(`运行已启动：${res.id} · 状态 ${res.state}`); setToast('工作流运行已启动'); },
-    onError: (err: Error) => setToast(err.message),
+    onSuccess: (res) => { setRunIdInput(res.id); setRunStatusOut(`运行已启动：${res.id}，当前状态：${translateSeriesRunState(res.state)}`); setToast('工作流运行已启动'); },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
   });
   const doInspectRun = useMutation({
     mutationFn: () => narralumeApi.getWorkflowRun(runIdInput.trim()),
-    onSuccess: (res) => setRunStatusOut(`实例 ${res.id} · 状态 ${res.state} · 步骤 ${res.steps.length} 项`),
-    onError: (err: Error) => setToast(err.message),
+    onSuccess: (res) => setRunStatusOut(`实例 ${res.id}，当前状态：${translateSeriesRunState(res.state)}，共 ${res.steps.length} 项步骤`),
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
   });
 
   const run = async (work: () => Promise<unknown>) => {
@@ -255,11 +308,14 @@ export const FlowsPage: React.FC = () => {
               <div className="flex flex-wrap gap-2">
                 <input value={exportWfId} onChange={(e) => setExportWfId(e.target.value)} aria-label="要导出的工作流编号" placeholder="工作流编号（留空导出示例）" className={`${FIELD} flex-1`} />
                 <button type="button" data-testid="flow-portable-export" disabled={doPortableExport.isPending} onClick={() => doPortableExport.mutate()} className={PILL}>去密导出</button>
+                <button type="button" data-testid="workflow-portable-export" disabled={doWorkflowPortableExport.isPending} onClick={() => doWorkflowPortableExport.mutate()} className={PILL}>导出便携流程包</button>
               </div>
-              <textarea rows={3} value={portableText} onChange={(e) => setPortableText(e.target.value)} aria-label="可移植工作流包内容" placeholder="粘贴可移植工作流包内容用于试运行或导入" className={FIELD} />
+              <textarea rows={3} value={portableText} onChange={(e) => setPortableText(e.target.value)} aria-label="可移植工作流包内容" placeholder="粘贴可移植工作流包或便携流程包内容用于预检或导入" className={FIELD} />
               <div className="flex flex-wrap gap-2">
                 <button type="button" data-testid="flow-portable-dryrun" disabled={!portableText.trim() || doPortableImport.isPending} onClick={() => doPortableImport.mutate(true)} className={PILL}><Upload className="h-3.5 w-3.5" />试运行校验</button>
                 <button type="button" data-testid="flow-portable-import" disabled={!portableText.trim() || doPortableImport.isPending} onClick={() => doPortableImport.mutate(false)} className={PILL}>正式导入</button>
+                <button type="button" data-testid="workflow-portable-dryrun" disabled={!portableText.trim() || doWorkflowPortableImport.isPending} onClick={() => doWorkflowPortableImport.mutate(true)} className={PILL}>便携包预检</button>
+                <button type="button" data-testid="workflow-portable-import" disabled={!portableText.trim() || doWorkflowPortableImport.isPending} onClick={() => doWorkflowPortableImport.mutate(false)} className={PILL}>导入便携流程包</button>
               </div>
               {portableOut && <p role="status" className="break-all text-[12px] text-[var(--muted)]">{portableOut}</p>}
             </div>

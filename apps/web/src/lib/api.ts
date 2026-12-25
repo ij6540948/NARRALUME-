@@ -88,6 +88,7 @@ import type {
   LibraryFind,
   LibraryModel,
   LibraryPage,
+  LocalizationEnginesResponse,
   LoraFound,
   LoraTrainRequest,
   LoraTrainingStatus,
@@ -112,6 +113,8 @@ import type {
   PlatformTimingsResponse,
   PlatformVersionInfo,
   Preferences,
+  ProductionFeedbackImportRequest,
+  ProductionFeedbackImportResponse,
   ProjectActivity,
   ProjectBundleExportResponse,
   ProjectRecord,
@@ -120,9 +123,14 @@ import type {
   PublishAccount,
   PublishPlatform,
   PublishPost,
+  PublishRequest,
   QuantValidateRequest,
   QuantValidateResponse,
   Recipe,
+  RecipeLifecycleRequest,
+  RecipeLifecycleResponse,
+  RecipeListParams,
+  RecipeListResponse,
   RecipeParts,
   ReferenceAnalysis,
   ReferenceCompareView,
@@ -143,10 +151,15 @@ import type {
   SeriesControlResponse,
   SeriesLedgerCommitRequest,
   SeriesLedgerView,
+  SeriesLocalizeRequest,
+  SeriesLocalizeResponse,
   SeriesProduceRequest,
   SeriesProduceResponse,
   SeriesProductionStatus,
   SeriesRecord,
+  SeriesRefImportRequest,
+  SeriesRefImportResponse,
+  SeriesReferencesResponse,
   SeriesSplitNovelRequest,
   SeriesSplitNovelResponse,
   SeriesUpdateRequest,
@@ -502,6 +515,19 @@ export const narralumeApi = {
   collectCanvas: (projectId: string) => apiFetch<{ added: number; changed: number }>(`/api/v1/projects/${projectId}/canvas/collect`, { method: 'POST' }),
   canvasLook: (theme: string) => apiFetch<{ theme: string }>('/api/v1/canvas/look', { method: 'PUT', body: JSON.stringify({ theme }) }),
   createAssetProxy: (assetId: string) => apiFetch<{ job: JobRecord; proxy_ids: string[] }>(`/api/v1/assets/${assetId}/proxy`, { method: 'POST', body: '{}' }),
+  normalizeAsset: (assetId: string, body: { target_fps?: number; force?: boolean } = {}) =>
+    apiFetch<{
+      asset_id?: string;
+      status?: string;
+      already_cfr?: boolean;
+      normalized?: boolean;
+      fps?: number | null;
+      target_fps?: number | null;
+      job?: JobRecord | null;
+      job_id?: string | null;
+      normalized_asset_id?: string | null;
+      message?: string;
+    }>(`/api/v1/assets/${encodeURIComponent(assetId)}/normalize`, { method: 'POST', body: JSON.stringify(body) }),
   listSeries: () => apiFetch<{ items: SeriesRecord[] }>('/api/v1/series'),
   createSeries: (payload: { title: string; logline: string; genre?: string }) =>
     apiFetch<Record<string, unknown>>('/api/v1/series', { method: 'POST', body: JSON.stringify(payload) }),
@@ -719,7 +745,8 @@ export const narralumeApi = {
   removePublishAccount: (id: string) => apiFetch<unknown>(`/api/v1/publish/accounts/${id}`, { method: 'DELETE' }),
   publishCopy: (body: { project_id: string; account_ids: string[] }) => apiFetch<{ title: string; desc: string; tags: string[] }>('/api/v1/publish/copy', { method: 'POST', body: JSON.stringify(body) }),
   publishCover: (asset_id: string, at: number) => apiFetch<{ asset_id: string }>('/api/v1/publish/cover', { method: 'POST', body: JSON.stringify({ asset_id, at }) }),
-  publish: (body: Record<string, unknown>) => apiFetch<{ items: JobRecord[] }>('/api/v1/publish', { method: 'POST', body: JSON.stringify(body) }),
+  publish: (body: PublishRequest) =>
+    apiFetch<{ items: JobRecord[]; partial_errors?: string[]; idempotent_replay?: boolean }>('/api/v1/publish', { method: 'POST', body: JSON.stringify(body) }),
   updatePublishReceipt: (jobId: string, body: { platform_post_id?: string | null; locale?: string | null; subtitle_language?: string | null; receipt_note?: string }) =>
     apiFetch<JobRecord>(`/api/v1/publish/posts/${encodeURIComponent(jobId)}/receipt`, { method: 'PATCH', body: JSON.stringify(body) }),
   touchupResults: (assetId: string) => apiFetch<{ items: TouchupResult[] }>(`/api/v1/touchup/results?asset_id=${assetId}`),
@@ -976,4 +1003,27 @@ export const narralumeApi = {
     apiFetch<ReferenceCompareView>(`/api/v1/projects/${encodeURIComponent(projectId)}/reference-compare`),
   setShotElementAction: (projectId: string, shotId: string, body: ShotElementActionRequest) =>
     apiFetch<ShotElementActionResult>(`/api/v1/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/element-action`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  // V4 Stage S3A: Full-Series Reference Import, Overseas Localization, Batch Feedback Import & Golden Recipe Library
+  importSeriesReferences: (body: SeriesRefImportRequest) =>
+    apiFetch<SeriesRefImportResponse>('/api/v3/references/series-import', { method: 'POST', body: JSON.stringify(body) }),
+  getSeriesReferences: (seriesId: string) =>
+    apiFetch<SeriesReferencesResponse>(`/api/v3/references/series/${encodeURIComponent(seriesId)}`),
+  listLocalizationEngines: () =>
+    apiFetch<LocalizationEnginesResponse>('/api/v1/localization/engines'),
+  localizeSeries: (seriesId: string, body: SeriesLocalizeRequest) =>
+    apiFetch<SeriesLocalizeResponse>(`/api/v1/series/${encodeURIComponent(seriesId)}/localize`, { method: 'POST', body: JSON.stringify(body) }),
+  importProductionFeedback: (body: ProductionFeedbackImportRequest) =>
+    apiFetch<ProductionFeedbackImportResponse>('/api/v3/production/feedback/import', { method: 'POST', body: JSON.stringify(body) }),
+  listRecipes: (params: RecipeListParams = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.status) qs.set('status', params.status);
+    if (params.market) qs.set('market', params.market);
+    if (params.limit != null) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs}` : '';
+    return apiFetch<RecipeListResponse>(`/api/v3/recipes${suffix}`);
+  },
+  recipeLifecycle: (recipeId: string, body: RecipeLifecycleRequest) =>
+    apiFetch<RecipeLifecycleResponse>(`/api/v3/recipes/${encodeURIComponent(recipeId)}/lifecycle`, { method: 'POST', body: JSON.stringify(body) }),
 };

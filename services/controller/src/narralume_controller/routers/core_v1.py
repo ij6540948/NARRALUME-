@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session, object_session
 
 from adapters.asset_vault import AssetVault
 from adapters.ai_director import DirectorError
-from adapters.media_engine import find_ffmpeg_binary, probe_media
+from adapters.media_engine import find_ffmpeg_binary, normalize_vfr_to_cfr, probe_media
 from adapters.orchestrator_bridge import OrchestratorUnavailable
 from adapters.route_admission import (
     bundled_spec_status,
@@ -42,7 +42,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, lineage, live, loras, model_library, one_scene, part, production, quality, review, rights, scheduling, series_ledger, sound, storage_gc, toolbox, viral
+from .. import activity, casting, lineage, live, loras, model_library, one_scene, part, production, quality, review, rights, scheduling, series_commercial, series_ledger, sound, storage_gc, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -54,6 +54,7 @@ from ..helpers import (
     drop_shot,
     emit_event,
     enforce_idempotent_human_action,
+    load_config,
     project_fps,
     record_human_action_result,
     record_revision,
@@ -886,23 +887,84 @@ class ProxyReq(BaseModel):
 
 @router.post("/assets/{asset_id}/proxy")
 async def create_proxy(asset_id: str, req: ProxyReq, db: Session = Depends(get_db)):
-    """给剪辑预览用的小片：每帧独立，拖到哪都马上出画面；成片始终用原片。"""
+    """给剪辑预览用的小片：每帧独立，拖到哪都马上出画面；成片始终用原片。磁盘代理清除后可重建。"""
     asset = db.get(AssetModel, asset_id)
     if not asset or not asset.mime.startswith("video/"):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个视频素材"})
+    vault = _vault()
+    live_proxies = [
+        pid for pid in (asset.proxy_ids or [])
+        if (pa := db.get(AssetModel, pid)) is not None and vault.object_path(pa.sha256).is_file()
+    ]
+    cleaned = live_proxies != list(asset.proxy_ids or [])
+    if cleaned:
+        asset.proxy_ids = live_proxies
     key = f"proxy:{asset_id}"
-    job = db.scalar(select(JobModel).where(JobModel.idempotency_key == key).order_by(desc(JobModel.created_at)).limit(1))
-    if job is None or job.state in {"failed", "cancelled"}:
-        job = production.add_job(db, asset.project_id or "library", "media.proxy", {}, asset_ids=[asset_id], idempotency_key=key)
+    job = db.scalar(select(JobModel).where(JobModel.idempotency_key.startswith(key)).order_by(desc(JobModel.created_at)).limit(1))
+    need_new = job is None or job.state in {"failed", "cancelled"} or (job.state == "succeeded" and not live_proxies)
+    if need_new:
+        new_key = key if job is None else f"{key}:rebuild:{uuid.uuid4().hex[:8]}"
+        job = production.add_job(db, asset.project_id or "library", "media.proxy", {}, asset_ids=[asset_id], idempotency_key=new_key)
         db.commit()
         await production.launch_job(db, job)
         db.commit()
-    proxy_ids = list(asset.proxy_ids or [])
+    elif cleaned:
+        db.commit()
     return {
         "job": _serialize_job(job),
-        "proxy_ids": proxy_ids,
-        "proxy_url": f"/api/v1/assets/{proxy_ids[0]}/content" if proxy_ids else None,
+        "proxy_ids": live_proxies,
+        "proxy_url": f"/api/v1/assets/{live_proxies[0]}/content" if live_proxies else None,
+        "rebuilt": bool(need_new and cleaned),
     }
+
+
+class NormalizeAssetReq(BaseModel):
+    target_fps: int | None = Field(default=None, ge=1, le=240)
+    force: bool = False
+
+
+@router.post("/assets/{asset_id}/normalize")
+def normalize_asset(asset_id: str, req: NormalizeAssetReq, db: Session = Depends(get_db)):
+    """A25-05: Probe video asset and normalize VFR or non-zero-PTS source to CFR in Vault with lineage."""
+    asset = db.get(AssetModel, asset_id)
+    if not asset or not asset.mime.startswith("video/"):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个视频素材"})
+    vault = _vault()
+    src_path = vault.object_path(asset.sha256)
+    if not src_path.is_file():
+        raise HTTPException(status_code=404, detail={"code": "missing_asset_file", "message": "原片文件未落盘"})
+    probe = probe_media(src_path)
+    vid = probe.get("video") or {}
+    if not vid.get("is_vfr") and int(vid.get("start_pts") or 0) == 0 and not req.force:
+        return {"asset_id": asset.id, "normalized_asset_id": asset.id, "normalized": False, "already_cfr": True, "report": probe}
+    proj = db.get(ProjectModel, asset.project_id) if asset.project_id else None
+    fps = int(req.target_fps or (project_fps(proj).numerator if proj else load_config("platform.json")["project_defaults"]["fps"]["num"]))
+    with tempfile.TemporaryDirectory(prefix="narralume-norm-") as td:
+        out_file = Path(td) / "normalized.mp4"
+        try:
+            report = normalize_vfr_to_cfr(src_path, out_file, target_fps=fps)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=422, detail={"code": "normalize_failed", "message": str(exc)}) from exc
+        _, size, sha = vault.store_bytes(out_file.read_bytes())
+        norm_info = probe_media(vault.object_path(sha))
+    norm_asset = AssetModel(
+        project_id=asset.project_id,
+        sha256=sha,
+        size=size,
+        mime="video/mp4",
+        media_info=norm_info,
+        source={**(asset.source or {}), "origin": "media_normalize", "source_asset_id": asset.id, "normalization": report},
+        immutable=True,
+        original_name=f"{Path(asset.original_name or asset.id).stem}_cfr{fps}.mp4",
+    )
+    db.add(norm_asset)
+    db.flush()
+    lineage.record_edges(db, [asset.id], [norm_asset.id], relation="media.normalize", project_id=asset.project_id)
+    asset.media_info = {**(asset.media_info or {}), "normalized_asset_id": norm_asset.id}
+    asset.source = {**(asset.source or {}), "normalized_asset_id": norm_asset.id}
+    emit_event(db, "asset.normalized", {"asset_id": asset.id, "normalized_asset_id": norm_asset.id, "target_fps": fps, "av_drift_s": report["av_drift_s"]}, project_id=asset.project_id)
+    db.commit()
+    return {"asset_id": asset.id, "normalized_asset_id": norm_asset.id, "normalized": True, "already_cfr": False, "report": report}
 
 
 # 15. GET /api/v1/capabilities
@@ -1545,7 +1607,7 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
     if (job.params or {}).get("cast"):
         casting.on_job_done(db, job)
     sound.on_job_done(db, job)
-    following = [*sound.talk(db, job), *one_scene.on_job_done(db, job), *part.on_job_done(db, job), *viral.on_job_done(db, job), *quality.after(db, job)]
+    following = [*sound.talk(db, job), *one_scene.on_job_done(db, job), *part.on_job_done(db, job), *viral.on_job_done(db, job), *series_commercial.on_localization_job_done(db, job, verified_assets), *quality.after(db, job)]
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
     resp = _serialize_job(job)
     save_idempotency(db, f"job_commit:{job_id}", req.idempotency_key, req.model_dump(), resp)

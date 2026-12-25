@@ -14,6 +14,7 @@ export interface WorkbenchGuardCardProps {
   strategy: ProductionStrategy;
   isSeriesScope: boolean;
   isReferenceSource: boolean;
+  activeRecipeTitle?: string;
   aspect: string;
   onAspect: (v: string) => void;
   aspectOptions: SelectOption[];
@@ -35,16 +36,20 @@ export interface WorkbenchGuardCardProps {
 
 /** Right-side pilot gate, budget cap, queue watermark, shared cast binding, and launch CTA. */
 export const WorkbenchGuardCard: React.FC<WorkbenchGuardCardProps> = (p) => {
-  const opensMakeStudio = p.scope === 'batch_variants' || (!p.isSeriesScope && p.isReferenceSource);
+  const opensMakeStudio = p.source !== 'overseas_localize' && (p.scope === 'batch_variants' || (!p.isSeriesScope && p.isReferenceSource));
   const ctaLabel = p.launching
     ? '正在开工…'
-    : p.scope === 'single_shot'
-      ? '前往工作台出单镜'
-      : opensMakeStudio
-        ? '进入爆款同款改编台'
-        : p.isSeriesScope
-          ? '启动整剧连拍并实时监控'
-          : '立即启动制作';
+    : p.source === 'overseas_localize'
+      ? '前往海外批量译制台'
+      : p.scope === 'single_shot' || p.scope === 'single_specialty'
+        ? '前往工作台执行单项任务'
+        : opensMakeStudio
+          ? '进入爆款同款改编台'
+          : p.isSeriesScope
+            ? '启动整剧连拍并实时监控'
+            : p.scope === 'single_clip'
+              ? '启动单片段快速制作'
+              : '立即启动制作';
 
   return (
     <aside className="space-y-5">
@@ -133,6 +138,11 @@ export const WorkbenchGuardCard: React.FC<WorkbenchGuardCardProps> = (p) => {
           </ul>
         )}
         <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+          {p.activeRecipeTitle && (
+            <p className="truncate rounded-lg bg-[var(--accent-soft)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--accent)]">
+              已绑定黄金配方：{p.activeRecipeTitle}
+            </p>
+          )}
           <p className="flex items-center justify-between text-[12px] text-[var(--muted)]">
             <span className="flex items-center gap-1.5"><SlidersHorizontal className="h-3.5 w-3.5" />{SCOPE_ITEMS.find((x) => x.id === p.scope)?.label} / {SOURCE_ITEMS.find((x) => x.id === p.source)?.label}</span>
             <span>{STRATEGY_ITEMS.find((x) => x.id === p.strategy)?.label}</span>

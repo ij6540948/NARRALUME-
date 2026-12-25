@@ -154,6 +154,12 @@ def run(
         if tool.get("expand_writes"):
             content = re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]) if m[1] in _EXPAND_WRITE_KEYS and m[1] in values else m[0], content)
         (out / name.format_map(values)).write_text(content, encoding="utf-8")
+    for name, key in tool.get("optional_writes", {}).items():  # 可选侧挂文件（如预写字幕或术语表 glossary.json），缺参时静默跳过绝不落字面量
+        if values.get(key) not in (None, ""):
+            content = str(values[key])
+            if tool.get("expand_writes"):
+                content = re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]) if m[1] in _EXPAND_WRITE_KEYS and m[1] in values else m[0], content)
+            (out / name.format_map(values)).write_text(content, encoding="utf-8")
     env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **{k: re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), v) for k, v in tool.get("env", {}).items()}}
     shown = {p.name for p in home.dir.glob(tool["picture"].format_map(values))} if "picture" in tool else set()
     tail: list[str] = []

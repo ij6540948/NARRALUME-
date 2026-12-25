@@ -48,16 +48,24 @@ async def one_click_project(req: sch.OneClickReq, db: DbSession):
         raise HTTPException(status_code=404, detail={"code": "asset_not_found", "message": "传入的参考素材不存在"})
     defaults = load_config("platform.json")["project_defaults"]
     derived_title = (req.title or "").strip() or next((ln.strip() for ln in req.idea.splitlines() if ln.strip()), req.idea.strip())[:36]
+    refs = list(dict.fromkeys(req.reference_ids))
     setup = {
         "goal": req.goal.strip(), "production_type": req.production_type or defaults["production_type"],
         "style_skill": req.style_skill or "", "duration_seconds": req.duration_seconds or defaults["duration_seconds"],
         "aspect": req.aspect or defaults["aspect"], "budget_cap": req.budget_cap,
         "confirm_storyboard_before_generate": req.confirm_storyboard_before_generate, "asset_ids": linked,
+        **({"scope": req.scope} if req.scope else {}),
+        **({"source": req.source} if req.source else {}),
+        **({"strategy": req.strategy} if req.strategy else {}),
+        **({"recipe_id": req.recipe_id} if req.recipe_id else {}),
+        **({"reference_ids": refs} if refs else {}),
     }
     proj = production.create_project(db, title=derived_title, prompt=req.idea, active_mode="auto", settings={
         "aspect": setup["aspect"], "duration_seconds": setup["duration_seconds"], "production_type": setup["production_type"],
         "style_skill": setup["style_skill"], "confirm_storyboard_before_generate": req.confirm_storyboard_before_generate,
-        "linked_assets": linked, "production_setup": setup, **({"budget_cap": req.budget_cap} if req.budget_cap is not None else {}),
+        "linked_assets": linked, "production_setup": setup,
+        **({"reference_ids": refs} if refs else {}),
+        **({"budget_cap": req.budget_cap} if req.budget_cap is not None else {}),
     })
     run = production.open_run(db, proj, inputs={"mode": "auto", "idea": req.idea, "asset_ids": linked, "setup": setup}, budget={"budget_cap": req.budget_cap} if req.budget_cap is not None else {})
     emit_event(db, "project.one_click.created", {"project_id": proj.id, "run_id": run.id, "linked_assets": linked, "setup": setup}, project_id=proj.id)

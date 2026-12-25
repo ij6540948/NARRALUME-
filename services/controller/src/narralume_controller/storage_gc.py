@@ -153,8 +153,9 @@ def collect_referenced_assets(db: Session, *, retention_days: int | None = None)
     for s in shots.values():
         _mark(titles.get(s.project_id, "片子"), [s.ref_asset_ids, s.camera, s.preview_url])
     for t in db.scalars(select(TakeModel)):
-        if t.shot_id in shots:
-            _mark(titles.get(shots[t.shot_id].project_id, "片子"), t.output_asset_ids)
+        shot = shots.get(t.shot_id)
+        if shot is not None and (shot.locked or t.approved or shot.selected_take_id == t.id):
+            _mark(titles.get(shot.project_id, "片子"), t.output_asset_ids)
     for model in (CastModel, CharacterBibleModel):
         for row in db.scalars(select(model)):
             _mark("造型室", [getattr(row, c.key) for c in row.__mapper__.column_attrs])
@@ -260,6 +261,123 @@ def gc_restore(batch_id: str, *, vault: AssetVault | None = None) -> dict[str, A
             restored += 1
     shutil.rmtree(q_dir, ignore_errors=True)
     return {"batch_id": batch_id, "restored_count": restored}
+
+
+_ORIGINAL_ORIGINS = frozenset({"local_upload", "tus_upload", "library", "original", "bundle_import", "import"})
+
+
+def _parse_iso_utc(raw: Any, fallback: datetime) -> datetime:
+    if not raw:
+        return fallback
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+    except ValueError:
+        return fallback
+
+
+def purge_expired_quarantine(
+    db: Session,
+    now: datetime | None = None,
+    *,
+    quarantine_days: int | None = None,
+    vault: AssetVault | None = None,
+) -> dict[str, Any]:
+    """Delete ONLY unreferenced, unlocked quarantined unselected-take/trashed files older than quarantine_days."""
+    v = vault or configured_vault()
+    gc_cfg = load_config("storage.json").get("gc") or {}
+    q_days = int(quarantine_days if quarantine_days is not None else gc_cfg.get("quarantine_days", 7))
+    ref_now = now if now is not None else datetime.now(UTC)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=UTC)
+    cutoff = ref_now - timedelta(days=max(0, q_days))
+
+    refs = collect_referenced_assets(db)
+    protected_ids: set[str] = set(refs["asset_ids"])
+    protected_shas: set[str] = set(refs["sha256s"])
+    shots = {s.id: s for s in db.scalars(select(ShotModel))}
+    unselected_take_ids: set[str] = set()
+    for t in db.scalars(select(TakeModel)):
+        shot = shots.get(t.shot_id)
+        if shot is not None and (shot.locked or t.approved or shot.selected_take_id == t.id):
+            protected_ids.update(str(aid) for aid in (t.output_asset_ids or []) if aid)
+        elif shot is None or not shot.locked:
+            unselected_take_ids.update(str(aid) for aid in (t.output_asset_ids or []) if aid)
+    active_projects = {p.id for p in db.scalars(select(ProjectModel)) if not (p.settings or {}).get("trashed_at")}
+    for a in db.scalars(select(AssetModel)):
+        sha = (a.sha256 or "").lower()
+        src = a.source or {}
+        if a.id in protected_ids:
+            protected_shas.add(sha)
+            continue
+        is_unselected_take = a.id in unselected_take_ids or src.get("origin") == "unselected_take"
+        is_trashed = bool(src.get("trashed"))
+        if not is_unselected_take and not is_trashed:
+            if src.get("origin") in _ORIGINAL_ORIGINS or (a.project_id in active_projects):
+                protected_ids.add(a.id)
+                protected_shas.add(sha)
+
+    purged_count = purged_bytes = skipped_protected = kept_within_window = 0
+    purged_shas: list[str] = []
+    if v.quarantine_dir.is_dir():
+        for q_dir in sorted(v.quarantine_dir.iterdir()):
+            if not q_dir.is_dir():
+                continue
+            manifest_file = q_dir / "manifest.json"
+            manifest = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.is_file() else {}
+            fallback_ts = datetime.fromtimestamp(q_dir.stat().st_mtime, tz=UTC)
+            created_at = _parse_iso_utc(manifest.get("created_at"), fallback_ts)
+            files = [p for p in sorted(q_dir.iterdir()) if p.is_file() and p.name != "manifest.json"]
+            if created_at >= cutoff:
+                kept_within_window += len(files)
+                continue
+            item_by_sha = {str(it.get("sha256") or "").lower(): it for it in (manifest.get("items") or []) if isinstance(it, dict)}
+            kept_items: list[dict[str, Any]] = []
+            for fp in files:
+                sha = fp.name.lower()
+                meta = item_by_sha.get(sha) or {}
+                aid = str(meta.get("asset_id") or "")
+                if sha in protected_shas or (aid and aid in protected_ids) or bool(meta.get("is_original")):
+                    skipped_protected += 1
+                    if meta:
+                        kept_items.append(meta)
+                    continue
+                purged_bytes += fp.stat().st_size
+                fp.unlink(missing_ok=True)
+                purged_count += 1
+                purged_shas.append(sha)
+            if not [p for p in q_dir.iterdir() if p.is_file() and p.name != "manifest.json"]:
+                shutil.rmtree(q_dir, ignore_errors=True)
+            elif manifest_file.is_file():
+                manifest["items"] = kept_items
+                manifest_file.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    if purged_count:
+        emit_event(db, "storage.gc.quarantine_purged", {"quarantine_days": q_days, "purged_count": purged_count, "purged_bytes": purged_bytes, "skipped_protected": skipped_protected})
+    return {
+        "quarantine_days": q_days,
+        "cutoff": cutoff.isoformat(),
+        "purged_count": purged_count,
+        "purged_bytes": purged_bytes,
+        "purged_shas": purged_shas,
+        "skipped_protected": skipped_protected,
+        "kept_within_window": kept_within_window,
+    }
+
+
+def run_safe_gc(
+    db: Session,
+    *,
+    batch_id: str | None = None,
+    retention_days: int | None = None,
+    quarantine_days: int | None = None,
+    backup_cutoff: datetime | None = None,
+    now: datetime | None = None,
+    vault: AssetVault | None = None,
+) -> dict[str, Any]:
+    """Run safe quarantine sweep + expired quarantine purge honoring storage.json gc.quarantine_days."""
+    swept = gc_sweep(db, batch_id=batch_id, retention_days=retention_days, backup_cutoff=backup_cutoff, vault=vault)
+    purged = purge_expired_quarantine(db, now=now, quarantine_days=quarantine_days, vault=vault)
+    return {**swept, "quarantine_purged": purged}
 
 
 def reclaim_rebuildable_cache(db: Session, *, vault: AssetVault | None = None, max_upload_age_hours: int = 24) -> dict[str, Any]:

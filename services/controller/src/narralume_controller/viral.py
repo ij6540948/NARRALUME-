@@ -106,14 +106,20 @@ def _source_video(db: Session, job: JobModel) -> list[JobModel]:
     return [break_down(db, ref)]
 
 
-def break_down(db: Session, ref: ReferenceModel) -> JobModel:
-    eyes = (ref.analysis_data or {}).get("eyes", "")
+def break_down(db: Session, ref: ReferenceModel, *, analysis_depth: str | None = None) -> JobModel:
+    data = ref.analysis_data or {}
+    eyes = data.get("eyes", "")
+    depth = str(analysis_depth or data.get("analysis_depth") or "full_deep")
     kind = "vision.breakdown" if eyes == "local" else "media.breakdown"  # 本机看图要显卡，去杂活机
-    params: dict[str, Any] = {"reference_id": ref.id, "eyes": eyes}
+    params: dict[str, Any] = {"reference_id": ref.id, "eyes": eyes, "analysis_depth": depth}
+    if data.get("series_id"):
+        params["series_id"] = data["series_id"]
+    if data.get("episode_number") is not None:
+        params["episode_number"] = data["episode_number"]
     if sandbox_policy := rights.reference_rights_record(ref).get("sandbox_cleanup_policy"):
         params["analysis_sandbox_policy"] = sandbox_policy
     job = production.add_job(db, ref.project_id, kind, params, asset_ids=[ref.source_asset_id])
-    ref.analysis_data = {**(ref.analysis_data or {}), "job_id": job.id}
+    ref.analysis_data = {**data, "job_id": job.id, "analysis_depth": depth}
     return job
 
 

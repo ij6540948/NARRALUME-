@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { useConfirm } from '@/components/ConfirmDialog';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { JOB_NAMES } from '@/lib/jobNames';
+import type { JobRecord } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const BUTTON = 'rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
@@ -17,6 +19,7 @@ const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `
 export const Backup: React.FC = () => {
   const { t } = useTranslation();
   const setToast = useStudioStore((s) => s.setToast);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const cache = useQueryClient();
   const { data } = useQuery({ queryKey: ['backup'], queryFn: narralumeApi.backup, refetchInterval: (q) => (q.state.data?.doing ? 2000 : false) });
   const verifyLog = useQuery({ queryKey: ['backup-verify-log'], queryFn: narralumeApi.backupVerifyLog });
@@ -53,6 +56,23 @@ export const Backup: React.FC = () => {
     },
     onError: (err: Error) => setToast(err.message),
   });
+  const confirmRestoreSecondary = useMutation({
+    mutationFn: ({ jobId, decision }: { jobId: string; decision: 'rerun' | 'skip' }) =>
+      narralumeApi.confirmAfterRestore(jobId, decision, crypto.randomUUID()),
+    onSuccess: () => {
+      again();
+      setToast(t('backup.secondaryConfirmed', { defaultValue: '已完成恢复后二次确认，任务状态已安全更新' }));
+    },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const handleSecondaryConfirm = async (jobId: string, label: string) => {
+    const ok = await confirm({
+      title: t('backup.secondaryConfirmTitle', { defaultValue: '恢复后二次确认' }),
+      description: t('backup.secondaryConfirmDesc', { label, defaultValue: '请先核实“{{label}}”在外部平台的真实状态，确认未重复执行后再放行重跑。' }),
+      confirmLabel: t('backup.secondaryConfirmBtn', { defaultValue: '已核实，二次确认放行' }),
+    });
+    if (ok) confirmRestoreSecondary.mutate({ jobId, decision: 'rerun' });
+  };
   if (!data) return <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />;
   const wrong = [choose.error, run.error, restore.error].find(Boolean)?.message ?? data.error;
   const waitingJobs = jobsQuery.data?.items ?? [];
@@ -121,23 +141,30 @@ export const Backup: React.FC = () => {
           <>
             <p className="text-[12.5px] text-[var(--muted)]">{t('backup.waitingVerifyHint', { defaultValue: '以下任务涉及外部副作用，恢复后已自动挂起。请先核实外部状态，再决定继续重跑或取消跳过。' })}</p>
             <ul className="divide-y divide-[var(--border-subtle)]">
-              {waitingJobs.map((j) => (
-                <li key={j.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div className="min-w-0 flex-1">
-                    <span className="font-medium">{JOB_NAMES[j.kind] ?? j.kind}</span>
-                    <span className="ml-2 text-[12px] text-[var(--muted)]">{j.id.slice(0, 10)}</span>
-                    {j.wait_reason && <p className="text-[12px] text-[var(--muted)]">{j.wait_reason}</p>}
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    <button type="button" data-testid={`confirm-restore-rerun-${j.id}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: j.id, decision: 'rerun' })} className={BUTTON}>
-                      {t('backup.confirmContinue', { defaultValue: '确认继续' })}
-                    </button>
-                    <button type="button" data-testid={`confirm-restore-skip-${j.id}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: j.id, decision: 'skip' })} className={BUTTON}>
-                      {t('backup.cancelSkip', { defaultValue: '取消跳过' })}
-                    </button>
-                  </div>
-                </li>
-              ))}
+              {waitingJobs.map((j) => {
+                const jid = (j as JobRecord & { job_id?: string }).job_id ?? j.id;
+                const label = JOB_NAMES[j.kind] ?? j.kind;
+                return (
+                  <li key={jid} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-medium">{label}</span>
+                      <span className="ml-2 text-[12px] text-[var(--muted)]">{jid.slice(0, 10)}</span>
+                      {j.wait_reason && <p className="text-[12px] text-[var(--muted)]">{j.wait_reason}</p>}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button type="button" data-testid={`confirm-restore-secondary-${jid}`} disabled={confirmRestoreSecondary.isPending} onClick={() => void handleSecondaryConfirm(jid, label)} className={BUTTON}>
+                        {t('backup.secondaryConfirmAction', { defaultValue: '恢复后二次确认' })}
+                      </button>
+                      <button type="button" data-testid={`confirm-restore-rerun-${jid}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: jid, decision: 'rerun' })} className={BUTTON}>
+                        {t('backup.confirmContinue', { defaultValue: '确认继续' })}
+                      </button>
+                      <button type="button" data-testid={`confirm-restore-skip-${jid}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: jid, decision: 'skip' })} className={BUTTON}>
+                        {t('backup.cancelSkip', { defaultValue: '取消跳过' })}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </>
         ) : (
@@ -179,6 +206,7 @@ export const Backup: React.FC = () => {
           </ol>
         </section>
       )}
+      {confirmDialog}
     </div>
   );
 };

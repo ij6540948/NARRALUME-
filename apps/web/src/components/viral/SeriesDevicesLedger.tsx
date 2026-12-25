@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookMarked, Cpu, Sparkles } from 'lucide-react';
+import { BookMarked, BookOpen, Cpu, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { sanitizeVisibleText } from '@/lib/studioExtTypes';
@@ -19,6 +19,7 @@ export interface SeriesDevicesLedgerProps {
   ledger?: SeriesLedgerView;
   ledgerRevision: number;
   onOpenCommit: () => void;
+  onOpenBible: () => void;
 }
 
 /** Right column of SeriesLiveMonitor: participating GPUs/aux nodes and dynamic script/ledger summary. */
@@ -28,6 +29,7 @@ export const SeriesDevicesLedger: React.FC<SeriesDevicesLedgerProps> = ({
   ledger,
   ledgerRevision,
   onOpenCommit,
+  onOpenBible,
 }) => {
   const confirmed = (ledger?.confirmed_state ?? {}) as Record<string, unknown>;
   const staticBible = (ledger?.static_bible ?? {}) as Record<string, unknown>;
@@ -35,6 +37,7 @@ export const SeriesDevicesLedger: React.FC<SeriesDevicesLedgerProps> = ({
   const foreshadowing = Array.isArray(confirmed.foreshadowing) ? confirmed.foreshadowing : [];
   const propOwnership = (confirmed.prop_ownership ?? {}) as Record<string, unknown>;
   const styleLock = (staticBible.style_lock ?? {}) as Record<string, unknown>;
+  const glossary = (staticBible.glossary ?? {}) as Record<string, unknown>;
 
   return (
     <div className="space-y-5">
@@ -86,15 +89,21 @@ export const SeriesDevicesLedger: React.FC<SeriesDevicesLedgerProps> = ({
       </section>
 
       <section data-testid="monitor-ledger-panel" className="surface-card space-y-3.5 p-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
             <BookMarked className="h-4 w-4 text-[var(--accent)]" />
             <span>剧集剧本与动态账本</span>
           </h3>
-          <button type="button" data-testid="ledger-commit-open-btn" onClick={onOpenCommit} className={PILL}>
-            <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>登记更新</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-testid="series-bible-open-btn" onClick={onOpenBible} className={PILL}>
+              <BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>静态圣经</span>
+            </button>
+            <button type="button" data-testid="ledger-commit-open-btn" onClick={onOpenCommit} className={PILL}>
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>登记更新</span>
+            </button>
+          </div>
         </div>
 
         <dl className="grid grid-cols-2 gap-2.5 text-[12.5px]">
@@ -111,8 +120,8 @@ export const SeriesDevicesLedger: React.FC<SeriesDevicesLedgerProps> = ({
             <dd className="metric-num mt-0.5 font-semibold text-[var(--text)]">角色 {Object.keys(charStates).length} / 道具 {Object.keys(propOwnership).length}</dd>
           </div>
           <div className="rounded-xl bg-[var(--bg)] px-3 py-2">
-            <dt className="text-[11.5px] text-[var(--muted)]">伏笔与画风锁</dt>
-            <dd className="metric-num mt-0.5 font-semibold text-[var(--text)]">伏笔 {foreshadowing.length} / 风格锁 {Object.keys(styleLock).length}</dd>
+            <dt className="text-[11.5px] text-[var(--muted)]">伏笔 / 术语 / 风格锁</dt>
+            <dd className="metric-num mt-0.5 font-semibold text-[var(--text)]">伏笔 {foreshadowing.length} / 术语 {Object.keys(glossary).length} / 风格 {Object.keys(styleLock).length}</dd>
           </div>
         </dl>
 

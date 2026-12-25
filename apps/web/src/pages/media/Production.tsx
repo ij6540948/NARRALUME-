@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, CheckCircle2, Clapperboard, Lock, Pause, Play, RotateCcw, Scissors, Square, TrendingUp, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clapperboard, Lock, Pause, Play, RotateCcw, Scissors, Send, Square, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
@@ -79,7 +79,7 @@ const Controls: React.FC<{ run: RunOverview }> = ({ run }) => {
 
 /** 几个版本并排同时播，一起停，看哪个好；满意可直接锁定并进入统一时间线。 */
 const Compare: React.FC<{ batch: Batch; onClose: () => void }> = ({ batch, onClose }) => {
-  const { projects, setToast } = useStudioStore();
+  const { projects, setPublishing, setToast } = useStudioStore();
   const cache = useQueryClient();
   const done = batch.items.filter((i) => i.outputs[0]);
   const players = useRef<HTMLVideoElement[]>([]);
@@ -176,6 +176,24 @@ const Compare: React.FC<{ batch: Batch; onClose: () => void }> = ({ batch, onClo
                       <button type="button" data-testid="compare-select-lock" disabled={busy} aria-pressed={locked} onClick={() => void selectAndLock(i)} className={PILL}>
                         {locked ? <CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" /> : <Lock className="h-3.5 w-3.5" />}
                         {locked ? '已选定并锁定' : busy ? '锁定中...' : '选定此版并锁定'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="compare-publish-btn"
+                        onClick={() => {
+                          onClose();
+                          setPublishing({
+                            title: i.title,
+                            assetId: i.outputs[0],
+                            projectId: i.project_id,
+                            runId: batch.run_id,
+                            variantId: i.variant_id ?? undefined,
+                          });
+                        }}
+                        className={PILL}
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        一键发布
                       </button>
                       <Link to={`/projects/${i.project_id}/manual`} data-testid="compare-open-timeline" onClick={onClose} className={PRIMARY}>
                         <Scissors className="h-3.5 w-3.5" />
@@ -490,7 +508,7 @@ const Results: React.FC<{ batch: Batch }> = ({ batch }) => {
 
 /** 一次开做的几个版本：整批一起管，做好了并排比。 */
 const Versions: React.FC<{ batch: Batch }> = ({ batch }) => {
-  const setToast = useStudioStore((s) => s.setToast);
+  const { setPublishing, setToast } = useStudioStore();
   const cache = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
@@ -551,6 +569,18 @@ const Versions: React.FC<{ batch: Batch }> = ({ batch }) => {
       <div className="grid grid-cols-2 gap-x-5 gap-y-6 lg:grid-cols-3 2xl:grid-cols-4">
         {batch.items.map((i) => (
           <Film key={i.flow_id} run={i}>
+            {i.outputs[0] && (
+              <button
+                type="button"
+                data-testid="batch-publish-btn"
+                title="一键发布（自动带批次与版本归因）"
+                aria-label={`发布《${i.title}》`}
+                onClick={() => setPublishing({ title: i.title, assetId: i.outputs[0], projectId: i.project_id, runId: batch.run_id, variantId: i.variant_id ?? undefined })}
+                className={ICON}
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button type="button" data-testid="batch-shots" title="看每个镜头" aria-label={`看《${i.title}》的每个镜头`} onClick={() => setLooking(i.project_id)} className={ICON}>
               <Clapperboard className="h-4 w-4" />
             </button>

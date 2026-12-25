@@ -1313,6 +1313,17 @@
       {
         "model": "sam3",
         "template": "utility_video_segment_sam3",
+        "gated_checkpoints": [
+          {
+            "filename": "sam3.1_multiplex_fp16.safetensors",
+            "folder": "checkpoints",
+            "hf_gated": true,
+            "repo_id": "facebookresearch/sam3",
+            "mirror_repo_id": "Comfy-Org/sam3.1",
+            "access_url": "https://huggingface.co/facebookresearch/sam3",
+            "note": "官方 SAM3 为 Hugging Face 受限权重，需用户本人完成授权并下载到目标路径，禁止静默降级或假通过"
+          }
+        ],
         "inputs": {
           "video": [
             "115.file"

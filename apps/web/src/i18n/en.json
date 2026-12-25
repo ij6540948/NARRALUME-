@@ -492,7 +492,12 @@
     "verifyLog": "Recent backup verification log",
     "pendingConfirm": "Restored tasks awaiting confirmation",
     "confirmContinue": "Confirm & continue",
-    "skipCancel": "Cancel & skip"
+    "skipCancel": "Cancel & skip",
+    "secondaryConfirmAction": "Confirm after restore",
+    "secondaryConfirmTitle": "Post-Restore Secondary Confirmation",
+    "secondaryConfirmDesc": "Verify external platform status for \"{{label}}\" first, then confirm before re-running.",
+    "secondaryConfirmBtn": "Verified, confirm rerun",
+    "secondaryConfirmed": "Post-restore confirmation recorded and task state updated"
   },
   "egress": {
     "title": "Project External Data Consent",
@@ -551,6 +556,8 @@
     "portableTools": "Portable export/import, regression check & event trigger",
     "exportPortable": "Export secret-free portable bundle",
     "importPortable": "Import portable bundle",
+    "exportPortablePack": "Export portable flow pack",
+    "importPortablePack": "Import portable flow pack",
     "regressionCheck": "Node compatibility regression check",
     "triggerEvent": "Test manual event trigger"
   },
@@ -809,6 +816,9 @@
     "tabs": {
       "radar": "Trend Radar & Ingest",
       "launch": "Unified Production Workbench",
+      "seriesRef": "Series Reference Analysis",
+      "overseas": "Overseas Batch Dubbing",
+      "recipes": "Golden Recipes & Feedback",
       "monitor": "Series & Batch Live Monitor",
       "compare": "Reference Compare & Fork"
     },

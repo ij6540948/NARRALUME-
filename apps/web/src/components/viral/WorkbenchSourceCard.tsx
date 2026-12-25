@@ -1,10 +1,10 @@
 import React, { useRef } from 'react';
-import { Check, FileText, Loader2, Plus, Wand2 } from 'lucide-react';
+import { Award, Check, FileText, Globe2, Layers, Loader2, Plus, Wand2 } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { StudioSelect } from '@/components/StudioControls';
 import { sanitizeVisibleText } from '@/lib/studioExtTypes';
-import type { ProjectRecord, ReferenceVideo, SeriesRecord, SeriesSplitNovelResponse } from '@/lib/types';
+import type { ProjectRecord, RecipeLibraryItem, ReferenceVideo, SeriesRecord, SeriesSplitNovelResponse } from '@/lib/types';
 import { PILL } from '@/pages/media/ui';
 import type { CreationSource, ProductionScope } from './workbenchPresets';
 
@@ -35,6 +35,13 @@ export interface WorkbenchSourceCardProps {
   references: ReferenceVideo[];
   selectedRefIds: string[];
   onToggleRef: (id: string) => void;
+  recipes: RecipeLibraryItem[];
+  selectedRecipeId: string;
+  onSelectRecipe: (id: string) => void;
+  projects: ProjectRecord[];
+  baseProjectId: string;
+  onSelectBaseProject: (id: string) => void;
+  onSwitchTab?: (tab: string) => void;
   existingEpisodes: ProjectRecord[];
   selectedEpisodeNums: number[];
   onToggleEpisode: (num: number) => void;
@@ -49,7 +56,7 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
 
   return (
     <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
-      {(p.isSeriesScope || p.source === 'novel_split' || p.source === 'reference_series') && (
+      {(p.isSeriesScope || p.source === 'novel_split' || p.source === 'reference_series' || p.source === 'overseas_localize') && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <span className="block text-[12.5px] text-[var(--muted)]">归属剧集</span>
@@ -104,8 +111,18 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
       ) : (
         <div className="space-y-3">
           <label className="block space-y-1.5">
-            <span className="block text-[12.5px] text-[var(--muted)]">{p.source === 'existing_script' ? '粘贴已有剧本或分场大纲' : p.isReferenceSource ? '改编目标与原创诉求（保留节奏，换故事与人物）' : '创作梗概、卖点或剧集核心冲突'}</span>
-            <textarea data-testid="workbench-brief-input" rows={4} value={p.brief} onChange={(e) => p.onBrief(e.target.value)} placeholder="写清楚你想讲的故事、核心反转或品牌卖点；海外译制可补充目标地区表达习惯。" className={FIELD} />
+            <span className="block text-[12.5px] text-[var(--muted)]">
+              {p.source === 'existing_script'
+                ? '粘贴已有完整剧本或分场大纲'
+                : p.source === 'unfinished_script'
+                  ? '粘贴未完成剧本片段与续写方向'
+                  : p.source === 'existing_project_recipe'
+                    ? '补充本次套用黄金配方或既有工程的创作诉求'
+                    : p.isReferenceSource
+                      ? '改编目标与原创诉求（保留节奏，换故事与人物）'
+                      : '创作梗概、卖点或剧集核心冲突'}
+            </span>
+            <textarea data-testid="workbench-brief-input" rows={4} value={p.brief} onChange={(e) => p.onBrief(e.target.value)} placeholder="写清楚你想讲的故事、核心反转或品牌卖点；未完成剧本可直接粘贴已有段落与期望走向。" className={FIELD} />
           </label>
           {p.selectedSeriesId === '__new__' && p.isSeriesScope && (
             <label className="block space-y-1.5">
@@ -113,6 +130,59 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
               <input value={p.newSeriesLogline} onChange={(e) => p.onNewSeriesLogline(e.target.value)} placeholder="例如：民国雨夜渡口悬疑短剧，每集 90 秒" className={FIELD} />
             </label>
           )}
+        </div>
+      )}
+
+      {p.source === 'existing_project_recipe' && (
+        <div data-testid="workbench-recipe-picker" className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text)]">
+              <Award className="h-4 w-4 text-[var(--accent)]" />
+              <span>选择已有黄金配方或既有工程</span>
+            </span>
+            {p.onSwitchTab && (
+              <button type="button" onClick={() => p.onSwitchTab!('recipes')} className={PILL}>前往黄金配方库</button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <span className="block text-[12px] text-[var(--muted)]">复用黄金配方</span>
+              <StudioSelect
+                testId="workbench-recipe-select"
+                ariaLabel="选择黄金配方"
+                value={p.selectedRecipeId || '__none__'}
+                onValueChange={(v) => p.onSelectRecipe(v === '__none__' ? '' : v)}
+                options={[
+                  { value: '__none__', label: p.recipes.length ? '暂不绑定配方' : '暂无已保存配方' },
+                  ...p.recipes.map((r) => ({ value: r.recipe_id || r.id || '', label: `${r.status === 'golden' ? '[黄金] ' : ''}${r.title || r.name || (r.recipe_id || '').slice(0, 8)} · v${r.version}` })),
+                ]}
+                className="w-full"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <span className="block text-[12px] text-[var(--muted)]">基于既有工程继续（可选）</span>
+              <StudioSelect
+                testId="workbench-base-project-select"
+                ariaLabel="选择既有工程"
+                value={p.baseProjectId || '__none__'}
+                onValueChange={(v) => p.onSelectBaseProject(v === '__none__' ? '' : v)}
+                options={[{ value: '__none__', label: '新建独立作品' }, ...p.projects.slice(0, 40).map((pr) => ({ value: pr.id, label: pr.title }))]}
+                className="w-full"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(p.source === 'reference_series' || p.source === 'overseas_localize') && p.onSwitchTab && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-4 py-3 text-[12.5px]">
+          <span className="flex items-center gap-2 text-[var(--muted)]">
+            {p.source === 'reference_series' ? <Layers className="h-4 w-4 text-[var(--accent)]" /> : <Globe2 className="h-4 w-4 text-[var(--accent)]" />}
+            <span>{p.source === 'reference_series' ? '整部参考剧建议先在专属解析台批量导入各集，融合生成跨集参考圣经。' : '多语种批量配音、全剧术语表注入与双工具盲测可在海外批量译制台一键发起。'}</span>
+          </span>
+          <button type="button" onClick={() => p.onSwitchTab!(p.source === 'reference_series' ? 'series-ref' : 'overseas')} className={PILL}>
+            {p.source === 'reference_series' ? '打开整部参考剧解析台' : '打开海外批量译制台'}
+          </button>
         </div>
       )}
 
