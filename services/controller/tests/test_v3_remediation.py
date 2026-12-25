@@ -346,7 +346,7 @@ def test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory(v3_cli
         v3_client.post(f"/api/v1/workers/w3050-p1/jobs/{la['job_id']}/commit", json={"attempt_id": la["attempt_id"], "fence": la["fence"], "output_asset_ids": [slot_wav_id]}).raise_for_status()
 
     arts_resp = v3_client.get(f"/api/v3/production/runs/{prun['run_id']}/artifacts").json()
-    assert arts_resp["state"] == "SUCCEEDED"
+    assert arts_resp["state"] == "SUCCEEDED", f"Unexpected state={arts_resp.get('state')} findings={arts_resp.get('quality_findings')} masters={[a for a in arts_resp.get('artifacts', []) if a.get('kind') == 'variant_master']}"
     masters = [a for a in arts_resp["artifacts"] if a.get("kind") == "variant_master"]
     assert len(masters) == 2
     assert all(m["qc_passed"] is True and len(m["reused_asset_ids"]) >= 1 for m in masters)

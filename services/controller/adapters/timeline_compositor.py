@@ -175,11 +175,14 @@ def composite_multitrack_mlt(
 
     melt = melt_bin or _find_melt_exe()
     if melt:
+        melt_env = dict(os.environ)
+        if os.name != "nt" and not melt_env.get("DISPLAY"):
+            melt_env.setdefault("QT_QPA_PLATFORM", "offscreen")
         codec_props, encoder_used = mlt_consumer_codec_args(output_path, preset=preset, prefer_nvenc=prefer_nvenc)
-        res = subprocess.run([melt, str(mlt_path), "-consumer", f"avformat:{output_path}", *codec_props], capture_output=True, text=True, timeout=240, check=False)
+        res = subprocess.run([melt, str(mlt_path), "-consumer", f"avformat:{output_path}", *codec_props], capture_output=True, text=True, env=melt_env, timeout=240, check=False)
         if (res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100) and encoder_used.endswith("_nvenc"):
             codec_props, encoder_used = mlt_consumer_codec_args(output_path, preset=preset, prefer_nvenc=False)
-            res = subprocess.run([melt, str(mlt_path), "-consumer", f"avformat:{output_path}", *codec_props], capture_output=True, text=True, timeout=240, check=False)
+            res = subprocess.run([melt, str(mlt_path), "-consumer", f"avformat:{output_path}", *codec_props], capture_output=True, text=True, env=melt_env, timeout=240, check=False)
         if res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100:
             raise RuntimeError(f"Shotcut MLT melt.exe render failed (rc={res.returncode}): {(res.stderr or res.stdout)[-400:]}")
         return {"output_path": str(output_path), "mlt_path": str(mlt_path), "encoder": f"mlt:{encoder_used}", "degraded": False, "features_applied": features}

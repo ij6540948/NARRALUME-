@@ -136,7 +136,10 @@ def render_with_mlt_melt(
     mlt_file = output_path.with_suffix(".mlt")
     export_mlt_xml(render_plan, asset_resolver, mlt_file, w, h, fps)
     cmd = [melt, str(mlt_file), "-consumer", f"avformat:{output_path}", "vcodec=libx264", "pix_fmt=yuv420p", "acodec=aac", "ar=48000", "channels=2"]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+    melt_env = dict(os.environ)
+    if os.name != "nt" and not melt_env.get("DISPLAY"):
+        melt_env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    res = subprocess.run(cmd, capture_output=True, text=True, env=melt_env, timeout=180, check=False)
     if res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100:
         raise RuntimeError(f"MLT melt render failed (exit={res.returncode}): {(res.stderr or res.stdout)[-350:]}")
     return {"status": "SUCCEEDED", "engine": "mlt-melt", "mlt_path": str(mlt_file), "output_path": str(output_path), "probe": probe_media(output_path)}

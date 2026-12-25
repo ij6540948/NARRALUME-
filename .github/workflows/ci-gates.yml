@@ -28,7 +28,7 @@ jobs:
 
       - name: Install FFmpeg, Shotcut MLT (melt) & pull locked high-star upstream repos
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt frei0r-plugins fonts-dejavu-core
           bash scripts/setup_vendor_repos.sh
           if [ -f "vendor/hypit/package.json" ]; then
             (cd vendor/hypit && (pnpm install --ignore-scripts --frozen-lockfile || (pnpm install --ignore-scripts --no-frozen-lockfile && git checkout -- .)))
@@ -63,7 +63,7 @@ jobs:
 
       - name: Install FFmpeg, Shotcut MLT (melt), espeak-ng & pull locked vendor repos
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt espeak-ng
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt frei0r-plugins fonts-dejavu-core espeak-ng
           bash scripts/setup_vendor_repos.sh
           if [ -f "vendor/hypit/package.json" ]; then
             (cd vendor/hypit && (pnpm install --ignore-scripts --frozen-lockfile || (pnpm install --ignore-scripts --no-frozen-lockfile && git checkout -- .))) || true
@@ -157,7 +157,7 @@ jobs:
 
       - name: Install FFmpeg, Shotcut MLT (melt), espeak-ng & pull locked vendor repos
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt espeak-ng
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt frei0r-plugins fonts-dejavu-core espeak-ng
           bash scripts/setup_vendor_repos.sh
 
       - name: Build Frontend SPA & Sync Controller Environment

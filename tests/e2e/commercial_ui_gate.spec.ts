@@ -160,6 +160,10 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
     await page.getByTestId('guided-step-1').click();
     await expect(page.locator('body')).toContainText('1. 核心创意与系列题材设定');
     await page.getByTestId('guided-step-2').click();
+    const createFirstScene = page.getByRole('button', { name: '手动创建第一场' });
+    if (await createFirstScene.isVisible().catch(() => false)) {
+      await createFirstScene.click();
+    }
     await expect(page.locator('body')).toContainText('场次对白 / 旁白');
     await page.getByTestId('guided-step-5').click();
     await expect(page.locator('body')).toContainText('成片预演与多格式商业导出');
