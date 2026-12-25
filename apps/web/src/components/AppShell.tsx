@@ -201,6 +201,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                 );
               })}
             </Tabs.List>
+            {MODE_TABS.map((tab) => (
+              <Tabs.Content key={tab.id} value={tab.id} className="sr-only" />
+            ))}
           </Tabs.Root>
         ) : null}
 

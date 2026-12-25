@@ -20,7 +20,7 @@ export const Backup: React.FC = () => {
   const cache = useQueryClient();
   const { data } = useQuery({ queryKey: ['backup'], queryFn: narralumeApi.backup, refetchInterval: (q) => (q.state.data?.doing ? 2000 : false) });
   const verifyLog = useQuery({ queryKey: ['backup-verify-log'], queryFn: narralumeApi.backupVerifyLog });
-  const jobsQuery = useQuery({ queryKey: ['backup-verify-jobs'], queryFn: () => narralumeApi.listJobs(), refetchInterval: 10_000 });
+  const jobsQuery = useQuery({ queryKey: ['backup-verify-jobs'], queryFn: narralumeApi.pendingConfirmJobs, refetchInterval: 10_000 });
   const [sure, setSure] = useState('');
   const [hour, setHour] = useState('4');
   useEffect(() => {
@@ -46,7 +46,7 @@ export const Backup: React.FC = () => {
   const restore = useMutation({ mutationFn: narralumeApi.restoreBackup, onSuccess: () => (setSure(''), again()) });
   const confirmJob = useMutation({
     mutationFn: ({ jobId, decision }: { jobId: string; decision: 'rerun' | 'skip' }) =>
-      narralumeApi.confirmAfterRestore(jobId, decision, crypto.randomUUID()),
+      narralumeApi.confirmBackupJob(jobId, decision, crypto.randomUUID()),
     onSuccess: (_res, vars) => {
       again();
       setToast(vars.decision === 'rerun' ? t('backup.jobRerun', { defaultValue: '已确认继续重跑该任务' }) : t('backup.jobSkipped', { defaultValue: '已取消并跳过该挂起任务' }));
@@ -55,7 +55,7 @@ export const Backup: React.FC = () => {
   });
   if (!data) return <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />;
   const wrong = [choose.error, run.error, restore.error].find(Boolean)?.message ?? data.error;
-  const waitingJobs = (jobsQuery.data?.items ?? []).filter((j) => j.state === 'WAITING_HUMAN_VERIFY');
+  const waitingJobs = jobsQuery.data?.items ?? [];
   const vlog = verifyLog.data;
   return (
     <div data-testid="backup" className="space-y-6 text-[14px] text-[var(--text)]">
@@ -112,34 +112,38 @@ export const Backup: React.FC = () => {
         )}
       </section>
 
-      {waitingJobs.length > 0 && (
-        <section data-testid="backup-waiting-verify" className="space-y-2.5 rounded-2xl border border-[var(--warning)]/60 bg-[var(--surface)] p-4 text-[13px]">
-          <h3 className="flex items-center gap-1.5 font-medium text-[var(--warning)]">
-            <ShieldAlert className="h-4 w-4" />
-            {t('backup.waitingVerifyTitle', { count: waitingJobs.length, defaultValue: '恢复后待人工核实的挂起任务（{{count}}）' })}
-          </h3>
-          <p className="text-[12.5px] text-[var(--muted)]">{t('backup.waitingVerifyHint', { defaultValue: '以下任务涉及外部副作用，恢复后已自动挂起。请先核实外部状态，再决定继续重跑或取消跳过。' })}</p>
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {waitingJobs.map((j) => (
-              <li key={j.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div className="min-w-0 flex-1">
-                  <span className="font-medium">{JOB_NAMES[j.kind] ?? j.kind}</span>
-                  <span className="ml-2 text-[12px] text-[var(--muted)]">{j.id.slice(0, 10)}</span>
-                  {j.wait_reason && <p className="text-[12px] text-[var(--muted)]">{j.wait_reason}</p>}
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <button type="button" data-testid={`confirm-restore-rerun-${j.id}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: j.id, decision: 'rerun' })} className={BUTTON}>
-                    {t('backup.confirmContinue', { defaultValue: '确认继续' })}
-                  </button>
-                  <button type="button" data-testid={`confirm-restore-skip-${j.id}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: j.id, decision: 'skip' })} className={BUTTON}>
-                    {t('backup.cancelSkip', { defaultValue: '取消跳过' })}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <section data-testid="backup-waiting-verify" className={`space-y-2.5 rounded-2xl border bg-[var(--surface)] p-4 text-[13px] ${waitingJobs.length > 0 ? 'border-[var(--warning)]/60' : 'border-[var(--border)]'}`}>
+        <h3 className={`flex items-center gap-1.5 font-medium ${waitingJobs.length > 0 ? 'text-[var(--warning)]' : 'text-[var(--text)]'}`}>
+          {waitingJobs.length > 0 ? <ShieldAlert className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4 text-[var(--success)]" />}
+          {t('backup.waitingVerifyTitle', { count: waitingJobs.length, defaultValue: '恢复后待人工核实的挂起任务（{{count}}）' })}
+        </h3>
+        {waitingJobs.length > 0 ? (
+          <>
+            <p className="text-[12.5px] text-[var(--muted)]">{t('backup.waitingVerifyHint', { defaultValue: '以下任务涉及外部副作用，恢复后已自动挂起。请先核实外部状态，再决定继续重跑或取消跳过。' })}</p>
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {waitingJobs.map((j) => (
+                <li key={j.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-medium">{JOB_NAMES[j.kind] ?? j.kind}</span>
+                    <span className="ml-2 text-[12px] text-[var(--muted)]">{j.id.slice(0, 10)}</span>
+                    {j.wait_reason && <p className="text-[12px] text-[var(--muted)]">{j.wait_reason}</p>}
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button type="button" data-testid={`confirm-restore-rerun-${j.id}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: j.id, decision: 'rerun' })} className={BUTTON}>
+                      {t('backup.confirmContinue', { defaultValue: '确认继续' })}
+                    </button>
+                    <button type="button" data-testid={`confirm-restore-skip-${j.id}`} disabled={confirmJob.isPending} onClick={() => confirmJob.mutate({ jobId: j.id, decision: 'skip' })} className={BUTTON}>
+                      {t('backup.cancelSkip', { defaultValue: '取消跳过' })}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-[12.5px] text-[var(--muted)]">{t('backup.waitingVerifyEmpty', { defaultValue: '当前没有恢复后待人工核实的挂起任务；若从备份恢复了含外部发布或写操作的历史任务，将在此暂停并等待逐条确认。' })}</p>
+        )}
+      </section>
 
       {data.place && (
         <section className="space-y-3">
@@ -162,7 +166,7 @@ export const Backup: React.FC = () => {
                       {t('backup.confirmRestore', { defaultValue: '确定恢复' })}
                     </button>
                     <button type="button" onClick={() => setSure('')} className="px-2 text-[var(--muted)]">
-                      {t('common.cancel', { defaultValue: '算了' })}
+                      {t('backup.cancelRestore', { defaultValue: '算了' })}
                     </button>
                   </span>
                 ) : (

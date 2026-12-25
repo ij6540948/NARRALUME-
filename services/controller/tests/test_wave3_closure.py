@@ -232,6 +232,8 @@ def test_a30_09_to_a30_14_verify_release_script_runs_clean(tmp_path: Path):
     assert manifest["ok"] is True and len(manifest["manifest_sha256"]) == 64
     assert manifest["locks"]["ok"] is True and manifest["adapters"]["ok"] is True
     assert manifest["web_fake_button_scan"]["ok"] is True
+    assert manifest["route_wiring"]["ok"] is True and manifest["route_wiring"]["orphan_user_routes"] == []
+    assert manifest["runtime_wiring"]["ok"] is True
     assert manifest["routes"]["count"] >= 90 and manifest["checklist"]["total_rows"] > 0
 
     client, _ = _make_client()

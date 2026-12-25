@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -541,9 +541,11 @@ test('模型：能关能开，从官方模型库挑一个加进来，再更新�
   await expect(page.getByText('已经是最新的')).toBeVisible({ timeout: 40_000 });
   await page.screenshot({ path: path.join(SHOTS_DIR, '51-模型开关.png'), fullPage: true });
   await mine.getByRole('button', { name: '去掉' }).click();
+  await page.getByTestId('confirm-ok').click();
   await expect(mine).toHaveCount(0);
   const remove = page.getByRole('button', { name: /^删掉 / });
   await remove.first().click();
+  await page.getByTestId('confirm-ok').click();
   await expect(page.getByText('正在删模型')).toBeVisible();
   await remove.first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS_DIR, '52-电脑上的模型.png') });
@@ -894,18 +896,126 @@ test('深拆剧本：贴一段剧本就能拆，看得到正在写、能停，�
 });
 
 test('总导演：每一关说了什么、退给谁都看得见，退回几次能调', async ({ page, request }) => {
-  const id = (await (await request.post('/api/v1/projects', { data: { title: '把关', prompt: '灯塔看守人等一条船' } })).json()).id;
-  const steps = [
-    { step_id: 'script', title: '剧本生成', subtitle: '', state: 'SUCCEEDED', chief_said: [{ pass: false, say: '主角在等谁没说清楚，观众会看不懂他为什么不走。', back_to: '大纲', change: '第一集就让他念出要等的船名，灯塔的描写原样保留。', at: '1' }, { pass: true, say: '船名有了，故事立住了。', back_to: '', change: '', at: '2' }] },
-    { step_id: 'storyboard', title: '分镜设计', subtitle: '', state: 'RUNNING' },
-    ...[['idea', '创意解析'], ['references', '角色与场景图'], ['video_gen', '视频生成'], ['review', 'AI 审片'], ['sound', '配音、音效和配乐'], ['export', '合成导出']].map(([step_id, title]) => ({ step_id, title, subtitle: '', state: step_id === 'idea' ? 'SUCCEEDED' : 'QUEUED' })),
-  ];
-  await page.route(`**/api/v1/projects/${id}/runs/latest`, (r) => r.fulfill({ json: { id: 'r', workflow_id: 'auto-produce', project_id: id, state: 'RUNNING', steps, logs: [], outputs: [] } }));
+  test.setTimeout(90_000);
+  const id = (
+    await (
+      await request.post('/api/v1/projects', {
+        data: {
+          title: '把关',
+          prompt: '灯塔看守人等一条船',
+          settings: { confirm_storyboard_before_generate: false, auto_music: false, auto_review: false, chief_rounds: 1 },
+        },
+      })
+    ).json()
+  ).id as string;
+  const added = await (await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title: '守望灯塔', prompt: '灯塔看守人等一条船' } } })).json();
+  const shotId = added.project.shots[0].id as string;
+  const sourceClip = clip('把关源片.mp4', '40');
+  const sourceAssetId = await upload(request, sourceClip, 'video/mp4', id);
+  expect((await request.post(`/api/v1/projects/${id}/shots/${shotId}/media`, { data: { asset_id: sourceAssetId } })).ok()).toBeTruthy();
+
+  // Pair & register a real CPU worker that leases and commits render.final + quality.technical via Temporal so ProductionWorkflow executes real chief_check
+  const workerId = 'chief-cpu-worker';
+  const { pairing_code } = await (await request.get('/api/v1/pairing/code')).json();
+  const { worker_token } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code, worker_public_id: workerId, nonce: `chief-${Date.now()}` } })).json();
+  const headers = { Authorization: `Bearer ${worker_token}` };
+  const reg = await (
+    await request.post('/api/v1/workers/register', {
+      headers,
+      data: { worker_id: workerId, capability_manifest: { pool: 'cpu', role: '合成与检查节点' }, hardware: { pool: 'cpu', gpu_name: 'CPU', gpu_uuid: workerId, vram_bytes: 0 } },
+    })
+  ).json();
+  for (const task_type of ['render.final', 'quality.technical']) {
+    const qRes = await request.post('/api/v3/cluster/qualifications', {
+      headers,
+      data: { device_uuid: workerId, pool: 'cpu', task_type, model_lock: 'default', workflow_sha: 'default', evidence_hash: 'c'.repeat(64), metrics: {} },
+    });
+    expect(qRes.ok(), await qRes.text()).toBeTruthy();
+  }
+  const renderedFilmId = await upload(request, clip('把关成片.mp4', '80'), 'video/mp4', id);
+  const qcReportPath = path.join(SHOTS_DIR, 'video.txt');
+  writeFileSync(qcReportPath, '\n', 'utf-8');
+  const qcAssetId = await upload(request, qcReportPath, 'text/plain', id);
+
+  const pythonExe = path.join(ROOT, 'services/controller/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const workerScript = [
+    'import asyncio, json, os, urllib.request',
+    'from temporalio import activity',
+    'from temporalio.client import Client',
+    'from temporalio.worker import Worker',
+    'API = "http://127.0.0.1:18102"',
+    'WID = os.environ["W_ID"]',
+    'HDR = {"Authorization": f"Bearer {os.environ[\'W_TOKEN\']}", "Content-Type": "application/json"}',
+    'FILM_ID = os.environ["W_FILM"]',
+    'QC_ID = os.environ["W_QC"]',
+    'def req(method, url, body=None):',
+    '    r = urllib.request.Request(API + url, data=(json.dumps(body).encode() if body is not None else None), headers=HDR, method=method)',
+    '    with urllib.request.urlopen(r, timeout=20) as resp: return json.loads(resp.read().decode())',
+    'done_ev = asyncio.Event()',
+    '@activity.defn(name="execute_job")',
+    'async def execute_job(job_id: str) -> dict:',
+    '    lease = req("POST", f"/api/v1/workers/{WID}/lease", {"job_id": job_id})',
+    '    kind = lease["job_snapshot"]["kind"]',
+    '    out_id = FILM_ID if kind == "render.final" else QC_ID',
+    '    req("POST", f"/api/v1/workers/{WID}/jobs/{job_id}/commit", {"attempt_id": lease["attempt_id"], "fence": lease["fence"], "output_asset_ids": [out_id], "metrics": {"worker_id": WID}})',
+    '    if kind == "quality.technical": done_ev.set()',
+    '    return {"ok": True}',
+    'async def main():',
+    '    client = await Client.connect(f"127.0.0.1:{os.environ[\'T_PORT\']}", namespace=os.environ["T_NS"], api_key=os.environ["T_TOKEN"], tls=False)',
+    '    async with Worker(client, task_queue="narralume-render.final-default", activities=[execute_job]):',
+    '        async with Worker(client, task_queue="narralume-quality.technical-default", activities=[execute_job]):',
+    '            await asyncio.wait_for(done_ev.wait(), timeout=45)',
+    'asyncio.run(main())',
+  ].join('\n');
+  const workerProc = spawn(pythonExe, ['-c', workerScript], {
+    env: {
+      ...process.env,
+      W_ID: workerId,
+      W_TOKEN: worker_token,
+      W_FILM: renderedFilmId,
+      W_QC: qcAssetId,
+      T_PORT: String(reg.temporal.port),
+      T_NS: String(reg.temporal.namespace),
+      T_TOKEN: String(reg.temporal.token),
+    },
+    stdio: 'pipe',
+  });
+  let workerErr = '';
+  workerProc.stderr.on('data', (d) => {
+    workerErr += String(d);
+  });
+
+  try {
+    const runRes = await request.post('/api/v1/workflows/auto-produce/runs', { data: { project_id: id, inputs: { mode: 'auto' } } });
+    expect(runRes.ok(), await runRes.text()).toBeTruthy();
+
+    // Poll real Postgres workflow run until real chief_check writes chief_said on export step
+    await expect
+      .poll(
+        async () => {
+          const latest = await (await request.get(`/api/v1/projects/${id}/runs/latest`)).json();
+          const exportStep = (latest?.steps ?? []).find((s: { step_id: string }) => s.step_id === 'export');
+          return (exportStep?.chief_said ?? []).length;
+        },
+        { timeout: 50_000, message: () => `waiting for real chief_said from controller; worker stderr: ${workerErr}` },
+      )
+      .toBeGreaterThan(0);
+  } finally {
+    workerProc.kill();
+  }
+
   await page.goto(`/projects/${id}/auto`);
   const chief = page.getByTestId('chief');
-  await expect(chief).toContainText('退回重写');
-  await expect(chief).toContainText('让“大纲”改');
-  await expect(chief).toContainText('放行');
+  await expect(chief).toBeVisible({ timeout: 15_000 });
+  await expect(chief).toContainText('总导演怎么说');
+  await expect(chief).toContainText('合成导出');
+  await expect(chief).toContainText(/没看成|退回重写|放行|有意见/);
+
+  // Verify chief_rounds selector persists real setting to backend
+  await page.getByRole('combobox', { name: '总导演把关' }).click();
+  await page.getByRole('option', { name: '每关最多退回 2 次' }).click();
+  await expect.poll(async () => (await (await request.get(`/api/v1/projects/${id}`)).json()).settings.chief_rounds).toBe(2);
+
   await chief.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS_DIR, '43-总导演.png') });
 });
@@ -1037,17 +1147,34 @@ test('写到名字就带上他的样子，能 @ 也能拿掉；全片跟着一�
 
   const take = await (await request.post(`/api/v1/projects/${id}/shots/${(await shotNow()).id}/takes`, { data: {} })).json();
   expect(take.job.input_assets).toEqual([rain, tea]);
-  // 这里没有显卡出不了片，名单用真格式的替身；名单本身算得对不对由主控测试和真线检查管
-  const line = { shot_id: (await shotNow()).id, number: 1, title: '进门', locked: false, why: ['“小雨”换了样子'] };
-  await page.route('**/out-of-date', (route) => route.fulfill({ json: { items: [line] } }));
+  // 真实算力机领活交活完成这一版，再换掉“小雨”的设定图，让主控真算出来 out-of-date（0 page.route）
+  const wid = 'outdated-gpu-worker';
+  const { pairing_code: oCode } = await (await request.get('/api/v1/pairing/code')).json();
+  const { worker_token: oToken } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code: oCode, worker_public_id: wid, nonce: `ood-${Date.now()}` } })).json();
+  const oHeaders = { Authorization: `Bearer ${oToken}` };
+  expect((await request.post('/api/v1/workers/register', { headers: oHeaders, data: { worker_id: wid, capability_manifest: { pool: 'video', role: '出片显卡' }, hardware: { pool: 'video', gpu_name: 'NVIDIA GeForce RTX 5080', gpu_uuid: wid, vram_bytes: 16 * 2 ** 30 } } })).ok()).toBeTruthy();
+  expect((await request.post('/api/v3/cluster/qualifications', { headers: oHeaders, data: { device_uuid: wid, pool: 'video', task_type: 'video.generate', model_lock: take.job.model_ids[0], workflow_sha: 'default', evidence_hash: 'a'.repeat(64), metrics: {} } })).ok()).toBeTruthy();
+  const oLease = await (await request.post(`/api/v1/workers/${wid}/lease`, { headers: oHeaders, data: { job_id: take.job.id } })).json();
+  const shotClipAsset = await upload(request, clip('茶馆初版.mp4', '100'), 'video/mp4', id);
+  const oCommit = await request.post(`/api/v1/workers/${wid}/jobs/${take.job.id}/commit`, { headers: oHeaders, data: { attempt_id: oLease.attempt_id, fence: oLease.fence, output_asset_ids: [shotClipAsset], metrics: { worker_id: wid } } });
+  expect(oCommit.ok(), await oCommit.text()).toBeTruthy();
+  // 替换“小雨”的设定图，触发真实后端 out-of-date 检测
+  const rainNew = await upload(request, still('雨新版.png', 'orange'), 'image/png', id);
+  const sheetRes = await request.post(`/api/v1/projects/${id}/sheets/${encodeURIComponent('小雨')}/media`, { data: { asset_id: rainNew } });
+  expect(sheetRes.ok(), await sheetRes.text()).toBeTruthy();
+
   await page.reload();
   await page.getByTestId('guided-step-4').click();
-  await expect(page.getByTestId('out-of-date')).toContainText('“小雨”换了样子');
+  await expect(page.getByTestId('out-of-date')).toContainText('“小雨”换了样子', { timeout: 15_000 });
   await page.waitForLoadState('networkidle');
   await page.screenshot({ path: path.join(SHOTS_DIR, '33-还是旧样子的镜头.png') });
-  await page.unroute('**/out-of-date');
-  await page.getByRole('button', { name: '就用现在的，不用重拍' }).click();
+  const [fineRes] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes(`/api/v1/projects/${id}/commands`) && r.request().method() === 'POST'),
+    page.getByRole('button', { name: '就用现在的，不用重拍' }).click(),
+  ]);
+  expect(fineRes.status(), await fineRes.text()).toBe(200);
   await expect(page.getByTestId('out-of-date')).toBeHidden();
+  await expect.poll(async () => (await (await request.get(`/api/v1/projects/${id}/out-of-date`)).json()).items.length).toBe(0);
 });
 
 test('一场几个镜头连着拍：点一下就排上，每个镜头都显示在等', async ({ page, request }) => {
@@ -1100,34 +1227,69 @@ test('盲比：挑两个模型各拍一版，选之前不露名字，选完揭�
   const projectId = (await (await request.post('/api/v1/projects', { data: { title: '盲比' } })).json()).id;
   for (const title of ['靠岸', '离岸']) await request.post(`/api/v1/projects/${projectId}/commands`, { data: { command: 'add_shot', payload: { title, prompt: `雾里的船${title}` } } });
   let [shot, second] = (await (await request.get(`/api/v1/projects/${projectId}`)).json()).shots;
-  for (const [i, s] of [shot, second].entries()) await request.post(`/api/v1/projects/${projectId}/shots/${s.id}/media`, { data: { asset_id: await upload(request, clip(`盲比${i}.mp4`, `${i * 120}`), 'video/mp4', projectId) } });
+  const assetIds: string[] = [];
+  for (const [i, s] of [shot, second].entries()) {
+    const aid = await upload(request, clip(`盲比${i}.mp4`, `${i * 120}`), 'video/mp4', projectId);
+    assetIds.push(aid);
+    await request.post(`/api/v1/projects/${projectId}/shots/${s.id}/media`, { data: { asset_id: aid } });
+  }
   [shot, second] = (await (await request.get(`/api/v1/projects/${projectId}`)).json()).shots;
   await page.goto(`/projects/${projectId}/assisted`);
   await page.getByTestId('ai-takes-compare-btn').click();
   await page.getByRole('button', { name: '让两个模型盲比' }).click();
   await page.getByRole('button', { name: '各拍一版' }).click();
   await expect(page.getByTestId('blind')).toContainText('两个模型都在拍');
-  const names = (await (await request.get(`/api/v1/projects/${projectId}/shots/${shot.id}/blind`)).json()).models.map((m: { name: string }) => m.name);
-  // 这里没有显卡出不了片，用两段现成的片子顶上，看并排放、选、揭晓这一段
-  await page.route('**/blind', async (route) => {
-    const real = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...real, sides: real.sides.map((s: object, i: number) => ({ ...s, state: 'succeeded', asset_id: [shot, second][i].preview_url.split('/').at(-2), preview_url: [shot, second][i].preview_url })) } });
-  });
-  await expect(page.getByTestId('blind')).toContainText('哪一版更好', { timeout: 10_000 });
+  const names = (await (await request.get(`/api/v1/projects/${projectId}/shots/${shot.id}/blind`)).json()).models.map((m: { name: string }) => m.name) as string[];
+
+  // 真实算力机对两路盲比 video.generate 任务依次租约交活（0 page.route，全走真后端 /blind 与 /blind/vote）
+  const blindJobs = ((await (await request.get(`/api/v1/jobs?project_id=${projectId}`)).json()).items as Array<{ id: string; kind: string; state: string; model_ids: string[] }>).filter(
+    (j) => j.kind === 'video.generate' && j.state !== 'succeeded',
+  );
+  expect(blindJobs).toHaveLength(2);
+  const wid = 'blind-gpu-worker';
+  const { pairing_code: bCode } = await (await request.get('/api/v1/pairing/code')).json();
+  const { worker_token: bToken } = await (await request.post('/api/v1/pairing/redeem', { data: { pairing_code: bCode, worker_public_id: wid, nonce: `blind-${Date.now()}` } })).json();
+  const bHeaders = { Authorization: `Bearer ${bToken}` };
+  expect((await request.post('/api/v1/workers/register', { headers: bHeaders, data: { worker_id: wid, capability_manifest: { pool: 'video', role: '出片显卡' }, hardware: { pool: 'video', gpu_name: 'NVIDIA GeForce RTX 5080', gpu_uuid: wid, vram_bytes: 16 * 2 ** 30 } } })).ok()).toBeTruthy();
+  for (const job of blindJobs) {
+    expect((await request.post('/api/v3/cluster/qualifications', { headers: bHeaders, data: { device_uuid: wid, pool: 'video', task_type: 'video.generate', model_lock: job.model_ids[0], workflow_sha: 'default', evidence_hash: 'b'.repeat(64), metrics: {} } })).ok()).toBeTruthy();
+  }
+  for (const [idx, job] of blindJobs.entries()) {
+    const lease = await (await request.post(`/api/v1/workers/${wid}/lease`, { headers: bHeaders, data: { job_id: job.id } })).json();
+    const outAsset = await upload(request, clip(`盲比成片${idx}.mp4`, `${idx * 140 + 30}`), 'video/mp4', projectId);
+    const commitRes = await request.post(`/api/v1/workers/${wid}/jobs/${job.id}/commit`, {
+      headers: bHeaders,
+      data: { attempt_id: lease.attempt_id, fence: lease.fence, output_asset_ids: [outAsset], metrics: { worker_id: wid } },
+    });
+    expect(commitRes.ok(), await commitRes.text()).toBeTruthy();
+  }
+
+  await expect(page.getByTestId('blind')).toContainText('哪一版更好', { timeout: 15_000 });
   for (const name of names) await expect(page.getByTestId('blind')).not.toContainText(name);
   await playsBeside(page, 'blind');
   await page.screenshot({ path: path.join(SHOTS_DIR, '36-盲比.png') });
-  await page.route('**/blind/vote', (route) => route.fulfill({ json: { names: { left: names[0], right: names[1] }, score: [] } }));
-  await page.unroute('**/blind');
-  await page.route('**/blind', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), sides: [] } }));
-  await page.getByRole('button', { name: '左边好' }).click();
-  await expect(page.getByTestId('blind')).toContainText(`左边是 ${names[0]}`);
-  await request.post(`/api/v1/projects/${projectId}/shots/${shot.id}/blind/vote`, { data: { vote: 'drop' } });
+  const [voteRes] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/blind/vote') && r.request().method() === 'POST'),
+    page.getByRole('button', { name: '左边好' }).click(),
+  ]);
+  expect(voteRes.status()).toBe(200);
+  const voteJson = await voteRes.json();
+  expect(names).toContain(voteJson.names.left);
+  expect(names).toContain(voteJson.names.right);
+  await expect(page.getByTestId('blind')).toContainText(`左边是 ${voteJson.names.left}`);
+  const afterBlind = await (await request.get(`/api/v1/projects/${projectId}/shots/${shot.id}/blind`)).json();
+  expect(afterBlind.sides).toEqual([]);
+  expect(afterBlind.score.length).toBeGreaterThanOrEqual(2);
 });
 
 test('画风与人物：贴链接先看是什么，存进来就能用，本机文件也收', async ({ page, request }) => {
   const id = (await (await request.post('/api/v1/projects', { data: { title: '水墨短片' } })).json()).id;
   await request.post(`/api/v1/projects/${id}/commands`, { data: { command: 'add_shot', payload: { title: '靠岸', prompt: '雾里的船' } } });
+  // 先走真实后端校验非支持站点链接（0 page.route）
+  const invalidLook = await request.post('/api/v1/models/look', { data: { link: 'https://example.com/not-a-model' } });
+  expect(invalidLook.status()).toBeGreaterThanOrEqual(400);
+  expect(await invalidLook.text()).toContain('huggingface.co');
+  // 外部第三方站点边界：离线 E2E 无法联网访问外网 huggingface.co，仅对此外部域名解析接口保留最小边界桩并立即 unroute
   await page.route('**/models/look', (route) =>
     route.fulfill({ json: { name: '水墨画风', base: 'MiniMax H3', words: 'shuimo', family: 'minimax-h3', page: 'https://huggingface.co/a/b', files: [{ filename: 'shuimo.safetensors', sha256: 'a'.repeat(64), size: 3e8 }, { filename: 'shuimo_v2.safetensors', sha256: 'b'.repeat(64), size: 3e8 }], families: [{ id: 'minimax-h3', name: 'MiniMax H3' }] } }),
   );
@@ -1139,6 +1301,8 @@ test('画风与人物：贴链接先看是什么，存进来就能用，本机�
   await expect(page.getByTestId('lora-found')).toContainText('页面上写的是 MiniMax H3');
   await expect(page.getByTestId('lora-found').getByPlaceholder('没有就空着')).toHaveValue('shuimo');
   await page.screenshot({ path: path.join(SHOTS_DIR, '37-导入画风.png') });
+  await page.unroute('**/models/look');
+  // 以下本机 .safetensors 上传、入库、启用与带 LoRA 生成全程走真实后端（0 page.route）
   await page.getByTestId('lora-file').setInputFiles({ name: '我的人物.safetensors', mimeType: 'application/octet-stream', buffer: Buffer.concat([Buffer.from([2, 0, 0, 0, 0, 0, 0, 0]), Buffer.from('{}')]) });
   await expect(page.getByTestId('lora-found').locator('input').first()).toHaveValue('我的人物');
   await page.getByLabel('给哪个模型用').click();

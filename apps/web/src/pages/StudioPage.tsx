@@ -142,6 +142,9 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
             </Tabs.Trigger>
           ))}
         </Tabs.List>
+        {kinds.map((k) => (
+          <Tabs.Content key={k.id} value={k.id} className="sr-only" />
+        ))}
       </Tabs.Root>
       <textarea data-testid="make-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[15.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
       {(kind.id === 'video' || kind.id === 'image') && <Better key={kind.id} kind={kind.id === 'video' ? 'video' : files.length ? 'edit' : 'image'} text={text} onChange={setText} />}

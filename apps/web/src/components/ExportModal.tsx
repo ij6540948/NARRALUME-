@@ -68,6 +68,7 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
   const chosen = picked ?? [String(project.settings.render_preset ?? presets[0]?.id ?? '')];
   const toggle = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
   const rendered = presets.filter((p) => chosen.includes(p.id));
+  const fileExports = FILES.filter((f) => chosen.includes(f.id) && f.id !== 'jianying');
   const fps = fpsOf(project);
   const long = (project.shots ?? []).reduce((sum, s) => sum + s.duration_frames, 0) / fps;
   const sameTrouble = orders.length > 1 && orders.every((o) => o.failed && o.said === orders[0].said); // 都是同一个原因，说一遍就够
@@ -105,8 +106,11 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
     for (const lang of languages) {
       for (const aspect of aspects) list.push(formatDeliveryName(`sub_${lang}`, 'mp4', aspect, offset++));
     }
+    for (const f of fileExports) {
+      list.push(formatDeliveryName(f.id, f.id === 'package' ? 'zip' : f.id, aspects[0] || String(project.settings.aspect), offset++));
+    }
     return list;
-  }, [rendered, aspects, languages, activeTemplate, nextVersionStart, versionPrefix, versionDigits, project.title, activeChapter]);
+  }, [rendered, fileExports, aspects, languages, activeTemplate, nextVersionStart, versionPrefix, versionDigits, project.title, activeChapter]);
 
   const activeLoudnessId = loudness || options?.loudness_targets[0]?.id || '';
   const activeLoudness = options?.loudness_targets.find((l) => l.id === activeLoudnessId);
@@ -333,29 +337,30 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
                     <StudioSwitch ariaLabel="用显卡加快合成" checked={fast} onCheckedChange={setFast} />
                   </label>
                 )}
-                {previewNames.length > 0 && (
-                  <div data-testid="export-naming-preview" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[12.5px] font-medium text-[var(--text)]">{t('export.batchNaming', { defaultValue: '批量交付命名' })}</span>
-                      <span className="text-[11.5px] text-[var(--muted)]">{t('export.noOverwriteHint', { defaultValue: '自动递增版本号，不覆盖已有交付' })}</span>
-                    </div>
-                    <input
-                      type="text"
-                      data-testid="export-naming-template"
-                      value={namingTemplate}
-                      onChange={(e) => setNamingTemplate(e.target.value)}
-                      aria-label={t('export.namingTemplate', { defaultValue: '自定义交付命名模板' })}
-                      placeholder={defaultTemplate}
-                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
-                    />
-                    <ul className="space-y-1 text-[12px] text-[var(--muted)]">
-                      {previewNames.slice(0, 6).map((fileName) => (
-                        <li key={fileName} className="truncate font-mono text-[11.5px] text-[var(--text)]">{fileName}</li>
-                      ))}
-                      {previewNames.length > 6 && <li>{t('export.moreFiles', { count: previewNames.length - 6, defaultValue: '另有 {{count}} 个交付文件…' })}</li>}
-                    </ul>
-                  </div>
-                )}
+              </div>
+            )}
+
+            {previewNames.length > 0 && (
+              <div data-testid="export-naming-preview" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[13px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-medium text-[var(--text)]">{t('export.batchNaming', { defaultValue: '批量交付命名' })}</span>
+                  <span className="text-[11.5px] text-[var(--muted)]">{t('export.noOverwriteHint', { defaultValue: '自动递增版本号，不覆盖已有交付' })}</span>
+                </div>
+                <input
+                  type="text"
+                  data-testid="export-naming-template"
+                  value={namingTemplate}
+                  onChange={(e) => setNamingTemplate(e.target.value)}
+                  aria-label={t('export.namingTemplate', { defaultValue: '自定义交付命名模板' })}
+                  placeholder={defaultTemplate}
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+                />
+                <ul className="space-y-1 text-[12px] text-[var(--muted)]">
+                  {previewNames.slice(0, 6).map((fileName) => (
+                    <li key={fileName} className="truncate font-mono text-[11.5px] text-[var(--text)]">{fileName}</li>
+                  ))}
+                  {previewNames.length > 6 && <li>{t('export.moreFiles', { count: previewNames.length - 6, defaultValue: '另有 {{count}} 个交付文件…' })}</li>}
+                </ul>
               </div>
             )}
 

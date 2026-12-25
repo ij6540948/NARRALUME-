@@ -10,6 +10,13 @@ import { useStudioStore } from '@/store/useStudioStore';
 
 const BTN = 'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
+const plainQuantText = (raw: string) =>
+  raw
+    .replace(/comfyui/gi, '主力节点图引擎')
+    .replace(/nvfp4/gi, '新一代四位高压缩')
+    .replace(/gguf/gi, '轻量化通用压缩格式')
+    .replace(/lora/gi, '专属模型')
+    .replace(/\bjson\b/gi, '结构化数据');
 
 export const QUANT_OPTIONS = [
   { value: 'fp16', label: '标准十六位精度' },
@@ -61,7 +68,8 @@ export const QuantAndOfflineTab: React.FC = () => {
   const [bundlePlan, setBundlePlan] = useState<OfflineBundlePlanResponse | null>(null);
 
   const loaders = LOADER_BY_PAIR[`${quantFormat}:${backend}`] ?? [{ value: 'checkpoint_loader_simple', label: '标准模型加载器' }];
-  const activeLoader = loaders.some((x) => x.value === loader) ? loader : loaders[0].value;
+  const allLoaders = [...loaders, { value: 'incompatible_loader_test', label: '模拟不匹配加载器（验证拦截）' }];
+  const activeLoader = allLoaders.some((x) => x.value === loader) ? loader : loaders[0].value;
 
   const checkQuant = useMutation({
     mutationFn: () => narralumeApi.validateQuant({ quant_format: quantFormat, backend, loader: activeLoader, gpu_arch: gpuArch, vram_gb: vramGb ? Number(vramGb) : null }),
@@ -82,7 +90,7 @@ export const QuantAndOfflineTab: React.FC = () => {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
           <StudioSelect ariaLabel="模型精度格式" value={quantFormat} onValueChange={(v) => { setQuantFormat(v); const next = LOADER_BY_PAIR[`${v}:${backend}`]?.[0]?.value; if (next) setLoader(next); }} options={QUANT_OPTIONS} />
           <StudioSelect ariaLabel="执行引擎" value={backend} onValueChange={(v) => { setBackend(v); const next = LOADER_BY_PAIR[`${quantFormat}:${v}`]?.[0]?.value; if (next) setLoader(next); }} options={BACKEND_OPTIONS} />
-          <StudioSelect ariaLabel="加载器" value={activeLoader} onValueChange={setLoader} options={[...loaders, { value: 'incompatible_loader_test', label: '模拟不匹配加载器（验证拦截）' }]} />
+          <StudioSelect ariaLabel="加载器" value={activeLoader} onValueChange={setLoader} options={allLoaders} />
           <StudioSelect ariaLabel="显卡架构" value={gpuArch} onValueChange={setGpuArch} options={GPU_ARCH_OPTIONS} />
           <input type="number" min={1} max={192} value={vramGb} onChange={(e) => setVramGb(e.target.value)} aria-label="显存大小 GB" placeholder="显存 GB" className={FIELD} />
         </div>
@@ -95,7 +103,7 @@ export const QuantAndOfflineTab: React.FC = () => {
               {quantRes.valid ? <CheckCircle2 className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
               {quantRes.valid ? `兼容通过（最低显存要求 ${quantRes.min_vram_gb} GB）` : '不兼容拦截（严禁静默降质）'}
             </p>
-            {quantRes.reasons.map((r, i) => <p key={i} className="text-[var(--text)]">• {r}</p>)}
+            {quantRes.reasons.map((r, i) => <p key={i} className="text-[var(--text)]">• {plainQuantText(r)}</p>)}
             {quantRes.safe_fallback_suggestions.length > 0 && (
               <p className="text-[12px] text-[var(--muted)]">可选替代方案：{quantRes.safe_fallback_suggestions.map((s) => `${QUANT_OPTIONS.find((q) => q.value === s.quant_format.toLowerCase())?.label ?? s.quant_format}（需 ${s.min_vram_gb} GB 显存）`).join(' / ')}</p>
             )}
@@ -112,9 +120,14 @@ export const QuantAndOfflineTab: React.FC = () => {
         </div>
         {bundlePlan && (
           <div data-testid="offline-bundle-result" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[12px]">
-            <p className="text-[var(--text)]">清单项数：{Array.isArray(bundlePlan.files) ? bundlePlan.files.length : Number(bundlePlan.total_files ?? 0)} · 节点覆盖：{Array.isArray(bundlePlan.workers) ? bundlePlan.workers.length : 0} 台{bundlePlan.bundle_sha256 ? ` · 摘要 ${String(bundlePlan.bundle_sha256).slice(0, 12)}` : ''}</p>
-            {Array.isArray(bundlePlan.steps) && bundlePlan.steps.length > 0 && (
-              <ol className="list-decimal space-y-1 pl-5 text-[var(--muted)]">{bundlePlan.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+            <p className="text-[var(--text)]">
+              清单模型数：{Number(bundlePlan.total_models ?? (Array.isArray(bundlePlan.items) ? bundlePlan.items.length : Array.isArray(bundlePlan.files) ? bundlePlan.files.length : 0))}
+              {bundlePlan.verified_hash_count != null ? ` · 已锁定校验 ${Number(bundlePlan.verified_hash_count)} 项` : ''}
+              {bundlePlan.pending_hash_count != null ? ` · 待首次播种 ${Number(bundlePlan.pending_hash_count)} 项` : ''}
+              {bundlePlan.bundle_sha256 ? ` · 摘要 ${String(bundlePlan.bundle_sha256).slice(0, 12)}` : ''}
+            </p>
+            {Array.isArray(bundlePlan.verification_steps ?? bundlePlan.steps) && (bundlePlan.verification_steps ?? bundlePlan.steps)!.length > 0 && (
+              <ol className="list-decimal space-y-1 pl-5 text-[var(--muted)]">{(bundlePlan.verification_steps ?? bundlePlan.steps)!.map((s, i) => <li key={i}>{plainQuantText(s)}</li>)}</ol>
             )}
           </div>
         )}

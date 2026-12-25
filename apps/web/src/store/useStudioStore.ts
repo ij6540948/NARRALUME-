@@ -112,7 +112,16 @@ interface StudioState {
 
 export const useStudioStore = create<StudioState>((set, get) => {
   const find = (id: string) => get().projects.find((p) => p.id === id);
-  const put = (project: ProjectRecord) => {
+  const isStale = (cur: ProjectRecord | undefined, incoming: ProjectRecord) => {
+    if (!cur || !cur.updated_at || !incoming.updated_at || cur.current_revision === incoming.current_revision) return false;
+    const curMs = Date.parse(cur.updated_at);
+    const incMs = Date.parse(incoming.updated_at);
+    if (!Number.isNaN(curMs) && !Number.isNaN(incMs) && curMs !== incMs) return incMs < curMs;
+    return incoming.updated_at < cur.updated_at;
+  };
+  const put = (project: ProjectRecord, force = false) => {
+    const existing = find(project.id);
+    if (!force && isStale(existing, project)) return;
     queryClient.setQueryData(studioKeys.project(project.id), project);
     set((s) => {
       const next = s.projects.some((p) => p.id === project.id)
@@ -160,7 +169,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       () =>
         enqueue(projectId, async () => {
           const res = await narralumeApi.projectCommand(projectId, { expected_revision: find(projectId)?.current_revision, command: name, payload });
-          put(res.project);
+          put(res.project, true);
           return res.project;
         }),
       projectId,
@@ -282,7 +291,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
           capabilities: caps ?? s.capabilities,
           videoWorkersOnline: Number(hw.video_50xx_online ?? 0),
           hardwareNotice: String(hw.notice ?? ''),
-          projects: page.items.map((p) => ({ ...p, shots: s.projects.find((x) => x.id === p.id)?.shots })),
+          projects: page.items.map((p) => {
+            const cur = s.projects.find((x) => x.id === p.id);
+            if (isStale(cur, p)) return cur!;
+            return { ...p, shots: cur?.shots };
+          }),
           activeProjectId: s.activeProjectId || page.items[0]?.id || '',
         }));
       } catch {

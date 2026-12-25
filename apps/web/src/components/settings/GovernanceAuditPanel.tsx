@@ -70,7 +70,7 @@ export const GovernanceAuditPanel: React.FC = () => {
         </div>
         {auditOut && (
           <p role="status" data-testid="audit-logs-result" className={`rounded-xl border px-3.5 py-2.5 text-[12.5px] ${auditOut.ok ? 'border-[var(--success)]/50 text-[var(--success)]' : 'border-[var(--error)]/60 text-[var(--error)]'}`}>
-            {auditOut.ok ? `自检通过：已扫描 ${auditOut.scanned_count ?? 0} 条记录，未发现密钥、令牌或凭据泄露。` : `发现 ${auditOut.leaks?.length ?? 0} 处疑似未脱敏内容，请立即排查。`}
+            {auditOut.ok ? `自检通过：已扫描 ${auditOut.checked_events ?? auditOut.scanned_count ?? 0} 条记录，未发现密钥、令牌或凭据泄露。` : `发现 ${auditOut.leaks?.length ?? 0} 处疑似未脱敏内容，请立即排查。`}
           </p>
         )}
         <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">

@@ -70,6 +70,7 @@ export const ShotWords: React.FC<{ project: ProjectRecord; prompt: string; refer
   const { prompt, references } = given;
   const most = usePlatformOptions().data?.most_pictures;
   const sheets = project.script_data?.sheets ?? {};
+  const seenSheetNames = useRef<Set<string>>(new Set(Object.keys(sheets).filter((name) => given.prompt.includes(name))));
   const assets = useQuery({ queryKey: ['assets', project.id], queryFn: () => narralumeApi.listAssets(project.id) }).data?.items ?? [];
   const options: Mentioned[] = [
     ...Object.entries(sheets).map(([name, s]) => ({ kind: 'sheet' as const, id: name, name, picture: small(s.asset_id) })),
@@ -79,7 +80,21 @@ export const ShotWords: React.FC<{ project: ProjectRecord; prompt: string; refer
     now.current = { prompt: text, references: refs };
     onChange(text, refs);
   };
-  const write = (text: string) => change(text, now.current.references);
+  const write = (text: string) => {
+    const nextRefs = [...now.current.references];
+    for (const name of Object.keys(sheets)) {
+      if (!name) continue;
+      if (text.includes(name)) {
+        if (!seenSheetNames.current.has(name)) {
+          seenSheetNames.current.add(name);
+          if (!nextRefs.includes(name)) nextRefs.push(name);
+        }
+      } else {
+        seenSheetNames.current.delete(name);
+      }
+    }
+    change(text, nextRefs);
+  };
   const add = (id: string) => !now.current.references.includes(id) && change(now.current.prompt, [...now.current.references, id]);
   const syncMentions = (mentions: Mentioned[]) => {
     const nextIds = new Set(mentions.map((m) => m.id));

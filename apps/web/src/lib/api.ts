@@ -307,6 +307,7 @@ export const narralumeApi = {
   listTakes: (projectId: string, shotId: string) => apiFetch<{ items: ShotTake[] }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`),
   backup: () => apiFetch<BackupState>('/api/v1/platform/backup'),
   backupVerifyLog: () => apiFetch<BackupVerifyLog>('/api/v1/platform/backup/verify-log'),
+  pendingConfirmJobs: () => apiFetch<{ items: JobRecord[]; count: number }>('/api/v1/platform/backup/pending-confirm'),
   chooseBackup: (place: string, hour?: number) =>
     apiFetch<BackupState>('/api/v1/platform/backup', { method: 'PUT', body: JSON.stringify({ place, ...(hour !== undefined ? { hour } : {}) }) }),
   runBackup: () => apiFetch<{ doing: string }>('/api/v1/platform/backup/run', { method: 'POST', body: '{}' }),
@@ -603,6 +604,11 @@ export const narralumeApi = {
   validatePlugin: (manifest: Record<string, unknown>) => apiFetch<Record<string, unknown>>('/api/v1/plugins/validate', { method: 'POST', body: JSON.stringify({ manifest }) }),
   registerPlugin: (manifest: Record<string, unknown>) => apiFetch<Record<string, unknown>>('/api/v1/plugins/register', { method: 'POST', body: JSON.stringify({ manifest }) }),
   unregisterPlugin: (pluginId: string) => apiFetch<Record<string, unknown>>(`/api/v1/plugins/${encodeURIComponent(pluginId)}`, { method: 'DELETE' }),
+  testPluginHook: (pluginId: string, body: { hook?: string; payload?: Record<string, unknown> } = {}) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/plugins/${encodeURIComponent(pluginId)}/test-hook`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   updateWorkerModelDirs: (workerId: string, modelDirs: string[]) => apiFetch<{ worker_id: string; model_dirs: string[]; extra_model_paths_yaml: string; redownload_required: boolean }>(`/api/v1/workers/${encodeURIComponent(workerId)}/model-dirs`, { method: 'PUT', body: JSON.stringify({ model_dirs: modelDirs }) }),
   confirmAfterRestore: (jobId: string, decision: string, confirmationToken: string) => apiFetch<Record<string, unknown>>(`/api/v1/jobs/${encodeURIComponent(jobId)}/confirm-after-restore`, { method: 'POST', body: JSON.stringify({ decision, confirmation_token: confirmationToken }) }),
 

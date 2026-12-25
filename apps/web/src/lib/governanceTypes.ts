@@ -62,6 +62,7 @@ export interface AgentLogsResponse {
 
 export interface AgentLogAuditResponse {
   ok: boolean;
+  checked_events?: number;
   scanned_count?: number;
   leaks?: Array<{ path?: string; rule?: string; sample?: string }>;
   [k: string]: unknown;
@@ -151,6 +152,11 @@ export interface QuantValidateResponse {
 export interface OfflineBundlePlanResponse {
   generated_at?: string;
   bundle_sha256?: string;
+  total_models?: number;
+  verified_hash_count?: number;
+  pending_hash_count?: number;
+  items?: Array<Record<string, unknown>>;
+  verification_steps?: string[];
   files?: Array<Record<string, unknown>>;
   steps?: string[];
   workers?: Array<Record<string, unknown>>;

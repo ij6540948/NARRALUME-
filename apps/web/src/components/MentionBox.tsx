@@ -112,9 +112,10 @@ const mentions = (
       items: ({ query }) => all.current.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 40),
       command: ({ editor: e, range, props }) => {
         const m = props as unknown as Mentioned;
+        const node = { type: 'mention', attrs: { id: m.id, label: m.name, kind: m.kind } };
         e.chain()
           .focus()
-          .insertContentAt(range, [{ type: 'mention', attrs: { id: m.id, label: m.name, kind: m.kind } }, { type: 'text', text: ' ' }])
+          .insertContentAt(range, opts?.plainText ? node : [node, { type: 'text', text: ' ' }])
           .run();
         opts?.onPick?.current(m);
       },

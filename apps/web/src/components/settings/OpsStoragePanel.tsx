@@ -163,6 +163,14 @@ export const OpsStoragePanel: React.FC = () => {
     onSuccess: () => { void cache.invalidateQueries({ queryKey: ['ops-plugins'] }); setToast(t('ops.pluginRemoved', { defaultValue: '插件已卸载，旧项目信息已保留' })); },
     onError,
   });
+  const testPlugin = useMutation({
+    mutationFn: (id: string) => narralumeApi.testPluginHook(id, { hook: 'transform_params', payload: { capability: 'color.grade', params: {} } }),
+    onSuccess: (res) => {
+      const ok = Boolean(res.executed);
+      setToast(ok ? t('ops.pluginHookPassed', { defaultValue: '插件钩子实测执行成功' }) : t('ops.pluginHookEmpty', { defaultValue: '插件已响应钩子检测' }));
+    },
+    onError,
+  });
 
   const quota = (storage.data?.quota ?? {}) as Record<string, unknown>;
   const services = (health.data?.services ?? {}) as Record<string, Record<string, unknown>>;
@@ -311,7 +319,10 @@ export const OpsStoragePanel: React.FC = () => {
               {pluginList.map((p) => (
                 <li key={String(p.id)} className="flex items-center justify-between gap-2 py-2">
                   <span>{String(p.name ?? p.id)} <span className="text-[12px] text-[var(--muted)]">v{String(p.version ?? '')}</span></span>
-                  <button type="button" disabled={removePlugin.isPending} onClick={() => removePlugin.mutate(String(p.id))} className={BTN}>卸载</button>
+                  <div className="flex items-center gap-2">
+                    <button type="button" disabled={testPlugin.isPending} onClick={() => testPlugin.mutate(String(p.id))} className={BTN}>{t('ops.testPluginHook', { defaultValue: '测试钩子' })}</button>
+                    <button type="button" disabled={removePlugin.isPending} onClick={() => removePlugin.mutate(String(p.id))} className={BTN}>卸载</button>
+                  </div>
                 </li>
               ))}
               {plugins.data && pluginList.length === 0 && <li className="py-2 text-[var(--muted)]">尚未登记扩展插件{legacyCount > 0 ? `（已保留 ${legacyCount} 个卸载插件的旧项目信息）` : ''}。</li>}

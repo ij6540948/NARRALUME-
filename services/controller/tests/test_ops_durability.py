@@ -4,13 +4,16 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import uuid
 from pathlib import Path
 
 import pytest
+from adapters.local_database import USER
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from narralume_controller import backup, config, desktop_entry, diagnostics, helpers
@@ -25,7 +28,7 @@ from narralume_controller.models import (
 from narralume_controller.routers import backup as backup_router
 from narralume_controller.routers import ops as ops_router
 from narralume_controller.routers import v3_cluster_cognition
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -42,6 +45,44 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
+
+
+def _find_postgres_bin() -> Path | None:
+    exe = ".exe" if os.name == "nt" else ""
+    candidates: list[Path] = []
+    for raw in (os.getenv("NARRALUME_POSTGRES_BIN"), config.settings.postgres_bin):
+        if raw:
+            candidates.append(Path(raw))
+    candidates.append(config.settings.database().bin)
+    candidates.append(REPO_ROOT / "runtime" / "postgres" / "pgsql" / "bin")
+    needed = ("initdb", "pg_ctl", "pg_dump", "pg_restore", "createdb", "dropdb")
+    for cand in candidates:
+        if all((cand / f"{tool}{exe}").is_file() for tool in needed):
+            return cand
+    return None
+
+
+def _create_pg_database(database, db_name: str = "narralume") -> None:
+    exe = ".exe" if os.name == "nt" else ""
+    env = {
+        **os.environ,
+        "PGPASSWORD": database.key_file.read_text(encoding="ascii"),
+        "PGHOST": "127.0.0.1",
+        "PGPORT": str(database.port),
+        "PGUSER": USER,
+    }
+    res = subprocess.run(
+        [str(database.bin / f"createdb{exe}"), db_name],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"createdb {db_name} failed: {(res.stderr or res.stdout).strip()}")
 
 
 def test_backup_restore_resumes_safe_jobs_and_holds_side_effect_jobs():
@@ -145,19 +186,23 @@ def test_a26_11_non_replayable_human_actions_require_receipt_and_reject_duplicat
 
 
 def test_alembic_0001_to_head_downgrade_and_reupgrade_preserves_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    pg_bin = REPO_ROOT / "runtime" / "postgres" / "pgsql" / "bin"
-    if not (pg_bin / ("initdb.exe" if os.name == "nt" else "initdb")).is_file():
-        pytest.skip("bundled postgres runtime not present")
+    pg_bin = _find_postgres_bin()
+    if pg_bin is None:
+        pytest.skip("postgres runtime not present")
     from alembic import command
 
     port = _free_port()
     monkeypatch.setattr(config.settings, "data_dir", str(tmp_path / "data"))
     monkeypatch.setattr(config.settings, "database_port", port)
+    monkeypatch.setattr(config.settings, "postgres_bin", str(pg_bin))
     database = config.settings.database()
     try:
         database.create()
         database.start()
-        database.tables()
+        if database.tool.is_file():
+            database.tables()
+        else:
+            _create_pg_database(database, "narralume")
         monkeypatch.setattr(dbm, "engine", dbm.build_engine())
         Session = sessionmaker(bind=dbm.engine, autoflush=False, autocommit=False)
         cfg = dbm.migrations()
@@ -190,17 +235,133 @@ def test_upgrade_failure_rolls_back_database_and_preserves_user_preferences(tmp_
     migrated = helpers.migrate_preferences("platform.json")
     assert migrated["new_shot_seconds"] == 9
     assert migrated["_migrated_legacy"]["obsolete_key"] == "keep_me"
+    pref_file = tmp_path / "data" / "preferences" / "platform.json"
+    expected_pref_text = pref_file.read_text(encoding="utf-8")
+    asset_sha = hashlib.sha256(b"pre-upgrade-master-clip").hexdigest()
 
-    rolled: list[bool] = []
-    monkeypatch.setattr(dbm, "wait_for_db", lambda patience=60: None)
-    monkeypatch.setattr(dbm, "current_revision", lambda: "0001")
-    monkeypatch.setattr(dbm, "head_revision", lambda: "0004")
-    monkeypatch.setattr(dbm, "_pre_upgrade_snapshot", lambda a, b: (tmp_path / "snap.dump", tmp_path / "prefs"))
-    monkeypatch.setattr(dbm, "_rollback_upgrade", lambda d, p: rolled.append(True) or True)
-    monkeypatch.setattr(dbm.command, "upgrade", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("simulated migration crash")))
-    with pytest.raises(RuntimeError, match="已回滚=True"):
-        dbm.safe_upgrade()
-    assert rolled == [True]
+    pg_bin = _find_postgres_bin()
+    if pg_bin is not None:
+        # Full real PostgreSQL path: real initdb, pg_dump pre-upgrade snapshot, committed mid-migration corruption, real pg_restore rollback
+        port = _free_port()
+        monkeypatch.setattr(config.settings, "database_port", port)
+        monkeypatch.setattr(config.settings, "postgres_bin", str(pg_bin))
+        database = config.settings.database()
+        try:
+            database.create()
+            database.start()
+            _create_pg_database(database, "narralume")
+            monkeypatch.setattr(dbm, "engine", dbm.build_engine())
+            Session = sessionmaker(bind=dbm.engine, autoflush=False, autocommit=False, expire_on_commit=False)
+            orig_upgrade = dbm.command.upgrade
+            orig_upgrade(dbm.migrations(), "0001")
+            assert dbm.current_revision() == "0001"
+            assert dbm.head_revision() and dbm.head_revision() != "0001"
+
+            with Session() as db:
+                proj = ProjectModel(title="升级前原片", prompt="必须回滚保留的剧本")
+                db.add(proj)
+                db.flush()
+                asset = AssetModel(project_id=proj.id, sha256=asset_sha, size=256, mime="video/mp4", original_name="keep.mp4")
+                db.add(asset)
+                db.commit()
+                pid, aid = proj.id, asset.id
+
+            def _crashing_pg_upgrade(cfg, rev):
+                orig_upgrade(cfg, "0003")
+                with dbm.engine.begin() as conn:
+                    conn.execute(text("UPDATE projects SET title = :bad WHERE id = :pid"), {"bad": "CORRUPTED_MID_UPGRADE", "pid": pid})
+                    conn.execute(text("DELETE FROM assets WHERE id = :aid"), {"aid": aid})
+                pref_file.write_text(json.dumps({"new_shot_seconds": 999, "corrupted": True}), encoding="utf-8")
+                raise RuntimeError("simulated mid-migration crash after 0003")
+
+            monkeypatch.setattr(dbm.command, "upgrade", _crashing_pg_upgrade)
+            with pytest.raises(RuntimeError, match="已回滚=True"):
+                dbm.safe_upgrade(patience=15)
+
+            snap_dir = database.root / "pre-upgrade"
+            dumps = sorted(snap_dir.glob("narralume-0001-to-*.dump"))
+            assert dumps and dumps[-1].stat().st_size > 0 and dumps[-1].read_bytes()[:5] == b"PGDMP"
+            pref_snaps = sorted(snap_dir.glob("preferences-*"))
+            assert pref_snaps and (pref_snaps[-1] / "platform.json").is_file()
+
+            assert dbm.current_revision() == "0001"
+            with Session() as db:
+                restored_proj = db.get(ProjectModel, pid)
+                restored_asset = db.get(AssetModel, aid)
+                assert restored_proj is not None and restored_proj.title == "升级前原片" and restored_proj.prompt == "必须回滚保留的剧本"
+                assert restored_asset is not None and restored_asset.sha256 == asset_sha and restored_asset.original_name == "keep.mp4"
+            assert pref_file.read_text(encoding="utf-8") == expected_pref_text
+        finally:
+            dbm.engine.dispose()
+            database.stop()
+        return
+
+    # Real on-disk SQLite snapshot/restore fallback when PostgreSQL runtime binaries are unavailable
+    sqlite_path = tmp_path / "narralume.sqlite3"
+    sqlite_engine = create_engine(f"sqlite:///{sqlite_path}", connect_args={"check_same_thread": False})
+    dbm.Base.metadata.create_all(sqlite_engine)
+    with sqlite_engine.begin() as conn:
+        conn.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        conn.execute(text("INSERT INTO alembic_version (version_num) VALUES ('0001')"))
+    monkeypatch.setattr(dbm, "engine", sqlite_engine)
+    Session = sessionmaker(bind=sqlite_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    with Session() as db:
+        proj = ProjectModel(title="升级前原片", prompt="必须回滚保留的剧本")
+        db.add(proj)
+        db.flush()
+        asset = AssetModel(project_id=proj.id, sha256=asset_sha, size=256, mime="video/mp4", original_name="keep.mp4")
+        db.add(asset)
+        db.commit()
+        pid, aid = proj.id, asset.id
+
+    orig_snapshot = dbm._pre_upgrade_snapshot
+    orig_rollback = dbm._rollback_upgrade
+    created_snaps: list[tuple[Path, Path | None]] = []
+
+    def _sqlite_disk_snapshot(from_rev: str, to_rev: str) -> tuple[Path | None, Path | None]:
+        _, prefs_bak = orig_snapshot(from_rev, to_rev)
+        snap_dir = tmp_path / "postgres" / "pre-upgrade"
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        snap_file = snap_dir / f"narralume-{from_rev}-to-{to_rev}.sqlite3"
+        with sqlite3.connect(sqlite_path) as src_conn, sqlite3.connect(snap_file) as dst_conn:
+            src_conn.backup(dst_conn)
+        created_snaps.append((snap_file, prefs_bak))
+        return snap_file, prefs_bak
+
+    def _sqlite_disk_rollback(dump_path: Path | None, prefs_backup: Path | None) -> bool:
+        restored = False
+        if dump_path is not None and dump_path.is_file():
+            dbm.engine.dispose()
+            shutil.copy2(dump_path, sqlite_path)
+            restored = True
+        orig_rollback(None, prefs_backup)
+        return restored
+
+    def _crashing_sqlite_upgrade(_cfg, _rev):
+        with dbm.engine.begin() as conn:
+            conn.execute(text("UPDATE alembic_version SET version_num = '0003'"))
+            conn.execute(text("UPDATE projects SET title = :bad WHERE id = :pid"), {"bad": "CORRUPTED_MID_UPGRADE", "pid": pid})
+            conn.execute(text("DELETE FROM assets WHERE id = :aid"), {"aid": aid})
+        pref_file.write_text(json.dumps({"new_shot_seconds": 999, "corrupted": True}), encoding="utf-8")
+        raise RuntimeError("simulated mid-migration crash on sqlite")
+
+    monkeypatch.setattr(dbm, "_pre_upgrade_snapshot", _sqlite_disk_snapshot)
+    monkeypatch.setattr(dbm, "_rollback_upgrade", _sqlite_disk_rollback)
+    monkeypatch.setattr(dbm.command, "upgrade", _crashing_sqlite_upgrade)
+    try:
+        with pytest.raises(RuntimeError, match="已回滚=True"):
+            dbm.safe_upgrade(patience=5)
+        assert created_snaps and created_snaps[-1][0].is_file() and created_snaps[-1][0].read_bytes()[:16] == b"SQLite format 3\x00"
+        assert created_snaps[-1][1] is not None and (created_snaps[-1][1] / "platform.json").is_file()
+        assert dbm.current_revision() == "0001"
+        with Session() as db:
+            restored_proj = db.get(ProjectModel, pid)
+            restored_asset = db.get(AssetModel, aid)
+            assert restored_proj is not None and restored_proj.title == "升级前原片" and restored_proj.prompt == "必须回滚保留的剧本"
+            assert restored_asset is not None and restored_asset.sha256 == asset_sha and restored_asset.original_name == "keep.mp4"
+        assert pref_file.read_text(encoding="utf-8") == expected_pref_text
+    finally:
+        dbm.engine.dispose()
 
 
 def test_a19_09_health_services_reports_real_down_and_up_states(monkeypatch: pytest.MonkeyPatch):

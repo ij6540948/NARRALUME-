@@ -155,6 +155,7 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
   const activeWorkerId = dirWorker || workers[0]?.id || '';
   const selectedProviderId = providerId || providers.data?.clients[0]?.id || '';
   const envelopeText = handoffExport?.envelope ? JSON.stringify(handoffExport.envelope, null, 2) : '';
+  const envelopePreviewText = envelopeText.replace(/\bJSON\b/gi, '结构化数据');
   const downloadEnvelope = () => {
     if (!envelopeText) return;
     const blob = new Blob([envelopeText], { type: 'application/json;charset=utf-8' });
@@ -335,7 +336,7 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
                     <button type="button" onClick={downloadEnvelope} className={BTN}><Download className="h-3.5 w-3.5" />下载交接文件</button>
                   </div>
                 </div>
-                {envelopeText && <pre className="max-h-[200px] overflow-auto rounded-lg bg-[var(--surface)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text)]">{envelopeText}</pre>}
+                {envelopePreviewText && <pre className="max-h-[200px] overflow-auto rounded-lg bg-[var(--surface)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text)]">{envelopePreviewText}</pre>}
               </div>
             )}
             <textarea rows={2} value={handoffInput} onChange={(e) => setHandoffInput(e.target.value)} aria-label="人工交接回传内容" placeholder="粘贴外部完成后的结构化结果" className={FIELD} />

@@ -539,20 +539,22 @@ export const AssistedPage: React.FC = () => {
                     </Tabs.Trigger>
                   ))}
                 </Tabs.List>
-                {tab === 'chat' && <Director project={project} shot={shot} fps={fps} writing={activity?.writing ?? null} />}
-                {tab === 'people' && <Characters project={project} />}
-                {tab === 'match' && <Continuity project={project} />}
-                {tab === 'assets' && (
-                  <>
-                    <p className="mb-3 text-[12.5px] text-[var(--muted)]">拖到中间预览区，可选“仅预览”或“替换当前镜头”。</p>
-                    <AssetTray projectId={project.id} className="flex-1" />
-                  </>
-                )}
-                {tab === 'history' && (
-                  <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-                    <RevisionList project={project} />
-                  </div>
-                )}
+                <Tabs.Content value="chat" className="flex min-h-0 flex-1 flex-col">
+                  <Director project={project} shot={shot} fps={fps} writing={activity?.writing ?? null} />
+                </Tabs.Content>
+                <Tabs.Content value="people" className="flex min-h-0 flex-1 flex-col">
+                  <Characters project={project} />
+                </Tabs.Content>
+                <Tabs.Content value="match" className="flex min-h-0 flex-1 flex-col">
+                  <Continuity project={project} />
+                </Tabs.Content>
+                <Tabs.Content value="assets" className="flex min-h-0 flex-1 flex-col">
+                  <p className="mb-3 text-[12.5px] text-[var(--muted)]">拖到中间预览区，可选“仅预览”或“替换当前镜头”。</p>
+                  <AssetTray projectId={project.id} className="flex-1" />
+                </Tabs.Content>
+                <Tabs.Content value="history" className="min-h-0 flex-1 overflow-y-auto pr-1">
+                  <RevisionList project={project} />
+                </Tabs.Content>
               </Tabs.Root>
             </aside>
           </ResizablePanel>

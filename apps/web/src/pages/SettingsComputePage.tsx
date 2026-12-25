@@ -500,10 +500,11 @@ export const SettingsComputePage: React.FC = () => {
                   const localOnly = cap.engine_id === 'controller_cpu';
                   const hasBackendReady = typeof cap.ready === 'boolean';
                   const ready = backendOnline && (hasBackendReady ? Boolean(cap.ready) : localOnly || cap.allowed_pools.some((p) => onlinePools.has(p)));
+                  const cleanReason = (raw: string) => raw.replace(/lora\.train/gi, '人物专属模型训练').replace(/lora/gi, '专属模型');
                   const reason = !backendOnline
                     ? '主控离线'
                     : hasBackendReady && cap.ready_reason
-                      ? cap.ready_reason
+                      ? cleanReason(cap.ready_reason)
                       : ready
                         ? localOnly
                           ? '已就绪（主控本机执行）'
