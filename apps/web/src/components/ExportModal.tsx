@@ -49,35 +49,35 @@ interface ExportFormatOption {
 const PRIMARY_EXPORT_FORMATS: ExportFormatOption[] = [
   {
     id: 'mp4_1080p',
-    title: '横屏 1080p 高清成片',
+    title: '横屏高清成片 (MP4 1080p)',
     desc: '标准横屏高清视频，自动合流多轨画面、配音与背景音乐，适合主流视频平台与大屏播放',
     badge: '常用推荐',
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
     id: 'mp4_4k',
-    title: '横屏 4K 超清影院版',
+    title: '横屏 4K 超清影院版 (MP4 4K)',
     desc: '超清高画质成片，保留细腻画面纹理与层次，适合影院展映、商业宣传片与大屏演示',
     badge: '4K 超清',
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
     id: 'mp4_9x16',
-    title: '抖音/快手/Reels 9:16 竖屏成片',
+    title: '9:16 竖屏短剧 (抖音/快手/Reels)',
     desc: '竖屏短剧与短视频专版，自动保留人物居中安全构图，导出即可直发移动端平台',
     badge: '竖屏短剧',
     icon: <Smartphone className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
-    id: 'webm_alpha',
-    title: '网页轻享版',
-    desc: '文件体积更轻巧、加载更快，适合网页嵌入、社群快速分享与客户在线审片',
-    badge: '轻量快传',
-    icon: <Globe2 className="h-4 w-4 text-[var(--accent)]" />,
+    id: 'srt',
+    title: '双语外挂字幕 (.srt)',
+    desc: '按当前时间线主副字幕轨精确时间码导出标准外挂字幕，可直接上传各大视频平台',
+    badge: '即刻下载',
+    icon: <FileText className="h-4 w-4 text-[var(--success)]" />,
   },
   {
     id: 'otio',
-    title: '专业剪辑工程打包',
+    title: '专业剪辑工程 (.otio)',
     desc: '无损保留全部轨道、切点与转场结构，方便导入主流专业剪辑软件继续二次精修',
     badge: '后期二剪',
     icon: <FileCode2 className="h-4 w-4 text-[var(--success)]" />,
@@ -92,6 +92,13 @@ const PRIMARY_EXPORT_FORMATS: ExportFormatOption[] = [
 ];
 
 const PRO_EXPORT_FORMATS: ExportFormatOption[] = [
+  {
+    id: 'webm_alpha',
+    title: '网页轻享版 (.webm)',
+    desc: '文件体积更轻巧、加载更快，适合网页嵌入、社群快速分享与客户在线审片',
+    badge: '轻量快传',
+    icon: <Globe2 className="h-3.5 w-3.5 text-[var(--accent)]" />,
+  },
   {
     id: 'mov_1080p',
     title: 'MOV 后期母版 (.mov)',
@@ -112,13 +119,6 @@ const PRO_EXPORT_FORMATS: ExportFormatOption[] = [
     desc: '保留多视频 / 多音轨、转场与淡入淡出的标准专业工程文件',
     badge: '即刻下载',
     icon: <FileCode2 className="h-3.5 w-3.5 text-[var(--success)]" />,
-  },
-  {
-    id: 'srt',
-    title: '双语外挂字幕 (.srt)',
-    desc: '按当前时间线主副字幕轨（T1 / T2）精确时间码导出标准外挂字幕',
-    badge: '即刻下载',
-    icon: <FileText className="h-3.5 w-3.5 text-[var(--success)]" />,
   },
   {
     id: 'vtt',

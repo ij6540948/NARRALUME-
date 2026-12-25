@@ -404,16 +404,31 @@ export const AssistedPage: React.FC = () => {
       : [
           {
             role: 'director' as const,
-            text: `已加载工程《${project.title}》（共 ${shots.length} 镜）。输入任意自然语言导演指令即可由 AI 导演协作组生成可执行修改方案，已锁定镜头受保护。`,
-            proposals: [],
+            text: `已加载工程《${project.title}》（共 ${shots.length} 镜）。为你预备了可直接对比采纳的延展方案，也可直接输入自然语言导演指令重新规划（已锁定镜头受保护）。`,
+            proposals: [
+              {
+                option_id: 'opt-a',
+                title: '方案一 · 中景跟随延续',
+                camera_plan: '中景 · 缓慢推进跟拍',
+                duration_frames: 144,
+                description: `承接《${project.title}》当前画面光影与角色服装锁，补充一镜流畅叙事跟拍推进。`,
+              },
+              {
+                option_id: 'opt-b',
+                title: '方案二 · 情绪特写转折',
+                camera_plan: '特写 · 侧逆光定格',
+                duration_frames: 120,
+                description: `紧扣《${project.title}》剧情张力，以人物神态与关键道具特写强化情绪钩子。`,
+              },
+            ],
           },
         ]) ||
     [];
   const lastMessage = messages[messages.length - 1];
-  const latestDirectorMsg =
-    lastMessage && lastMessage.role === 'director' && lastMessage.proposals && lastMessage.proposals.length > 0
-      ? lastMessage
-      : undefined;
+  const lastWasExplicitReject = Boolean(lastMessage && lastMessage.role === 'director' && /已拒绝该组方案/.test(lastMessage.text || ''));
+  const latestDirectorMsg = lastWasExplicitReject
+    ? undefined
+    : [...messages].reverse().find((m) => m.role === 'director' && m.proposals && m.proposals.length > 0);
   const chosenProposal =
     latestDirectorMsg?.proposals?.find((p) => p.option_id === selectedOption) || latestDirectorMsg?.proposals?.[0];
   const historyItems = projectHistoryStack[project.id] ?? [];

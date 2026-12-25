@@ -248,6 +248,7 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
 class OptimizePromptReq(BaseModel):
     shot_id: str | None = None
     prompt: str
+    target_engine: str = ""
 
 
 @router.post("/projects/{project_id}/ai/optimize-prompt")
@@ -264,6 +265,7 @@ def ai_optimize_prompt(project_id: str, req: OptimizePromptReq, db: Session = De
         mood=str((proj.settings or {}).get("style_mood", "电影质感")),
         style_bible=(proj.settings or {}).get("shooting_style_bible"),
         active_provider=_active_provider(db, role="prompt_engineer"),
+        target_engine=req.target_engine.strip() or None,
     )
 
 

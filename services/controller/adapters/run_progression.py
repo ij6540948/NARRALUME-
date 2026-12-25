@@ -150,8 +150,8 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
                 for f in technical_qc(p, expected_duration_s=exp_arg):
                     if f.get("status") == "FAIL":
                         fail_reasons.append(f"{f['check']}: {f['detail']}")
-                if not fail_reasons and asset.mime.startswith("video/"):
-                    ai_f, hint = external_ai_multimodal_qc(db, p, str((job.params or {}).get("prompt") or ""), ref_paths=ref_paths)
+                if not fail_reasons and (asset.mime.startswith("video/") or asset.mime.startswith("audio/")):
+                    ai_f, hint = external_ai_multimodal_qc(db, p, str((job.params or {}).get("prompt") or ""), ref_paths=ref_paths if asset.mime.startswith("video/") else None, mime=asset.mime)
                     retune_hint = hint or retune_hint
                     for f in ai_f:
                         t_act = str(f.get("triage_action") or "").upper()

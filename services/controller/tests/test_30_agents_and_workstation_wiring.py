@@ -426,9 +426,11 @@ def test_cognition_router_native_audio_and_video_multimodal_passthrough(tmp_path
     monkeypatch.setattr(cognition_router.subprocess, "run", _fake_subproc)
     cognition_router._run_official_cli("gemini", ["-p"], "sys", "usr", 10.0, image_paths=[img_p], media_paths=[wav_p])
     cognition_router._run_official_cli("claude", ["-p"], "sys", "usr", 10.0, image_paths=[img_p], media_paths=[mp4_p])
-    assert f"@{wav_p.resolve().as_posix()}" in cli_calls[0][1]
-    assert f"@{img_p.resolve().as_posix()}" in cli_calls[0][1]
-    assert "--add-dir" in cli_calls[1][0] and str(mp4_p.resolve()) in cli_calls[1][1]
+    gemini_payload = " ".join(cli_calls[0][0]) + "\n" + cli_calls[0][1]
+    claude_payload = " ".join(cli_calls[1][0]) + "\n" + cli_calls[1][1]
+    assert f"@{wav_p.resolve().as_posix()}" in gemini_payload
+    assert f"@{img_p.resolve().as_posix()}" in gemini_payload
+    assert "--add-dir" in cli_calls[1][0] and str(mp4_p.resolve()) in claude_payload
 
 
 def test_ai_qc_triage_and_understand_media_forward_raw_audio_video(w3_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -514,5 +516,73 @@ def test_auto_pipeline_invokes_prompt_engineer_to_rewrite_tool_prompts(w3_client
         assert "目标工具与引擎：video.generate" in called_engines[0]
         assert "anamorphic close-up" in str((jobs[0].params or {}).get("prompt") or "")
         assert "flickering clothes" in str((jobs[0].params or {}).get("negative_prompt") or "")
+
+
+def test_extensionless_asset_vault_video_and_audio_qc_through_run_progression(w3_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """R5-BLOCK-1: Real extensionless 64-hex AssetVault files for BOTH video/mp4 and audio/wav MUST pass typed media_paths to qc_inspector through run_progression."""
+    import subprocess
+    from adapters import agent_registry, run_progression
+    from adapters.asset_vault import AssetVault
+    from adapters.media_engine import find_ffmpeg_binary
+    from narralume_controller.config import settings
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, WorkflowRunModel
+
+    monkeypatch.setattr(settings, "offline_mode", False)
+    w3_client.post("/api/v3/providers/connect", json={"provider_id": "google_gemini", "consent_scope": ["quality.semantic"]}).raise_for_status()
+    proj = w3_client.post("/api/v1/projects", json={"title": "无后缀Vault多模态质检", "prompt": "测试视频与纯音频质检穿透"}).json()
+    pid = proj["id"]
+
+    ff = find_ffmpeg_binary("ffmpeg") or "ffmpeg"
+    tmp_mp4 = tmp_path / "src_vid.mp4"
+    subprocess.run(
+        [ff, "-y", "-f", "lavfi", "-i", "testsrc=duration=1.5:size=480x270:rate=24", "-f", "lavfi", "-t", "1.5", "-i", "sine=frequency=440:duration=1.5:sample_rate=48000", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", "-shortest", str(tmp_mp4)],
+        check=True,
+        capture_output=True,
+    )
+    mp4_bytes = tmp_mp4.read_bytes()
+    tmp_wav = tmp_path / "src_aud.wav"
+    subprocess.run([ff, "-y", "-f", "lavfi", "-i", "sine=frequency=520:duration=1.2:sample_rate=48000", "-ac", "2", str(tmp_wav)], check=True, capture_output=True)
+    wav_bytes = tmp_wav.read_bytes()
+
+    def _upload(raw: bytes, mime: str, name: str) -> dict[str, Any]:
+        sha = hashlib.sha256(raw).hexdigest()
+        u = w3_client.post("/api/v1/assets/uploads", json={"sha256": sha, "size": len(raw), "media_type": mime, "filename": name}).json()
+        w3_client.put(f"/api/v1/assets/uploads/{u['upload_id']}/chunks/0", content=raw, headers={"x-chunk-sha256": sha}).raise_for_status()
+        return w3_client.post(f"/api/v1/assets/uploads/{u['upload_id']}/commit", json={"sha256": sha, "project_id": pid}).json()
+
+    vid_asset = _upload(mp4_bytes, "video/mp4", "clip.mp4")
+    aud_asset = _upload(wav_bytes, "audio/wav", "voice.wav")
+    vault = AssetVault(settings.resolved_data_dir() / "vault")
+    assert vault.object_path(vid_asset["sha256"]).suffix == ""
+    assert vault.object_path(aud_asset["sha256"]).suffix == ""
+
+    seen_qc: list[tuple[list[str], list[str]]] = []
+
+    def _spy_qc(role: str, user_prompt: str, **kwargs):
+        if role == "qc_inspector":
+            imgs = [p.suffix for p in (kwargs.get("image_paths") or [])]
+            meds = [p.suffix for p in (kwargs.get("media_paths") or []) if p.is_file()]
+            seen_qc.append((imgs, meds))
+            return {"ok": True, "route_source": "litellm:gemini-2.5-pro", "data": {"verdict": "PASS", "score": 0.96, "issues": []}}
+        return {"ok": False, "data": None, "route_source": "offline"}
+
+    monkeypatch.setattr(agent_registry, "run_specialist_agent", _spy_qc)
+    with SessionLocal() as db:
+        wf_run = WorkflowRunModel(workflow_id="auto-film-v1", project_id=pid, state="RUNNING", inputs={}, outputs={"dispatched_job_ids": []})
+        db.add(wf_run)
+        db.flush()
+        j_vid = JobModel(project_id=pid, kind="video.generate", input_digest="v-r5-1", state="succeeded", outputs=[vid_asset["id"]], params={"prompt": "港口镜头"}, idempotency_key="r5-v1")
+        j_aud = JobModel(project_id=pid, kind="audio.tts", input_digest="a-r5-1", state="succeeded", outputs=[aud_asset["id"]], params={"prompt": "主角对白"}, idempotency_key="r5-a1")
+        db.add_all([j_vid, j_aud])
+        db.flush()
+        run_progression._maybe_retry_single_job(db, wf_run, j_vid, vault)
+        run_progression._maybe_retry_single_job(db, wf_run, j_aud, vault)
+        db.commit()
+
+    assert len(seen_qc) == 2, f"Expected both video/mp4 and audio/wav to invoke qc_inspector, got {seen_qc}"
+    assert ".mp4" in seen_qc[0][1] and len(seen_qc[0][0]) >= 1
+    assert ".wav" in seen_qc[1][1] and seen_qc[1][0] == []
+
 
 

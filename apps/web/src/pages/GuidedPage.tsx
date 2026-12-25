@@ -82,6 +82,9 @@ const DraggableShotCard: React.FC<{
   onToggleEdit: () => void;
   onUpdate: (patch: Partial<ShotItem>) => void;
   onOptimizePrompt?: () => void;
+  optimizingPrompt?: boolean;
+  canUndoPrompt?: boolean;
+  onUndoPrompt?: () => void;
   onOpenCamera?: () => void;
   onOpenDirector?: () => void;
   onGoToCharacters?: () => void;
@@ -94,6 +97,9 @@ const DraggableShotCard: React.FC<{
   onToggleEdit,
   onUpdate,
   onOptimizePrompt,
+  optimizingPrompt,
+  canUndoPrompt,
+  onUndoPrompt,
   onOpenCamera,
   onOpenDirector,
   onGoToCharacters,
@@ -265,18 +271,31 @@ const DraggableShotCard: React.FC<{
             )}
           </div>
           <div className="flex items-center justify-between gap-2">
-            {onOptimizePrompt ? (
-              <button
-                type="button"
-                onClick={onOptimizePrompt}
-                className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
-              >
-                <Sparkles className="h-3 w-3" />
-                <span>AI 优化提示词</span>
-              </button>
-            ) : (
-              <span />
-            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onOptimizePrompt && (
+                <button
+                  type="button"
+                  data-testid={`guided-shot-optimize-btn-${shot.id}`}
+                  disabled={Boolean(optimizingPrompt)}
+                  title={optimizingPrompt ? '正在由提示词精修师优化画面描述…' : '由「提示词精修师」补全景别、光影与镜头语言，支持随时撤回原文'}
+                  onClick={onOptimizePrompt}
+                  className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-50"
+                >
+                  <Sparkles className={`h-3 w-3 ${optimizingPrompt ? 'animate-spin' : ''}`} />
+                  <span>{optimizingPrompt ? '精修中…' : 'AI 优化提示词'}</span>
+                </button>
+              )}
+              {canUndoPrompt && onUndoPrompt && (
+                <button
+                  type="button"
+                  data-testid={`guided-shot-undo-prompt-btn-${shot.id}`}
+                  onClick={onUndoPrompt}
+                  className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  撤回原文
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={onToggleEdit}
@@ -390,6 +409,13 @@ export const GuidedPage: React.FC = () => {
   const pid = projectId || activeProjectId || projects[0]?.id || 'coast-light';
   const project = projects.find((p) => p.id === pid) || projects[0];
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
+  const [optimizingShotId, setOptimizingShotId] = useState<string | null>(null);
+  const [promptUndoByShotId, setPromptUndoByShotId] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setPromptUndoByShotId({});
+    setOptimizingShotId(null);
+  }, [project?.id]);
   const [tipApplied, setTipApplied] = useState(false);
   const [ideaText, setIdeaText] = useState(project?.prompt || '');
   const [aiConcepts, setAiConcepts] = useState<Array<Record<string, string>>>([]);
@@ -2075,18 +2101,38 @@ export const GuidedPage: React.FC = () => {
                   characters={characters}
                   onToggleEdit={() => setEditingShotId(editingShotId === shot.id ? null : shot.id)}
                   onUpdate={(patch) => updateShot(project.id, shot.id, patch)}
+                  optimizingPrompt={optimizingShotId === shot.id}
+                  canUndoPrompt={Boolean(promptUndoByShotId[shot.id])}
+                  onUndoPrompt={async () => {
+                    const prev = promptUndoByShotId[shot.id];
+                    if (!prev) return;
+                    await updateShot(project.id, shot.id, { prompt: prev });
+                    setPromptUndoByShotId((curr) => {
+                      const next = { ...curr };
+                      delete next[shot.id];
+                      return next;
+                    });
+                    setToast(`已恢复第 ${idx + 1} 镜优化前的原始提示词`, 'info');
+                  }}
                   onOptimizePrompt={async () => {
+                    const originalPrompt = shot.prompt;
+                    setOptimizingShotId(shot.id);
                     if (!backendOnline) {
+                      setPromptUndoByShotId((curr) => ({ ...curr, [shot.id]: curr[shot.id] ?? originalPrompt }));
                       updateShot(project.id, shot.id, { prompt: `${shot.prompt}（35mm 电影镜头，层次光影与细节特写）` });
-                      setToast('已优化镜头提示词', 'success');
+                      setOptimizingShotId(null);
+                      setToast('已优化镜头提示词（可随时点击「撤回原文」）', 'success');
                       return;
                     }
                     try {
                       const opt = await narralumeApi.aiOptimizePrompt(project.id, shot.prompt, shot.id);
+                      setPromptUndoByShotId((curr) => ({ ...curr, [shot.id]: curr[shot.id] ?? originalPrompt }));
                       await updateShot(project.id, shot.id, { prompt: opt.optimized_prompt });
-                      setToast(`AI 导演已优化第 ${idx + 1} 镜画面描述`, 'success');
+                      setToast(`AI 提示词精修师已优化第 ${idx + 1} 镜画面描述（可随时撤回原文）`, 'success');
                     } catch (err) {
                       setToast(`提示词优化失败：${formatApiError(err)}`, 'error');
+                    } finally {
+                      setOptimizingShotId(null);
                     }
                   }}
                   onOpenCamera={() => {

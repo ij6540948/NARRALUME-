@@ -1423,7 +1423,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                               );
                             }
                           } catch (err) {
-                            reportValidation(`提示词润色失败：${formatApiError(err)}`);
+                            reportError('提示词润色失败', err);
                           } finally {
                             setOptimizingPrompt(false);
                           }

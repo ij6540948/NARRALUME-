@@ -2082,9 +2082,10 @@ export const SettingsComputePage: React.FC = () => {
                     ariaLabel="开启付费扩展数据源"
                     checked={radarPaidEnabled}
                     onCheckedChange={(v) => {
+                      const nextCap = v && radarCapUsd <= 0 ? 25 : radarCapUsd;
                       const nextProv = v ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only';
-                      void persistRadarBudget(v, radarCapUsd, nextProv);
-                      setToast(v ? `已开启扩展热点源并持久化（每月最高 $${radarCapUsd} 自动封顶）` : '已切回 100% 免费热点源并同步后端');
+                      void persistRadarBudget(v, nextCap, nextProv);
+                      setToast(v ? `已开启扩展热点源并持久化（每月最高 $${nextCap} 自动封顶）` : '已切回 100% 免费热点源并同步后端');
                     }}
                   />
                 </div>

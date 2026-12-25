@@ -308,7 +308,7 @@ def run_progressive_series_stage(db: Session, series: SeriesModel, stage: str, *
             active_provider = resolve_active_cognition_provider(db, role=stage_role)
         except Exception:
             pass
-    ai_res = invoke_cognition_json(sys_p, usr_p, active_provider=active_provider, task_role=norm, raise_on_scoped_rate_limit=True)
+    ai_res = invoke_cognition_json(sys_p, usr_p, active_provider=active_provider, task_role=stage_role, raise_on_scoped_rate_limit=True)
     data = ai_res.get("data") if (ai_res.get("ok") and isinstance(ai_res.get("data"), dict)) else None
     missing = [k for k in (contract.get("required") or []) if not data or data.get(k) is None]
     if not data or missing:

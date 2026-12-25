@@ -26,12 +26,40 @@ def project_character_ref_paths(db: Session, project_id: str, vault: AssetVault)
     return out
 
 
+def _sniff_media_ext(src_p: Path, mime: str = "") -> str:
+    ext = src_p.suffix.lower()
+    if ext in {".mp4", ".mov", ".webm", ".wav", ".mp3", ".m4a", ".ogg", ".flac"}:
+        return ext
+    m = (mime or "").strip().lower()
+    mime_map = {"video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/ogg": ".ogg", "audio/flac": ".flac"}
+    if m in mime_map:
+        return mime_map[m]
+    if src_p.is_file():
+        hdr = src_p.read_bytes()[:16]
+        if hdr[:4] == b"RIFF" and hdr[8:12] == b"WAVE":
+            return ".wav"
+        if hdr[:3] == b"ID3" or hdr[:2] == b"\xff\xfb":
+            return ".mp3"
+        if hdr[:4] == b"OggS":
+            return ".ogg"
+        if hdr[:4] == b"fLaC":
+            return ".flac"
+        if hdr[4:8] == b"ftyp":
+            return ".mp4"
+        if hdr[:4] == b"\x1a\x45\xdf\xa3":
+            return ".webm"
+    return ".mp4" if m.startswith("video/") else (".wav" if m.startswith("audio/") else "")
+
+
 def external_ai_multimodal_qc(
     db: Session,
     media_path: Any,
     shot_prompt: str,
     ref_paths: list[Any] | None = None,
+    *,
+    mime: str = "",
 ) -> tuple[list[dict[str, Any]], str | None]:
+    import shutil
     import cv2
 
     from adapters.agent_registry import run_specialist_agent
@@ -42,19 +70,29 @@ def external_ai_multimodal_qc(
     if ctrl_config.settings.offline_mode or not (ai_prov := resolve_active_cognition_provider(db, role="qc_inspector")):
         return [], None
     src_p = Path(media_path)
-    is_pure_audio = src_p.suffix.lower() in {".wav", ".mp3", ".m4a", ".ogg", ".flac"}
-    frames = [] if is_pure_audio else sample_bgr_frames(src_p, max_frames=2)
-    if not frames and not (is_pure_audio and src_p.is_file()):
+    if not src_p.is_file():
         return [], None
+    eff_ext = _sniff_media_ext(src_p, mime)
+    is_pure_audio = eff_ext in {".wav", ".mp3", ".m4a", ".ogg", ".flac"} or (mime or "").lower().startswith("audio/")
     tmp_imgs: list[Path] = []
+    staged_media: Path | None = None
     try:
+        sample_src = src_p
+        if eff_ext and src_p.suffix.lower() != eff_ext:
+            with tempfile.NamedTemporaryFile(suffix=eff_ext, delete=False) as mf:
+                staged_media = Path(mf.name)
+            shutil.copyfile(src_p, staged_media)
+            sample_src = staged_media
+        frames = [] if is_pure_audio else sample_bgr_frames(sample_src, max_frames=2)
+        if not frames and not is_pure_audio:
+            return [], None
         for fr in frames[:2]:
             with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
                 tp = Path(tf.name)
             cv2.imwrite(str(tp), fr)
             tmp_imgs.append(tp)
         attach = [*tmp_imgs, *[Path(rp) for rp in (ref_paths or [])[:1] if Path(rp).is_file()]]
-        aud_vid = [src_p] if (src_p.is_file() and src_p.suffix.lower() in {".mp4", ".mov", ".webm", ".wav", ".mp3", ".m4a", ".ogg", ".flac"} and src_p.stat().st_size <= 16 * 1024 * 1024) else None
+        aud_vid = [sample_src] if (eff_ext and src_p.stat().st_size <= 16 * 1024 * 1024) else None
         res = run_specialist_agent(
             "qc_inspector", f"镜头剧本与提示词：{shot_prompt}", db=db, active_provider=ai_prov, image_paths=attach or None, media_paths=aud_vid,
             required_keys=["verdict", "score"],
@@ -77,6 +115,8 @@ def external_ai_multimodal_qc(
     finally:
         for tp in tmp_imgs:
             tp.unlink(missing_ok=True)
+        if staged_media:
+            staged_media.unlink(missing_ok=True)
 
 
 def external_ai_batch_contact_sheet_qc(db: Session, video_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
