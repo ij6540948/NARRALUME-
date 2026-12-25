@@ -118,7 +118,7 @@ export const ProductionSetupWizard: React.FC<ProductionSetupWizardProps> = ({ op
           <nav aria-label={t('wizard.stepsNav', { defaultValue: '成片设置步骤' })} className="grid shrink-0 grid-cols-4 gap-2 border-b border-[var(--border-subtle)] bg-[var(--rail-bg)] px-6 py-3">
             {steps.map(([num, label]) => (
               <button key={num} type="button" data-testid={`wizard-step-${num}`} aria-current={step === num ? 'step' : undefined} onClick={() => setStep(num)} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-[12.5px] font-medium transition-colors ${step === num ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'}`}>
-                <span className={`metric-num flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${step >= num ? 'bg-[var(--accent-strong)] text-white' : 'bg-[var(--surface)] text-[var(--muted)]'}`}>
+                <span className={`metric-num flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${step >= num ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]' : 'bg-[var(--surface)] text-[var(--muted)]'}`}>
                   {step > num ? <Check className="h-3 w-3" /> : num}
                 </span>
                 <span className="truncate">{label}</span>

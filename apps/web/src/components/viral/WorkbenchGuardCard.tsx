@@ -56,7 +56,7 @@ export const WorkbenchGuardCard: React.FC<WorkbenchGuardCardProps> = (p) => {
       <section className="surface-card space-y-4 p-5">
         <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
           <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-          <span>试制确认门与预算控制</span>
+          <span>先试拍确认与预算控制</span>
         </h3>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
@@ -70,10 +70,10 @@ export const WorkbenchGuardCard: React.FC<WorkbenchGuardCardProps> = (p) => {
         </div>
         <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
           <div className="flex justify-between text-[12.5px]">
-            <span className="font-medium text-[var(--text)]">试制确认门</span>
-            <span className="metric-num font-semibold text-[var(--accent)]">{p.pilotGateAfter === 0 ? '直通不停顿' : `先试制 ${p.pilotGateAfter} 集后确认`}</span>
+            <span className="font-medium text-[var(--text)]">先试拍确认再量产</span>
+            <span className="metric-num font-semibold text-[var(--accent)]">{p.pilotGateAfter === 0 ? '直通不停顿' : `先试拍 ${p.pilotGateAfter} 集后确认`}</span>
           </div>
-          <StudioSlider testId="workbench-pilot-gate-slider" ariaLabel="试制确认门集数" min={0} max={6} step={1} value={p.pilotGateAfter} onValueChange={p.onPilotGateAfter} />
+          <StudioSlider testId="workbench-pilot-gate-slider" ariaLabel="先试拍确认再量产集数" min={0} max={6} step={1} value={p.pilotGateAfter} onValueChange={p.onPilotGateAfter} />
           <p className="text-[12px] text-[var(--muted)]">先出样片确认画风、人物与声音一致，确认后再自动量产。</p>
         </div>
         <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
@@ -82,15 +82,16 @@ export const WorkbenchGuardCard: React.FC<WorkbenchGuardCardProps> = (p) => {
             <span className="metric-num font-semibold text-[var(--text)]">上限 {p.budgetCap} 份生成</span>
           </div>
           <StudioSlider testId="workbench-budget-slider" ariaLabel="预算上限" min={4} max={200} step={2} value={p.budgetCap} onValueChange={p.onBudgetCap} />
-          <p className="text-[12px] text-[var(--muted)]">到达预算帽自动挂起等待放行，绝不擅自切换付费接口。</p>
+          <p className="text-[12px] text-[var(--muted)]">到达上限自动暂停等你确认，绝不擅自切换付费接口。</p>
         </div>
         {p.isSeriesScope && (
           <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
             <div className="flex justify-between text-[12.5px]">
-              <span className="font-medium text-[var(--text)]">视频队列背压水位</span>
-              <span className="metric-num text-[var(--muted)]">{p.videoWatermark} 个在途任务</span>
+              <span className="font-medium text-[var(--text)]">同时排拍镜头上限</span>
+              <span className="metric-num text-[var(--muted)]">{p.videoWatermark} 个同时排队</span>
             </div>
-            <StudioSlider testId="workbench-watermark-slider" ariaLabel="视频队列背压水位" min={2} max={32} step={1} value={p.videoWatermark} onValueChange={p.onVideoWatermark} />
+            <StudioSlider testId="workbench-watermark-slider" ariaLabel="同时排拍镜头上限" min={2} max={32} step={1} value={p.videoWatermark} onValueChange={p.onVideoWatermark} />
+            <p className="text-[12px] text-[var(--muted)]">同时排队的镜头达到上限时自动放慢，避免卡顿。</p>
           </div>
         )}
       </section>

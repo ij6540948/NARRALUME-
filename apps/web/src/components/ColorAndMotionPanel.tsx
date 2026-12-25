@@ -26,7 +26,7 @@ const DISPLAY_SPACES: Array<{ value: DisplaySpaceId; label: string }> = [
   { value: 'Rec.2020', label: 'Rec.2020' },
 ];
 
-export const ColorAndMotionButton: React.FC<{ project: ProjectRecord; onMotionCreated?: (res: MotionGraphicResponse) => void }> = ({ project, onMotionCreated }) => {
+export const ColorAndMotionButton: React.FC<{ project: ProjectRecord; compact?: boolean; onMotionCreated?: (res: MotionGraphicResponse) => void }> = ({ project, compact = false, onMotionCreated }) => {
   const { t } = useTranslation();
   const cache = useQueryClient();
   const { setToast, selectProject } = useStudioStore();
@@ -110,9 +110,17 @@ export const ColorAndMotionButton: React.FC<{ project: ProjectRecord; onMotionCr
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button type="button" data-testid="open-color-motion" className={PILL}>
-          <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>{t('colorMotion.trigger', { defaultValue: '色彩与动效' })}</span>
+        <button
+          type="button"
+          data-testid="open-color-motion"
+          aria-label={t('colorMotion.trigger', { defaultValue: '色彩与动效' })}
+          title={t('colorMotion.trigger', { defaultValue: '色彩与动效' })}
+          className={compact
+            ? 'inline-flex h-8 w-8 2xl:w-auto 2xl:px-2.5 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium whitespace-nowrap text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50'
+            : `${PILL} whitespace-nowrap`}
+        >
+          <Palette className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+          <span className={compact ? 'hidden 2xl:inline' : undefined}>{t('colorMotion.trigger', { defaultValue: '色彩与动效' })}</span>
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>

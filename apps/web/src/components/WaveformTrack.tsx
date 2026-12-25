@@ -5,6 +5,13 @@ import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.e
 import TimelinePlugin from 'wavesurfer.js/dist/plugins/timeline.esm.js';
 
 import { formatSeconds } from '@/lib/time';
+import { useStudioStore } from '@/store/useStudioStore';
+
+function readThemeColor(token: string, fallback: string): string {
+  if (typeof window === 'undefined') return fallback;
+  const val = window.getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  return val || fallback;
+}
 
 /** Coordinate interactive waveform playback so only one clip plays at a time. */
 let activeWaveSurfer: WaveSurfer | null = null;
@@ -51,8 +58,8 @@ export interface WaveformProps {
  */
 export const Waveform: React.FC<WaveformProps> = ({
   url,
-  color = '#8295e8',
-  progressColor = '#6a7fe0',
+  color,
+  progressColor,
   label,
   height,
   compact = false,
@@ -66,6 +73,7 @@ export const Waveform: React.FC<WaveformProps> = ({
   className = '',
   waveRef,
 }) => {
+  const theme = useStudioStore((s) => s.theme);
   const containerRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
@@ -110,12 +118,16 @@ export const Waveform: React.FC<WaveformProps> = ({
       );
     }
 
+    const resolvedWaveColor = color ?? readThemeColor('--muted', '#A1A4AE');
+    const resolvedProgressColor = progressColor ?? readThemeColor('--accent', '#EB785B');
+    const resolvedRegionColor = readThemeColor('--accent-ring', 'rgba(235, 120, 91, 0.28)');
+
     const ws = WaveSurfer.create({
       container,
       height: resolvedHeight,
-      waveColor: color,
-      progressColor,
-      cursorColor: 'var(--accent, #8295e8)',
+      waveColor: resolvedWaveColor,
+      progressColor: resolvedProgressColor,
+      cursorColor: resolvedProgressColor,
       cursorWidth: 2,
       barWidth: 2,
       barGap: 1,
@@ -145,7 +157,7 @@ export const Waveform: React.FC<WaveformProps> = ({
           resize: true,
           minLength: bounds?.least,
           maxLength: bounds?.most,
-          color: 'rgba(130, 149, 232, 0.28)',
+          color: resolvedRegionColor,
         });
       }
     });
@@ -185,7 +197,7 @@ export const Waveform: React.FC<WaveformProps> = ({
       activeRegionRef.current = null;
       ws.destroy();
     };
-  }, [url, color, progressColor, resolvedHeight, showTimeline]);
+  }, [url, color, progressColor, resolvedHeight, showTimeline, theme]);
 
   useEffect(() => {
     const reg = activeRegionRef.current;
@@ -252,7 +264,7 @@ export const Waveform: React.FC<WaveformProps> = ({
           type="button"
           aria-label={playing ? `暂停 ${label}` : `播放 ${label}`}
           onClick={togglePlay}
-          className={`flex shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white transition-colors hover:bg-[var(--accent-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${compact ? 'h-7 w-7' : 'h-8 w-8'}`}
+          className={`btn-iris flex shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${compact ? 'h-7 w-7' : 'h-8 w-8'}`}
         >
           {playing ? <Pause className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} /> : <Play className={`ml-0.5 ${compact ? 'h-3 w-3' : 'h-3.5 w-3.5'}`} />}
         </button>

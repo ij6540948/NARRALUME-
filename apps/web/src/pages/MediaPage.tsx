@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Flame } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { AppShell } from '@/components/AppShell';
 import { narralumeApi } from '@/lib/api';
@@ -40,6 +41,23 @@ export const MediaPage: React.FC = () => {
             ))}
           </Tabs.List>
         </Tabs.Root>
+        {(place === 'radar' || place === 'production') && (
+          <div
+            data-testid="media-viral-bridge"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-2.5 text-[13px]"
+          >
+            <span className="flex min-w-0 items-center gap-2 text-[var(--muted)]">
+              <Flame className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              <span>需要整部参考剧解析、海外多语种译制或黄金配方复盘？</span>
+            </span>
+            <Link
+              to={place === 'production' ? '/viral?tab=monitor' : '/viral?tab=radar'}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              <span>前往爆款复刻与整剧专区</span>
+            </Link>
+          </div>
+        )}
         {error && <p role="alert">{(error as Error).message}</p>}
         {place === 'radar' && options && <Radar options={options} onOpen={setSeed} />}
         {place === 'cast' && <CastRoom first={params.get('open') ?? ''} kind={(params.get('kind') ?? 'character') as CastKind} onKind={(kind) => setParams({ at: 'cast', kind })} />}

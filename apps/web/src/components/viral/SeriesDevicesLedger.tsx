@@ -92,16 +92,16 @@ export const SeriesDevicesLedger: React.FC<SeriesDevicesLedgerProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
             <BookMarked className="h-4 w-4 text-[var(--accent)]" />
-            <span>剧集剧本与动态账本</span>
+            <span>全剧设定与剧情连续记录</span>
           </h3>
           <div className="flex flex-wrap items-center gap-1.5">
             <button type="button" data-testid="series-bible-open-btn" onClick={onOpenBible} className={PILL}>
               <BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
-              <span>静态圣经</span>
+              <span>全剧设定档案</span>
             </button>
             <button type="button" data-testid="ledger-commit-open-btn" onClick={onOpenCommit} className={PILL}>
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-              <span>登记更新</span>
+              <span>记录新进展</span>
             </button>
           </div>
         </div>
@@ -127,7 +127,7 @@ export const SeriesDevicesLedger: React.FC<SeriesDevicesLedgerProps> = ({
 
         {typeof staticBible.world_rules === 'string' && staticBible.world_rules.trim() && (
           <p className="rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--muted)]">
-            世界观基线：{sanitizeVisibleText(staticBible.world_rules)}
+            全剧世界观设定：{sanitizeVisibleText(staticBible.world_rules)}
           </p>
         )}
       </section>

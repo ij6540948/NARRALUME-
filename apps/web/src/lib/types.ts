@@ -1090,6 +1090,9 @@ export interface Touching {
   /** 直接打开哪一项，先替用户写好的话。 */
   tool?: string;
   text?: string;
+  /** 优先直达的精修工具或分组名称。 */
+  focusTool?: string;
+  focusGroup?: string;
 }
 
 /** 一批里的一个镜头：在用的那一版、查出来的毛病、用户看过怎么说。 */

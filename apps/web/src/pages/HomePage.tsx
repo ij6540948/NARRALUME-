@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, History, Paperclip, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Activity, ArrowRight, BookOpen, FileText, Globe2, History, Paperclip, Plus, Rocket, SlidersHorizontal, Sparkles, UserRound, Wand2, Workflow, X } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
@@ -23,7 +23,7 @@ const VALID_MODES: readonly CreationMode[] = ['guided', 'assisted', 'manual', 'a
 export const HomePage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { projects, createProjectFromPrompt, selectProject, setToast, theme } = useStudioStore();
+  const { projects, createProjectFromPrompt, selectProject, setToast, setTouching, theme } = useStudioStore();
   const optionsData = usePlatformOptions().data;
   const templates = optionsData?.templates ?? [];
   const recentSetup = optionsData?.recent_setup ?? null;
@@ -44,12 +44,25 @@ export const HomePage: React.FC = () => {
   const activeTemplate = useMemo(() => templates.find((x) => x.id === activeTemplateId) ?? null, [templates, activeTemplateId]);
   const entryCards = useMemo<Array<{ mode: CreationMode; title: string; subtitle: string }>>(
     () => [
-      { mode: 'guided', title: t('modes.guided', { defaultValue: '引导制作' }), subtitle: t('home.modeGuidedDesc', { defaultValue: '按步骤推进，从想法到成片' }) },
-      { mode: 'assisted', title: t('modes.assisted', { defaultValue: 'AI 辅助' }), subtitle: t('home.modeAssistedDesc', { defaultValue: '智能拓展创意，提供创作方案' }) },
-      { mode: 'manual', title: t('modes.manual', { defaultValue: '专业手动' }), subtitle: t('home.modeManualDesc', { defaultValue: '自由编辑，精准掌控细节' }) },
-      { mode: 'auto', title: t('modes.auto', { defaultValue: '自动成片' }), subtitle: t('home.modeAutoDesc', { defaultValue: '一键整合素材，快速生成完整影片' }) },
+      { mode: 'guided', title: t('modes.guided', { defaultValue: '引导制作' }), subtitle: t('home.modeGuidedDesc', { defaultValue: '新手首选：五步逐关确认，每步可随时微调' }) },
+      { mode: 'assisted', title: t('modes.assisted', { defaultValue: 'AI 辅助' }), subtitle: t('home.modeAssistedDesc', { defaultValue: '边聊边改：与 AI 导演逐镜打磨、对比版本' }) },
+      { mode: 'manual', title: t('modes.manual', { defaultValue: '专业手动' }), subtitle: t('home.modeManualDesc', { defaultValue: '帧级精剪：多轨时间线、字幕与专业交付' }) },
+      { mode: 'auto', title: t('modes.auto', { defaultValue: '自动成片' }), subtitle: t('home.modeAutoDesc', { defaultValue: '省心托管：自动串联全流程，只盯关键确认点' }) },
     ],
     [t],
+  );
+  const capabilityTiles = useMemo(
+    () => [
+      { id: 'launch', testId: 'home-bridge-launch', to: '/viral?tab=launch', icon: Rocket, title: t('home.capLaunchTitle', { defaultValue: '爆款复刻与整剧连拍' }), hint: t('home.capLaunchHint', { defaultValue: '同款改编或小说拆集批量推进' }) },
+      { id: 'series-ref', testId: 'home-bridge-series-ref', to: '/viral?tab=series-ref', icon: BookOpen, title: t('home.capSeriesRefTitle', { defaultValue: '整部参考剧批量解析' }), hint: t('home.capSeriesRefHint', { defaultValue: '导入参考剧集拆解结构与节拍' }) },
+      { id: 'overseas', testId: 'home-cap-overseas', to: '/viral?tab=overseas', icon: Globe2, title: t('home.capOverseasTitle', { defaultValue: '海外多语种配音与口型译制' }), hint: t('home.capOverseasHint', { defaultValue: '整剧多语种翻译、配音与字幕出海' }) },
+      { id: 'cast', testId: 'home-cap-cast', to: '/media?at=cast', icon: UserRound, title: t('home.capCastTitle', { defaultValue: '角色定妆与全剧不换脸' }), hint: t('home.capCastHint', { defaultValue: '多角度定妆与专属音色全剧复用' }) },
+      { id: 'touchup', testId: 'home-cap-touchup', icon: Wand2, title: t('home.capTouchupTitle', { defaultValue: 'AI 画面与声音特种精修' }), hint: t('home.capTouchupHint', { defaultValue: '重拍几秒、换运镜、去杂物与音频降噪' }), onClick: () => setTouching({ title: t('home.capTouchupTitle', { defaultValue: 'AI 画面与声音特种精修' }), assets: [] }) },
+      { id: 'studio', testId: 'home-cap-studio', to: '/studio', icon: Sparkles, title: t('home.capStudioTitle', { defaultValue: '单镜灵感与局部重绘' }), hint: t('home.capStudioHint', { defaultValue: '不建项目直接出图、出片、配音与配乐' }) },
+      { id: 'flows', testId: 'home-cap-flows', to: '/flows', icon: Workflow, title: t('home.capFlowsTitle', { defaultValue: '可视化自动流水线' }), hint: t('home.capFlowsHint', { defaultValue: '编排定时批量生产与质量门槛自动流转' }) },
+      { id: 'floor', testId: 'home-cap-floor', to: '/floor', icon: Activity, title: t('home.capFloorTitle', { defaultValue: '多卡制作现场与进度监控' }), hint: t('home.capFloorHint', { defaultValue: '实时查看任务排队、加急与设备负载' }) },
+    ],
+    [setTouching, t],
   );
 
   const applyTemplate = (tpl: TemplateOption) => {
@@ -290,7 +303,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* 4 Optical-Glass Entry Cards */}
-          <div data-tour="modes" className="mb-7 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
+          <div data-tour="modes" className="mb-2.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
             {entryCards.map((card) => {
               const active = selectedMode === card.mode;
               return (
@@ -319,6 +332,48 @@ export const HomePage: React.FC = () => {
               );
             })}
           </div>
+          <p className="mb-6 text-[12.5px] text-[var(--muted)]">
+            {t('home.modesSharedNote', { defaultValue: '四种模式共用同一份项目、分镜与素材，中途随时切换不丢进度。' })}
+          </p>
+
+          {/* Compact 4x2 Effect-First Capability Showcase */}
+          <section
+            data-testid="home-viral-series-bridge"
+            aria-label={t('home.capShowcaseAria', { defaultValue: '你想实现什么效果？点选直接开干' })}
+            className="mb-7 space-y-3"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-[17px] font-semibold text-[var(--text)]">
+                {t('home.capShowcaseTitle', { defaultValue: '你想实现什么效果？点选直接开干' })}
+              </h2>
+              <span className="text-[12.5px] text-[var(--muted)]">
+                {t('home.capShowcaseHint', { defaultValue: '任意能力直达开干，或按快捷键搜索全部功能' })}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
+              {capabilityTiles.map(({ id, testId, to, icon: Icon, title, hint, onClick }) => {
+                const body = (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <Icon className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                      <span className="truncate text-[13.5px] font-medium text-[var(--text)]">{title}</span>
+                    </div>
+                    <p className="mt-1 line-clamp-1 text-[12px] text-[var(--muted)]">{hint}</p>
+                  </>
+                );
+                const cls = 'surface-card-interactive block min-w-0 px-3.5 py-3 text-left';
+                return to ? (
+                  <Link key={id} to={to} data-testid={testId} className={cls}>
+                    {body}
+                  </Link>
+                ) : (
+                  <button key={id} type="button" data-testid={testId} onClick={onClick} className={cls}>
+                    {body}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
           {/* Recent Projects Grid */}
           <div className="mb-4 flex items-center justify-between gap-4">
@@ -365,8 +420,8 @@ export const HomePage: React.FC = () => {
                         <span
                           className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
                             completed
-                              ? 'bg-[var(--badge-done-bg)] text-[var(--badge-done-fg)]'
-                              : 'bg-[var(--badge-active-bg)] text-[var(--badge-active-fg)]'
+                              ? 'bg-[var(--scrim-badge-done-bg)] text-[var(--scrim-badge-done-fg)]'
+                              : 'bg-[var(--scrim-badge-active-bg)] text-[var(--scrim-badge-active-fg)]'
                           }`}
                         >
                           {completed ? '已完成' : '进行中'}

@@ -202,7 +202,7 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
                         <li key={a}>
                           <button type="button" data-testid="cast-candidate" disabled={Boolean(busy)} onClick={() => void step('pick', { view: view.view, asset_id: a })} aria-label={`就要第 ${i + 1} 张`} className="group relative block w-full overflow-hidden rounded-2xl border-2 border-transparent hover:border-[var(--accent)]">
                             <img src={content(a)} alt={`第 ${i + 1} 个样子`} className="w-full" />
-                            <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-[var(--accent)] py-2 text-[13px] text-white opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+                            <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-[var(--accent)] py-2 text-[13px] font-medium text-[var(--on-accent)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
                               <Check className="h-4 w-4" />
                               就要这张
                             </span>
@@ -344,7 +344,7 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
                     </div>
                     {(item.voice.all ?? []).map((a, i) => (
                       <div key={a} className={`flex items-center gap-3 rounded-2xl border p-2.5 ${item.voice.current === a ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}>
-                        <Waveform url={content(a)} color="#8295e8" label={`第 ${i + 1} 个声音`} height={36} className="min-w-0 flex-1" />
+                        <Waveform url={content(a)} label={`第 ${i + 1} 个声音`} height={36} className="min-w-0 flex-1" />
                         {item.voice.current === a ? <span className="shrink-0 px-2 text-[12px] text-[var(--accent)]">在用</span> : <button type="button" onClick={() => void step('pick', { view: 'voice', asset_id: a })} className={PILL}>用这个</button>}
                       </div>
                     ))}

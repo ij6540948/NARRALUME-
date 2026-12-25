@@ -132,7 +132,7 @@ export const SeriesEpisodesList: React.FC<SeriesEpisodesListProps> = ({
                     type="button"
                     data-testid={`monitor-episode-publish-${ep.episode_number}`}
                     onClick={() => setPublishing({ title: `第 ${ep.episode_number} 集 ${ep.title}`, assetId: ep.film_asset_id!, projectId: ep.project_id, runId: ep.run_id ?? undefined })}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
                   >
                     <Send className="h-3 w-3" />
                     <span>发布</span>

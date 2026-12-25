@@ -280,7 +280,7 @@ test('AI 辅助：选镜头、看角色、看版本', async ({ page }) => {
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     seen.add(await page.locator('main aside').last().innerText());
   }
-  expect(seen.size).toBe(4);
+  expect(seen.size).toBe(5);
 });
 
 test('素材：上传后马上出现，能看大图、能逐镜拆解；没有电脑干活时如实说在等', async ({ page }) => {

@@ -65,8 +65,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               type="button"
               data-testid="confirm-ok"
               onClick={onConfirm}
-              className={`rounded-full px-4 py-1.5 text-[13px] font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                danger ? 'bg-[var(--error)] hover:opacity-90' : 'btn-iris'
+              className={`rounded-full px-4 py-1.5 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                danger ? 'bg-[var(--error)] text-[var(--on-accent)] hover:opacity-90' : 'btn-iris'
               }`}
             >
               {confirmLabel}

@@ -58,7 +58,7 @@ const DraggableAssetWrap: React.FC<{ asset: AssetRecord; className?: string; chi
 /** 一段声音：WaveSurfer 完整交互波形，支持点击跳转与内置播放控制。 */
 const Sound: React.FC<{ asset: AssetRecord }> = ({ asset }) => (
   <div className="flex h-24 items-center bg-[var(--surface-raised)] px-3.5">
-    <Waveform url={content(asset)} color="#8295e8" label={asset.original_name} height={48} />
+    <Waveform url={content(asset)} label={asset.original_name} height={48} />
   </div>
 );
 
@@ -449,7 +449,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
             <RightClick key={v.key} actions={actionsOf(a)}>
             <li ref={virtual.measureElement} data-index={v.index} className="group absolute left-0 top-0" style={{ width, transform: `translate(${v.lane * (width + GAP)}px, ${v.start - box.top}px)` }}>
               <DraggableAssetWrap asset={a} className={`relative overflow-hidden rounded-2xl border ${on || fresh ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
-                {fresh && <span data-testid="fresh-import-badge" className="absolute right-10 top-2 z-10 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-medium text-white">新导入</span>}
+                {fresh && <span data-testid="fresh-import-badge" className="absolute right-10 top-2 z-10 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-medium text-[var(--on-accent)]">新导入</span>}
                 {isKind(a, 'audio/') ? <Sound asset={a} /> : (
                   <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => (chosen.length ? toggle(a) : setViewing(pictures.indexOf(a)))} className="block w-full">
                     {size ? <div style={{ aspectRatio: `${size.width} / ${size.height}` }}><HoverMedia asset={a} className="h-full w-full" /></div> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" className="w-full" />}
@@ -457,7 +457,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
                   </button>
                 )}
                 {staleReason && <span title={staleReason} className="absolute bottom-2 left-2 flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] text-[var(--warning)]"><AlertTriangle className="h-3 w-3" />已过期/上游已变<button type="button" data-testid="ack-stale" onClick={(e) => { e.stopPropagation(); ackStale.mutate(a.id); }} className="ml-1 text-white underline">标为已处理</button></span>}
-                <button type="button" role="checkbox" aria-checked={on} aria-label={`选中 ${a.original_name}`} onClick={() => toggle(a)} className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border text-white ${on ? 'border-transparent bg-[var(--accent)]' : 'border-white/70 bg-black/45 opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>{on && <Check className="h-4 w-4" />}</button>
+                <button type="button" role="checkbox" aria-checked={on} aria-label={`选中 ${a.original_name}`} onClick={() => toggle(a)} className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border ${on ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)]' : 'border-white/70 bg-black/45 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>{on && <Check className="h-4 w-4" />}</button>
                 {!isKind(a, 'audio/') && <MoreButton label={`${a.original_name} 的操作`} actions={actionsOf(a)} className="absolute right-2 top-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
               </DraggableAssetWrap>
               <div title={a.original_name} className="mt-1.5 pb-1 text-[12.5px] text-[var(--muted)]">{title(a)}</div>

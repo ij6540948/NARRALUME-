@@ -131,7 +131,7 @@ const Card: React.FC<CardProps> = ({ project, shot, index, fps, job, picked, pic
           <button type="button" title="在时间线里看这个镜头" aria-label={`在时间线里看“${shot.title}”`} onClick={(e) => (picking || e.ctrlKey || e.metaKey || e.shiftKey ? onPick() : onOpen())} className="block w-full">
             <Frame src={shot.preview_url} alt={shot.title} empty="出片后显示画面" className="aspect-video w-full object-cover" />
           </button>
-          <button type="button" role="checkbox" aria-checked={picked} aria-label={`选中“${shot.title}”`} onClick={onPick} className={`absolute left-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full border ${picked ? 'border-[var(--accent)] bg-[var(--accent)] text-white' : `border-white/70 bg-black/40 text-transparent focus-visible:opacity-100 group-hover:opacity-100 ${picking ? '' : 'opacity-0'}`}`}>
+          <button type="button" role="checkbox" aria-checked={picked} aria-label={`选中“${shot.title}”`} onClick={onPick} className={`absolute left-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full border ${picked ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : `border-white/70 bg-black/40 text-transparent focus-visible:opacity-100 group-hover:opacity-100 ${picking ? '' : 'opacity-0'}`}`}>
             <Check className="h-3.5 w-3.5" />
           </button>
           <span className="absolute bottom-2.5 left-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11.5px] text-white">{shotState(shot, job)}</span>

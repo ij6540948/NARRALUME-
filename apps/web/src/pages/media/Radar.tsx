@@ -396,13 +396,13 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
                     <span className="timecode absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 text-[11.5px] text-white">{clock(c.provenance.seconds)}</span>
                   </button>
                   <div className={`absolute right-2 top-2 flex gap-1.5 ${picked ? '' : 'opacity-0 focus-within:opacity-100 group-hover:opacity-100'}`}>
-                    <button type="button" title={picked ? '不放进来了' : '和别的一起参考'} aria-label={`一起参考 ${c.title}`} aria-pressed={picked} onClick={() => setPicks(picked ? picks.filter((p) => p.id !== c.id) : [...picks, c])} className={`flex h-8 w-8 items-center justify-center rounded-full text-white ${picked ? 'bg-[var(--accent)]' : 'bg-black/60'}`}>
+                    <button type="button" title={picked ? '不放进来了' : '和别的一起参考'} aria-label={`一起参考 ${c.title}`} aria-pressed={picked} onClick={() => setPicks(picked ? picks.filter((p) => p.id !== c.id) : [...picks, c])} className={`flex h-8 w-8 items-center justify-center rounded-full ${picked ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-black/60 text-white'}`}>
                       {picked ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                     </button>
-                    <button type="button" title="收藏" aria-label={`收藏 ${c.title}`} aria-pressed={c.disposition === 'saved'} onClick={() => void mark(c, 'save')} className={`flex h-8 w-8 items-center justify-center rounded-full text-white ${c.disposition === 'saved' ? 'bg-[var(--accent)]' : 'bg-black/60'}`}>
+                    <button type="button" title="收藏" aria-label={`收藏 ${c.title}`} aria-pressed={c.disposition === 'saved'} onClick={() => void mark(c, 'save')} className={`flex h-8 w-8 items-center justify-center rounded-full ${c.disposition === 'saved' ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-black/60 text-white'}`}>
                       <Bookmark className="h-4 w-4" />
                     </button>
-                    <button type="button" data-testid="radar-save-snapshot" title="保存趋势快照" aria-label={`保存趋势快照 ${c.title}`} onClick={() => void saveSnapshot(c)} className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-[var(--accent)]">
+                    <button type="button" data-testid="radar-save-snapshot" title="保存趋势快照" aria-label={`保存趋势快照 ${c.title}`} onClick={() => void saveSnapshot(c)} className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-[var(--accent)] hover:text-[var(--on-accent)]">
                       <Camera className="h-4 w-4" />
                     </button>
                     <button type="button" title="不再显示" aria-label={`不再显示 ${c.title}`} onClick={() => void mark(c, 'exclude')} className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white">

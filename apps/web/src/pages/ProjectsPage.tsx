@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Activity, Check, Clapperboard, Download, FolderPlus, LayoutGrid, List, Loader2, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
+import { Activity, Check, CheckSquare, Clapperboard, Download, Film, FolderPlus, LayoutGrid, List, Loader2, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -54,6 +54,7 @@ export const ProjectsPage: React.FC = () => {
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>('updated_at');
   const [query, setQuery] = useState('');
   const [grid, setGrid] = useState(() => window.localStorage.getItem(VIEW_KEY) !== 'list');
+  const [batchMode, setBatchMode] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [renaming, setRenaming] = useState('');
   const [naming, setNaming] = useState(false);
@@ -99,7 +100,7 @@ export const ProjectsPage: React.FC = () => {
 
   const toggle = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
   const change = (v: boolean) => (setGrid(v), window.localStorage.setItem(VIEW_KEY, v ? 'grid' : 'list'));
-  const press = (e: React.MouseEvent, p: ProjectRecord) => (e.ctrlKey || e.metaKey || e.shiftKey || chosen.length || inTrash ? toggle(p.id) : actions.open(p));
+  const press = (e: React.MouseEvent, p: ProjectRecord) => (e.ctrlKey || e.metaKey || e.shiftKey || batchMode || chosen.length || inTrash ? toggle(p.id) : actions.open(p));
   const act = (work: () => Promise<unknown>) => void actions.attempt(work).then(() => setPicked([]));
 
   const handleImportBundle = async (file?: File) => {
@@ -145,10 +146,12 @@ export const ProjectsPage: React.FC = () => {
       if (okItems.length > 0 && failItems.length === 0) {
         toast(t('projects.batchExportSubmitted', { count: okItems.length, defaultValue: '已提交 {{count}} 个项目的批量导出任务' }));
         setPicked([]);
+        setBatchMode(false);
         setBatchOpen(false);
       } else if (okItems.length > 0) {
         toast(t('projects.batchExportPartial', { ok: okItems.length, fail: failItems.length, reason: failItems[0]?.error || '', defaultValue: '已提交 {{ok}} 个导出任务，{{fail}} 个未提交：{{reason}}' }), { duration: 9000 });
         setPicked([]);
+        setBatchMode(false);
         setBatchOpen(false);
       } else {
         setToast(t('projects.batchExportFailed', { reason: failItems[0]?.error || '没有可导出的项目', defaultValue: '批量导出未能提交：{{reason}}' }));
@@ -178,38 +181,75 @@ export const ProjectsPage: React.FC = () => {
       <span className="block truncate text-[14.5px] font-medium text-[var(--text)]">{p.title}</span>
     );
   const mark = (p: ProjectRecord) => (
-    <button type="button" role="checkbox" aria-checked={chosen.includes(p.id)} aria-label={`选中《${p.title}》`} onClick={(e) => (e.stopPropagation(), toggle(p.id))} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${chosen.includes(p.id) ? 'border-[var(--accent-strong)] bg-[var(--accent-strong)] text-white' : 'border-white/70 bg-black/45 text-transparent opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={chosen.includes(p.id)}
+      aria-label={`选中《${p.title}》`}
+      onClick={(e) => (e.stopPropagation(), toggle(p.id))}
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-[opacity,background-color,border-color] ${
+        chosen.includes(p.id)
+          ? 'border-[var(--accent-strong)] bg-[var(--accent-strong)] text-[var(--on-accent)] opacity-100'
+          : batchMode
+            ? 'border-[var(--border-strong)] bg-[var(--surface)]/90 text-transparent opacity-100 shadow-sm hover:border-[var(--accent)]'
+            : 'border-white/70 bg-black/45 text-transparent opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
+      }`}
+    >
       <Check className="h-3.5 w-3.5" />
     </button>
   );
 
-  const renderItem = (p: ProjectRecord) => (
-    <RightClick key={p.id} actions={inTrash ? [{ label: '拿回来', icon: RotateCcw, run: () => act(() => narralumeApi.trashProjects([p.id], false)) }] : actions.of(p)}>
-      {grid ? (
-        <li data-testid="project-card" onClick={(e) => press(e, p)} className="group cursor-pointer">
-          <div className={`relative overflow-hidden rounded-2xl border bg-[var(--preview)] shadow-[var(--shadow-card)] transition-[border-color,transform,box-shadow] duration-150 group-hover:-translate-y-0.5 ${chosen.includes(p.id) ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--border-strong)]'}`}>
-            <Frame src={p.cover_url} alt={p.title} className="aspect-video w-full object-cover" />
-            <span className="absolute left-2.5 top-2.5">{mark(p)}</span>
-            {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="absolute bottom-2 right-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
-          </div>
-          <div className="mt-2.5 px-0.5">{name(p)}</div>
-          <p className="mt-1 flex items-center gap-2 px-0.5 text-[12px] text-[var(--muted)]">
-            <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${projectState(p).done ? 'bg-[var(--badge-done-bg)] text-[var(--badge-done-fg)]' : 'bg-[var(--badge-active-bg)] text-[var(--badge-active-fg)]'}`}>{projectState(p).done ? '已完成' : '进行中'}</span>
-            <span className="truncate">{projectState(p).text}</span>
-          </p>
-        </li>
-      ) : (
-        <li data-testid="project-card" onClick={(e) => press(e, p)} className="group flex cursor-pointer items-center gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--surface-raised)]">
-          {mark(p)}
-          <Frame src={p.cover_url} alt="" empty="" className="h-12 w-[84px] shrink-0 rounded-lg object-cover" />
-          <span className="min-w-0 flex-1">{name(p)}</span>
-          <span className="w-[160px] truncate text-[13px] text-[var(--muted)]">{series.find((s) => s.id === p.series_id)?.title}</span>
-          <span className="w-[190px] text-[13px] text-[var(--muted)]">{projectState(p).text}</span>
-          {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="text-[var(--muted)] hover:bg-[var(--surface-hover)]" />}
-        </li>
-      )}
-    </RightClick>
-  );
+  const renderItem = (p: ProjectRecord) => {
+    const seriesTitle = p.series_id ? series.find((s) => s.id === p.series_id)?.title : undefined;
+    const hasFilm = Boolean(p.settings.film?.asset_id);
+    const state = projectState(p);
+    return (
+      <RightClick key={p.id} actions={inTrash ? [{ label: '拿回来', icon: RotateCcw, run: () => act(() => narralumeApi.trashProjects([p.id], false)) }] : actions.of(p)}>
+        {grid ? (
+          <li data-testid="project-card" onClick={(e) => press(e, p)} className="group cursor-pointer">
+            <div className={`relative overflow-hidden rounded-2xl border bg-[var(--preview)] shadow-[var(--shadow-card)] transition-[border-color,transform,box-shadow] duration-150 group-hover:-translate-y-0.5 ${chosen.includes(p.id) ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--border-strong)]'}`}>
+              <Frame src={p.cover_url} alt={p.title} className="aspect-video w-full object-cover" />
+              <span className="absolute left-2.5 top-2.5">{mark(p)}</span>
+              {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="absolute bottom-2 right-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
+            </div>
+            <div className="mt-2.5 px-0.5">{name(p)}</div>
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 px-0.5 text-[12px] text-[var(--muted)]">
+              <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${state.done ? 'bg-[var(--badge-done-bg)] text-[var(--badge-done-fg)]' : 'bg-[var(--badge-active-bg)] text-[var(--badge-active-fg)]'}`}>{state.done ? '已完成' : '进行中'}</span>
+              {hasFilm && (
+                <span data-testid="project-badge-film" className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                  <Film className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>成片就绪</span>
+                </span>
+              )}
+              {seriesTitle && (
+                <span data-testid="project-badge-series" title={seriesTitle} className="max-w-[140px] truncate rounded-md border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
+                  {seriesTitle}{p.episode_number > 0 ? ` 第${p.episode_number}集` : ''}
+                </span>
+              )}
+              <span className="truncate">{state.text}</span>
+            </p>
+          </li>
+        ) : (
+          <li data-testid="project-card" onClick={(e) => press(e, p)} className="group flex cursor-pointer items-center gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--surface-raised)]">
+            {mark(p)}
+            <Frame src={p.cover_url} alt="" empty="" className="h-12 w-[84px] shrink-0 rounded-lg object-cover" />
+            <span className="min-w-0 flex-1">{name(p)}</span>
+            {hasFilm && (
+              <span data-testid="project-badge-film" className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                <Film className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>成片就绪</span>
+              </span>
+            )}
+            <span className="w-[160px] truncate text-[13px] text-[var(--muted)]">
+              {seriesTitle ? `${seriesTitle}${p.episode_number > 0 ? ` 第${p.episode_number}集` : ''}` : ''}
+            </span>
+            <span className="w-[190px] text-[13px] text-[var(--muted)]">{state.text}</span>
+            {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="text-[var(--muted)] hover:bg-[var(--surface-hover)]" />}
+          </li>
+        )}
+      </RightClick>
+    );
+  };
 
   return (
     <AppShell>
@@ -248,6 +288,21 @@ export const ProjectsPage: React.FC = () => {
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              data-testid="projects-batch-mode-btn"
+              aria-pressed={batchMode}
+              onClick={() => {
+                setBatchMode((v) => {
+                  if (v) setPicked([]);
+                  return !v;
+                });
+              }}
+              className={`${PILL} ${batchMode ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]' : ''}`}
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              <span>{batchMode ? t('projects.exitBatchMode', { defaultValue: '退出批量整理' }) : t('projects.batchMode', { defaultValue: '批量整理与导出' })}</span>
+            </button>
             <button type="button" onClick={() => navigate('/floor')} className={PILL}>
               <Clapperboard className="h-3.5 w-3.5" />
               {t('projects.floor', { defaultValue: '制作现场' })}
@@ -314,6 +369,36 @@ export const ProjectsPage: React.FC = () => {
                 <span>{seriesMonitorOpen ? t('projects.hideSeriesMonitor', { defaultValue: '收起整剧监控' }) : t('projects.showSeriesMonitor', { defaultValue: '整剧实时监控' })}</span>
               </button>
             )}
+          </div>
+        )}
+
+        {batchMode && (
+          <div
+            data-testid="projects-batch-hint"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/45 bg-[var(--surface)] px-4 py-2 text-[12.5px] text-[var(--text)]"
+          >
+            <span>
+              {inTrash
+                ? '已开启批量选择：勾选回收站项目可批量恢复或彻底删除'
+                : '已开启批量选择：勾选多个项目可一键批量导出'}
+            </span>
+            <div className="flex items-center gap-2">
+              {shown.length > 0 && chosen.length < shown.length && (
+                <button type="button" onClick={() => setPicked(shown.map((p) => p.id))} className={PILL}>
+                  全选当前 {shown.length} 个
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setBatchMode(false);
+                  setPicked([]);
+                }}
+                className={PILL}
+              >
+                完成整理
+              </button>
+            </div>
           </div>
         )}
 
@@ -408,7 +493,7 @@ export const ProjectsPage: React.FC = () => {
               </button>
             </>
           )}
-          <button type="button" aria-label="不选了" onClick={() => setPicked([])} className="rounded-full p-1.5 text-[var(--muted)] hover:text-[var(--text)]">
+          <button type="button" aria-label="不选了" onClick={() => (setPicked([]), setBatchMode(false))} className="rounded-full p-1.5 text-[var(--muted)] hover:text-[var(--text)]">
             <X className="h-4 w-4" />
           </button>
         </div>

@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, Gauge, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, PanelRightClose, PanelRightOpen, Pause, Pencil, Play, Proportions, RotateCcw, ScanEye, ScanSearch, Square, Timer, X } from 'lucide-react';
+import { AudioLines, Check, ChevronRight, CircleAlert, Clapperboard, Clock, Copy, Eye, Film, Gauge, ListTodo, Loader2, Maximize, Megaphone, Mic, MonitorCheck, Music, PanelRightClose, PanelRightOpen, Pause, Pencil, Play, Proportions, RotateCcw, ScanEye, ScanSearch, Square, Timer, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
+import { ColorAndMotionButton } from '@/components/ColorAndMotionPanel';
 import { Frame } from '@/components/Frame';
 import { useProject } from '@/components/ProjectRoute';
 import { ChiefNotes, DeliveryNote, LiveBoard, NeedsYou, NowWriting, ShotLive, timeLeft } from '@/components/LiveStage';
+import { NextStepRail } from '@/components/NextStepRail';
 import { PlainHint } from '@/components/PlainHint';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
@@ -49,7 +51,7 @@ const Spin: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => <L
 const StepMark: React.FC<{ state: string }> = ({ state }) => {
   if (state === 'SUCCEEDED')
     return (
-      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
         <Check className="h-3 w-3" />
       </span>
     );
@@ -266,7 +268,7 @@ export const AutoProducePage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const project = useProject();
-  const { workflowRuns, jobs, startRun, updateGuidedStep } = useStudioStore();
+  const { workflowRuns, jobs, startRun, updateGuidedStep, setPublishing } = useStudioStore();
   const activity = useActivity(project.id);
   const [tasks, setTasks] = useState(false);
   const [picked, setPicked] = useState('');
@@ -340,8 +342,26 @@ export const AutoProducePage: React.FC = () => {
     return { image: film ? `/api/v1/assets/${film}/content` : null };
   };
 
+  const filmAssetId = film || project.settings.film?.asset_id || rows.find((j) => j.kind === 'render.final' && j.state === 'succeeded')?.outputs?.[0] || '';
+  const showNextStepRail = run?.state === 'SUCCEEDED' || Boolean(filmAssetId) || shots.length > 0;
+  const headerActions = (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <ColorAndMotionButton project={project} compact />
+      <Link
+        to={`/projects/${project.id}/sound`}
+        data-testid="auto-open-sound"
+        aria-label={t('auto.soundDesk', { defaultValue: '配音配乐' })}
+        title={t('auto.soundDeskHint', { defaultValue: '前往声音台调整对白配音、音效与配乐' })}
+        className="flex h-8 w-8 2xl:w-auto 2xl:px-2.5 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium whitespace-nowrap text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)]"
+      >
+        <AudioLines className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+        <span className="hidden 2xl:inline">{t('auto.soundDesk', { defaultValue: '配音配乐' })}</span>
+      </Link>
+    </div>
+  );
+
   return (
-    <AppShell inWorkspace>
+    <AppShell inWorkspace actions={headerActions}>
       <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-6 py-5">
         {project.series_id && (
           <SeriesLiveMonitor mode="compact" initialSeriesId={project.series_id} currentProjectId={project.id} />
@@ -380,7 +400,7 @@ export const AutoProducePage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2.5">
                   {(!run || run.state === 'SUCCEEDED') && (
                     <button type="button" data-testid="auto-start" disabled={starting || !(project.prompt || shots.length)} onClick={() => void start()} className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium disabled:opacity-50">
-                      {starting ? <Spin className="h-4 w-4 text-white" /> : <Play className="h-4 w-4" />}
+                      {starting ? <Spin className="h-4 w-4 text-[var(--on-accent)]" /> : <Play className="h-4 w-4" />}
                       <span>{run ? '再做一遍' : '开始自动成片'}</span>
                     </button>
                   )}
@@ -405,6 +425,21 @@ export const AutoProducePage: React.FC = () => {
 
         <NeedsYou project={project} items={activity?.attention ?? []} />
         <ChiefNotes steps={run?.steps ?? []} />
+
+        {showNextStepRail && (
+          <NextStepRail
+            testId="auto-next-step-rail"
+            title="成片交付与下一步延展"
+            subtitle="自动出片完成后可直接多平台发布、出海译制，或无缝切入专业剪辑与逐镜精调"
+            actions={[
+              { id: 'publish', label: '多平台一键发布', hint: filmAssetId ? '配置封面文案并分发到已登录账号' : '先打开导出面板完成成片渲染再分发', primary: true, testId: 'auto-next-publish', onClick: () => (filmAssetId ? setPublishing({ title: project.title, assetId: filmAssetId, projectId: project.id }) : (document.querySelector('[data-testid="topbar-export-btn"]') as HTMLButtonElement | null)?.click()) },
+              { id: 'overseas', label: '海外多语种译制出海', hint: '批量译制多国语配音与双语字幕', testId: 'auto-next-overseas', onClick: () => navigate('/viral?tab=overseas') },
+              { id: 'manual', label: '进专业时间线精剪', hint: '多轨细修镜头衔接、字幕与音乐淡入淡出', testId: 'auto-next-manual', onClick: () => navigate(`/projects/${project.id}/manual`) },
+              { id: 'assisted', label: '逐镜导演微调', hint: '回到 AI 辅助逐个镜头对话改稿或局部重拍', testId: 'auto-next-assisted', onClick: () => navigate(`/projects/${project.id}/assisted`) },
+              { id: 'variants', label: '做多个对比版本', hint: '基于当前作品快速批量生成多套对比版本', testId: 'auto-next-variants', onClick: () => navigate(`/media?from=${project.id}`) },
+            ]}
+          />
+        )}
 
         <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 xl:gap-7">
           {CARDS.map((ids, i) => {

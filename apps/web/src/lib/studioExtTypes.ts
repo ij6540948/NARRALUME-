@@ -31,11 +31,11 @@ const WAIT_REASON_LABELS: Record<string, string> = {
   WAITING_DISK_QUOTA: '磁盘空间警戒',
   WAITING_DEVICE: '等待算力',
   WAITING_BUDGET_CAP: '已达预算上限',
-  WAITING_SUPPLY_VIDEO_QUEUE: '视频队列背压等待',
-  WAITING_AUX_BACKLOG: '辅助池任务积压',
+  WAITING_SUPPLY_VIDEO_QUEUE: '同时排拍镜头已达上限，自动排队中',
+  WAITING_AUX_BACKLOG: '辅助处理排队较多，正在按序消化',
   WAITING_CONCURRENCY_CAP: '已达并行集数上限',
   WAITING_APPROVAL: '等待人工确认',
-  'WAITING_GATE:pilot': '试制样片待确认',
+  'WAITING_GATE:pilot': '试拍样片待你确认',
   PAUSED_BY_OPERATOR: '已暂停（人工操作）',
 };
 
@@ -47,7 +47,7 @@ const SERIES_STATE_LABELS: Record<string, string> = {
   PAUSED_BY_OPERATOR: '已暂停（人工操作）',
   WAITING_APPROVAL: '等待人工确认',
   WAITING_AI_QUOTA: '额度冷却中',
-  'WAITING_GATE:pilot': '试制样片待确认',
+  'WAITING_GATE:pilot': '试拍样片待你确认',
   SUCCEEDED: '已完成',
   FAILED: '执行受阻',
   CANCELED: '已停止',
@@ -59,7 +59,7 @@ export function translateWaitReason(raw: string | null | undefined): string {
   if (!raw) return '';
   const trimmed = String(raw).trim();
   if (WAIT_REASON_LABELS[trimmed]) return WAIT_REASON_LABELS[trimmed];
-  if (trimmed.startsWith('WAITING_GATE:')) return '试制样片待确认';
+  if (trimmed.startsWith('WAITING_GATE:')) return '试拍样片待你确认';
   for (const [code, label] of Object.entries(WAIT_REASON_LABELS)) {
     if (trimmed.includes(code)) {
       return sanitizeVisibleText(trimmed.replace(code, label));
@@ -73,7 +73,7 @@ export function translateSeriesRunState(raw: string | null | undefined): string 
   if (!raw) return '待启动';
   const trimmed = String(raw).trim();
   if (SERIES_STATE_LABELS[trimmed]) return SERIES_STATE_LABELS[trimmed];
-  if (trimmed.startsWith('WAITING_GATE:')) return '试制样片待确认';
+  if (trimmed.startsWith('WAITING_GATE:')) return '试拍样片待你确认';
   return translateWaitReason(trimmed);
 }
 

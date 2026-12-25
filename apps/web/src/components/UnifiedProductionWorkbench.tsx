@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, Sparkles, Users } from 'lucide-react';
+import { ChevronDown, ChevronUp, Compass, Sparkles, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -199,7 +199,16 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
       ...(activeRecipe?.source_reference_id ? [activeRecipe.source_reference_id] : []),
     ];
     const effectiveRefIds = Array.from(new Set(selectedRefIds.length ? selectedRefIds : recipeRefs));
-    if (scope === 'single_shot' || scope === 'single_specialty') return navigate('/studio');
+    if (scope === 'single_shot' || scope === 'single_specialty') {
+      return navigate('/studio', {
+        state: {
+          studioPrefill: {
+            ...(brief.trim() ? { text: brief.trim() } : {}),
+            ...(aspect ? { ratio: aspect } : {}),
+          },
+        },
+      });
+    }
     if (scope === 'batch_variants' || (!isSeriesScope && isReferenceSource)) {
       return onOpenMakeStudio({
         references: effectiveRefIds,
@@ -296,8 +305,113 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
     }
   };
 
+  const activeRecipeLabel = activeRecipe?.title || activeRecipe?.name || pickedRecipeTitle || (selectedRecipeId ? `配方 ${selectedRecipeId.slice(0, 8)}` : '');
+  const executionPreview = useMemo(() => {
+    const scopeLabel = SCOPE_ITEMS.find((x) => x.id === scope)?.label ?? '当前范围';
+    const sourceLabel = SOURCE_ITEMS.find((x) => x.id === source)?.label ?? '当前来源';
+    const strategyLabel = STRATEGY_ITEMS.find((x) => x.id === strategy)?.label ?? '当前策略';
+    const selectedSeriesTitle = seriesList.find((s) => s.id === effectiveSeriesId)?.title || newSeriesTitle.trim();
+    const baseProjectTitle = projects.find((pr) => pr.id === baseProjectId)?.title;
+    const confirmStoryboard = strategy === 'script_first' || strategy === 'partial_trial' || strategy === 'low_cost_validation' || pilotGateAfter > 0;
+    const extras: string[] = [];
+    if (selectedCastIds.length > 0) extras.push(`自动绑定已选 ${selectedCastIds.length} 个常驻造型与音色`);
+    if (activeRecipeLabel) extras.push(`套用黄金配方「${activeRecipeLabel}」`);
+
+    if (source === 'overseas_localize') {
+      return {
+        target: '海外多语种译制台',
+        summary: `即将进入海外多语种译制台${selectedSeriesTitle ? `并带入剧集《${selectedSeriesTitle}》` : ''}，按「${strategyLabel}」策略准备跨语种配音、术语表与口型适配。`,
+        detail: extras.join('；'),
+      };
+    }
+    if (scope === 'single_shot' || scope === 'single_specialty') {
+      return {
+        target: '单镜灵感工坊',
+        summary: `即将打开单镜灵感工坊，并自动带入你的提示词与 ${aspect} 画幅设置，无需先建项目即可直接出图出片。`,
+        detail: extras.join('；'),
+      };
+    }
+    if (scope === 'batch_variants' || (!isSeriesScope && isReferenceSource)) {
+      return {
+        target: '爆款同款改编台',
+        summary:
+          scope === 'batch_variants'
+            ? `即将进入爆款同款改编台，按「${sourceLabel}」与「${strategyLabel}」批量产出多版本方案，共用镜头自动复用不重复烧算力。`
+            : `即将进入爆款同款改编台，拆解参考片节奏结构并按「${strategyLabel}」生成你的原创版本。`,
+        detail: extras.join('；'),
+      };
+    }
+    if (!isSeriesScope) {
+      if (source === 'existing_project_recipe' && baseProjectId) {
+        return {
+          target: strategy === 'script_first' ? '分步引导制作台' : '全自动制片台',
+          summary: `即将打开基础工程${baseProjectTitle ? `《${baseProjectTitle}》` : ''}并进入${strategy === 'script_first' ? '分步引导制作台' : '全自动制片台'}继续推进，完成后可随时进专业时间线精剪。`,
+          detail: extras.join('；'),
+        };
+      }
+      const clipSeconds = scope === 'single_clip' ? Math.min(durationSeconds, 20) : durationSeconds;
+      return {
+        target: strategy === 'script_first' ? '新建项目并分步制作' : '新建项目并全流程制片',
+        summary: `即将新建项目并按「${strategyLabel}」自动启动${scope === 'single_clip' ? `单片段快拍（${aspect}，最长 ${clipSeconds} 秒）` : `${scopeLabel}全流程制片（${aspect}，约 ${clipSeconds} 秒）`}，${confirmStoryboard ? '出片前先展示分镜供确认，' : ''}完成后可随时进专业时间线精剪。`,
+        detail: extras.join('；'),
+      };
+    }
+    if (source === 'novel_split' && novelText.trim() && existingEpisodes.length === 0) {
+      extras.unshift(`开工时自动按小说章节拆出最多 ${maxEpisodes} 集工程`);
+    }
+    if (scope === 'selected_episodes' && selectedEpisodeNums.length > 0) {
+      extras.unshift(`本次仅排拍已勾选的 ${selectedEpisodeNums.length} 集`);
+    }
+    if (scope === 'multi_series_queue') {
+      const queuedCount = queuedSeriesIds.filter((q) => q !== effectiveSeriesId).length;
+      if (queuedCount > 0) extras.unshift(`主剧完成后顺序衔接 ${queuedCount} 部排队剧集`);
+    }
+    return {
+      target: '整剧连拍实时监控台',
+      summary:
+        pilotGateAfter > 0
+          ? `即将启动连续剧自动生产（先试拍前 ${pilotGateAfter} 集样片确认，通过后全自动连拍后续集数），开工后自动切换至整剧实时监控台。`
+          : `即将启动连续剧自动生产（直通连拍不设试拍停顿，受单轮上限 ${budgetCap} 份预算保护），开工后自动切换至整剧实时监控台。`,
+      detail: extras.join('；'),
+    };
+  }, [
+    scope,
+    source,
+    strategy,
+    aspect,
+    durationSeconds,
+    pilotGateAfter,
+    budgetCap,
+    isSeriesScope,
+    isReferenceSource,
+    effectiveSeriesId,
+    seriesList,
+    newSeriesTitle,
+    projects,
+    baseProjectId,
+    selectedCastIds.length,
+    activeRecipeLabel,
+    novelText,
+    existingEpisodes.length,
+    maxEpisodes,
+    selectedEpisodeNums.length,
+    queuedSeriesIds,
+  ]);
+
   return (
     <div data-testid="unified-workbench" className="space-y-6 pb-16">
+      <div
+        data-testid="workbench-beginner-guide"
+        className="flex items-start gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 text-[13px] leading-relaxed text-[var(--text)]"
+      >
+        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+        <p>
+          {t('viral.launch.beginnerGuide', {
+            defaultValue: '第 1 步：选一张最贴近目标的场景卡 → 第 2 步：填创意/小说或参考 → 第 3 步：点右下角立即开工；默认已配好最优策略，进阶选项可按需展开',
+          })}
+        </p>
+      </div>
+
       <section aria-label={t('viral.launch.presetsHeading', { defaultValue: '场景快捷预设' })} className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
@@ -375,19 +489,41 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
           />
         </section>
 
-        <WorkbenchGuardCard
-          scope={scope} source={source} strategy={strategy} isSeriesScope={isSeriesScope} isReferenceSource={isReferenceSource}
-          activeRecipeTitle={activeRecipe?.title || activeRecipe?.name || pickedRecipeTitle || (selectedRecipeId ? `配方 ${selectedRecipeId.slice(0, 8)}` : '')}
-          aspect={aspect} onAspect={setAspect} aspectOptions={aspectOptions} durationSeconds={durationSeconds} onDurationSeconds={setDurationSeconds}
-          pilotGateAfter={pilotGateAfter} onPilotGateAfter={setPilotGateAfter} budgetCap={budgetCap} onBudgetCap={setBudgetCap}
-          videoWatermark={videoWatermark} onVideoWatermark={setVideoWatermark}
-          castList={castList} characterCount={characterList.length} selectedCastIds={selectedCastIds}
-          onToggleCast={(id) => {
-            if (!castList.find((c) => c.id === id)?.ready) return;
-            setSelectedCastIds((cur) => toggle(cur, id));
-          }}
-          launching={launching} onLaunch={() => void handleLaunch()}
-        />
+        <div className="min-w-0 space-y-5">
+          <section
+            data-testid="workbench-execution-preview"
+            aria-live="polite"
+            className="surface-card space-y-1.5 border-[var(--accent)]/45 bg-[var(--surface-raised)] p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text)]">
+                <Compass className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span>点击开工后将为你执行</span>
+              </span>
+              <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)]">
+                {executionPreview.target}
+              </span>
+            </div>
+            <p className="text-[12.5px] leading-relaxed text-[var(--text)]">{executionPreview.summary}</p>
+            {executionPreview.detail && (
+              <p className="text-[12px] leading-relaxed text-[var(--muted)]">{executionPreview.detail}</p>
+            )}
+          </section>
+
+          <WorkbenchGuardCard
+            scope={scope} source={source} strategy={strategy} isSeriesScope={isSeriesScope} isReferenceSource={isReferenceSource}
+            activeRecipeTitle={activeRecipeLabel}
+            aspect={aspect} onAspect={setAspect} aspectOptions={aspectOptions} durationSeconds={durationSeconds} onDurationSeconds={setDurationSeconds}
+            pilotGateAfter={pilotGateAfter} onPilotGateAfter={setPilotGateAfter} budgetCap={budgetCap} onBudgetCap={setBudgetCap}
+            videoWatermark={videoWatermark} onVideoWatermark={setVideoWatermark}
+            castList={castList} characterCount={characterList.length} selectedCastIds={selectedCastIds}
+            onToggleCast={(id) => {
+              if (!castList.find((c) => c.id === id)?.ready) return;
+              setSelectedCastIds((cur) => toggle(cur, id));
+            }}
+            launching={launching} onLaunch={() => void handleLaunch()}
+          />
+        </div>
       </div>
     </div>
   );

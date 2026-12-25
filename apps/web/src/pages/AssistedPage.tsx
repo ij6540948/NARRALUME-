@@ -1,16 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { monitorForExternal } from '@atlaskit/pragmatic-drag-and-drop/external/adapter';
 import { containsFiles } from '@atlaskit/pragmatic-drag-and-drop/external/file';
-import { AlertTriangle, AudioLines, BookOpen, Eye, History, Images, Layers2, ListChecks, Loader2, Lock, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Plus, RefreshCw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, AudioLines, BookOpen, Box, Eye, History, Images, Layers2, ListChecks, Loader2, Lock, Palette, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Plus, RefreshCw, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Unlock, Users, WandSparkles, X } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Better } from '@/components/Better';
 import { AppShell } from '@/components/AppShell';
+import { Chapters } from '@/components/Chapters';
 import { ColorAndMotionButton } from '@/components/ColorAndMotionPanel';
 import { Blind } from '@/components/Blind';
 import { Compare, Differences, type Side } from '@/components/Compare';
@@ -23,11 +25,13 @@ import { PlainHint } from '@/components/PlainHint';
 import { useProject } from '@/components/ProjectRoute';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { RevisionList } from '@/components/RevisionList';
+import { ShotActionDock } from '@/components/ShotActionDock';
 import { AssetTray, useDropOn } from '@/components/ShotBoard';
 import { ShotPlayer } from '@/components/ShotPlayer';
 import { ShotClips } from '@/components/ShotClips';
-import { OutOfDate, ShotWords } from '@/components/ShotWords';
+import { FilmLook, OutOfDate, ShotWords } from '@/components/ShotWords';
 import { StageKit } from '@/components/StageKit';
+import { HypitAuthorityBar } from '@/components/viral/HypitAuthorityBar';
 import { narralumeApi } from '@/lib/api';
 import { openPreviewChannel, type PreviewChannelHandle } from '@/lib/previewChannel';
 import { toHotkeysHookBinding } from '@/lib/shortcuts';
@@ -149,7 +153,7 @@ const EditShot: React.FC<{ project: ProjectRecord; shot: ShotItem; onClose: () =
 const side = (t: ShotTake, label: string): Side => ({ asset: t.asset_id!, url: t.preview_url!, video: Boolean(t.mime?.startsWith('video/')), label });
 
 /** 这个镜头出过的每一版：点一版就和在用的并着看，满意了再换。 */
-const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ project, shot }) => {
+export const CompareTakes: React.FC<{ project: ProjectRecord; shot: ShotItem }> = ({ project, shot }) => {
   const { jobs, selectTake } = useStudioStore();
   const [look, setLook] = useState('');
   const states = (jobs[project.id] ?? []).filter((j) => j.params.shot_id === shot.id).map((j) => j.state);
@@ -234,6 +238,10 @@ const Characters: React.FC<{ project: ProjectRecord }> = ({ project }) => {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
       <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">导演写镜头时会照着这里的人物来，前后保持一个样子。</p>
+      <Link to="/media?at=cast" data-testid="assisted-cast-shortcut" className={`${PILL} w-fit`}>
+        <Users className="h-3.5 w-3.5 text-[var(--accent)]" />
+        <span>去造型室建角色 / 练专属画风</span>
+      </Link>
       {rows.map((c) => (
         <form key={c ? String(c.id) : 'new'} onSubmit={(e) => void save(e, c ? String(c.id) : undefined)} className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
           <div className="flex gap-2">
@@ -253,16 +261,17 @@ const Characters: React.FC<{ project: ProjectRecord }> = ({ project }) => {
 const TABS = [
   { id: 'chat', label: 'AI 导演', icon: Sparkles },
   { id: 'people', label: '角色', icon: BookOpen },
-  { id: 'match', label: '前后', icon: ListChecks },
+  { id: 'match', label: '连贯检查', icon: ListChecks },
   { id: 'assets', label: '素材', icon: Images },
   { id: 'history', label: '版本', icon: History },
 ] as const;
 
 export const AssistedPage: React.FC = () => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const cache = useQueryClient();
   const project = useProject();
-  const { addShot, updateShot, submitShotGenerate, putAssetOnShot, useOwnMedia, rollbackProjectRevision, setTouching, setToast, jobs, shortcuts } = useStudioStore();
+  const { backendOnline, addShot, updateShot, submitShotGenerate, putAssetOnShot, useOwnMedia, rollbackProjectRevision, setTouching, setToast, jobs, shortcuts } = useStudioStore();
   const platform = usePlatformOptions().data;
   const [params] = useSearchParams();
   const [shotId, setShotId] = useState(params.get('shot') ?? '');
@@ -279,9 +288,13 @@ export const AssistedPage: React.FC = () => {
   const [draggingMedia, setDraggingMedia] = useState(false);
   const [previewOnly, setPreviewOnly] = useState<PreviewOnlyMedia | null>(null);
   const [ackingStale, setAckingStale] = useState(false);
+  const [lookChaptersOpen, setLookChaptersOpen] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewText, setReviewText] = useState('');
   const activity = useActivity(project.id);
   const assetsQuery = useQuery({ queryKey: ['assets', ''], queryFn: () => narralumeApi.listAssets(), staleTime: 15_000 });
   const affectedQuery = useQuery({ queryKey: ['affected-assets', project.id, project.current_revision], queryFn: () => narralumeApi.projectAffectedAssets(project.id) });
+  const hypitAuthQuery = useQuery({ queryKey: ['hypit-authority', project.id], queryFn: () => narralumeApi.getHypitAuthority(project.id), enabled: backendOnline && Boolean(project.id), retry: false });
   const shots = project.shots ?? [];
   const fps = fpsOf(project);
   const at = Math.max(0, shots.findIndex((s) => s.id === shotId));
@@ -289,6 +302,19 @@ export const AssistedPage: React.FC = () => {
   const job = jobs[project.id]?.find((j) => j.params.shot_id === shot?.id && !JOB_ENDED.includes(j.state));
   const total = shots.reduce((n, s) => n + s.duration_frames, 0);
   const currentShotAssetId = shot?.preview_url?.match(/\/assets\/([^/]+)\//)?.[1] ?? '';
+  const hasNativeAuthority = useMemo(() => {
+    const cfg = project.settings?.hypit;
+    return Boolean((cfg && typeof cfg === 'object' && Object.keys(cfg as Record<string, unknown>).length > 0) || project.settings?.derived_from_project_id || hypitAuthQuery.data?.is_hypit_native || hypitAuthQuery.data?.is_derived || hypitAuthQuery.data?.svml_available);
+  }, [project.settings, hypitAuthQuery.data]);
+  const openColorMotion = () => (document.querySelector('[data-testid="open-color-motion"]') as HTMLButtonElement | null)?.click();
+  const runAiReview = async () => {
+    setReviewing(true);
+    try { setReviewText((await narralumeApi.aiReview(project.id)).overall); } catch (err) { setToast((err as Error).message); } finally { setReviewing(false); }
+  };
+  const drawableShot = (s: ShotItem) => {
+    const j = jobs[project.id]?.find((x) => x.params.shot_id === s.id);
+    return !s.locked && !['needs_media', 'needs_design'].includes(s.status) && (!j || JOB_ENDED.includes(j.state));
+  };
   const affectedItems = useMemo<AffectedAssetItem[]>(() => {
     const raw = (affectedQuery.data as { items?: unknown } | undefined)?.items;
     return Array.isArray(raw) ? (raw as AffectedAssetItem[]) : [];
@@ -399,6 +425,14 @@ export const AssistedPage: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <DirectorConsoleButton project={project} activeShot={shot} />
+            <button type="button" data-testid="assisted-look-chapters-btn" onClick={() => setLookChaptersOpen(true)} className={PILL}>
+              <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>全片气质与分章</span>
+            </button>
+            <button type="button" data-testid="assisted-ai-review" title="让已连接的 AI 通看全片已出画面，指出哪里不对以及如何调整" disabled={reviewing || !shots.some((s) => s.selected_take_id)} onClick={() => void runAiReview()} className={PILL}>
+              {reviewing ? <Spin /> : <Eye className="h-3.5 w-3.5 text-[var(--accent)]" />}
+              <span>{reviewing ? 'AI 正在审片' : 'AI 审片'}</span>
+            </button>
             <button type="button" data-testid="toggle-left-panel" onClick={() => togglePanel(leftPanelRef, setLeftCollapsed)} className={PILL}>
               {leftCollapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
               <span>{leftCollapsed ? t('assisted.showShots', { defaultValue: '显示镜头栏' }) : t('assisted.hideShots', { defaultValue: '收起镜头栏' })}</span>
@@ -409,6 +443,15 @@ export const AssistedPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {reviewText && (
+          <div role="status" data-testid="assisted-ai-review-result" className="surface-card flex items-start justify-between gap-3 px-4 py-3 text-[13px] text-[var(--text)]">
+            <p className="leading-relaxed">{reviewText}</p>
+            <button type="button" aria-label="收起审片结论" onClick={() => setReviewText('')} className="shrink-0 rounded-full p-1 text-[var(--muted)] hover:text-[var(--text)]"><X className="h-4 w-4" /></button>
+          </div>
+        )}
+
+        {hasNativeAuthority && <HypitAuthorityBar projectId={project.id} projectTitle={project.title} />}
 
         <NeedsYou project={project} items={activity?.attention ?? []} />
         <OutOfDate project={project} />
@@ -437,7 +480,7 @@ export const AssistedPage: React.FC = () => {
                   <span className="flex shrink-0 items-center gap-1.5">
                     <button type="button" data-testid="ack-stale-asset-btn" disabled={ackingStale} onClick={() => void acknowledgeStale(currentStale.id)} className="rounded-full border border-[var(--warning)]/50 bg-[var(--surface)] px-2.5 py-0.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40">{t('assisted.ackStale', { defaultValue: '确认已阅' })}</button>
                     {shot && (
-                      <button type="button" data-testid="reshoot-stale-asset-btn" disabled={shot.locked || Boolean(job)} onClick={() => void submitShotGenerate(project.id, shot.id)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-strong)] px-2.5 py-0.5 text-[12px] font-medium text-white disabled:opacity-40">
+                      <button type="button" data-testid="reshoot-stale-asset-btn" disabled={shot.locked || Boolean(job)} onClick={() => void submitShotGenerate(project.id, shot.id)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-strong)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--on-accent)] disabled:opacity-40">
                         <RefreshCw className="h-3 w-3" />
                         <span>{t('assisted.reshootStale', { defaultValue: '重拍' })}</span>
                       </button>
@@ -506,6 +549,10 @@ export const AssistedPage: React.FC = () => {
                         <span>到画布上改</span>
                       </Link>
                     )}
+                    <Link to={`/projects/${project.id}/stage?shot=${shot.id}`} data-testid="assisted-open-stage" title="在三维预演舞台拖拽机位、布光并拍下关键帧" className={PILL}>
+                      <Box className="h-3.5 w-3.5" />
+                      <span>三维机位预演</span>
+                    </Link>
                     <button type="button" data-testid="ai-takes-compare-btn" aria-expanded={drawer === 'takes'} onClick={() => setDrawer(drawer === 'takes' ? null : 'takes')} className={PILL}>
                       <Layers2 className="h-3.5 w-3.5" />
                       <span>对比各版</span>
@@ -526,6 +573,11 @@ export const AssistedPage: React.FC = () => {
                   </div>
                 </div>
               )}
+              {shot && !shot.locked && (
+                <div className="mt-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+                  <ShotActionDock compact projectId={project.id} shotId={shot.id} assetId={currentShotAssetId || null} assetName={shot.title} mime={shot.preview_mime ?? null} onOpenStage={() => navigate(`/projects/${project.id}/stage?shot=${shot.id}`)} onOpenSound={() => navigate(`/projects/${project.id}/sound`)} onOpenColorMotion={openColorMotion} />
+                </div>
+              )}
               {shot && drawer === 'edit' && <EditShot key={shot.id} project={project} shot={shot} onClose={() => setDrawer(null)} />}
             </section>
           </ResizablePanel>
@@ -534,10 +586,10 @@ export const AssistedPage: React.FC = () => {
           <ResizablePanel id="assisted-right" panelRef={rightPanelRef} collapsible collapsedSize={0} defaultSize={386} minSize={280} maxSize={560} onResize={(s) => setRightCollapsed(s.inPixels <= 24)} className="pl-1.5">
             <aside className="surface-card flex h-full min-h-0 flex-col overflow-hidden p-4">
               <Tabs.Root value={tab} onValueChange={(v) => setTab(v as (typeof TABS)[number]['id'])} className="flex min-h-0 flex-1 flex-col">
-                <Tabs.List className="mb-3 flex shrink-0 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12.5px]">
+                <Tabs.List className="mb-3 flex shrink-0 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12px]">
                   {TABS.map(({ id, label, icon: Icon }) => (
-                    <Tabs.Trigger key={id} value={id} data-testid={`ai-right-tab-${id}`} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] data-[state=active]:bg-[var(--surface-raised)] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[var(--shadow-tab-active)] data-[state=active]:ring-1 data-[state=active]:ring-[var(--border)]">
-                      <Icon className="h-3.5 w-3.5" />
+                    <Tabs.Trigger key={id} value={id} data-testid={`ai-right-tab-${id}`} className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] data-[state=active]:bg-[var(--surface-raised)] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[var(--shadow-tab-active)] data-[state=active]:ring-1 data-[state=active]:ring-[var(--border)]">
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span>{label}</span>
                     </Tabs.Trigger>
                   ))}
@@ -548,7 +600,14 @@ export const AssistedPage: React.FC = () => {
                 <Tabs.Content value="people" className="flex min-h-0 flex-1 flex-col">
                   <Characters project={project} />
                 </Tabs.Content>
-                <Tabs.Content value="match" className="flex min-h-0 flex-1 flex-col">
+                <Tabs.Content value="match" className="flex min-h-0 flex-1 flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5 text-[12px] text-[var(--muted)]">
+                    <span>统一全片气质锁或按章节分段拍摄与导出</span>
+                    <button type="button" onClick={() => setLookChaptersOpen(true)} className={`${PILL} shrink-0`}>
+                      <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      <span>全片气质与分章</span>
+                    </button>
+                  </div>
                   <Continuity project={project} />
                 </Tabs.Content>
                 <Tabs.Content value="assets" className="flex min-h-0 flex-1 flex-col">
@@ -582,6 +641,27 @@ export const AssistedPage: React.FC = () => {
             <span>{job ? '正在出片' : '生成当前镜头'}</span>
           </button>
         </div>
+
+        <Dialog.Root open={lookChaptersOpen} onOpenChange={setLookChaptersOpen}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/65" />
+            <Dialog.Content data-testid="assisted-look-chapters-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[81] flex max-h-[86vh] w-[min(820px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] shadow-[var(--shadow-elevated)]">
+              <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-6 py-4">
+                <div>
+                  <Dialog.Title className="text-[16px] font-semibold text-[var(--text)]">全片气质与章节划分</Dialog.Title>
+                  <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">锁定统一参考画面气质，或将长片拆分为多章分别补拍与导出。</p>
+                </div>
+                <Dialog.Close aria-label="关闭" className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
+              </header>
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+                <FilmLook project={project} />
+                <div className="surface-card p-4">
+                  <Chapters project={project} fps={fps} drawable={drawableShot} onPick={(ids) => { if (ids[0]) { clearPreviewOnly(); setShotId(ids[0]); } setLookChaptersOpen(false); setToast(`已定位到该章待拍镜头（共 ${ids.length} 个未出片）`); }} />
+                </div>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
       </div>
     </AppShell>
   );

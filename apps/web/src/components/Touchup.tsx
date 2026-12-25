@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Slider from '@radix-ui/react-slider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Music, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Copy, Film, ImageIcon, Music, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 
 import { Frame } from '@/components/Frame';
@@ -10,13 +10,14 @@ import { MediaVideoPlayer } from '@/components/ShotPlayer';
 import { WordsCut } from '@/components/WordsCut';
 import { Waveform, type WaveformHandle } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
-import type { TouchupResult, TouchupTool } from '@/lib/types';
+import type { AssetRecord, TouchupResult, TouchupTool } from '@/lib/types';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { Choice, HoverVideo, Option, PILL, PRIMARY, Ring, Spin } from '@/pages/media/ui';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 
 const FIELD = 'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-[14px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const kindOf = (mime: string) => mime.split('/')[0];
+const KIND_LABEL: Record<string, string> = { video: '视频', image: '图片', audio: '音频' };
 
 /** 挑一件配合用的素材：现成的里面点，或者从电脑里拖。 */
 export const PickAsset: React.FC<{ kind: string; label: string; value: string; onPick: (id: string) => void }> = ({ kind, label, value, onPick }) => {
@@ -93,7 +94,7 @@ const Result: React.FC<{ item: TouchupResult }> = ({ item }) => {
         {media.map((m) =>
           m.mime.startsWith('audio/') ? (
             <div key={m.id} className="col-span-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-2">
-              <Waveform url={`/api/v1/assets/${m.id}/content`} color="#8295e8" label={m.name} height={36} />
+              <Waveform url={`/api/v1/assets/${m.id}/content`} label={m.name} height={36} />
             </div>
           ) : (
             <a key={m.id} href={`/api/v1/assets/${m.id}/content`} target="_blank" rel="noreferrer" title={m.name}>
@@ -210,7 +211,7 @@ export const PartPicker: React.FC<{ long: number; rule: { least: number; most: n
 const Form: React.FC<{ tool: TouchupTool; long: number; part: [number, number]; onPartChange: (v: [number, number]) => void; onLook: (at: number) => void; onSeek: (from: number, to: number) => void; onBack: () => void; onStarted: () => void }> = ({ tool, long, part, onPartChange, onLook, onSeek, onBack, onStarted }) => {
   const { touching, setToast, watchRun } = useStudioStore();
   const aspects = usePlatformOptions().data?.aspects ?? [];
-  const [text, setText] = useState(touching?.tool === tool.id ? (touching.text ?? '') : '');
+  const [text, setText] = useState((touching?.tool === tool.id || touching?.focusTool === tool.id) ? (touching.text ?? '') : '');
   const [more, setMore] = useState('');
   const [other, setOther] = useState('');
   const [choices, setChoices] = useState<Record<string, number>>({});
@@ -218,16 +219,19 @@ const Form: React.FC<{ tool: TouchupTool; long: number; part: [number, number]; 
   const [seconds, setSeconds] = useState(tool.lengths?.[1] ?? 0);
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
+  const assetIds = touching?.assets.map((a) => a.id) ?? [];
   const write = async () => {
+    if (!assetIds.length) return;
     setWriting(true);
-    await narralumeApi.writeScript(touching!.assets.map((a) => a.id), text).then((r) => setText(r.script), (err: Error) => setToast(err.message));
+    await narralumeApi.writeScript(assetIds, text).then((r) => setText(r.script), (err: Error) => setToast(err.message));
     setWriting(false);
   };
-  const lacking = Boolean((tool.text && !tool.text.optional && !text.trim()) || (tool.more?.required && !more.trim()) || (tool.with && !other) || (tool.part && long < tool.part.least));
+  const lacking = Boolean(!assetIds.length || (tool.text && !tool.text.optional && !text.trim()) || (tool.more?.required && !more.trim()) || (tool.with && !other) || (tool.part && long < tool.part.least));
   const start = async () => {
+    if (!assetIds.length) return;
     setBusy(true);
     try {
-      await narralumeApi.touchUp({ id: tool.id, asset_ids: touching!.assets.map((a) => a.id), with_id: other, text, more, choices, ratio, seconds: seconds || null, part: tool.part ? part : null, project_id: touching!.projectId ?? '', shot_id: touching!.shotId ?? '' });
+      await narralumeApi.touchUp({ id: tool.id, asset_ids: assetIds, with_id: other, text, more, choices, ratio, seconds: seconds || null, part: tool.part ? part : null, project_id: touching!.projectId ?? '', shot_id: touching!.shotId ?? '' });
       if (touching!.projectId) void watchRun(touching!.projectId);
       onStarted();
     } catch (err) {
@@ -292,6 +296,95 @@ const Form: React.FC<{ tool: TouchupTool; long: number; part: [number, number]; 
   );
 };
 
+/** 无预选素材时的第 1 步选材面板：从素材库挑选或显式确认权属后上传，防止空 asset_ids 提交。 */
+const EmptyAssetStep: React.FC<{ projectId?: string; pendingTool: TouchupTool | null; onPicked: (asset: AssetRecord) => void }> = ({ projectId, pendingTool, onPicked }) => {
+  const setToast = useStudioStore((s) => s.setToast);
+  const cache = useQueryClient();
+  const allowedKinds = useMemo(() => (pendingTool?.takes.length ? pendingTool.takes : ['video', 'image', 'audio']), [pendingTool]);
+  const [kindFilter, setKindFilter] = useState('all');
+  const [scope, setScope] = useState<'project' | 'all'>(projectId ? 'project' : 'all');
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    if (kindFilter !== 'all' && !allowedKinds.includes(kindFilter)) setKindFilter('all');
+  }, [allowedKinds, kindFilter]);
+
+  const allQuery = useQuery({ queryKey: ['assets'], queryFn: () => narralumeApi.listAssets() });
+  const projQuery = useQuery({ queryKey: ['assets', projectId], queryFn: () => narralumeApi.listAssets(projectId), enabled: Boolean(projectId) });
+  const projItems = useMemo(() => (projQuery.data?.items ?? []).filter((a) => allowedKinds.includes(kindOf(a.mime))), [projQuery.data?.items, allowedKinds]);
+  const allItems = useMemo(() => (allQuery.data?.items ?? []).filter((a) => allowedKinds.includes(kindOf(a.mime))), [allQuery.data?.items, allowedKinds]);
+  const effectiveScope = projectId && scope === 'project' && projItems.length > 0 ? 'project' : 'all';
+  const items = useMemo(() => {
+    const base = effectiveScope === 'project' ? projItems : allItems;
+    return (kindFilter === 'all' ? base : base.filter((a) => kindOf(a.mime) === kindFilter)).slice(0, 60);
+  }, [effectiveScope, projItems, allItems, kindFilter]);
+
+  const drop = useDropzone({
+    accept: Object.fromEntries(allowedKinds.map((k) => [`${k}/*`, [] as string[]])),
+    multiple: false,
+    disabled: !rightsConfirmed || uploading,
+    onDrop: ([file]) => {
+      if (!file || !rightsConfirmed) return;
+      setUploading(true);
+      void narralumeApi.uploadAssetFile(file, projectId || undefined, { rightsBasis: 'owned' })
+        .then(async (a) => { await cache.invalidateQueries({ queryKey: ['assets'] }); onPicked(a); }, (err: Error) => setToast(err.message))
+        .finally(() => setUploading(false));
+    },
+  });
+
+  return (
+    <div data-testid="touchup-empty-picker" className="space-y-3.5">
+      <div>
+        <p className="text-[13.5px] font-medium text-[var(--text)]">{pendingTool ? `第 1 步：为「${pendingTool.name}」选一件素材` : '第 1 步：先选一件要精修的素材'}</p>
+        <p className="mt-1 text-[12.5px] text-[var(--muted)]">支持：{allowedKinds.map((k) => KIND_LABEL[k] ?? k).join(' / ')}。选好后自动进入对应工具，原素材不动。</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {projectId && projItems.length > 0 && (
+          <>
+            <button type="button" aria-pressed={effectiveScope === 'project'} onClick={() => setScope('project')} className={PILL}>本项目（{projItems.length}）</button>
+            <button type="button" aria-pressed={effectiveScope === 'all'} onClick={() => setScope('all')} className={PILL}>全部素材</button>
+          </>
+        )}
+        {allowedKinds.length > 1 && ['all', ...allowedKinds].map((k) => (
+          <button key={k} type="button" aria-pressed={kindFilter === k} onClick={() => setKindFilter(k)} className={PILL}>{k === 'all' ? '全部类型' : (KIND_LABEL[k] ?? k)}</button>
+        ))}
+      </div>
+      {items.length > 0 ? (
+        <ul className="grid max-h-[260px] grid-cols-3 gap-2 overflow-y-auto pr-1">
+          {items.map((a) => {
+            const k = kindOf(a.mime);
+            return (
+              <li key={a.id}>
+                <button type="button" data-testid={`touchup-pick-asset-${a.id}`} title={a.original_name} aria-label={`选择 ${a.original_name}`} onClick={() => onPicked(a)} className="flex w-full flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] text-left transition-colors hover:border-[var(--accent)]">
+                  <span className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-[var(--surface)]">
+                    {k === 'audio' ? <Music className="h-5 w-5 text-[var(--muted)]" aria-hidden="true" /> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                    <span className="absolute bottom-1 right-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white">{KIND_LABEL[k] ?? k}</span>
+                  </span>
+                  <span className="truncate px-2 py-1 text-[11.5px] text-[var(--text)]">{a.original_name}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/70 px-4 py-5 text-center text-[12.5px] text-[var(--muted)]">素材库里暂无可用的{allowedKinds.map((k) => KIND_LABEL[k] ?? k).join('或')}，可在下方确认使用权后直接上传。</p>
+      )}
+      <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/70 p-3">
+        <label className="flex cursor-pointer items-start gap-2 text-[12px] text-[var(--text)]">
+          <input type="checkbox" data-testid="touchup-upload-rights" checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]" />
+          <span><ShieldCheck className="mr-1 inline h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />我确认上传的本机文件为原创或已获合法使用授权</span>
+        </label>
+        <div {...drop.getRootProps()} aria-disabled={!rightsConfirmed || uploading} className={`flex items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-2.5 text-[12.5px] transition-colors ${rightsConfirmed && !uploading ? 'cursor-pointer border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)]' : 'cursor-not-allowed border-[var(--border-subtle)] text-[var(--muted)] opacity-60'}`}>
+          <input {...drop.getInputProps()} data-testid="touchup-empty-upload-input" />
+          {uploading ? <Spin className="h-4 w-4" /> : <Upload className="h-4 w-4" aria-hidden="true" />}
+          <span>{uploading ? '正在上传…' : rightsConfirmed ? '点击或拖入本机素材直接精修' : '勾选上方授权确认后可上传本机文件'}</span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /** 对素材或镜头直接做的处理。左边是要处理的和做出来的，右边挑怎么处理。 */
 export const Touchup: React.FC = () => {
   const { touching, setTouching } = useStudioStore();
@@ -302,104 +395,199 @@ export const Touchup: React.FC = () => {
   const [long, setLong] = useState(0);
   const [part, setPart] = useState<[number, number]>([0, 3]);
   const [tool, setTool] = useState<TouchupTool | null>(null);
-  const groups = useQuery({ queryKey: ['touchup'], queryFn: narralumeApi.touchupOptions, enabled: Boolean(touching) }).data?.groups ?? [];
+  const [activeGroup, setActiveGroup] = useState('all');
+  const [query, setQuery] = useState('');
+  const optionsQuery = useQuery({ queryKey: ['touchup-options'], queryFn: narralumeApi.touchupOptions, enabled: Boolean(touching), staleTime: 60_000 });
+  const groups = optionsQuery.data?.groups ?? [];
+  const allTools = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const hasAssets = Boolean(touching && touching.assets.length > 0);
   const first = touching?.assets[0];
+  const kinds = useMemo(() => [...new Set(touching?.assets.map((a) => kindOf(a.mime)) ?? [])], [touching?.assets]);
+  const requestedToolId = touching?.tool || touching?.focusTool || '';
+  const pendingTool = useMemo(() => (requestedToolId ? allTools.find((t) => t.id === requestedToolId) ?? null : null), [allTools, requestedToolId]);
+  const fits = (t: TouchupTool) => hasAssets && kinds.every((k) => t.takes.includes(k)) && !((t.words || t.part) && (touching?.assets.length ?? 0) > 1);
+
   useEffect(() => {
-    if (touching?.tool) setTool(groups.flatMap((g) => g.items).find((t) => t.id === touching.tool) ?? null);
-  }, [touching, groups.length]);
+    if (!touching) { setTool(null); setActiveGroup('all'); setQuery(''); return; }
+    if (hasAssets && requestedToolId) {
+      const matched = allTools.find((t) => t.id === requestedToolId) ?? null;
+      setTool(matched && fits(matched) ? matched : null);
+    } else if (!hasAssets) setTool(null);
+  }, [touching, hasAssets, requestedToolId, groups.length]);
+
+  useEffect(() => {
+    if (!touching?.focusGroup || !groups.length) { setActiveGroup('all'); return; }
+    const matched = groups.find((g) => g.name === touching.focusGroup || g.name.includes(touching.focusGroup!));
+    setActiveGroup(matched && (hasAssets ? matched.items.some(fits) : matched.items.length > 0) ? matched.name : 'all');
+  }, [touching?.focusGroup, hasAssets, groups.length, kinds.join(',')]);
+
   useEffect(() => {
     if (long > 0) setPart([0, Math.min(long, tool?.part ? Math.max(tool.part.least, Math.min(3, tool.part.most)) : 3)]);
   }, [long, tool?.id]);
-  const kinds = [...new Set(touching?.assets.map((a) => kindOf(a.mime)))];
+
   const results = useQuery({
     queryKey: ['touchup-results', first?.id],
     queryFn: () => narralumeApi.touchupResults(first!.id),
     enabled: Boolean(first),
     refetchInterval: (q) => (q.state.data?.items.some((j) => !JOB_ENDED.includes(j.state)) ? 3000 : false),
   }).data?.items;
-  const started = () => {
+
+  const clearTool = () => {
     setTool(null);
-    void cache.invalidateQueries({ queryKey: ['touchup-results'] });
+    if (touching && (touching.tool || touching.focusTool)) setTouching({ ...touching, tool: undefined, focusTool: undefined });
   };
-  const close = () => {
-    setTouching(null);
-    setTool(null);
-    void cache.invalidateQueries({ queryKey: ['assets'] });
+  const started = () => { clearTool(); void cache.invalidateQueries({ queryKey: ['touchup-results'] }); };
+  const close = () => { setTouching(null); setTool(null); setActiveGroup('all'); setQuery(''); void cache.invalidateQueries({ queryKey: ['assets'] }); };
+  const onAssetPicked = (asset: AssetRecord) => {
+    if (!touching) return;
+    setLong(0);
+    setTouching({ ...touching, title: asset.original_name || touching.title, assets: [{ id: asset.id, mime: asset.mime }] });
   };
+
+  const qLower = query.trim().toLowerCase();
+  const visibleGroups = useMemo(
+    () => groups.map((g) => {
+      const compatible = hasAssets ? g.items.filter(fits) : g.items;
+      const items = qLower ? compatible.filter((t) => t.name.toLowerCase().includes(qLower) || (t.what || '').toLowerCase().includes(qLower) || g.name.toLowerCase().includes(qLower)) : compatible;
+      return { name: g.name, total: compatible.length, items };
+    }).filter((g) => g.total > 0),
+    [groups, hasAssets, kinds.join(','), touching?.assets.length, qLower],
+  );
+  const shownGroups = activeGroup === 'all' ? visibleGroups : visibleGroups.filter((g) => g.name === activeGroup);
+  const totalCompatible = visibleGroups.reduce((n, g) => n + g.total, 0);
+  const dialogTitle = touching ? (hasAssets ? (touching.assets.length > 1 ? `${touching.assets.length} 个素材一起处理` : touching.title) : pendingTool?.name || touching.title || 'AI 画面与声音精修') : '';
+
   return (
     <Dialog.Root open={Boolean(touching)} onOpenChange={(v) => !v && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/65" />
         <Dialog.Content aria-describedby={undefined} data-testid="touchup" className="fixed left-1/2 top-1/2 z-[61] grid h-[min(780px,90vh)] w-[min(1080px,94vw)] -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl">
           <div className="min-h-0 space-y-4 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--surface-raised)] p-5">
-            <Dialog.Title className="truncate text-[15px] font-medium">{touching && (touching.assets.length > 1 ? `${touching.assets.length} 个素材一起处理` : touching.title)}</Dialog.Title>
-            {first &&
-              (kinds[0] === 'video' ? (
-                <MediaVideoPlayer
-                  videoRef={player}
-                  src={`/api/v1/assets/${first.id}/content`}
-                  ariaLabel={touching!.title}
-                  onLoadedMetadata={(e) => setLong(Math.floor(e.currentTarget.duration * 10) / 10)}
-                  onTimeUpdate={stopAt}
-                  className="max-h-[320px] w-full rounded-2xl"
-                />
-              ) : kinds[0] === 'image' ? (
-                <img src={`/api/v1/assets/${first.id}/content`} alt={touching!.title} className="max-h-[320px] w-full rounded-2xl bg-black/30 object-contain" />
-              ) : (
-                <div className="rounded-2xl bg-[var(--bg)] p-4">
-                  <Waveform
-                    waveRef={wave}
-                    url={`/api/v1/assets/${first.id}/content`}
-                    color="#8295e8"
-                    label={touching!.title}
-                    height={56}
-                    showTimeline
-                    region={tool?.part ? part : null}
-                    regionBounds={tool?.part}
-                    onRegionChange={setPart}
-                    onReady={(dur) => setLong(Math.floor(dur * 10) / 10)}
-                  />
-                </div>
-              ))}
-            {Boolean(results?.length) && (
+            <div className="flex items-center justify-between gap-2">
+              <Dialog.Title className="min-w-0 truncate text-[15px] font-medium">{dialogTitle}</Dialog.Title>
+              {hasAssets && !touching?.shotId && (
+                <button type="button" data-testid="touchup-change-asset" onClick={() => { setTool(null); setLong(0); setTouching({ ...touching!, assets: [], focusTool: tool?.id || touching?.focusTool }); }} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]">
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />换素材
+                </button>
+              )}
+            </div>
+            {!hasAssets && touching ? (
+              <EmptyAssetStep projectId={touching.projectId} pendingTool={pendingTool} onPicked={onAssetPicked} />
+            ) : first && (kinds[0] === 'video' ? (
+              <MediaVideoPlayer videoRef={player} src={`/api/v1/assets/${first.id}/content`} ariaLabel={touching!.title} onLoadedMetadata={(e) => setLong(Math.floor(e.currentTarget.duration * 10) / 10)} onTimeUpdate={stopAt} className="max-h-[320px] w-full rounded-2xl" />
+            ) : kinds[0] === 'image' ? (
+              <img src={`/api/v1/assets/${first.id}/content`} alt={touching!.title} className="max-h-[320px] w-full rounded-2xl bg-black/30 object-contain" />
+            ) : (
+              <div className="rounded-2xl bg-[var(--bg)] p-4">
+                <Waveform waveRef={wave} url={`/api/v1/assets/${first.id}/content`} label={touching!.title} height={56} showTimeline region={tool?.part ? part : null} regionBounds={tool?.part} onRegionChange={setPart} onReady={(dur) => setLong(Math.floor(dur * 10) / 10)} />
+              </div>
+            ))}
+            {hasAssets && Boolean(results?.length) && (
               <>
                 <h3 className="text-[13px] text-[var(--muted)]">用它做过的</h3>
-                <ul className="space-y-5">
-                  {results!.map((r) => (
-                    <Result key={r.id} item={r} />
-                  ))}
-                </ul>
+                <ul className="space-y-5">{results!.map((r) => <Result key={r.id} item={r} />)}</ul>
               </>
             )}
           </div>
           <div className="relative min-h-0 overflow-y-auto p-6">
-            <Dialog.Close aria-label="关闭" className="absolute right-5 top-5 rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
-              <X className="h-4 w-4" />
-            </Dialog.Close>
-            {tool?.words ? (
-              <WordsCut key={tool.id} tool={tool} onBack={() => setTool(null)} onStarted={started} onSeek={seek} />
-            ) : tool ? (
-              <Form key={`${tool.id}${long}`} tool={tool} long={long} part={part} onPartChange={setPart} onLook={look} onSeek={seek} onBack={() => setTool(null)} onStarted={started} />
+            <Dialog.Close aria-label="关闭" className="absolute right-5 top-5 rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
+            {hasAssets && tool?.words ? (
+              <WordsCut key={tool.id} tool={tool} onBack={clearTool} onStarted={started} onSeek={seek} />
+            ) : hasAssets && tool ? (
+              <Form key={`${tool.id}${long}`} tool={tool} long={long} part={part} onPartChange={setPart} onLook={look} onSeek={seek} onBack={clearTool} onStarted={started} />
             ) : (
-              <div className="space-y-6">
-                {groups.map((g) => {
-                  const fit = g.items.filter((t) => kinds.every((k) => t.takes.includes(k)) && !((t.words || t.part) && touching!.assets.length > 1));
-                  return fit.length ? (
-                    <section key={g.name}>
-                      <h3 className="mb-2.5 text-[14.5px] font-semibold">{g.name}</h3>
-                      <ul className="grid grid-cols-2 gap-2.5">
-                        {fit.map((t) => (
+              <div className="space-y-5">
+                {!hasAssets && (
+                  <div data-testid="touchup-catalog-header" className="space-y-1 pr-9">
+                    <h3 className="text-[16px] font-semibold text-[var(--text)]">
+                      {allTools.length > 0 ? `全部 ${allTools.length} 项 AI 精修能力一览` : 'AI 画面与声音精修能力一览'}
+                    </h3>
+                    <p className="text-[12.5px] text-[var(--muted)]">
+                      先点选想实现的效果，或在左侧挑好素材后直接开始精修，原素材全程保留不动。
+                    </p>
+                  </div>
+                )}
+                {!hasAssets && pendingTool && (
+                  <div data-testid="touchup-pending-tool" className="space-y-2.5 rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] p-4 pr-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[13.5px] font-semibold text-[var(--text)]">
+                        已选目标效果：{pendingTool.name} — 在左侧挑好素材后立即打开
+                      </p>
+                      <button type="button" onClick={clearTool} className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]">
+                        取消锁定
+                      </button>
+                    </div>
+                    {pendingTool.what && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{pendingTool.what}</p>}
+                    <div className="flex flex-wrap gap-1.5 text-[11.5px] text-[var(--text)]">
+                      {pendingTool.takes.map((k) => (
+                        <span key={k} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5">
+                          {k === 'video' ? <Film className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" /> : k === 'image' ? <ImageIcon className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" /> : <Music className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />}
+                          适用{KIND_LABEL[k] ?? k}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {visibleGroups.length > 0 && (
+                  <div className="space-y-2.5 pr-9">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true" />
+                      <input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="筛选精修项目" placeholder={`在 ${totalCompatible} 项精修中按效果筛选…`} className="w-full rounded-full border border-[var(--border)] bg-[var(--bg)] py-1.5 pl-8 pr-3.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]" />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" aria-pressed={activeGroup === 'all'} onClick={() => setActiveGroup('all')} className={PILL}>全部（{totalCompatible}）</button>
+                      {visibleGroups.map((g) => (
+                        <button key={g.name} type="button" aria-pressed={activeGroup === g.name} onClick={() => setActiveGroup(g.name)} className={PILL}>{g.name}（{g.total}）</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {shownGroups.map((g) => g.items.length ? (
+                  <section key={g.name}>
+                    <h3 className="mb-2.5 flex items-baseline justify-between gap-2 text-[14.5px] font-semibold text-[var(--text)]">
+                      <span>{g.name}</span>
+                      <span className="metric-num text-[11.5px] font-normal text-[var(--muted)]">{g.items.length} 项</span>
+                    </h3>
+                    <ul className="grid grid-cols-2 gap-2.5">
+                      {g.items.map((t) => {
+                        const isPending = !hasAssets && pendingTool?.id === t.id;
+                        return (
                           <li key={t.id}>
-                            <button type="button" data-testid={`tool-${t.id}`} onClick={() => setTool(t)} className="flex h-full w-full flex-col rounded-2xl border border-[var(--border-subtle)] px-4 py-3 text-left hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
-                              <span className="block text-[14px]">{t.name}</span>
+                            <button
+                              type="button"
+                              data-testid={`tool-${t.id}`}
+                              aria-pressed={isPending || undefined}
+                              onClick={() => (hasAssets ? setTool(t) : touching && setTouching({ ...touching, title: t.name, focusTool: t.id }))}
+                              className={`flex h-full w-full flex-col rounded-2xl border px-4 py-3 text-left transition-colors ${
+                                isPending
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)]'
+                              }`}
+                            >
+                              <span className="flex items-center justify-between gap-2 text-[14px] font-medium text-[var(--text)]">
+                                <span className="truncate">{t.name}</span>
+                                {!hasAssets && (
+                                  <span className={`shrink-0 text-[11px] ${isPending ? 'font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}>
+                                    {isPending ? '已选目标' : t.takes.map((k) => KIND_LABEL[k] ?? k).join('/')}
+                                  </span>
+                                )}
+                              </span>
                               {t.what && <span className="mt-0.5 block text-[12.5px] leading-relaxed text-[var(--muted)]">{t.what}</span>}
                             </button>
                           </li>
-                        ))}
-                      </ul>
-                    </section>
-                  ) : null;
-                })}
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ) : null)}
+                {qLower && shownGroups.every((g) => g.items.length === 0) && (
+                  <p className="py-8 text-center text-[13px] text-[var(--muted)]">没有匹配「{query.trim()}」的精修项目，换个关键词试试。</p>
+                )}
+                {!qLower && visibleGroups.length === 0 && (
+                  <p className="flex items-center justify-center gap-2 py-12 text-center text-[13px] text-[var(--muted)]">
+                    {optionsQuery.isLoading ? <><Spin className="h-4 w-4" />正在加载可用精修项目…</> : '连接主控后将加载全部画面与声音特种精修项目。'}
+                  </p>
+                )}
               </div>
             )}
           </div>

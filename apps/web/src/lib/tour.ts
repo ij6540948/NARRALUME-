@@ -26,12 +26,20 @@ export function startTour() {
         popover: { title: i18n.t('tour.steps.modes.title'), description: i18n.t('tour.steps.modes.description') },
       },
       {
+        element: '[data-testid="nav-viral"]',
+        popover: { title: i18n.t('tour.steps.viral.title'), description: i18n.t('tour.steps.viral.description') },
+      },
+      {
         element: '[data-testid="nav-media"]',
         popover: { title: i18n.t('tour.steps.media.title'), description: i18n.t('tour.steps.media.description') },
       },
       {
         element: '[data-testid="nav-studio"]',
         popover: { title: i18n.t('tour.steps.studio.title'), description: i18n.t('tour.steps.studio.description') },
+      },
+      {
+        element: '[data-testid="global-search"]',
+        popover: { title: i18n.t('tour.steps.search.title'), description: i18n.t('tour.steps.search.description') },
       },
       {
         element: '[data-testid="top-bell"]',

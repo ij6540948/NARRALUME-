@@ -41,20 +41,38 @@ const ENGINE_LABELS: Record<string, string> = {
   aux_media_audio: '辅助影音引擎',
   controller_cpu: '主控本机处理',
 };
-const PLACES = [
-  ['ai', 'settings.ai', '写内容的 AI'],
-  ['roles', 'settings.directorRoles', '岗位与职责配置'],
-  ['agent-tools', 'settings.agentCapabilities', '智能调度与安全边界'],
-  ['stages', 'settings.stages', '各环节的模型和方法'],
-  ['machines', 'settings.machines', '电脑和显卡'],
-  ['cluster', 'settings.cluster', '算力与集群'],
-  ['models', 'settings.models', '模型'],
-  ['defaults', 'settings.defaults', '新项目默认'],
-  ['backup', 'settings.backup', '备份和恢复'],
-  ['ops', 'settings.opsStorage', '存储与运维'],
-  ['governance', 'settings.governance', '审计与基准'],
-  ['capabilities', 'settings.capabilities', '能力状态'],
-  ['look', 'settings.appearanceAndLanguage', '外观与语言'],
+const PLACE_GROUPS = [
+  {
+    id: 'creative',
+    label: '创作与 AI 导演设定',
+    items: [
+      ['ai', 'settings.ai', '写内容的 AI'],
+      ['roles', 'settings.directorRoles', '岗位与职责配置'],
+      ['agent-tools', 'settings.agentCapabilities', '智能调度与安全边界'],
+      ['stages', 'settings.stages', '各环节的模型和方法'],
+      ['defaults', 'settings.defaults', '新项目默认'],
+      ['look', 'settings.appearanceAndLanguage', '外观与语言'],
+    ] as const,
+  },
+  {
+    id: 'compute',
+    label: '算力集群与模型库',
+    items: [
+      ['machines', 'settings.machines', '电脑和显卡'],
+      ['cluster', 'settings.cluster', '算力与集群'],
+      ['models', 'settings.models', '模型'],
+    ] as const,
+  },
+  {
+    id: 'ops',
+    label: '备份、运维与审计',
+    items: [
+      ['backup', 'settings.backup', '备份和恢复'],
+      ['ops', 'settings.opsStorage', '存储与运维'],
+      ['governance', 'settings.governance', '审计与基准'],
+      ['capabilities', 'settings.capabilities', '能力状态'],
+    ] as const,
+  },
 ] as const;
 
 const Section: React.FC<{ title: string; hint: string; children: React.ReactNode }> = ({ title, hint, children }) => (
@@ -352,20 +370,33 @@ export const SettingsComputePage: React.FC = () => {
   return (
     <AppShell>
       <div className="mx-auto grid max-w-[1260px] grid-cols-1 gap-8 px-6 py-7 lg:grid-cols-[208px_minmax(0,1fr)] xl:px-8">
-        <nav aria-label={t('settings.navLabel', { defaultValue: '设置分类' })} className="space-y-1 lg:sticky lg:top-6 lg:h-fit lg:border-r lg:border-[var(--border-subtle)] lg:pr-5">
-          <h1 className="mb-4 px-3 text-[21px] font-semibold tracking-tight text-[var(--text)]">{t('settings.title', { defaultValue: '设置' })}</h1>
-          {PLACES.map(([id, key, fallback]) => (
-            <button
-              key={id}
-              type="button"
-              data-testid={`settings-${id}`}
-              aria-current={at === id ? 'page' : undefined}
-              onClick={() => setParams({ at: id })}
-              className="relative block w-full rounded-xl px-3.5 py-2 text-left text-[13.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)] aria-[current=page]:bg-[var(--surface-raised)] aria-[current=page]:text-[var(--text)] aria-[current=page]:shadow-[var(--shadow-tab-active)] aria-[current=page]:ring-1 aria-[current=page]:ring-[var(--border-subtle)]"
+        <nav aria-label={t('settings.navLabel', { defaultValue: '设置分类' })} className="space-y-4 lg:sticky lg:top-6 lg:h-fit lg:border-r lg:border-[var(--border-subtle)] lg:pr-5">
+          <h1 className="px-3 text-[21px] font-semibold tracking-tight text-[var(--text)]">{t('settings.title', { defaultValue: '设置' })}</h1>
+          {PLACE_GROUPS.map((group, gi) => (
+            <div
+              key={group.id}
+              role="group"
+              aria-labelledby={`settings-group-heading-${group.id}`}
+              data-testid={`settings-group-${group.id}`}
+              className={gi > 0 ? 'space-y-1 border-t border-[var(--border-subtle)] pt-3.5' : 'space-y-1'}
             >
-              {at === id && <span aria-hidden="true" className="absolute bottom-2 left-0.5 top-2 w-[3px] rounded-full bg-[var(--accent)]" />}
-              {t(key, { defaultValue: fallback })}
-            </button>
+              <p id={`settings-group-heading-${group.id}`} className="px-3 pb-1 text-[12px] font-medium text-[var(--muted-dim)]">
+                {group.label}
+              </p>
+              {group.items.map(([id, key, fallback]) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`settings-${id}`}
+                  aria-current={at === id ? 'page' : undefined}
+                  onClick={() => setParams({ at: id })}
+                  className="relative block w-full rounded-xl px-3.5 py-2 text-left text-[13.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] aria-[current=page]:bg-[var(--surface-raised)] aria-[current=page]:text-[var(--text)] aria-[current=page]:shadow-[var(--shadow-tab-active)] aria-[current=page]:ring-1 aria-[current=page]:ring-[var(--border-subtle)]"
+                >
+                  {at === id && <span aria-hidden="true" className="absolute bottom-2 left-0.5 top-2 w-[3px] rounded-full bg-[var(--accent)]" />}
+                  {t(key, { defaultValue: fallback })}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="min-w-0 max-w-[960px]">

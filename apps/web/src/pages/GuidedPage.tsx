@@ -1,35 +1,76 @@
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Box, Check, Download, Eye, FileUp, Film, Images, Loader2, Lock, PanelRightClose, PanelRightOpen, Play, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Check, Download, Eye, FileUp, Film, Images, Layers2, ListChecks, Loader2, Lock, PanelRightClose, PanelRightOpen, Play, Plus, RotateCcw, Sparkles, Unlock, Upload, Users, Waypoints, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
 import { ColorAndMotionButton } from '@/components/ColorAndMotionPanel';
+import { Continuity } from '@/components/Continuity';
+import { DirectorConsoleButton } from '@/components/DirectorConsolePanel';
 import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { NeedsYou } from '@/components/LiveStage';
+import { NextStepRail } from '@/components/NextStepRail';
 import { PlainHint } from '@/components/PlainHint';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { jobText, RunControls, RunPanel } from '@/components/RunPanel';
+import { ShotActionDock } from '@/components/ShotActionDock';
 import { useActivity } from '@/lib/useActivity';
 import { AssetTray, ShotBoard, shotState } from '@/components/ShotBoard';
 import { FilmLook, OutOfDate } from '@/components/ShotWords';
 import { SoundDesk } from '@/components/SoundDesk';
 import { StageKit } from '@/components/StageKit';
 import { StudioSelect } from '@/components/StudioControls';
+import { CompareTakes } from '@/pages/AssistedPage';
 import { narralumeApi } from '@/lib/api';
 import { toHotkeysHookBinding } from '@/lib/shortcuts';
 import { fpsOf } from '@/lib/time';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, RUN_ENDED, useStudioStore } from '@/store/useStudioStore';
 import { useProject } from '@/components/ProjectRoute';
-import type { DirectorTip, JobRecord, ProjectRecord } from '@/lib/types';
+import type { DirectorTip, JobRecord, ProjectRecord, ShotItem } from '@/lib/types';
 
 const STEPS = ['创意', '剧本', '分镜', '生成', '成片'];
 const SHEET_NAMES = { character: '角色', scene: '场景', prop: '道具' };
+const SUBTLE_PILL = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-40';
+const shotAssetIdOf = (shot?: ShotItem | null): string | null => shot?.preview_url?.match(/\/assets\/([^/]+)\//)?.[1] ?? null;
+const openColorMotionPanel = () => (document.querySelector('[data-testid="open-color-motion"]') as HTMLButtonElement | null)?.click();
+
+const GuidedModal: React.FC<{ open: boolean; onOpenChange: (v: boolean) => void; testId: string; title: string; subtitle: string; wide?: boolean; children: React.ReactNode }> = ({ open, onOpenChange, testId, title, subtitle, wide, children }) => (
+  <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/65" />
+      <Dialog.Content data-testid={testId} aria-describedby={undefined} className={`fixed left-1/2 top-1/2 z-[81] flex max-h-[88vh] ${wide ? 'w-[min(920px,95vw)]' : 'w-[min(760px,94vw)]'} -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-elevated)]`}>
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-6 py-4">
+          <div>
+            <Dialog.Title className="text-[16px] font-semibold text-[var(--text)]">{title}</Dialog.Title>
+            <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">{subtitle}</p>
+          </div>
+          <Dialog.Close aria-label="关闭" className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">{children}</div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+);
+
+const ContinuityTrigger: React.FC<{ project: ProjectRecord }> = ({ project }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" data-testid="guided-open-continuity" onClick={() => setOpen(true)} className={SUBTLE_PILL}>
+        <ListChecks className="h-3.5 w-3.5 text-[var(--accent)]" />
+        <span>连贯性检查</span>
+      </button>
+      <GuidedModal open={open} onOpenChange={setOpen} testId="guided-continuity-dialog" title="连贯性检查" subtitle="核查总时长对齐、体态与多人同场站位，以及各镜头人物与道具前后衔接。">
+        <Continuity project={project} />
+      </GuidedModal>
+    </>
+  );
+};
 
 /** 选一张本机文件。 */
 const PickFile: React.FC<{ accept: string; label: string; onPick: (file: File) => void }> = ({ accept, label, onPick }) => (
@@ -55,7 +96,7 @@ const Chip: React.FC<{ active: boolean; title?: string; onClick: () => void; chi
     aria-pressed={active}
     title={title}
     onClick={onClick}
-    className={`rounded-full px-4 py-1.5 text-[13px] ${active ? 'btn-iris text-white' : 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]'}`}
+    className={`rounded-full px-4 py-1.5 text-[13px] ${active ? 'btn-iris text-[var(--on-accent)]' : 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]'}`}
   >
     {children}
   </button>
@@ -212,9 +253,18 @@ const ScriptStep: React.FC<{ project: ProjectRecord; edits: Record<string, strin
   if (run && written !== 'SUCCEEDED') return <RunPanel project={project} title="AI 正在写剧本" hint="先定故事，再写角色、场景和台词。写完会停下来等你看。" />;
   if (scenes.length === 0)
     return (
-      <p className="surface-card p-10 text-center text-[13.5px] text-[var(--muted)]">
-        {script.error ? script.error.message : written ? '这种片子不用写剧本，直接看分镜。' : '还没有剧本。回到“创意”让 AI 写，或者直接到“分镜”自己排镜头。'}
-      </p>
+      <div className="surface-card space-y-4 p-10 text-center">
+        <p className="text-[13.5px] text-[var(--muted)]">
+          {script.error ? script.error.message : written ? '这种片子不用写剧本，直接看分镜。' : '还没有剧本。回到“创意”让 AI 写，或者直接到“分镜”自己排镜头。'}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <DirectorConsoleButton project={project} />
+          <Link to="/media?at=cast" data-testid="guided-script-cast-link" className={SUBTLE_PILL}>
+            <Users className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>角色定妆造型室</span>
+          </Link>
+        </div>
+      </div>
     );
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_270px]">
@@ -247,6 +297,16 @@ const ScriptStep: React.FC<{ project: ProjectRecord; edits: Record<string, strin
           <RotateCcw className="h-3.5 w-3.5" />
           <span>换一版剧本</span>
         </button>
+        <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+          <p className="text-[12px] text-[var(--muted)]">剧本阶段就能调用导演方法与锁定角色：</p>
+          <div className="flex flex-wrap gap-2">
+            <DirectorConsoleButton project={project} />
+            <Link to="/media?at=cast" data-testid="guided-script-cast-link" className={SUBTLE_PILL}>
+              <Users className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>角色定妆造型室</span>
+            </Link>
+          </div>
+        </div>
       </aside>
     </div>
   );
@@ -326,6 +386,7 @@ const DirectorImportDialog: React.FC<{ project: ProjectRecord }> = ({ project })
 
 const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ project, fps }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { workflowRuns, addShot, updateShot, setToast } = useStudioStore();
   const [tray, setTray] = useState(false);
   const [tip, setTip] = useState<DirectorTip | null>(null);
@@ -336,6 +397,7 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
   const sidebarRef = usePanelRef();
   const doubts = useActivity(project.id)?.attention.filter((a) => a.kind === 'check') ?? [];
   const shots = project.shots ?? [];
+  const previewShot = shots.find((s) => Boolean(s.preview_url) && !s.locked) ?? shots.find((s) => Boolean(s.preview_url)) ?? null;
   const run = workflowRuns[project.id];
   const drawing = run && !RUN_ENDED.includes(run.state) && ['QUEUED', 'RUNNING', 'PAUSED'].includes(run.steps.find((s) => s.step_id === 'storyboard')?.state ?? '');
 
@@ -403,13 +465,23 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
     </div>
   );
   return (
-    <div className="space-y-2">
-      <div className="flex justify-end">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DirectorConsoleButton project={project} activeShot={previewShot ?? shots[0]} />
+          <ContinuityTrigger project={project} />
+        </div>
         <button type="button" data-testid="toggle-guided-sidebar" onClick={toggleSidebar} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
           {sidebarCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
           <span>{sidebarCollapsed ? t('guided.expandSidebar', { defaultValue: '展开导演提示栏' }) : t('guided.collapseSidebar', { defaultValue: '收起导演提示栏' })}</span>
         </button>
       </div>
+      {previewShot && !previewShot.locked && (
+        <div className="surface-card flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
+          <span className="text-[12.5px] font-medium text-[var(--text)]">已有画面镜头快捷精修：{previewShot.title}</span>
+          <ShotActionDock compact projectId={project.id} shotId={previewShot.id} assetId={shotAssetIdOf(previewShot)} assetName={previewShot.title} mime={previewShot.preview_mime ?? null} onOpenStage={() => navigate(`/projects/${project.id}/stage?shot=${previewShot.id}`)} onOpenSound={() => navigate(`/projects/${project.id}/sound`)} onOpenColorMotion={openColorMotionPanel} />
+        </div>
+      )}
       <ResizableGroup orientation="horizontal" storageId="narralume-guided-split" className="min-h-[480px] flex-1">
         <ResizablePanel id="guided-board" minSize={420} className="pr-2">
           <div className="mb-4 space-y-4 empty:hidden">
@@ -451,16 +523,49 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
 };
 
 const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
+  const navigate = useNavigate();
   const { jobs, videoWorkersOnline, submitShotGenerate, updateShot, useOwnMedia, useOwnSheet } = useStudioStore();
   const shots = project.shots ?? [];
   const sheets = Object.entries(project.script_data?.sheets ?? {});
   const latest = (match: (j: JobRecord) => boolean) => (jobs[project.id] ?? []).find(match);
   const done = shots.filter((s) => s.preview_url).length;
+  const [selectedShotId, setSelectedShotId] = useState('');
+  const [compareOpen, setCompareOpen] = useState(false);
+  const activeShot = shots.find((s) => s.id === selectedShotId) ?? shots.find((s) => Boolean(s.preview_url)) ?? shots[0] ?? null;
+  const activeIndex = activeShot ? shots.findIndex((s) => s.id === activeShot.id) : -1;
+
   return (
     <div className="space-y-4">
       <RunPanel project={project} board={false} title={`镜头 ${done} / ${shots.length} 已有画面`} hint={videoWorkersOnline > 0 ? `${videoWorkersOnline} 台显卡机在线` : '现在没有显卡机在线，任务会排队，上线后自动开始。'} />
       <FilmLook project={project} />
       <OutOfDate project={project} />
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <DirectorConsoleButton project={project} activeShot={activeShot ?? undefined} />
+          <ContinuityTrigger project={project} />
+          {activeShot && (
+            <button type="button" data-testid="guided-open-compare" onClick={() => setCompareOpen(true)} className={SUBTLE_PILL}>
+              <Layers2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>对比各版与模型盲比</span>
+            </button>
+          )}
+        </div>
+        {shots.length > 1 && activeShot && (
+          <div className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
+            <span>当前精修镜头</span>
+            <StudioSelect ariaLabel="选择当前精修镜头" testId="guided-active-shot-select" value={activeShot.id} onValueChange={setSelectedShotId} className="min-w-[180px] max-w-[260px]" options={shots.map((s, idx) => ({ value: s.id, label: `第 ${idx + 1} 镜：${s.title}` }))} />
+          </div>
+        )}
+      </div>
+      {activeShot && !activeShot.locked && (
+        <section data-testid="guided-active-shot-dock" className="surface-card space-y-2.5 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-[var(--text)]">镜头 {activeIndex + 1}：{activeShot.title}</span>
+            <span className="text-[12px] text-[var(--muted)]">点击下方任意镜头卡片即可切换精修对象</span>
+          </div>
+          <ShotActionDock projectId={project.id} shotId={activeShot.id} assetId={shotAssetIdOf(activeShot)} assetName={activeShot.title} mime={activeShot.preview_mime ?? null} onOpenStage={() => navigate(`/projects/${project.id}/stage?shot=${activeShot.id}`)} onOpenSound={() => navigate(`/projects/${project.id}/sound`)} onOpenColorMotion={openColorMotionPanel} />
+        </section>
+      )}
       {sheets.length > 0 && (
         <section className="surface-card space-y-3 p-5">
           <h2 className="text-[15px] font-semibold text-[var(--text)]">角色与场景</h2>
@@ -469,9 +574,7 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
               <div key={name} className="space-y-1.5">
                 <Frame src={sheet.asset_id ? `/api/v1/assets/${sheet.asset_id}/content` : null} alt={name} empty={jobText(latest((j) => j.params.sheet === name)) || '还没画'} className="aspect-[16/9] w-full rounded-lg object-cover" />
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[12.5px] text-[var(--text)]" title={SHEET_NAMES[sheet.kind]}>
-                    {name}
-                  </span>
+                  <span className="truncate text-[12.5px] text-[var(--text)]" title={SHEET_NAMES[sheet.kind]}>{name}</span>
                   <PickFile accept="image/*" label="换图" onPick={(f) => void useOwnSheet(project.id, name, f)} />
                 </div>
               </div>
@@ -486,27 +589,24 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
           const own = shot.status === 'needs_media' || shot.status === 'needs_design';
           const text = shot.locked ? '已锁定' : shotState(shot, job);
           return (
-            <div key={shot.id} className="surface-card flex items-start gap-4 p-3.5">
+            <div key={shot.id} onClick={() => setSelectedShotId(shot.id)} className={`surface-card flex cursor-pointer items-start gap-4 p-3.5 transition-colors ${activeShot?.id === shot.id ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/40' : ''}`}>
               <Frame src={shot.preview_url} alt={shot.title} className="h-20 w-36 shrink-0 rounded-xl object-cover" />
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold text-[var(--text)]">
-                    {idx + 1}. {shot.title}
-                  </span>
+                  <span className="truncate font-semibold text-[var(--text)]">{idx + 1}. {shot.title}</span>
                   <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11.5px] text-[var(--muted)]">{text}</span>
                 </div>
                 <p className="line-clamp-2 text-[12px] text-[var(--muted)]">{job?.state === 'failed' ? job.wait_reason : String(shot.camera.summary ?? shot.prompt)}</p>
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    disabled={shot.locked || busy || own}
-                    onClick={() => void submitShotGenerate(project.id, shot.id)}
-                    className="flex items-center gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40"
-                  >
+                <div className="flex flex-wrap items-center gap-2 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" disabled={shot.locked || busy || own} onClick={() => void submitShotGenerate(project.id, shot.id)} className="flex items-center gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40">
                     <Sparkles className="h-3 w-3" />
                     <span>{shot.preview_url ? '再出一版' : '出片'}</span>
                   </button>
                   <PickFile accept="video/*,image/*" label="用我的素材" onPick={(f) => void useOwnMedia(project.id, shot.id, f)} />
+                  <button type="button" onClick={() => { setSelectedShotId(shot.id); setCompareOpen(true); }} className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+                    <Layers2 className="h-3 w-3" />
+                    <span>对比各版</span>
+                  </button>
                   <button type="button" onClick={() => void updateShot(project.id, shot.id, { locked: !shot.locked })} className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--muted)] hover:text-[var(--text)]">
                     {shot.locked ? <Lock className="h-3 w-3 text-[var(--accent)]" /> : <Unlock className="h-3 w-3" />}
                     <span>{shot.locked ? '已锁定' : '锁定'}</span>
@@ -517,19 +617,22 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
           );
         })}
       </div>
+      <GuidedModal open={compareOpen && Boolean(activeShot)} onOpenChange={setCompareOpen} testId="guided-compare-dialog" title={`对比各版与模型盲比${activeShot ? `：${activeShot.title}` : ''}`} subtitle="并排对比已生成的各版画面、对照基准图，或开启双模型盲比择优。" wide>
+        {activeShot && <CompareTakes project={project} shot={activeShot} />}
+      </GuidedModal>
     </div>
   );
 };
 
 const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ project, onExport }) => {
   const navigate = useNavigate();
-  const { jobs: allJobs, workflowRuns, restartFromStep, watchRun, setToast } = useStudioStore();
+  const { jobs: allJobs, workflowRuns, restartFromStep, watchRun, setPublishing, setToast } = useStudioStore();
   const jobs = allJobs[project.id];
   const run = workflowRuns[project.id];
   const [rendering, setRendering] = useState(false);
   const film = jobs?.find((j) => j.kind === 'render.final');
   const mixing = Boolean((run && !RUN_ENDED.includes(run.state)) || (film && !JOB_ENDED.includes(film.state)));
-  const output = jobs?.find((j) => j.kind === 'render.final' && j.state === 'succeeded')?.outputs?.[0];
+  const output = jobs?.find((j) => j.kind === 'render.final' && j.state === 'succeeded')?.outputs?.[0] ?? project.settings.film?.asset_id;
   const triggerRender = async () => {
     setRendering(true);
     try {
@@ -544,40 +647,52 @@ const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ 
   };
   return (
     <div className="space-y-5">
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <div className="surface-card overflow-hidden p-4">
-        {output ? (
-          <video data-testid="film" controls src={`/api/v1/assets/${output}/content`} className="max-h-[62vh] w-full rounded-xl bg-black" />
-        ) : (
-          <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-[var(--surface-raised)] text-[13.5px] text-[var(--muted)]">{film?.state === 'failed' ? film.wait_reason : jobText(film) || '还没有成片'}</div>
-        )}
-      </div>
-      <div className="surface-card flex h-fit flex-col gap-3 p-6">
-        <h2 className="text-[18px] font-semibold text-[var(--text)]">{output ? '成片做好了' : '成片'}</h2>
-        <p className="text-[13px] leading-relaxed text-[var(--muted)]">下面能改对白、音效和配乐，改完重新合成一次。想细剪就进专业剪辑。</p>
-        {run ? (
-          <button type="button" data-testid="remix" disabled={mixing} onClick={() => void restartFromStep(project.id, 'export')} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
-            {mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RotateCcw className="h-4 w-4" />}
-            <span>{mixing ? '正在合成' : '重新合成'}</span>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="surface-card overflow-hidden p-4">
+          {output ? (
+            <video data-testid="film" controls src={`/api/v1/assets/${output}/content`} className="max-h-[62vh] w-full rounded-xl bg-black" />
+          ) : (
+            <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-[var(--surface-raised)] text-[13.5px] text-[var(--muted)]">{film?.state === 'failed' ? film.wait_reason : jobText(film) || '还没有成片'}</div>
+          )}
+        </div>
+        <div className="surface-card flex h-fit flex-col gap-3 p-6">
+          <h2 className="text-[18px] font-semibold text-[var(--text)]">{output ? '成片做好了' : '成片'}</h2>
+          <p className="text-[13px] leading-relaxed text-[var(--muted)]">下面能改对白、音效和配乐，改完重新合成一次。想细剪就进专业剪辑。</p>
+          {run ? (
+            <button type="button" data-testid="remix" disabled={mixing} onClick={() => void restartFromStep(project.id, 'export')} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
+              {mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RotateCcw className="h-4 w-4" />}
+              <span>{mixing ? '正在合成' : '重新合成'}</span>
+            </button>
+          ) : (
+            <button type="button" data-testid="direct-render-btn" disabled={rendering || mixing} onClick={() => void triggerRender()} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
+              {rendering || mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Play className="h-4 w-4" />}
+              <span>{rendering || mixing ? '正在渲染' : '立即渲染成片'}</span>
+            </button>
+          )}
+          <button type="button" onClick={onExport} className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium">
+            <Download className="h-4 w-4" />
+            <span>导出</span>
           </button>
-        ) : (
-          <button type="button" data-testid="direct-render-btn" disabled={rendering || mixing} onClick={() => void triggerRender()} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
-            {rendering || mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Play className="h-4 w-4" />}
-            <span>{rendering || mixing ? '正在渲染' : '立即渲染成片'}</span>
+          <button type="button" onClick={() => navigate(`/projects/${project.id}/manual`)} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)]">
+            <Film className="h-4 w-4" />
+            <span>进入专业剪辑</span>
           </button>
-        )}
-        <button type="button" onClick={onExport} className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium">
-          <Download className="h-4 w-4" />
-          <span>导出</span>
-        </button>
-        <button type="button" onClick={() => navigate(`/projects/${project.id}/manual`)} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)]">
-          <Film className="h-4 w-4" />
-          <span>进入专业剪辑</span>
-        </button>
-        <RunControls projectId={project.id} />
+          <RunControls projectId={project.id} />
+        </div>
       </div>
-    </div>
-    <SoundDesk project={project} />
+      <NextStepRail
+        testId="guided-next-step-rail"
+        title="成片之后的下一步"
+        subtitle="无需反复导入导出，直接衔接发布分发、出海译制、专业精剪与变体扩量"
+        actions={[
+          { id: 'publish', label: '一键多平台发布', hint: output ? '直接配封面与文案分发到已授权账号' : '先完成导出渲染后再一键分发', primary: true, testId: 'guided-next-publish', onClick: () => (output ? setPublishing({ title: project.title, assetId: output, projectId: project.id }) : onExport()) },
+          { id: 'overseas', label: '海外多语种出海译制', hint: '批量翻译台词、换配音与生成多语字幕', testId: 'guided-next-overseas', onClick: () => navigate('/viral?tab=overseas') },
+          { id: 'manual', label: '进专业时间线精剪', hint: '多轨精调转场、音频节奏与逐帧微调', testId: 'guided-next-manual', onClick: () => navigate(`/projects/${project.id}/manual`) },
+          { id: 'color-motion', label: '调色与动态花字包装', hint: '统一成片色彩空间并叠加矢量片头字幕条', testId: 'guided-next-color-motion', onClick: openColorMotionPanel },
+          { id: 'variants', label: '多版本爆款变体', hint: '一键衍生多组开头与节奏版本并行测试', testId: 'guided-next-variants', onClick: () => navigate('/viral?tab=launch') },
+        ]}
+      />
+      <SoundDesk project={project} />
     </div>
   );
 };
@@ -731,7 +846,7 @@ export const GuidedPage: React.FC = () => {
                       current ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-[var(--accent)]' : done ? 'text-[var(--text)] hover:bg-[var(--surface-hover)]' : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'
                     }`}
                   >
-                    <span className={`metric-num flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${current ? 'bg-[var(--accent-strong)] text-white' : done ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border border-[var(--border)] text-[var(--muted)]'}`}>
+                    <span className={`metric-num flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${current ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]' : done ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border border-[var(--border)] text-[var(--muted)]'}`}>
                       {done ? <Check className="h-3.5 w-3.5" /> : n}
                     </span>
                     <span>{label}</span>

@@ -13,6 +13,7 @@
     "canvasAndStage": "Canvas and 3D stage",
     "canvas": "Canvas",
     "stage": "3D Stage",
+    "sound": "Sound Desk",
     "moreActions": "More actions"
   },
   "topbar": {
@@ -20,7 +21,8 @@
     "modeSwitch": "Creation mode switcher",
     "history": "Version history",
     "versionHistory": "Project revision history",
-    "export": "Export",
+    "export": "Export Film",
+    "exportHint": "Batch export multi-aspect, subtitles, and Jianying drafts",
     "previewWindow": "Preview",
     "openPreviewWindow": "Open detached preview window",
     "offlineBanner": "Controller is disconnected. Changes will not be saved.",
@@ -51,7 +53,13 @@
     "allProjects": "View all projects",
     "working": "Working",
     "shotsProgress": "{{step}}, {{ready}}/{{total}} shots ready",
-    "progressLabel": "Progress for {{title}}"
+    "progressLabel": "Progress for {{title}}",
+    "floorLabel": "Compute",
+    "floorTitle": "Open multi-GPU production floor and live queue",
+    "floorOffline": "Compute status: controller disconnected",
+    "floorIdle": "Compute status: view jobs and compute queue",
+    "floorReady": "Compute status: {{workers}} node(s) ready",
+    "floorRunning": "Compute status: {{jobs}} active job(s), {{workers}} node(s) online"
   },
   "search": {
     "placeholder": "Search projects, assets, or tools…",
@@ -82,6 +90,48 @@
       "stages": "Stage Models & Workflows",
       "machines": "Compute & GPUs",
       "models": "Model Downloads"
+    },
+    "hub": {
+      "groupContext": "Available on this page",
+      "groupStart": "Start, Series & Viral Remakes",
+      "groupRefine": "AI Video, Image & Audio Refine",
+      "groupRefineCount": "AI Video, Image & Audio Refine ({{count}} tools)",
+      "groupCastSound": "Cast, Voice & Lip-Sync",
+      "groupEditOverseas": "Editing, Packaging & Multi-Language Dubbing",
+      "groupOps": "Production Floor, Flows & Settings",
+      "allRefineTitle": "AI Media Refine Toolbox",
+      "allRefineCount": "All {{count}} AI Refine Tools",
+      "browseAllRefine": "Open all {{count}} AI refine tools",
+      "browseAllRefineHint": "Pick any asset to jump straight into refinement",
+      "ctxSoundHint": "Dialogue dubbing, sound effects, music, and lip-sync",
+      "ctxCanvasHint": "Infinite 2D storyboard and reference canvas",
+      "ctxStageHint": "3D camera blocking, lighting, and keyframe capture",
+      "ctxManual": "Multi-Track Timeline Editor",
+      "ctxManualHint": "Frame-accurate cutting, subtitles, and proxy playback",
+      "ctxRefineHint": "Redo seconds, change camera, erase objects, or clean audio",
+      "homeHint": "Start a new film from a prompt or script",
+      "viralLaunch": "Viral Remake & Series Workbench",
+      "viralLaunchHint": "Remake a hit or split a novel into episodes",
+      "radarHint": "Collect domestic and overseas trend signals",
+      "seriesRefHint": "Batch analyze reference episodes and pacing",
+      "studioHint": "Generate single images, clips, or inpaint directly",
+      "projectsHint": "Manage projects, series, and offline bundles",
+      "castHint": "Lock multi-angle character sheets and voices across episodes",
+      "libraryHint": "Organize videos, images, audio, and tags",
+      "soundDesk": "Project Sound Desk: Voice, SFX & Music",
+      "soundDeskHint": "Per-line dubbing, lip-sync, and original audio controls",
+      "overseas": "Overseas Multi-Language Batch Dubbing",
+      "overseasHint": "Translate, dub, and subtitle full series for export",
+      "recipes": "Golden Recipes & Performance Feedback",
+      "recipesHint": "Reuse proven high-retention story structures",
+      "compare": "Reference Compare & Non-Destructive Fork",
+      "compareHint": "Compare licensed references and fork timelines safely",
+      "monitorHint": "Track live episodes, compute load, and pilot checks",
+      "productionHint": "Review batch variants and publishing metrics",
+      "floor": "Multi-GPU Production Floor & Queue",
+      "floorHint": "Monitor active films, priorities, and node health",
+      "flows": "Visual Automation Flows",
+      "flowsHint": "Schedule recurring pipelines and quality gates"
     }
   },
   "home": {
@@ -95,15 +145,39 @@
     "addMedia": "Add media",
     "clearTemplate": "Clear template",
     "creating": "Creating…",
-    "modeAssistedDesc": "Expand ideas and direct shot by shot with AI",
-    "modeAutoDesc": "Produce a complete film end-to-end with checkpoints",
-    "modeGuidedDesc": "Step-by-step guidance from idea to final cut",
-    "modeManualDesc": "Full timeline control for frame-accurate editing",
+    "modeAssistedDesc": "Direct shot by shot with AI suggestions and take comparisons",
+    "modeAutoDesc": "Hands-off end-to-end production with optional review stops",
+    "modeGuidedDesc": "Best for first films: five guided stages with review stops",
+    "modeManualDesc": "Frame-accurate multi-track timeline, subtitles, and mastering",
+    "modesSharedNote": "All four modes share the exact same project, storyboard, and assets; switch anytime without losing work.",
     "needPromptToast": "Enter an idea or attach media/documents first",
     "recentProjects": "Recent projects",
     "recentSetupWhy": "Reuse aspect ratio, duration, and mode from your last project",
     "setupWizard": "Step-by-Step Auto Setup",
-    "voiceInput": "Voice input"
+    "voiceInput": "Voice input",
+    "viralBridgeAria": "Quick entry for viral remake and full-series production",
+    "viralBridgePrompt": "Want to remake a viral hit or turn a novel into a full series automatically?",
+    "viralBridgeLaunch": "Open Viral & Series Workbench",
+    "viralBridgeSeriesRef": "Batch Analyze Reference Series",
+    "capShowcaseAria": "What do you want to achieve? Pick a capability to start",
+    "capShowcaseTitle": "What do you want to achieve? Pick and start",
+    "capShowcaseHint": "Jump straight into any workflow, or use shortcut search for everything",
+    "capLaunchTitle": "Viral Remake & Series Production",
+    "capLaunchHint": "Adapt winning hits or split novels into episodes",
+    "capSeriesRefTitle": "Batch Reference Series Analysis",
+    "capSeriesRefHint": "Import reference episodes to break down beats",
+    "capOverseasTitle": "Multi-Language Dubbing & Lip-Sync",
+    "capOverseasHint": "Translate, dub, and subtitle full series for export",
+    "capCastTitle": "Consistent Cast & Voice Sheets",
+    "capCastHint": "Lock multi-angle character designs across episodes",
+    "capTouchupTitle": "AI Video & Audio Specialty Refine",
+    "capTouchupHint": "Redo seconds, change camera, erase objects, clean audio",
+    "capStudioTitle": "Single-Shot Studio & Inpaint",
+    "capStudioHint": "Create single images, clips, voices, or music directly",
+    "capFlowsTitle": "Visual Automation Flows",
+    "capFlowsHint": "Build scheduled pipelines with automated quality gates",
+    "capFloorTitle": "Multi-GPU Production Floor",
+    "capFloorHint": "Monitor live queues, priorities, and compute load"
   },
   "projects": {
     "title": "Projects",
@@ -294,13 +368,21 @@
         "title": "Pick how you want to work",
         "description": "Choose Guided for step-by-step control, or Auto Produce to run end-to-end. Switch modes anytime without losing work."
       },
+      "viral": {
+        "title": "Viral Remake & Full Series",
+        "description": "Track trending hits, analyze reference series, split novels into episodes, and run multi-language dubbing here."
+      },
       "media": {
         "title": "Trends & Cast",
         "description": "Explore viral hits, adapt winning structures, and design reusable characters, scenes, and props."
       },
       "studio": {
         "title": "Quick single outputs",
-        "description": "Need just one image, video clip, voiceover, or music track? Create it directly in Studio."
+        "description": "Need just one image, video clip, voiceover, music track, or inpaint pass? Create it directly in Studio."
+      },
+      "search": {
+        "title": "Global Capability Hub",
+        "description": "Click Search or press the shortcut to jump to any page, active workspace tool, or AI media refinement."
       },
       "bell": {
         "title": "No babysitting required",
@@ -394,15 +476,21 @@
     "filterAssets": "Filter assets",
     "insertFailed": "Failed to insert into timeline",
     "insertTimeline": "Insert into timeline",
+    "mediaLibrary": "Media",
+    "openNativeMedia": "Open native editor media library",
     "previewWindow": "Detached preview",
     "proxyGenerating": "Generating proxy ({{count}})",
-    "proxyReady": "Proxy preview active",
+    "proxyGeneratingShort": "Proxy {{count}}",
+    "proxyReady": "Proxy preview active (smooth scrubbing, full-res export)",
+    "proxyShort": "Proxy",
     "reframePickAspect": "Choose target aspect with subject tracking",
     "reframedToast": "Auto reframe complete ({{width}}×{{height}}, {{clips}} clips)",
     "resizeTray": "Resize asset tray",
     "scopeAll": "All assets",
     "scopeProject": "This project",
-    "smartReframe": "Auto reframe"
+    "smartReframe": "Auto reframe",
+    "soundMaker": "Voice & Music",
+    "soundMakerHint": "Generate voiceovers and background music"
   },
   "guided": {
     "advancedSettings": "Advanced settings: Models, prompts & workflows",
@@ -823,6 +911,7 @@
       "compare": "Reference Compare & Fork"
     },
     "launch": {
+      "beginnerGuide": "Step 1: Pick the closest scenario card → Step 2: Enter your idea, novel, or reference → Step 3: Click Start in the bottom-right; optimal defaults are pre-selected and advanced options expand on demand.",
       "presetsHeading": "Composable Scenario Presets",
       "presetsHint": "Pick a preset to prefill settings; scope, source, and strategy remain freely combinable below."
     }
@@ -830,11 +919,33 @@
   "seriesMonitor": {
     "heading": "Series & Multi-Episode Live Monitor",
     "emptyTitle": "No series created yet",
-    "emptyHint": "Split a novel or create a series in the Unified Production Workbench to track live episodes, compute nodes, and takeover gates here."
+    "emptyHint": "Split a novel or create a series in the Unified Production Workbench to track live episodes, compute nodes, and pilot review progress here."
   },
   "refCompare": {
     "heading": "Licensed Reference Compare & Non-Destructive Fork",
     "emptyTitle": "No projects available to compare",
     "emptyHint": "Create a project from Home or the Unified Workbench to compare licensed references and manage native script forks."
+  },
+  "dock": {
+    "ariaLabel": "Quick shot refinement actions",
+    "allTools": "AI Video & Audio Refine",
+    "allToolsShort": "All Refine",
+    "allToolsCount": "All {{count}} Refine Tools",
+    "browseTools": "Browse All Refine",
+    "browseToolsCount": "Browse All {{count}} Refine Tools",
+    "videoRedoPart": "Redo Seconds",
+    "videoCamera": "Change Camera",
+    "videoErase": "Erase / Local Edit",
+    "videoUpscale": "Upscale & Smooth",
+    "imageTalk": "Talking Photo",
+    "imageSwap": "Swap / Relight",
+    "imageLayers": "Split Layers",
+    "imageAngles": "Multi-Angle Views",
+    "audioSeparate": "Split Vocals & Music",
+    "audioDenoise": "Audio Clean",
+    "audioLoudness": "Loudness Match",
+    "stage3d": "3D Stage Previz",
+    "sound": "Voice & Sound",
+    "colorMotion": "Color & Motion"
   }
 }

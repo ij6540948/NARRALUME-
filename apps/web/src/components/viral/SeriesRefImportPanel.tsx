@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Layers, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { BookOpen, FolderPlus, Layers, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { sanitizeVisibleText } from '@/lib/studioExtTypes';
-import type { ReferenceAnalysisDepth, SeriesRefEpisodeInput, SeriesReferenceBible, SeriesReferenceItem } from '@/lib/types';
+import type { ReferenceAnalysisDepth, SeriesRecord, SeriesRefEpisodeInput, SeriesReferenceBible, SeriesReferenceItem } from '@/lib/types';
 import { PILL, PRIMARY, Spin } from '@/pages/media/ui';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -79,6 +79,7 @@ export const SeriesRefImportPanel: React.FC = () => {
   const videoAssets = (useQuery({ queryKey: ['assets', 'series-ref'], queryFn: () => narralumeApi.listAssets(), enabled: backendOnline }).data?.items ?? []).filter((a) => a.mime.startsWith('video/'));
 
   const [seriesId, setSeriesId] = useState('');
+  const [quickTitle, setQuickTitle] = useState('');
   const activeSeriesId = seriesId && seriesList.some((s) => s.id === seriesId) ? seriesId : seriesList[0]?.id ?? '';
   useEffect(() => { if (!seriesId && seriesList[0]?.id) setSeriesId(seriesList[0].id); }, [seriesId, seriesList]);
 
@@ -97,18 +98,67 @@ export const SeriesRefImportPanel: React.FC = () => {
     retry: false,
   });
 
+  const buildReadyEpisodes = (): SeriesRefEpisodeInput[] =>
+    rows
+      .map((r) => ({
+        episode_number: r.episodeNumber,
+        title: r.title.trim() || `第 ${r.episodeNumber} 集`,
+        ...(r.mode === 'url' && r.url.trim() ? { url: r.url.trim() } : {}),
+        ...(r.mode === 'asset' && r.assetId ? { asset_id: r.assetId } : {}),
+        ...(r.mode === 'text' && r.text.trim() ? { text: r.text.trim() } : {}),
+      }))
+      .filter((e) => e.url || e.asset_id || e.text);
+
+  const quickCreate = useMutation({
+    mutationFn: async () => {
+      const title = quickTitle.trim() || '新建参考分析剧集';
+      const created = await narralumeApi.createSeries({ title, logline: '' });
+      const createdId = String(created.id ?? '');
+      if (!createdId) throw new Error('未能创建剧集，请稍后重试');
+      const createdTitle = String(created.title ?? title);
+      return { id: createdId, title: createdTitle };
+    },
+    onSuccess: async ({ id, title }) => {
+      await cache.cancelQueries({ queryKey: ['series'] });
+      cache.setQueryData<{ items: SeriesRecord[] }>(['series'], (old) => {
+        const prev = old?.items ?? [];
+        if (prev.some((s) => s.id === id)) return old;
+        return { items: [{ id, title, logline: '' }, ...prev] };
+      });
+      setSeriesId(id);
+      setQuickTitle('');
+      await cache.invalidateQueries({ queryKey: ['series'] });
+
+      const readyEpisodes = buildReadyEpisodes();
+      if (readyEpisodes.length > 0) {
+        try {
+          const res = await narralumeApi.importSeriesReferences({
+            series_id: id,
+            permission,
+            ...(proofHash.trim() ? { proof_hash: proofHash.trim() } : {}),
+            analysis_depth: depth,
+            episodes: readyEpisodes,
+          });
+          await Promise.all([
+            cache.invalidateQueries({ queryKey: ['series-references', id] }),
+            cache.invalidateQueries({ queryKey: ['references'] }),
+          ]);
+          toast(`已新建剧集《${title}》并导入 ${res.imported_count} 集参考开始解析`);
+          return;
+        } catch (err) {
+          setToast(sanitizeVisibleText(err instanceof Error ? err.message : '新建剧集成功，但导入参考失败'));
+          return;
+        }
+      }
+      toast(`已新建剧集《${title}》并自动选中，现在可以直接录入分集参考并解析`);
+    },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
+  });
+
   const submit = useMutation({
     mutationFn: () => {
-      if (!activeSeriesId) throw new Error('请先在统一开工台或项目墙创建一部剧集');
-      const episodes: SeriesRefEpisodeInput[] = rows
-        .map((r) => ({
-          episode_number: r.episodeNumber,
-          title: r.title.trim() || `第 ${r.episodeNumber} 集`,
-          ...(r.mode === 'url' && r.url.trim() ? { url: r.url.trim() } : {}),
-          ...(r.mode === 'asset' && r.assetId ? { asset_id: r.assetId } : {}),
-          ...(r.mode === 'text' && r.text.trim() ? { text: r.text.trim() } : {}),
-        }))
-        .filter((e) => e.url || e.asset_id || e.text);
+      if (!activeSeriesId) throw new Error('请先在上方快速新建或选择一部归属剧集');
+      const episodes = buildReadyEpisodes();
       if (!episodes.length) throw new Error('请至少填写一集参考链接、已上传视频或剧本正文');
       return narralumeApi.importSeriesReferences({
         series_id: activeSeriesId,
@@ -151,11 +201,52 @@ export const SeriesRefImportPanel: React.FC = () => {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <span className="block text-[12px] text-[var(--muted)]">归属目标剧集</span>
-            <StudioSelect testId="series-ref-series-select" ariaLabel="归属目标剧集" value={activeSeriesId || '__empty__'} onValueChange={(v) => v !== '__empty__' && setSeriesId(v)} options={seriesList.length ? seriesList.map((s) => ({ value: s.id, label: s.title })) : [{ value: '__empty__', label: '暂无剧集（请先在开工台建剧）' }]} className="w-full" />
+            <StudioSelect testId="series-ref-series-select" ariaLabel="归属目标剧集" value={activeSeriesId || '__empty__'} onValueChange={(v) => v !== '__empty__' && setSeriesId(v)} options={seriesList.length ? seriesList.map((s) => ({ value: s.id, label: s.title })) : [{ value: '__empty__', label: '暂无剧集（请在下方快速新建）' }]} className="w-full" />
           </div>
           <div className="space-y-1.5">
             <span className="block text-[12px] text-[var(--muted)]">参考授权级别</span>
             <StudioSelect testId="series-ref-permission-select" ariaLabel="参考授权级别" value={permission} onValueChange={setPermission} options={PERMISSIONS} className="w-full" />
+          </div>
+        </div>
+
+        <div
+          data-testid="series-ref-quick-create"
+          className={`space-y-2 rounded-xl border p-3.5 ${
+            seriesList.length === 0
+              ? 'border-[var(--accent)]/55 bg-[var(--accent-soft)]/35'
+              : 'border-[var(--border-subtle)] bg-[var(--bg)]'
+          }`}
+        >
+          {seriesList.length === 0 && (
+            <p className="text-[12.5px] font-medium text-[var(--text)]">
+              当前还没有归属剧集，原地输入剧名即可新建并自动选中，无需切换页面。
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              data-testid="series-ref-quick-title"
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (!quickCreate.isPending) quickCreate.mutate();
+                }
+              }}
+              aria-label="快速新建剧集名称"
+              placeholder={seriesList.length === 0 ? '输入新剧名（留空默认：新建参考分析剧集）' : '或直接输入新剧名，原地快速新建一部剧集'}
+              className={`${FIELD} min-w-[200px] flex-1`}
+            />
+            <button
+              type="button"
+              data-testid="series-ref-quick-create-btn"
+              disabled={quickCreate.isPending}
+              onClick={() => quickCreate.mutate()}
+              className={`${seriesList.length === 0 ? PRIMARY : PILL} shrink-0`}
+            >
+              {quickCreate.isPending ? <Spin /> : <FolderPlus className="h-3.5 w-3.5" />}
+              <span>{quickCreate.isPending ? '正在新建…' : '快速新建一部剧集并解析'}</span>
+            </button>
           </div>
         </div>
 

@@ -86,7 +86,8 @@ const Listening: React.FC<{ box: HTMLElement }> = ({ box }) => {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const { setToast } = useStudioStore.getState();
-    const surfer = WaveSurfer.create({ container: wave.current!, height: 26, waveColor: '#8295e8', cursorWidth: 0, barWidth: 2, barGap: 2, barRadius: 2, normalize: true });
+    const waveColor = window.getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#EB785B';
+    const surfer = WaveSurfer.create({ container: wave.current!, height: 26, waveColor, cursorWidth: 0, barWidth: 2, barGap: 2, barRadius: 2, normalize: true });
     const rec = surfer.registerPlugin(RecordPlugin.create({ renderRecordedAudio: false, scrollingWaveform: true, mediaRecorderTimeslice: 800 }));
     const pieces: Blob[] = [];
     let [asking, over] = [false, false];
@@ -139,7 +140,7 @@ const VoiceButton: React.FC<{ find: () => HTMLElement | null; label?: string }> 
   const { box, ending } = useVoice();
   const [mine, setMine] = useState<HTMLElement | null>(null);
   const live = box !== null && mine === box;
-  const look = live ? 'bg-[var(--error)] text-white' : label ? 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]' : 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]';
+  const look = live ? 'bg-[var(--error)] text-[var(--on-accent)]' : label ? 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]' : 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]';
   return (
     <Popover.Root open={live}>
       <Popover.Portal>

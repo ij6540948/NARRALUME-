@@ -24,7 +24,7 @@ const LEDGER_FIELD_LABELS: Record<string, string> = {
   truth_vs_reader: '双时间线',
   episode_ending: '本集结尾摘要',
   episode_endings: '各集结尾摘要',
-  ledger_revision: '账本版本号',
+  ledger_revision: '记录版本号',
 };
 
 export interface SeriesLiveMonitorProps {
@@ -130,7 +130,7 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
       <section data-testid="series-live-monitor-empty" className="surface-card flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
         <Layers className="h-6 w-6 text-[var(--muted)]" />
         <p className="text-[14.5px] font-medium text-[var(--text)]">{t('seriesMonitor.emptyTitle', { defaultValue: '当前还没有创建连载剧集' })}</p>
-        <p className="max-w-[460px] text-[13px] text-[var(--muted)]">{t('seriesMonitor.emptyHint', { defaultValue: '前往「统一渐进开工台」拆章建剧或创建系列后，即可实时查看各集进度、显卡占用与人工接管门。' })}</p>
+        <p className="max-w-[460px] text-[13px] text-[var(--muted)]">{t('seriesMonitor.emptyHint', { defaultValue: '前往「统一渐进开工台」拆章建剧或创建系列后，即可实时查看各集进度、显卡占用与试拍确认进度。' })}</p>
       </section>
     );
   }
@@ -145,13 +145,13 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
           <Layers className="h-4 w-4 shrink-0 text-[var(--accent)]" />
           <span className="truncate font-semibold text-[var(--text)]">整剧连拍：{status?.title ?? '加载中…'}</span>
           <span className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${stateBadgeTone(runState)}`}>{translateSeriesRunState(runState)}</span>
-          <span className="metric-num text-[12px] text-[var(--muted)]">已完成 {completedCount}/{episodes.length} 集 / 在途 {totalActiveJobs} / 账本第 {status?.ledger_revision ?? 0} 版</span>
+          <span className="metric-num text-[12px] text-[var(--muted)]">已完成 {completedCount}/{episodes.length} 集 / 在途 {totalActiveJobs} / 连续记录第 {status?.ledger_revision ?? 0} 版</span>
           {waitingLabels.slice(0, 2).map((lbl) => <span key={lbl} className="rounded-full bg-[var(--warning-soft)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--warning)]">{lbl}</span>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isPaused && <button type="button" disabled={Boolean(busyAction)} onClick={() => void runControl('resume', '已恢复整剧连拍')} className={PILL}><Play className="h-3.5 w-3.5" />继续整剧</button>}
           {runState === 'RUNNING' && <button type="button" disabled={Boolean(busyAction)} onClick={() => void runControl('pause', '已暂停整剧连拍')} className={PILL}><Pause className="h-3.5 w-3.5" />暂停整剧</button>}
-          {(status?.needs_human_takeover || runState.startsWith('WAITING_GATE')) && <button type="button" disabled={Boolean(busyAction)} onClick={() => void runControl('approve_gate', '已放行试制确认门')} className="btn-iris inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium"><CheckCircle2 className="h-3.5 w-3.5" />放行试制门</button>}
+          {(status?.needs_human_takeover || runState.startsWith('WAITING_GATE')) && <button type="button" disabled={Boolean(busyAction)} onClick={() => void runControl('approve_gate', '已确认试拍样片，开始自动量产')} className="btn-iris inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium"><CheckCircle2 className="h-3.5 w-3.5" />确认样片量产</button>}
           {onOpenSeriesInViral ? <button type="button" onClick={() => onOpenSeriesInViral(activeSeriesId)} className={PILL}><Activity className="h-3.5 w-3.5 text-[var(--accent)]" />打开整剧监控</button> : <Link to={`/viral?tab=monitor&series=${encodeURIComponent(activeSeriesId)}`} className={PILL}><Activity className="h-3.5 w-3.5 text-[var(--accent)]" />打开整剧监控</Link>}
         </div>
         {confirmDialog}
@@ -174,9 +174,9 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
             <button type="button" data-testid="series-pause-btn" disabled={Boolean(busyAction) || isPaused || runState === 'IDLE'} onClick={() => void runControl('pause', '已暂停整剧连拍')} className={PILL}><Pause className="h-3.5 w-3.5" />暂停</button>
             <button type="button" data-testid="series-resume-btn" disabled={Boolean(busyAction) || runState === 'IDLE'} onClick={() => void runControl('resume', '已恢复整剧连拍')} className={PILL}><Play className="h-3.5 w-3.5" />继续</button>
             <button type="button" data-testid="series-stop-btn" disabled={Boolean(busyAction) || runState === 'IDLE' || runState === 'CANCELED'} onClick={() => void handleStop()} className={`${PILL} text-[var(--error)]`}><Square className="h-3.5 w-3.5" />停止</button>
-            <button type="button" data-testid="series-approve-gate-btn" disabled={Boolean(busyAction)} onClick={() => void runControl('approve_gate', '已放行试制样片确认门')} className={PILL}><CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" />放行试制门</button>
-            <button type="button" data-testid="series-reconcile-btn" onClick={() => (setReconcile((r) => ({ ...r, result: null })), setReconcileOpen(true))} className={PILL}><GitBranch className="h-3.5 w-3.5 text-[var(--accent)]" />跨集联动</button>
-            <button type="button" data-testid="series-bible-toolbar-btn" onClick={() => setBibleOpen(true)} className={PILL}><BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />静态圣经</button>
+            <button type="button" data-testid="series-approve-gate-btn" disabled={Boolean(busyAction)} onClick={() => void runControl('approve_gate', '已确认试拍样片，开始自动量产')} title="先试拍确认再量产：看完样片满意后点此继续拍后续集数" className={PILL}><CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" />确认样片量产</button>
+            <button type="button" data-testid="series-reconcile-btn" onClick={() => (setReconcile((r) => ({ ...r, result: null })), setReconcileOpen(true))} title="修改角色、场景或剧本设定后，检查受影响的分集并同步重拍" className={PILL}><GitBranch className="h-3.5 w-3.5 text-[var(--accent)]" />改设定同步重拍</button>
+            <button type="button" data-testid="series-bible-toolbar-btn" onClick={() => setBibleOpen(true)} title="管理全剧世界观、术语译名与画风统一设定" className={PILL}><BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />全剧设定档案</button>
             <button type="button" data-testid="series-policy-btn" onClick={openPolicy} className={PILL}><SlidersHorizontal className="h-3.5 w-3.5" />在线调策略</button>
           </div>
         </div>
@@ -186,14 +186,14 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
             <div className="flex min-w-0 flex-1 items-start gap-2.5">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
               <div className="min-w-0 space-y-1">
-                <p className="font-semibold text-[var(--text)]">存在待人工接管或确认的节点</p>
+                <p className="font-semibold text-[var(--text)]">有步骤需要你确认一下</p>
                 <ul className="flex flex-wrap gap-2 text-[12px] text-[var(--text)]">
                   {(status?.takeover_reasons ?? []).map((r, i) => <li key={i} className="rounded-md bg-[var(--surface)]/80 px-2 py-0.5">{translateWaitReason(r)}</li>)}
-                  {runState.startsWith('WAITING_GATE') && <li className="rounded-md bg-[var(--surface)]/80 px-2 py-0.5">试制样片已就绪，请审看后确认放行量产</li>}
+                  {runState.startsWith('WAITING_GATE') && <li className="rounded-md bg-[var(--surface)]/80 px-2 py-0.5">试拍样片已做好，请先看效果，确认后再自动拍后续集数</li>}
                 </ul>
               </div>
             </div>
-            <button type="button" disabled={Boolean(busyAction)} onClick={() => void runControl('approve_gate', '已放行试制确认门')} className={PRIMARY}><CheckCircle2 className="h-4 w-4" />确认放行量产</button>
+            <button type="button" disabled={Boolean(busyAction)} onClick={() => void runControl('approve_gate', '已确认试拍样片，开始自动量产')} className={PRIMARY}><CheckCircle2 className="h-4 w-4" />确认并继续量产</button>
           </div>
         )}
 
@@ -201,14 +201,14 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
           <div className="rounded-xl bg-[var(--bg)] px-4 py-3"><span className="text-[12px] text-[var(--muted)]">分集完成情况</span><p className="metric-num mt-1 text-[20px] font-semibold text-[var(--text)]">{completedCount} / {episodes.length} 集</p><span className="text-[12px] text-[var(--muted)]">进行中 {activeCount} 集</span></div>
           <div className="rounded-xl bg-[var(--bg)] px-4 py-3"><span className="text-[12px] text-[var(--muted)]">在途与排队任务</span><p className="metric-num mt-1 text-[20px] font-semibold text-[var(--text)]">{totalActiveJobs} 运行 / {totalWaitingJobs} 排队</p><span className="text-[12px] text-[var(--muted)]">活跃设备 {(status?.active_devices ?? []).length} 台</span></div>
           <div className="rounded-xl bg-[var(--bg)] px-4 py-3"><span className="text-[12px] text-[var(--muted)]">审片与返工关注</span><p className="metric-num mt-1 text-[20px] font-semibold text-[var(--text)]">{reviewCount} 集</p><span className="text-[12px] text-[var(--muted)]">含待确认、受阻或重试</span></div>
-          <div className="rounded-xl bg-[var(--bg)] px-4 py-3"><span className="text-[12px] text-[var(--muted)]">动态状态账本</span><p className="metric-num mt-1 text-[20px] font-semibold text-[var(--text)]">第 {status?.ledger_revision ?? ledger?.ledger_revision ?? 0} 版</p><span className="text-[12px] text-[var(--muted)]">角色 {charCount} / 伏笔 {foreshadowCount}</span></div>
+          <div className="rounded-xl bg-[var(--bg)] px-4 py-3"><span className="text-[12px] text-[var(--muted)]">剧情连续记录</span><p className="metric-num mt-1 text-[20px] font-semibold text-[var(--text)]">第 {status?.ledger_revision ?? ledger?.ledger_revision ?? 0} 版</p><span className="text-[12px] text-[var(--muted)]">角色 {charCount} / 伏笔 {foreshadowCount}</span></div>
         </div>
 
         <div data-testid="monitor-backpressure" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-4 py-3 text-[12.5px]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-[var(--text)]">资源供给与背压</span>
+            <span className="font-medium text-[var(--text)]">当前算力与排队状态</span>
             {readiness.ready !== false && (status?.waiting_reasons?.length ?? 0) === 0 ? (
-              <span className="rounded-full bg-[var(--badge-done-bg)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--badge-done-fg)]">供给正常，无背压阻塞</span>
+              <span className="rounded-full bg-[var(--badge-done-bg)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--badge-done-fg)]">算力充足，排队顺畅</span>
             ) : (
               <>
                 {(status?.waiting_reasons ?? []).map((code) => <span key={code} className="rounded-full bg-[var(--warning-soft)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--warning)]">{translateWaitReason(code)}</span>)}
@@ -218,7 +218,7 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
           </div>
           <div className="metric-num flex flex-wrap items-center gap-4 text-[12px] text-[var(--muted)]">
             {metrics.free_gb != null && <span>磁盘剩余 {String(metrics.free_gb)} GB（安全线 {String(metrics.warn_free_gb ?? '-')} GB）</span>}
-            {metrics.video_waiting != null && <span>视频队列 {String(metrics.video_waiting)} / 水位 {String(metrics.video_queue_watermark ?? '-')}</span>}
+            {metrics.video_waiting != null && <span>排队镜头 {String(metrics.video_waiting)} / 上限 {String(metrics.video_queue_watermark ?? '-')}</span>}
             {providers?.active_provider_or_null?.provider_id && <span>编剧服务：{sanitizeVisibleText(providers.active_provider_or_null.provider_id)}{aiCooldowns.length > 0 ? '（额度冷却中）' : ''}</span>}
           </div>
         </div>
@@ -253,7 +253,7 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
         reconcileCost={reconcile.cost} onReconcileCost={(cost) => setReconcile((r) => ({ ...r, cost }))}
         reconcileReason={reconcile.reason} onReconcileReason={(reason) => setReconcile((r) => ({ ...r, reason }))}
         reconcileResult={reconcile.result}
-        onSubmitReconcile={(tok) => void runBusy('reconcile_change', async () => { const res = await narralumeApi.controlSeries(activeSeriesId, { action: 'reconcile_change', target_episode_numbers: reconcile.episodes.length ? reconcile.episodes : undefined, estimated_additional_cost: reconcile.cost || 0, reason: reconcile.reason.trim() || '跨集变更影响检查', ...(tok ? { confirm_token: tok } : {}) }); setReconcile((r) => ({ ...r, result: res })); await refreshAll(); if (res.executed) toast(res.tier === 'T2_CONFIRMED_EXECUTED' ? '已人工确认并执行跨集联动' : '无冲突，已自动完成跨集联动'); })}
+        onSubmitReconcile={(tok) => void runBusy('reconcile_change', async () => { const res = await narralumeApi.controlSeries(activeSeriesId, { action: 'reconcile_change', target_episode_numbers: reconcile.episodes.length ? reconcile.episodes : undefined, estimated_additional_cost: reconcile.cost || 0, reason: reconcile.reason.trim() || '改设定同步重拍影响检查', ...(tok ? { confirm_token: tok } : {}) }); setReconcile((r) => ({ ...r, result: res })); await refreshAll(); if (res.executed) toast(res.tier === 'T2_CONFIRMED_EXECUTED' ? '已确认并执行同步重拍' : '无冲突，已自动完成同步更新'); })}
         ledgerCommitOpen={ledgerOpen} onLedgerCommitOpen={setLedgerOpen}
         ledgerEpisode={ledgerDraft.episode} onLedgerEpisode={(episode) => setLedgerDraft((d) => ({ ...d, episode }))}
         ledgerAuthor={ledgerDraft.author} onLedgerAuthor={(author) => setLedgerDraft((d) => ({ ...d, author }))}
@@ -265,14 +265,14 @@ export const SeriesLiveMonitor: React.FC<SeriesLiveMonitorProps> = ({
             await refreshAll();
             setLedgerOpen(false);
             setLedgerDraft((d) => ({ ...d, ending: '' }));
-            toast('剧集动态账本已写入新版本');
+            toast('剧情连续记录已保存为新版本');
           } catch (err) {
             if (err instanceof ApiError && err.status === 409) {
               await cache.invalidateQueries({ queryKey: ['series-ledger', activeSeriesId] });
               await cache.invalidateQueries({ queryKey: ['series-status', activeSeriesId] });
               const rawFields = Array.isArray(err.detail?.conflict_fields) ? (err.detail.conflict_fields as string[]) : Array.isArray(err.detail?.conflicting_fields) ? (err.detail.conflicting_fields as string[]) : [];
               const fieldNames = rawFields.map((f) => LEDGER_FIELD_LABELS[f] ?? sanitizeVisibleText(f)).join('、');
-              toast.warning(fieldNames ? `动态账本存在版本冲突（冲突字段：${fieldNames}），已自动刷新最新版，请核对后重新提交` : '动态账本已更新至新版本，已自动刷新最新内容，请核对后重新提交');
+              toast.warning(fieldNames ? `剧情连续记录存在版本冲突（冲突项：${fieldNames}），已自动刷新最新版，请核对后重新提交` : '剧情连续记录已更新至新版本，已自动刷新最新内容，请核对后重新提交');
               return;
             }
             throw err;

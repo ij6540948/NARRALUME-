@@ -13,6 +13,7 @@
     "canvasAndStage": "画布和预演",
     "canvas": "画布",
     "stage": "三维预演",
+    "sound": "声音台",
     "moreActions": "更多操作"
   },
   "topbar": {
@@ -20,7 +21,8 @@
     "modeSwitch": "创作模式切换",
     "history": "版本历史",
     "versionHistory": "项目版本历史",
-    "export": "导出",
+    "export": "导出成片",
+    "exportHint": "批量导出多画幅/字幕/剪映草稿",
     "previewWindow": "独立预览",
     "openPreviewWindow": "打开独立预览窗",
     "offlineBanner": "主控没有连接，现在的操作不会保存。",
@@ -51,7 +53,13 @@
     "allProjects": "看全部项目",
     "working": "正在做",
     "shotsProgress": "{{step}}，{{ready}}/{{total}} 个镜头有画面",
-    "progressLabel": "{{title}}的进度"
+    "progressLabel": "{{title}}的进度",
+    "floorLabel": "算力状态",
+    "floorTitle": "打开多卡制作现场与实时队列",
+    "floorOffline": "算力状态：主控未连接",
+    "floorIdle": "算力状态：查看任务与显卡队列",
+    "floorReady": "算力状态：{{workers}} 台设备在线待命",
+    "floorRunning": "算力状态：{{jobs}} 个任务进行中，{{workers}} 台设备在线"
   },
   "search": {
     "placeholder": "搜索项目、素材或创意…",
@@ -82,6 +90,48 @@
       "stages": "各环节的模型和方法",
       "machines": "电脑和显卡",
       "models": "下载模型"
+    },
+    "hub": {
+      "groupContext": "当前页面马上能做的",
+      "groupStart": "起步、整剧与爆款复刻",
+      "groupRefine": "画面与声音特种精修",
+      "groupRefineCount": "画面与声音特种精修（共 {{count}} 项）",
+      "groupCastSound": "角色造型、声音与对口型",
+      "groupEditOverseas": "剪辑、包装与多语种出海",
+      "groupOps": "多卡制作现场、自动流水线与设置",
+      "allRefineTitle": "AI 画面与声音精修",
+      "allRefineCount": "全部 {{count}} 项 AI 精修",
+      "browseAllRefine": "打开全部 {{count}} 项精修工具箱",
+      "browseAllRefineHint": "选一件素材即可直达全部效果",
+      "ctxSoundHint": "逐句配音、音效、配乐与对口型",
+      "ctxCanvasHint": "二维故事板与参考拼贴画布",
+      "ctxStageHint": "机位、布光与三维舞台预演",
+      "ctxManual": "专业时间线精剪",
+      "ctxManualHint": "多轨剪辑、字幕与代理流畅预览",
+      "ctxRefineHint": "重拍几秒、换运镜、去杂物与音频处理",
+      "homeHint": "一句话或剧本直接开新片",
+      "viralLaunch": "爆款复刻与整剧开工台",
+      "viralLaunchHint": "单条爆款复刻或小说拆集连拍",
+      "radarHint": "国内外热榜采集与选题建议",
+      "seriesRefHint": "导入参考剧集拆解节奏与结构",
+      "studioHint": "不建项目直接生图、生视频、局部重绘",
+      "projectsHint": "管理全部项目、系列剧与离线包",
+      "castHint": "定妆角色多角度与音色，全剧一致",
+      "libraryHint": "统一管理视频、图片、音频与标签",
+      "soundDesk": "项目声音台：配音、音效与配乐",
+      "soundDeskHint": "逐句台词配音、对口型与原声控制",
+      "overseas": "海外多语种批量配音与译制",
+      "overseasHint": "整剧多语种翻译、配音与字幕出海",
+      "recipes": "黄金配方与效果回流",
+      "recipesHint": "复用验证过的高完播结构配方",
+      "compare": "原片对照与剪辑派生",
+      "compareHint": "对照授权参考并安全派生剪辑版",
+      "monitorHint": "分集进度、显卡负载与试拍把关",
+      "productionHint": "查看批量变体状态与发布数据",
+      "floor": "多卡制作现场与任务排队",
+      "floorHint": "实时查看各项目进度、加急与显卡状态",
+      "flows": "可视化自动流水线",
+      "flowsHint": "编排定时批量任务与自动流转"
     }
   },
   "home": {
@@ -95,15 +145,39 @@
     "addMedia": "添加素材",
     "clearTemplate": "清除预设",
     "creating": "正在创建…",
-    "modeAssistedDesc": "智能拓展创意，提供创作方案",
-    "modeAutoDesc": "一键整合素材，快速生成完整影片",
-    "modeGuidedDesc": "按步骤推进，从想法到成片",
-    "modeManualDesc": "自由编辑，精准掌控细节",
+    "modeAssistedDesc": "边聊边改：与 AI 导演逐镜打磨、对比版本",
+    "modeAutoDesc": "省心托管：自动串联全流程，只盯关键确认点",
+    "modeGuidedDesc": "新手首选：五步逐关确认，每步可随时微调",
+    "modeManualDesc": "帧级精剪：多轨时间线、字幕与专业交付",
+    "modesSharedNote": "四种模式共用同一份项目、分镜与素材，中途随时切换不丢进度。",
     "needPromptToast": "先写一句想法，或者添加素材、文档",
     "recentProjects": "最近项目",
     "recentSetupWhy": "一键沿用你上一部作品的画幅、目标时长与创作模式",
     "setupWizard": "分步配好再自动做",
-    "voiceInput": "口述"
+    "voiceInput": "口述",
+    "viralBridgeAria": "爆款复刻与整剧连拍快捷入口",
+    "viralBridgePrompt": "想照着爆款拍同款，或导入小说自动连拍整部剧？",
+    "viralBridgeLaunch": "去爆款与整剧开工台",
+    "viralBridgeSeriesRef": "整部参考剧批量解析",
+    "capShowcaseAria": "你想实现什么效果？点选直接开干",
+    "capShowcaseTitle": "你想实现什么效果？点选直接开干",
+    "capShowcaseHint": "任意能力直达开干，或按快捷键搜索全部功能",
+    "capLaunchTitle": "爆款复刻与整剧连拍",
+    "capLaunchHint": "同款改编或小说拆集批量推进",
+    "capSeriesRefTitle": "整部参考剧批量解析",
+    "capSeriesRefHint": "导入参考剧集拆解结构与节拍",
+    "capOverseasTitle": "海外多语种配音与口型译制",
+    "capOverseasHint": "整剧多语种翻译、配音与字幕出海",
+    "capCastTitle": "角色定妆与全剧不换脸",
+    "capCastHint": "多角度定妆与专属音色全剧复用",
+    "capTouchupTitle": "AI 画面与声音特种精修",
+    "capTouchupHint": "重拍几秒、换运镜、去杂物与音频降噪",
+    "capStudioTitle": "单镜灵感与局部重绘",
+    "capStudioHint": "不建项目直接出图、出片、配音与配乐",
+    "capFlowsTitle": "可视化自动流水线",
+    "capFlowsHint": "编排定时批量生产与质量门槛自动流转",
+    "capFloorTitle": "多卡制作现场与进度监控",
+    "capFloorHint": "实时查看任务排队、加急与设备负载"
   },
   "projects": {
     "title": "项目",
@@ -294,13 +368,21 @@
         "title": "选一种做法",
         "description": "第一次用，选“引导制作”，每一步都会停下来给你看。想省事选“自动成片”。中途随时能换，内容不会丢。"
       },
+      "viral": {
+        "title": "爆款复刻与整剧连拍",
+        "description": "采集国内外热榜、批量拆解参考剧、小说自动拆集连拍，以及海外多语种配音译制都在这里。"
+      },
       "media": {
         "title": "找灵感、做角色",
         "description": "看国内外正在爆的片子，照着它的路子写你的版本；角色、场景、道具也在这里做。"
       },
       "studio": {
         "title": "直接做一张图、一段视频",
-        "description": "不想建项目，只要一张图、一句配音、一段音乐，到工作台直接做。"
+        "description": "不想建项目，只要一张图、一句配音、一段音乐或局部重绘，到工作台直接做。"
+      },
+      "search": {
+        "title": "全局能力速查",
+        "description": "点搜索栏或按快捷键，可一站直达全站功能、当前项目工具以及全部 AI 画面与声音特种精修。"
       },
       "bell": {
         "title": "不用守着",
@@ -394,15 +476,21 @@
     "filterAssets": "筛选素材",
     "insertFailed": "插入时间线失败",
     "insertTimeline": "插入时间线",
+    "mediaLibrary": "媒体库",
+    "openNativeMedia": "切到剪辑器原生媒体库",
     "previewWindow": "独立预览窗",
     "proxyGenerating": "代理预览生成中（{{count}}）",
-    "proxyReady": "代理预览已开启",
+    "proxyGeneratingShort": "代理 {{count}}",
+    "proxyReady": "代理预览已开启（流畅剪辑，导出自动用原片）",
+    "proxyShort": "代理",
     "reframePickAspect": "选择目标画幅并追踪主体",
     "reframedToast": "已完成智能重构图（{{width}}×{{height}}，处理 {{clips}} 个片段）",
     "resizeTray": "调整素材抽屉宽度",
     "scopeAll": "全部素材",
     "scopeProject": "这部片子",
-    "smartReframe": "智能重构图"
+    "smartReframe": "智能重构图",
+    "soundMaker": "配音配乐",
+    "soundMakerHint": "配音配乐（生成旁白与背景音乐）"
   },
   "guided": {
     "advancedSettings": "高级设置：模型、提示词与工作流",
@@ -823,6 +911,7 @@
       "compare": "原片对照与剪辑派生"
     },
     "launch": {
+      "beginnerGuide": "第 1 步：选一张最贴近目标的场景卡 → 第 2 步：填创意/小说或参考 → 第 3 步：点右下角立即开工；默认已配好最优策略，进阶选项可按需展开",
       "presetsHeading": "场景快捷预设",
       "presetsHint": "点选预设快速填入组合，下方范围、来源与策略仍可自由搭配。"
     }
@@ -830,11 +919,33 @@
   "seriesMonitor": {
     "heading": "整剧与多集实时监控台",
     "emptyTitle": "当前还没有创建连载剧集",
-    "emptyHint": "前往「统一渐进开工台」拆章建剧或创建系列后，即可实时查看各集进度、显卡占用与人工接管门。"
+    "emptyHint": "前往「统一渐进开工台」拆章建剧或创建系列后，即可实时查看各集进度、显卡占用与试拍确认进度。"
   },
   "refCompare": {
     "heading": "原片对照与非破坏派生工作台",
     "emptyTitle": "还没有可对照的作品项目",
     "emptyHint": "先从首页或统一开工台创建作品后，即可在此对照授权原片并管理原生脚本派生。"
+  },
+  "dock": {
+    "ariaLabel": "镜头精修快捷操作",
+    "allTools": "AI 画面与声音精修",
+    "allToolsShort": "全部精修",
+    "allToolsCount": "全部 {{count}} 项精修",
+    "browseTools": "浏览全部精修",
+    "browseToolsCount": "浏览全部 {{count}} 项精修",
+    "videoRedoPart": "只重拍几秒",
+    "videoCamera": "换运镜与机位",
+    "videoErase": "去杂物/局部改",
+    "videoUpscale": "高清超分补帧",
+    "imageTalk": "让照片开口说话",
+    "imageSwap": "换装/换背景/重打光",
+    "imageLayers": "拆图层精修",
+    "imageAngles": "多角度三视图",
+    "audioSeparate": "人声伴奏分离",
+    "audioDenoise": "音频降噪",
+    "audioLoudness": "响度校准",
+    "stage3d": "三维机位预演",
+    "sound": "配音与声音",
+    "colorMotion": "调色与花字"
   }
 }

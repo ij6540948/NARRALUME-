@@ -645,7 +645,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                             <button type="button" aria-pressed={Boolean(v.locked)} aria-label={v.locked ? `松开《${v.title}》` : `锁住《${v.title}》`} title={v.locked ? '锁住了，换一批、改稿都不动它。点一下松开' : '满意就锁住，换一批、改稿都不动它'} disabled={busy} onClick={() => tick(v.variant_id, { locked: !v.locked })} className={`shrink-0 disabled:opacity-50 ${v.locked ? 'text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
                               {v.locked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
                             </button>
-                            <button type="button" role="checkbox" aria-checked={on} aria-label={`要做《${v.title}》`} onClick={() => (setPlan(null), put({ ...draft, chosen: toggle(draft.chosen, v.variant_id) }))} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${on ? 'border-[var(--accent)] bg-[var(--accent)] text-white' : 'border-[var(--border)]'}`}>
+                            <button type="button" role="checkbox" aria-checked={on} aria-label={`要做《${v.title}》`} onClick={() => (setPlan(null), put({ ...draft, chosen: toggle(draft.chosen, v.variant_id) }))} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${on ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-[var(--border)]'}`}>
                               {on && <Check className="h-3.5 w-3.5" />}
                             </button>
                           </div>

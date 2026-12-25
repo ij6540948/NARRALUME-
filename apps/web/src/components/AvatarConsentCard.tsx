@@ -140,7 +140,7 @@ export const AvatarConsentCard: React.FC<AvatarConsentCardProps> = ({ castId, ca
               return (
                 <button key={aid} type="button" aria-pressed={picked} onClick={() => toggleSample(aid)} className={`relative overflow-hidden rounded-lg border-2 ${picked ? 'border-[var(--accent)]' : 'border-transparent opacity-75 hover:opacity-100'}`}>
                   <img src={`/api/v1/assets/${aid}/thumbnail`} alt="候选样片" className="h-12 w-12 object-cover object-top" />
-                  {picked && <span className="absolute bottom-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-strong)] text-white"><Check className="h-2.5 w-2.5" /></span>}
+                  {picked && <span className="absolute bottom-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-strong)] text-[var(--on-accent)]"><Check className="h-2.5 w-2.5" /></span>}
                 </button>
               );
             })}

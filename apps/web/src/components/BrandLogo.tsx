@@ -31,13 +31,13 @@ export const FlowingNMark: React.FC<{ size?: number; className?: string }> = ({ 
 );
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, className = '' }) => (
-  <div className={`flex items-center gap-3 select-none ${className}`}>
+  <div className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap select-none ${className}`}>
     <FlowingNMark size={28} className="text-[var(--text)] shrink-0" />
     {!compact && (
-      <div className="flex items-center gap-2.5 leading-none">
-        <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
-        <span className="text-[15px] font-semibold tracking-[0.12em] text-[var(--text)]">NARRALUME</span>
-        <span className="text-[15px] font-medium tracking-[0.06em] text-[var(--text)] opacity-90">叙光</span>
+      <div className="flex shrink-0 items-center gap-2 whitespace-nowrap leading-none">
+        <span className="h-4 w-px shrink-0 bg-[var(--border)]" aria-hidden="true" />
+        <span className="whitespace-nowrap text-[15px] font-semibold tracking-[0.12em] text-[var(--text)]">NARRALUME</span>
+        <span className="whitespace-nowrap text-[15px] font-medium tracking-[0.06em] text-[var(--text)] opacity-90">叙光</span>
       </div>
     )}
   </div>

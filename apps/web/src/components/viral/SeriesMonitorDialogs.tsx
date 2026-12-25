@@ -61,19 +61,20 @@ export const SeriesMonitorDialogs: React.FC<SeriesMonitorDialogsProps> = (p) => 
           </header>
           <div className="space-y-4 text-[13px]">
             <div className="space-y-1.5">
-              <div className="flex justify-between"><span className="text-[var(--muted)]">试制确认门集数</span><span className="metric-num font-semibold">{p.policyPilot === 0 ? '直通' : `第 ${p.policyPilot} 集后确认`}</span></div>
-              <StudioSlider ariaLabel="试制确认门集数" min={0} max={10} step={1} value={p.policyPilot} onValueChange={p.onPolicyPilot} />
+              <div className="flex justify-between"><span className="text-[var(--muted)]">先试拍确认集数</span><span className="metric-num font-semibold">{p.policyPilot === 0 ? '直通' : `第 ${p.policyPilot} 集后确认`}</span></div>
+              <StudioSlider ariaLabel="先试拍确认集数" min={0} max={10} step={1} value={p.policyPilot} onValueChange={p.onPolicyPilot} />
             </div>
             <div className="space-y-1.5">
-              <div className="flex justify-between"><span className="text-[var(--muted)]">整剧预算帽</span><span className="metric-num font-semibold">{p.policyBudget} 份生成</span></div>
-              <StudioSlider ariaLabel="整剧预算帽" min={4} max={200} step={2} value={p.policyBudget} onValueChange={p.onPolicyBudget} />
+              <div className="flex justify-between"><span className="text-[var(--muted)]">整剧生成上限</span><span className="metric-num font-semibold">{p.policyBudget} 份生成</span></div>
+              <StudioSlider ariaLabel="整剧生成上限" min={4} max={200} step={2} value={p.policyBudget} onValueChange={p.onPolicyBudget} />
             </div>
             <div className="space-y-1.5">
-              <div className="flex justify-between"><span className="text-[var(--muted)]">视频队列背压水位</span><span className="metric-num font-semibold">{p.policyWatermark} 个在途任务</span></div>
-              <StudioSlider ariaLabel="视频队列背压水位" min={2} max={32} step={1} value={p.policyWatermark} onValueChange={p.onPolicyWatermark} />
+              <div className="flex justify-between"><span className="text-[var(--muted)]">同时排拍镜头上限</span><span className="metric-num font-semibold">{p.policyWatermark} 个同时排队</span></div>
+              <StudioSlider ariaLabel="同时排拍镜头上限" min={2} max={32} step={1} value={p.policyWatermark} onValueChange={p.onPolicyWatermark} />
+              <p className="text-[12px] text-[var(--muted)]">同时排队的镜头达到上限时自动放慢，避免卡顿。</p>
             </div>
             <div className="space-y-1.5">
-              <div className="flex justify-between"><span className="text-[var(--muted)]">最大并行集数</span><span className="metric-num font-semibold">{p.policyMaxActive === 0 ? '按算力动态自适应' : `${p.policyMaxActive} 集`}</span></div>
+              <div className="flex justify-between"><span className="text-[var(--muted)]">最大并行集数</span><span className="metric-num font-semibold">{p.policyMaxActive === 0 ? '按算力自动调节' : `${p.policyMaxActive} 集`}</span></div>
               <StudioSlider ariaLabel="最大并行集数" min={0} max={12} step={1} value={p.policyMaxActive} onValueChange={p.onPolicyMaxActive} />
             </div>
           </div>
@@ -92,12 +93,12 @@ export const SeriesMonitorDialogs: React.FC<SeriesMonitorDialogsProps> = (p) => 
         <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/60" />
         <Dialog.Content data-testid="series-reconcile-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[91] w-[min(540px,94vw)] -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-[var(--shadow-elevated)]">
           <header className="flex items-center justify-between">
-            <Dialog.Title className="text-[16px] font-semibold">跨集变更影响检查与联动</Dialog.Title>
+            <Dialog.Title className="text-[16px] font-semibold">改设定同步重拍影响检查</Dialog.Title>
             <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
           </header>
           <div className="space-y-3.5 text-[13px]">
             <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
-              常规改动无冲突时自动生效；涉及已锁定镜头或将超出预算上限时，会弹出人工确认后再执行。
+              常规改动无冲突时自动生效；涉及已锁定镜头或将超出预算上限时，会弹出确认后再重拍。
             </p>
             {p.episodes.length > 0 && (
               <div className="space-y-1.5">
@@ -112,7 +113,7 @@ export const SeriesMonitorDialogs: React.FC<SeriesMonitorDialogsProps> = (p) => 
               </div>
             )}
             <label className="block space-y-1">
-              <span className="text-[12px] text-[var(--muted)]">预计新增重拍量（用于预算帽校验）</span>
+              <span className="text-[12px] text-[var(--muted)]">预计新增重拍量（用于核对预算上限）</span>
               <input type="number" min={0} value={p.reconcileCost} onChange={(e) => p.onReconcileCost(Math.max(0, Number(e.target.value) || 0))} className={FIELD} />
             </label>
             <label className="block space-y-1">
@@ -122,7 +123,7 @@ export const SeriesMonitorDialogs: React.FC<SeriesMonitorDialogsProps> = (p) => 
             {p.reconcileResult && (
               <div data-testid="reconcile-result-box" className={`space-y-1.5 rounded-xl border p-3.5 text-[12.5px] ${p.reconcileResult.requires_confirmation ? 'border-[var(--warning)] bg-[var(--warning-soft)]' : 'border-[var(--success)] bg-[var(--success-soft)]'}`}>
                 <p className="font-semibold text-[var(--text)]">
-                  {p.reconcileResult.requires_confirmation ? '命中高风险保护（需人工确认）' : p.reconcileResult.tier === 'T2_CONFIRMED_EXECUTED' ? '已人工确认并执行联动' : '无冲突，已自动完成联动'}
+                  {p.reconcileResult.requires_confirmation ? '命中高风险保护（需你确认）' : p.reconcileResult.tier === 'T2_CONFIRMED_EXECUTED' ? '已确认并执行同步重拍' : '无冲突，已自动完成同步更新'}
                 </p>
                 {p.reconcileResult.message && <p className="text-[var(--text)]">{sanitizeVisibleText(p.reconcileResult.message)}</p>}
                 {(p.reconcileResult.locked_shot_ids?.length ?? 0) > 0 && <p className="text-[var(--muted)]">涉及已锁定镜头：{p.reconcileResult.locked_shot_ids!.length} 个</p>}
@@ -133,7 +134,7 @@ export const SeriesMonitorDialogs: React.FC<SeriesMonitorDialogsProps> = (p) => 
           <footer className="flex justify-end gap-2 pt-2">
             <Dialog.Close className={PILL}>关闭</Dialog.Close>
             {p.reconcileResult?.requires_confirmation ? (
-              <button type="button" data-testid="reconcile-force-confirm" disabled={p.busyAction === 'reconcile_change'} onClick={() => p.onSubmitReconcile(`confirm-${Date.now()}`)} className="rounded-full bg-[var(--warning)] px-5 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50">
+              <button type="button" data-testid="reconcile-force-confirm" disabled={p.busyAction === 'reconcile_change'} onClick={() => p.onSubmitReconcile(`confirm-${Date.now()}`)} className="rounded-full bg-[var(--warning)] px-5 py-2 text-[13px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50">
                 确认影响并执行
               </button>
             ) : (
@@ -151,11 +152,11 @@ export const SeriesMonitorDialogs: React.FC<SeriesMonitorDialogsProps> = (p) => 
         <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/60" />
         <Dialog.Content data-testid="ledger-commit-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[91] w-[min(460px,94vw)] -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-[var(--shadow-elevated)]">
           <header className="flex items-center justify-between">
-            <Dialog.Title className="text-[16px] font-semibold">登记剧集动态账本更新</Dialog.Title>
+            <Dialog.Title className="text-[16px] font-semibold">记录本集剧情连续进展</Dialog.Title>
             <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
           </header>
           <div className="space-y-3 text-[13px]">
-            <p className="text-[12.5px] text-[var(--muted)]">当前确认基线：第 {p.ledgerRevision} 版。提交后自动注入下一集上下文。</p>
+            <p className="text-[12.5px] text-[var(--muted)]">当前确认版本：第 {p.ledgerRevision} 版。保存后下一集会自动接着这里的剧情拍。</p>
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1"><span className="text-[12px] text-[var(--muted)]">对应集数</span><input type="number" min={1} value={p.ledgerEpisode} onChange={(e) => p.onLedgerEpisode(Math.max(1, Number(e.target.value) || 1))} className={FIELD} /></label>
               <label className="space-y-1"><span className="text-[12px] text-[var(--muted)]">登记人</span><input value={p.ledgerAuthor} onChange={(e) => p.onLedgerAuthor(e.target.value)} className={FIELD} /></label>

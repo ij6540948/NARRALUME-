@@ -47,7 +47,7 @@ const Film: React.FC<{ run: RunGlance & { project_id: string; title: string; sta
   );
 };
 
-const ICON = 'flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-[var(--accent)]';
+const ICON = 'flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-[var(--accent)] hover:text-[var(--on-accent)]';
 
 /** 一部片子自己的暂停、继续、停止。 */
 const Controls: React.FC<{ run: RunOverview }> = ({ run }) => {

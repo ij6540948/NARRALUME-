@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import * as Tabs from '@radix-ui/react-tabs';
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Box, Clapperboard, Flame, FolderOpen, History, Home, Layers, LayoutGrid, Monitor, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
+import { AudioLines, Box, Clapperboard, Flame, FolderOpen, History, Home, Layers, LayoutGrid, Monitor, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
@@ -11,7 +11,7 @@ import { EgressConsentButton } from './EgressConsentDialog';
 import { ExportModal } from './ExportModal';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from './ResizableShell';
 import { RevisionList } from './RevisionList';
-import { AccountMenu, GlobalSearch, ProjectSwitch, TopBell } from './TopBar';
+import { AccountMenu, GlobalSearch, ProjectSwitch, StudioHealthLight, TopBell } from './TopBar';
 import { toHotkeysHookBinding } from '@/lib/shortcuts';
 import { startTour, tourSeen } from '@/lib/tour';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -159,14 +159,14 @@ export const AppShell: React.FC<AppShellProps> = ({
       </a>
 
       {/* Unified Single-Logo Top Header Bar */}
-      <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 xl:gap-4 border-b border-[var(--border-subtle)] bg-[var(--rail-bg)] px-3.5 xl:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Link to="/" className="shrink-0">
+      <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 xl:gap-3 border-b border-[var(--border-subtle)] bg-[var(--rail-bg)] px-3.5 xl:px-4">
+        <div className="flex shrink-0 items-center gap-2">
+          <Link to="/" className="shrink-0 whitespace-nowrap">
             <BrandLogo />
           </Link>
           {isStudioRoute && currentProject && (
             <>
-              <span className="h-4 w-px shrink-0 bg-[var(--border)]" />
+              <span className="hidden h-4 w-px shrink-0 bg-[var(--border)] sm:inline-block" />
               <ProjectSwitch project={currentProject} place={location.pathname.split('/')[3] ?? 'guided'} />
             </>
           )}
@@ -175,7 +175,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Workspace creation mode switcher */}
         {isStudioRoute ? (
           <Tabs.Root
-            value={/\/(canvas|stage)$/.test(location.pathname) ? '' : currentModeFromPath}
+            value={/\/(canvas|stage|sound)$/.test(location.pathname) ? '' : currentModeFromPath}
             onValueChange={(v) => v && handleModeSwitch(v as CreationMode)}
             className="shrink-0"
           >
@@ -184,15 +184,15 @@ export const AppShell: React.FC<AppShellProps> = ({
               className="flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 shadow-[var(--shadow-tab-active)]"
             >
               {MODE_TABS.map((tab) => {
-                const isAct = currentModeFromPath === tab.id && !/\/(canvas|stage)$/.test(location.pathname);
+                const isAct = currentModeFromPath === tab.id && !/\/(canvas|stage|sound)$/.test(location.pathname);
                 return (
                   <Tabs.Trigger
                     key={tab.id}
                     value={tab.id}
                     data-testid={tab.testId}
-                    className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 2xl:px-3.5 text-[12.5px] font-medium whitespace-nowrap transition-colors ${
+                    className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 2xl:px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors ${
                       isAct
-                        ? 'btn-iris text-white'
+                        ? 'btn-iris text-[var(--on-accent)]'
                         : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'
                     }`}
                   >
@@ -209,17 +209,18 @@ export const AppShell: React.FC<AppShellProps> = ({
         ) : null}
 
         {/* Right Action Controls */}
-        <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {isStudioRoute && currentProject && (
             <>
               <nav aria-label={t('nav.canvasAndStage')} className="hidden min-[1440px]:flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
                 {[
                   { to: 'canvas', label: t('nav.canvas'), icon: Waypoints },
                   { to: 'stage', label: t('nav.stage'), icon: Box },
+                  { to: 'sound', label: t('nav.sound', { defaultValue: '声音台' }), icon: AudioLines },
                 ].map(({ to, label, icon: Icon }) => (
-                  <NavLink key={to} title={label} aria-label={label} to={`/projects/${currentProject.id}/${to}`} className={({ isActive }) => `flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium transition-colors ${isActive ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-[var(--shadow-tab-active)]' : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'}`}>
-                    <Icon className="h-3.5 w-3.5" />
-                    <span className="hidden 2xl:inline">{label}</span>
+                  <NavLink key={to} data-testid={`topbar-nav-${to}`} title={label} aria-label={label} to={`/projects/${currentProject.id}/${to}`} className={({ isActive }) => `flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-2 min-[1820px]:px-2.5 text-[12.5px] font-medium whitespace-nowrap transition-colors ${isActive ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-[var(--shadow-tab-active)]' : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'}`}>
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="hidden min-[1820px]:inline">{label}</span>
                   </NavLink>
                 ))}
               </nav>
@@ -239,8 +240,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                     {[
                       { to: 'canvas', label: t('nav.canvas'), icon: Waypoints },
                       { to: 'stage', label: t('nav.stage'), icon: Box },
+                      { to: 'sound', label: t('nav.sound', { defaultValue: '声音台' }), icon: AudioLines },
                     ].map(({ to, label, icon: Icon }) => (
-                      <Link key={to} to={`/projects/${currentProject.id}/${to}`} onClick={() => setMoreOpen(false)} className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]">
+                      <Link key={to} data-testid={`topbar-more-${to}`} to={`/projects/${currentProject.id}/${to}`} onClick={() => setMoreOpen(false)} className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]">
                         <Icon className="h-4 w-4 text-[var(--muted)]" />
                         <span>{label}</span>
                       </Link>
@@ -257,10 +259,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => openDetachedPreview(currentProject.id)}
                 title={t('topbar.openPreviewWindow')}
                 aria-label={t('topbar.openPreviewWindow')}
-                className="flex h-8 w-8 2xl:w-auto 2xl:px-3 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+                className="flex h-8 w-8 min-[1760px]:w-auto min-[1760px]:px-3 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium whitespace-nowrap text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
               >
                 <Monitor className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden 2xl:inline">{t('topbar.previewWindow')}</span>
+                <span className="hidden min-[1760px]:inline">{t('topbar.previewWindow')}</span>
               </button>
 
               <EgressConsentButton projectId={currentProject.id} projectTitle={currentProject.title} />
@@ -279,17 +281,19 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 data-testid="topbar-export-btn"
+                title={t('topbar.exportHint', { defaultValue: '批量导出多画幅/字幕/剪映草稿' })}
                 onClick={() => (onExport ? onExport() : setExportOpen(true))}
-                className="btn-iris flex h-8 items-center gap-1.5 rounded-full px-3.5 xl:px-4 text-[12.5px] font-medium whitespace-nowrap"
+                className="btn-iris flex h-8 items-center gap-1.5 rounded-full px-3 xl:px-3.5 text-[12.5px] font-medium whitespace-nowrap"
               >
-                <Upload className="h-3.5 w-3.5" />
-                <span>{t('topbar.export')}</span>
+                <Upload className="h-3.5 w-3.5 shrink-0" />
+                <span>{t('topbar.export', { defaultValue: '导出成片' })}</span>
               </button>
               <span className="mx-0.5 hidden h-4 w-px bg-[var(--border-subtle)] xl:inline-block" aria-hidden="true" />
             </>
           )}
 
           <GlobalSearch small={isStudioRoute} />
+          <StudioHealthLight compact={isStudioRoute} />
           <TopBell />
           <AccountMenu onTour={() => (navigate('/'), window.setTimeout(startTour, 400))} />
         </div>

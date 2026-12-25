@@ -78,9 +78,9 @@ export const SeriesBibleDialog: React.FC<SeriesBibleDialogProps> = ({
       });
       await onSaved();
       onOpenChange(false);
-      toast('剧集静态圣经已保存，后续分集与海外译制将自动继承');
+      toast('全剧设定档案已保存，后续分集与海外译制将自动沿用');
     } catch (err) {
-      setToast(sanitizeVisibleText(err instanceof Error ? err.message : '保存静态圣经失败'));
+      setToast(sanitizeVisibleText(err instanceof Error ? err.message : '保存全剧设定档案失败'));
     } finally {
       setSaving(false);
     }
@@ -94,7 +94,7 @@ export const SeriesBibleDialog: React.FC<SeriesBibleDialogProps> = ({
           <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
             <Dialog.Title className="flex items-center gap-2 text-[15.5px] font-semibold">
               <BookOpen className="h-4 w-4 text-[var(--accent)]" />
-              <span>编辑剧集静态圣经{seriesTitle ? `：${seriesTitle}` : ''}</span>
+              <span>编辑全剧设定档案{seriesTitle ? `：${seriesTitle}` : ''}</span>
             </Dialog.Title>
             <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
           </header>
@@ -140,7 +140,7 @@ export const SeriesBibleDialog: React.FC<SeriesBibleDialogProps> = ({
             <Dialog.Close className={PILL}>取消</Dialog.Close>
             <button type="button" data-testid="bible-save-btn" disabled={saving} onClick={() => void handleSave()} className={PRIMARY}>
               {saving ? <Spin /> : null}
-              <span>{saving ? '保存中…' : '保存静态圣经'}</span>
+              <span>{saving ? '保存中…' : '保存设定档案'}</span>
             </button>
           </footer>
         </Dialog.Content>

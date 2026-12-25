@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowLeft, Box, Camera, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, WandSparkles, Workflow, X } from 'lucide-react';
+import { ArrowLeft, Box, Camera, Flame, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, WandSparkles, Workflow, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
@@ -482,47 +482,86 @@ const LiveJobPreview: React.FC<{ job: JobRecord; sound: boolean; shape: React.CS
     <div data-testid="live-job-preview-pending" style={sound ? { height: 110 } : shape} className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-center text-[12.5px] text-[var(--muted)]">
       {job.state !== 'WAITING_DEVICE' && <Ring value={pct} label="做到哪了" />}
       <span>{job.state === 'WAITING_DEVICE' ? '等能做这件事的电脑上线' : job.state === 'queued' ? '排队中，出帧后自动预览' : '正在生成，等待实时预览帧'}</span>
-      {note && <span className="line-clamp-2 text-[11.5px] opacity-80">{note}</span>}
+      {note && <span className="line-clamp-2 text-[11.5px] text-[var(--muted)]">{note}</span>}
     </div>
   );
 };
 
-/** 做出来的一份：能看能听，右键能接着改、再来一份、停掉。 */
+/** 做出来的一份：能看能听，悬停快捷条与右键菜单都能接着改、再来一份、停掉。 */
 const Made: React.FC<{ job: JobRecord; onChange: () => void; onLook: () => void; onRefer: () => void }> = ({ job, onChange, onLook, onRefer }) => {
   const navigate = useNavigate();
   const { setToast, setTouching, projects, createProjectFromPrompt } = useStudioStore();
   const out = job.outputs?.[0];
   const said = String(job.params.original_prompt ?? job.params.prompt ?? job.params.text ?? '');
   const sound = job.kind.startsWith('audio.');
+  const isImage = job.kind.startsWith('image.');
   const shape = job.params.width ? { aspectRatio: `${job.params.width} / ${job.params.height}` } : { aspectRatio: '16 / 9' };
   const act = (work: () => Promise<unknown>) => void work().then(onChange, (err: Error) => setToast(err.message));
   const retouch = async () => {
     const bench = projects.find((p) => p.settings.workbench) ?? (await createProjectFromPrompt('修改素材', 'guided', { workbench: true }));
     if (bench) navigate(`/projects/${bench.id}/canvas?asset=${out}`);
   };
+  const openTouchup = () => {
+    if (!out) return;
+    setTouching({
+      title: said || '刚做的',
+      assets: [{ id: out, mime: sound ? 'audio/wav' : job.kind.startsWith('video.') ? 'video/mp4' : 'image/png' }],
+    });
+  };
   const ended = JOB_ENDED.includes(job.state);
+  const quickBtnCls =
+    'inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
   return (
     <RightClick
       actions={[
         { label: '怎么做的', icon: Info, run: onLook },
-        { label: '当参考图', icon: ImagePlus, off: !out || !job.kind.startsWith('image.'), run: onRefer },
-        { label: '处理', icon: SlidersHorizontal, off: !out, run: () => setTouching({ title: said || '刚做的', assets: [{ id: out!, mime: sound ? 'audio/wav' : job.kind.startsWith('video.') ? 'video/mp4' : 'image/png' }] }) },
+        { label: '当参考图', icon: ImagePlus, off: !out || !isImage, run: onRefer },
+        { label: '处理', icon: SlidersHorizontal, off: !out, run: openTouchup },
         { label: '到画布上改', icon: WandSparkles, off: !out || sound, run: () => void retouch() },
         { label: '在我的素材里看', icon: ImagePlus, off: !out, run: () => navigate('/media?at=library') },
         ...(ended ? [{ label: '再做一次', icon: RotateCcw, run: () => act(() => narralumeApi.retryJob(job.id)) }] : [{ label: '停掉', icon: Square, run: () => act(() => narralumeApi.cancelJob(job.id)) }]),
       ]}
     >
-      <li data-testid="made" className="mb-5 break-inside-avoid">
+      <li data-testid="made" className="group mb-5 break-inside-avoid">
         {out && sound ? (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-            <Waveform url={`/api/v1/assets/${out}/content`} color="#8295e8" label={said || '音频'} height={48} />
+            <Waveform url={`/api/v1/assets/${out}/content`} label={said || '音频'} height={48} />
           </div>
         ) : out ? (
           job.kind.startsWith('video.') ? <HoverVideo assetId={out} className="w-full rounded-2xl" /> : <img src={`/api/v1/assets/${out}/content`} alt={said} loading="lazy" style={shape} className="w-full rounded-2xl object-cover" />
         ) : (
           <LiveJobPreview job={job} sound={sound} shape={shape} onRetry={() => act(() => narralumeApi.retryJob(job.id))} />
         )}
-        <button type="button" onClick={onLook} title="看是怎么做的" className="mt-2 line-clamp-2 text-left text-[12.5px] leading-relaxed text-[var(--muted)] hover:text-[var(--text)]">{said}</button>
+        <div
+          data-testid="made-quick-actions"
+          role="group"
+          aria-label="作品快捷操作"
+          className="mt-2 flex flex-wrap items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100"
+        >
+          {out && (
+            <button type="button" data-testid="made-action-touchup" onClick={openTouchup} className={quickBtnCls}>
+              <SlidersHorizontal className="h-3 w-3 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              <span>精修</span>
+            </button>
+          )}
+          {out && isImage && (
+            <button type="button" data-testid="made-action-refer" onClick={onRefer} className={quickBtnCls}>
+              <ImagePlus className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>设为参考</span>
+            </button>
+          )}
+          {out && !sound && (
+            <button type="button" data-testid="made-action-canvas" onClick={() => void retouch()} className={quickBtnCls}>
+              <WandSparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>进画布</span>
+            </button>
+          )}
+          <button type="button" data-testid="made-action-how" onClick={onLook} className={quickBtnCls}>
+            <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>看做法</span>
+          </button>
+        </div>
+        <button type="button" onClick={onLook} title="看是怎么做的" className="mt-1.5 line-clamp-2 text-left text-[12.5px] leading-relaxed text-[var(--muted)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">{said}</button>
       </li>
     </RightClick>
   );
@@ -551,15 +590,17 @@ const small = (id?: string | null) => id && `/api/v1/assets/${id}/thumbnail`;
 /** 工作台：完整工具都在这里，不用先建项目也能直接做东西。 */
 export const StudioPage: React.FC = () => {
   const { t } = useTranslation();
+  const location = useLocation();
   const cache = useQueryClient();
-  const { projects, activeProjectId } = useStudioStore();
+  const { projects, activeProjectId, setTouching } = useStudioStore();
   const options = useQuery({ queryKey: ['make-options'], queryFn: narralumeApi.makeOptions, staleTime: Infinity });
   const made = useQuery({ queryKey: ['made'], queryFn: narralumeApi.listMade, refetchInterval: (q) => (q.state.data?.items.some((j) => !JOB_ENDED.includes(j.state)) ? 3000 : false) }).data?.items ?? [];
   const trends = useQuery({ queryKey: ['studio-trends'], queryFn: () => narralumeApi.listTrends({ platform: 'YouTube', sort: 'views', limit: '3' }) }).data?.items ?? [];
   const refs = useQuery({ queryKey: ['references'], queryFn: narralumeApi.listReferences }).data?.items ?? [];
   const cast = useQuery({ queryKey: ['cast', ''], queryFn: () => narralumeApi.listCast() }).data?.items ?? [];
   const runs = useQuery({ queryKey: ['productions'], queryFn: narralumeApi.runsAttention }).data?.items ?? [];
-  const [filled, setFilled] = useState<{ n: number; asked?: Partial<MakeAsk> }>({ n: 0 });
+  const prefill = (location.state as { studioPrefill?: Partial<MakeAsk> } | null)?.studioPrefill;
+  const [filled, setFilled] = useState<{ n: number; asked?: Partial<MakeAsk> }>(() => ({ n: 0, asked: prefill }));
   const [looking, setLooking] = useState('');
   const [madeCols, setMadeCols] = useState(5);
   const madeScrollRef = useRef<HTMLDivElement>(null);
@@ -611,11 +652,34 @@ export const StudioPage: React.FC = () => {
             还没有发布过
           </Tool>
         </section>
-        <Link to="/flows" data-testid="tool-自动工作流" className="surface-card-interactive flex items-center gap-3 px-5 py-3.5 text-[13px] text-[var(--muted)]">
-          <Workflow className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
-          <span className="font-semibold text-[var(--text)]">自动工作流</span>
-          <span className="truncate">到点就做、来了文件就做、别的软件来叫就做</span>
-        </Link>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))]">
+          <Link to="/viral?tab=launch" data-testid="tool-爆款专区" className="surface-card-interactive flex min-w-0 items-center gap-3 px-4 py-3.5 text-[13px] text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+            <Flame className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-[var(--text)]">爆款复刻与整剧连拍</span>
+              <span className="mt-0.5 block truncate text-[12px]">爆款拆解、小说拆集、整剧连拍与海外译制一站直通</span>
+            </span>
+          </Link>
+          <button
+            type="button"
+            data-testid="tool-画面精修"
+            onClick={() => setTouching({ title: '53 项 AI 画面声音精修', assets: [] })}
+            className="surface-card-interactive flex min-w-0 items-center gap-3 px-4 py-3.5 text-left text-[13px] text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <SlidersHorizontal className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-[var(--text)]">53 项 AI 画面声音精修</span>
+              <span className="mt-0.5 block truncate text-[12px]">画质增强、抠像换景、音轨降噪与人声分离全工具箱</span>
+            </span>
+          </button>
+          <Link to="/flows" data-testid="tool-自动工作流" className="surface-card-interactive flex min-w-0 items-center gap-3 px-4 py-3.5 text-[13px] text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+            <Workflow className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-[var(--text)]">自动工作流</span>
+              <span className="mt-0.5 block truncate text-[12px]">到点就做、来了文件就做、别的软件来叫就做</span>
+            </span>
+          </Link>
+        </div>
 
         {made.length > 0 && (
           <section className="space-y-4">

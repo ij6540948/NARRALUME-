@@ -160,7 +160,7 @@ export const LoraTrainDialog: React.FC<LoraTrainDialogProps> = ({ open, onOpenCh
               <ul className="grid max-h-[150px] grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
                 {candidateIds.slice(0, 60).map((aid) => {
                   const on = selectedIds.includes(aid);
-                  return <li key={aid}><button type="button" aria-pressed={on} onClick={() => setSelectedIds((p) => (p.includes(aid) ? p.filter((x) => x !== aid) : [...p, aid]))} className={`relative block aspect-square w-full overflow-hidden rounded-xl border-2 ${on ? 'border-[var(--accent)]' : 'border-transparent'}`}><img src={`/api/v1/assets/${aid}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />{on && <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white"><Check className="h-3 w-3" /></span>}</button></li>;
+                  return <li key={aid}><button type="button" aria-pressed={on} onClick={() => setSelectedIds((p) => (p.includes(aid) ? p.filter((x) => x !== aid) : [...p, aid]))} className={`relative block aspect-square w-full overflow-hidden rounded-xl border-2 ${on ? 'border-[var(--accent)]' : 'border-transparent'}`}><img src={`/api/v1/assets/${aid}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />{on && <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><Check className="h-3 w-3" /></span>}</button></li>;
                 })}
               </ul>
             </div>

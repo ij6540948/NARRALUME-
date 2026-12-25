@@ -81,7 +81,7 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
             <input ref={fileRef} type="file" hidden accept=".txt,.md" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then(p.onNovelText); }} />
             <button type="button" onClick={() => fileRef.current?.click()} className={PILL}><Plus className="h-3.5 w-3.5" /><span>导入文本文件</span></button>
           </div>
-          <textarea data-testid="workbench-novel-input" rows={5} value={p.novelText} onChange={(e) => p.onNovelText(e.target.value)} placeholder="粘贴带章节标题的小说正文（如：第一章 雾中来客 … 第二章 渡口密信 …），系统将确定性拆章并建立分集工程。" className={FIELD} />
+          <textarea data-testid="workbench-novel-input" rows={5} value={p.novelText} onChange={(e) => p.onNovelText(e.target.value)} placeholder="粘贴带章节标题的小说正文（如：第一章 雾中来客 … 第二章 渡口密信 …），系统将按章节自动拆分并建立分集工程。" className={FIELD} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
               <span>最多拆出</span>
@@ -90,7 +90,7 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
             </label>
             <button type="button" data-testid="workbench-split-novel-btn" disabled={p.splitting || !p.novelText.trim()} onClick={p.onSplitNovel} className={PILL}>
               {p.splitting ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" />}
-              <span>{p.splitting ? '正在拆章建集…' : '确定性拆章并建分集'}</span>
+              <span>{p.splitting ? '正在拆章建集…' : '按章节自动拆分成多集'}</span>
             </button>
           </div>
           {p.splitResult && (
@@ -126,7 +126,7 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
           </label>
           {p.selectedSeriesId === '__new__' && p.isSeriesScope && (
             <label className="block space-y-1.5">
-              <span className="block text-[12.5px] text-[var(--muted)]">剧集核心定位（写入静态圣经）</span>
+              <span className="block text-[12.5px] text-[var(--muted)]">剧集核心定位（写入全剧设定档案）</span>
               <input value={p.newSeriesLogline} onChange={(e) => p.onNewSeriesLogline(e.target.value)} placeholder="例如：民国雨夜渡口悬疑短剧，每集 90 秒" className={FIELD} />
             </label>
           )}
@@ -178,7 +178,7 @@ export const WorkbenchSourceCard: React.FC<WorkbenchSourceCardProps> = (p) => {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-4 py-3 text-[12.5px]">
           <span className="flex items-center gap-2 text-[var(--muted)]">
             {p.source === 'reference_series' ? <Layers className="h-4 w-4 text-[var(--accent)]" /> : <Globe2 className="h-4 w-4 text-[var(--accent)]" />}
-            <span>{p.source === 'reference_series' ? '整部参考剧建议先在专属解析台批量导入各集，融合生成跨集参考圣经。' : '多语种批量配音、全剧术语表注入与双工具盲测可在海外批量译制台一键发起。'}</span>
+            <span>{p.source === 'reference_series' ? '整部参考剧建议先在专属解析台批量导入各集，自动汇总全剧风格参考档案。' : '多语种批量配音、全剧术语表注入与双工具盲测可在海外批量译制台一键发起。'}</span>
           </span>
           <button type="button" onClick={() => p.onSwitchTab!(p.source === 'reference_series' ? 'series-ref' : 'overseas')} className={PILL}>
             {p.source === 'reference_series' ? '打开整部参考剧解析台' : '打开海外批量译制台'}

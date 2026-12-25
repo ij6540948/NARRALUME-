@@ -57,7 +57,7 @@ const AppBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => 
       <Touchup />
       <PublishModal />
       <VoiceLayer />
-      <Toaster theme={theme} position="bottom-right" offset={{ bottom: 92, right: 20 }} toastOptions={{ style: { background: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 14, fontSize: 13.5 }, actionButtonStyle: { background: 'var(--accent)', color: '#fff', borderRadius: 999 } }} />
+      <Toaster theme={theme} position="bottom-right" offset={{ bottom: 92, right: 20 }} toastOptions={{ style: { background: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: 14, fontSize: 13.5 }, actionButtonStyle: { background: 'var(--accent)', color: 'var(--on-accent)', borderRadius: 999 } }} />
     </>
   );
 };
