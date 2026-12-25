@@ -52,7 +52,7 @@ async function uploadBytes(request: APIRequestContext, raw: Buffer, filename: st
   const chunkRes = await request.put(`/api/v1/assets/uploads/${up.upload_id}/chunks/0`, { data: raw });
   expect(chunkRes.ok(), await chunkRes.text()).toBeTruthy();
   const commitRes = await request.post(`/api/v1/assets/uploads/${up.upload_id}/commit`, {
-    data: { sha256, project_id: project },
+    data: { sha256, project_id: project, rights_basis: 'owned' },
   });
   expect(commitRes.ok(), await commitRes.text()).toBeTruthy();
   return (await commitRes.json()).id as string;

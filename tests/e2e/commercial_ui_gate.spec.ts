@@ -17,7 +17,7 @@ async function upload(request: APIRequestContext, file: string, mime: string, pr
   const sha256 = createHash('sha256').update(raw).digest('hex');
   const up = await (await request.post('/api/v1/assets/uploads', { data: { sha256, size: raw.length, media_type: mime, filename: path.basename(file) } })).json();
   await request.put(`/api/v1/assets/uploads/${up.upload_id}/chunks/0`, { data: raw });
-  return (await (await request.post(`/api/v1/assets/uploads/${up.upload_id}/commit`, { data: { sha256, project_id: project } })).json()).id;
+  return (await (await request.post(`/api/v1/assets/uploads/${up.upload_id}/commit`, { data: { sha256, project_id: project, rights_basis: 'owned' } })).json()).id;
 }
 
 const still = (name: string, color: string) => {

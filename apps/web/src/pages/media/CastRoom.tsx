@@ -41,7 +41,7 @@ const Maker: React.FC<{ options: CastOptions; kind: CastKind; onMade: (id: strin
     onDrop: (files) =>
       void attempt(async () => {
         for (const f of files) {
-          const added = (await narralumeApi.uploadAssetFile(f)) as unknown as { id: string };
+          const added = (await narralumeApi.uploadAssetFile(f, undefined, { rightsBasis: 'owned' })) as unknown as { id: string };
           setPhotos((now) => [...now, added.id].slice(-4));
         }
       }),

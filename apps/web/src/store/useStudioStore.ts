@@ -397,7 +397,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
     useOwnMedia: async (projectId, shotId, file) => {
       const done = await attempt('使用自己的素材', async () => {
-        const asset = await narralumeApi.uploadAssetFile(file, projectId);
+        const asset = await narralumeApi.uploadAssetFile(file, projectId, { rightsBasis: 'owned' });
         return narralumeApi.useOwnMedia(projectId, shotId, String(asset.id));
       }, projectId);
       if (done) {
@@ -476,7 +476,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }),
     useOwnSheet: async (projectId, name, file) => {
       const done = await attempt('换设定图', async () => {
-        const asset = await narralumeApi.uploadAssetFile(file, projectId);
+        const asset = await narralumeApi.uploadAssetFile(file, projectId, { rightsBasis: 'owned' });
         return narralumeApi.useOwnSheet(projectId, name, String(asset.id));
       });
       if (done) await refresh(projectId);

@@ -136,7 +136,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
       const localIds = [...chosen];
       let uploadedId = '';
       if (ext.file) {
-        uploadedId = (await narralumeApi.uploadAssetFile(ext.file)).id;
+        uploadedId = (await narralumeApi.uploadAssetFile(ext.file, undefined, { rightsBasis: 'owned' })).id;
         localIds.push(uploadedId);
       }
       const res = await narralumeApi.importProviderOutput({ provider_name: ext.provider.trim(), local_asset_ids: Array.from(new Set(localIds)), source_url: ext.url.trim() || null, consent: ext.consent, confirmation_token: crypto.randomUUID(), idempotency_key: crypto.randomUUID() });
@@ -172,6 +172,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
       await narralumeApi
         .uploadAssetFile(file, undefined, {
           resumable: resumableMode ? true : undefined,
+          rightsBasis: 'owned',
           onTusStart: (ctrl) => { tusCtrlRef.current = ctrl; },
           onProgress: (info) => setSending({ done: i, all: files.length, name: file.name, progress: info }),
         })

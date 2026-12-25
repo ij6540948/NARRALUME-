@@ -54,7 +54,7 @@ export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => 
   const send = (what: Parameters<typeof narralumeApi.soundDo>[1], body: Record<string, unknown>) => run(() => narralumeApi.soundDo(id, what, body));
 
   /** 本机的录音或音乐先进素材库。 */
-  const upload = async (file: File) => ((await narralumeApi.uploadAssetFile(file, id)) as unknown as AssetRecord).id;
+  const upload = async (file: File) => ((await narralumeApi.uploadAssetFile(file, id, { rightsBasis: 'owned' })) as unknown as AssetRecord).id;
 
   if (!desk.data) return <p className="surface-card flex items-center justify-center gap-2 p-10 text-[13.5px] text-[var(--muted)]">{desk.error ? desk.error.message : <><Spin />正在打开声音</>}</p>;
   const { people, shots, music, music_job, tunes, consent, languages, ready } = desk.data;

@@ -25,7 +25,7 @@ export const PickPicture: React.FC<{ projectId: string; label: string; onPick: (
     if (!file) return;
     setBusy(true);
     try {
-      const asset = await narralumeApi.uploadAssetFile(file, projectId);
+      const asset = await narralumeApi.uploadAssetFile(file, projectId, { rightsBasis: 'owned' });
       await cache.invalidateQueries({ queryKey: ['assets'] });
       take(String(asset.id));
     } catch (err) {

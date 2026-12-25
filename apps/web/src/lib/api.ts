@@ -505,7 +505,7 @@ export const narralumeApi = {
     opts?.onProgress?.({ bytesSent: buf.byteLength, bytesTotal: buf.byteLength, percent: 100, uploadId: init.upload_id, viaTus: false });
     return apiFetch<AssetRecord>(`/api/v1/assets/uploads/${init.upload_id}/commit`, {
       method: 'POST',
-      body: JSON.stringify({ sha256, project_id: projectId }),
+      body: JSON.stringify({ sha256, project_id: projectId, ...(opts?.rightsBasis ? { rights_basis: opts.rightsBasis } : {}) }),
     });
   },
   /** asset、shot：打开时正对着要改的那个。 */

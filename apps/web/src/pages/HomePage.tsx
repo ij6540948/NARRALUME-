@@ -98,7 +98,7 @@ export const HomePage: React.FC = () => {
       const proj = await createProjectFromPrompt(prompt, selectedMode, settingsPayload);
       if (!proj) return;
       for (const file of files) {
-        await narralumeApi.uploadAssetFile(file, proj.id).catch((err: Error) => setToast(`${file.name} 没有传上去：${err.message}`));
+        await narralumeApi.uploadAssetFile(file, proj.id, { rightsBasis: 'owned' }).catch((err: Error) => setToast(`${file.name} 没有传上去：${err.message}`));
       }
       navigate(`/projects/${proj.id}/${selectedMode}`);
     } finally {

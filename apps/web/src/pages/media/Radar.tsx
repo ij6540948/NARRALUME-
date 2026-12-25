@@ -4,6 +4,7 @@ import { ArrowRight, Bookmark, Camera, Check, EyeOff, Flame, Link2, Play, Plus, 
 
 import { Frame } from '@/components/Frame';
 import { RadarExtensions } from '@/components/RadarExtensions';
+import { StudioSelect, type SelectOption } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/time';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
@@ -139,6 +140,14 @@ const SORTS = [
   ['new', '最近发现'],
 ] as const;
 
+type ReferenceUploadPerm = 'authorized_analysis_only' | 'licensed' | 'owned';
+
+const REFERENCE_UPLOAD_PERMS: SelectOption[] = [
+  { value: 'authorized_analysis_only', label: '仅限分析（默认安全）' },
+  { value: 'licensed', label: '已获翻拍授权' },
+  { value: 'owned', label: '自有原创' },
+];
+
 export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed) => void }> = ({ options, onOpen }) => {
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
@@ -155,6 +164,7 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
   const [picks, setPicks] = useState<TrendCandidate[]>([]);
   const [busy, setBusy] = useState(false);
   const [tasks, setTasks] = useState<{ search?: string; hot?: string }>({});
+  const [uploadPerm, setUploadPerm] = useState<ReferenceUploadPerm>('authorized_analysis_only');
   const link = isLink(text);
 
   const references = useQuery({
@@ -205,8 +215,8 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
   const upload = (f?: File) =>
     f &&
     attempt(async () => {
-      const asset = await narralumeApi.uploadAssetFile(f);
-      const id = await narralumeApi.addReference({ asset_id: String(asset.id), title: f.name }, 'owned');
+      const asset = await narralumeApi.uploadAssetFile(f, undefined, { rightsBasis: uploadPerm });
+      const id = await narralumeApi.addReference({ asset_id: String(asset.id), title: f.name }, uploadPerm);
       await cache.invalidateQueries({ queryKey: ['references'] });
       onOpen({ references: [id] });
     });
@@ -266,7 +276,7 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
           {link ? <Link2 className="h-5 w-5 shrink-0 text-[var(--accent)]" /> : <Search className="h-5 w-5 shrink-0 text-[var(--muted)]" />}
           <input data-testid="radar-input" value={text} onChange={(e) => setText(e.target.value)} aria-label="贴视频链接或写题材" placeholder="贴一条视频链接，或者写个题材看看什么在火" className="min-w-0 flex-1 bg-transparent py-2 text-[15px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
           <input ref={file} type="file" hidden accept="video/*" data-testid="radar-file" onChange={(e) => void upload(e.target.files?.[0])} />
-          <button type="button" title="用自己电脑里的视频" aria-label="上传视频" disabled={busy} onClick={() => file.current?.click()} className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
+          <button type="button" title="上传本地参考视频（按下方所选权属入库）" aria-label="上传视频" disabled={busy} onClick={() => file.current?.click()} className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
             <Upload className="h-[18px] w-[18px]" />
           </button>
           <button type="submit" data-testid="radar-go" disabled={busy || !text.trim()} className="btn-iris flex h-10 items-center gap-2 rounded-xl px-5 text-[14px] font-medium disabled:opacity-50">
@@ -300,6 +310,17 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
                 {w.name}
               </button>
             ))}
+          <div className="inline-flex items-center gap-1.5 pl-1">
+            <span className="text-[12px] text-[var(--muted)]">参考片权属</span>
+            <StudioSelect
+              testId="radar-upload-perm"
+              ariaLabel="本地参考片上传权属"
+              value={uploadPerm}
+              onValueChange={(v) => setUploadPerm(v as ReferenceUploadPerm)}
+              options={REFERENCE_UPLOAD_PERMS}
+              className="min-w-[168px]"
+            />
+          </div>
         </div>
       </form>
 

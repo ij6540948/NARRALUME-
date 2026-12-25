@@ -29,6 +29,9 @@ const SCENARIO_LABELS: Record<string, string> = {
   emotional_drama: '强情绪戏剧冲突',
   fast_short_drama: '竖屏快节奏短剧',
 };
+const SKIP_REASON_LABELS: Record<string, string> = {
+  missing_film_asset: '尚未生成成片',
+};
 
 const FALLBACK_DUB: SelectOption[] = [{ value: 'auto', label: DUB_LABELS.auto }, { value: 'pyvideotrans', label: DUB_LABELS.pyvideotrans }, { value: 'videolingo', label: DUB_LABELS.videolingo }];
 const FALLBACK_LIP: SelectOption[] = [{ value: 'none', label: LIP_LABELS.none }, { value: 'musetalk', label: LIP_LABELS.musetalk }, { value: 'latentsync', label: LIP_LABELS.latentsync }];
@@ -53,11 +56,20 @@ function toOptions(
     }
     const id = item.id;
     const base = item.label || labelMap[id.toLowerCase()] || item.name || id;
-    const note = typeof item.notes === 'string' && item.notes ? ` — ${item.notes}` : item.description ? ` — ${item.description}` : '';
-    return { value: id, label: sanitizeVisibleText(`${base}${note}`) };
+    return { value: id, label: sanitizeVisibleText(base) };
   });
   if (prepend && !mapped.some((m) => m.value === prepend.value)) return [prepend, ...mapped];
   return mapped;
+}
+
+function findOptionNote(
+  raw: Array<LocalizationEngineOption | LocalizationScenarioOption | string> | undefined,
+  selectedId: string,
+): string | undefined {
+  const hit = raw?.find((item) => typeof item !== 'string' && item.id.toLowerCase() === selectedId.toLowerCase());
+  if (!hit || typeof hit === 'string') return undefined;
+  const note = typeof hit.notes === 'string' && hit.notes ? hit.notes : hit.description;
+  return note ? sanitizeVisibleText(note) : undefined;
 }
 
 export interface OverseasDubbingPanelProps {
@@ -98,6 +110,9 @@ export const OverseasDubbingPanel: React.FC<OverseasDubbingPanelProps> = ({ init
   useEffect(() => {
     if (scenarioOptions.length && !scenarioOptions.some((o) => o.value === scenario)) setScenario(scenarioOptions[0].value);
   }, [scenarioOptions, scenario]);
+
+  const dubNote = useMemo(() => findOptionNote(enginesQuery.data?.dub_engines, dubEngine), [enginesQuery.data?.dub_engines, dubEngine]);
+  const lipNote = useMemo(() => findOptionNote(enginesQuery.data?.lip_engines, lipEngine), [enginesQuery.data?.lip_engines, lipEngine]);
 
   const toggleLang = (id: string) => setLangs((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
@@ -151,11 +166,11 @@ export const OverseasDubbingPanel: React.FC<OverseasDubbingPanelProps> = ({ init
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
+          <div className="space-y-1.5" title={dubNote}>
             <span className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]"><Mic2 className="h-3.5 w-3.5" />配音译制工具</span>
             <StudioSelect testId="overseas-dub-engine" ariaLabel="配音译制工具" value={dubEngine} onValueChange={setDubEngine} options={dubOptions} className="w-full" />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1.5" title={lipNote}>
             <span className="block text-[12px] text-[var(--muted)]">口型同步方案</span>
             <StudioSelect testId="overseas-lip-engine" ariaLabel="口型同步方案" value={lipEngine} onValueChange={setLipEngine} options={lipOptions} className="w-full" />
           </div>
@@ -223,7 +238,7 @@ export const OverseasDubbingPanel: React.FC<OverseasDubbingPanelProps> = ({ init
                 <ul className="space-y-0.5 text-[var(--muted)]">
                   {result.skipped_episodes!.map((ep) => (
                     <li key={`${ep.project_id}-${ep.episode_number}`}>
-                      第 {ep.episode_number} 集：{sanitizeVisibleText(ep.reason || '尚未生成成片')}
+                      第 {ep.episode_number} 集：{sanitizeVisibleText((ep.reason && SKIP_REASON_LABELS[ep.reason.trim().toLowerCase()]) || ep.reason || '尚未生成成片')}
                     </li>
                   ))}
                 </ul>

@@ -73,7 +73,7 @@ export const ProductionSetupWizard: React.FC<ProductionSetupWizardProps> = ({ op
     try {
       const assetIds: string[] = [];
       for (const f of files) {
-        const asset = await narralumeApi.uploadAssetFile(f);
+        const asset = await narralumeApi.uploadAssetFile(f, undefined, { rightsBasis: 'owned' });
         if (asset?.id) assetIds.push(asset.id);
       }
       const composedIdea = [idea.trim() || files.map((f) => f.name).join('、'), pickedMotion?.promptPhrase, pickedStyle?.promptPhrase].filter(Boolean).join('；');

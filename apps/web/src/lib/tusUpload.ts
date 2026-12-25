@@ -50,6 +50,7 @@ export function runTusUpload(
         filename: file.name,
         filetype: file.type || 'application/octet-stream',
         sha256,
+        ...(opts?.rightsBasis ? { rights_basis: opts.rightsBasis } : {}),
         ...(projectId ? { project_id: projectId } : {}),
       },
       onUploadUrlAvailable: () => {

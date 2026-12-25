@@ -15,7 +15,8 @@ from typing import Any
 import jsonschema
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from zeroconf import ServiceInfo, Zeroconf
 
@@ -108,14 +109,21 @@ def save_idempotency(db: Session, scope: str, key: str | None, payload: Any, res
     if not key:
         return
     full_key = f"{scope}:{key}"
-    if db.get(IdempotencyModel, full_key) is None:
-        db.add(
-            IdempotencyModel(
-                key=full_key,
-                request_hash=canonical_sha256(payload),
-                response_body=response,
+    if db.get(IdempotencyModel, full_key) is not None:
+        return
+    try:
+        with db.begin_nested():
+            db.execute(
+                insert(IdempotencyModel.__table__).values(
+                    key=full_key,
+                    request_hash=canonical_sha256(payload),
+                    response_body=response,
+                )
             )
-        )
+    except IntegrityError:
+        if db.get(IdempotencyModel, full_key) is None:
+            raise
+        return
 
 
 def enforce_idempotent_human_action(

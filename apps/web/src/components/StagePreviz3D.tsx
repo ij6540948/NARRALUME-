@@ -60,7 +60,7 @@ export const StagePreviz3D: React.FC<{ project: ProjectRecord; shotId?: string }
   const uploadModelToLibrary = async () => {
     if (!model?.file) return;
     try {
-      await narralumeApi.uploadAssetFile(model.file, project.id);
+      await narralumeApi.uploadAssetFile(model.file, project.id, { rightsBasis: 'owned' });
       await cache.invalidateQueries({ queryKey: ['assets'] });
       setToast(t('stage3d.modelSaved', { name: model.name, defaultValue: '模型“{{name}}”已存入项目素材库' }));
     } catch (err) { setToast((err as Error).message); }
@@ -72,7 +72,7 @@ export const StagePreviz3D: React.FC<{ project: ProjectRecord; shotId?: string }
       const blob = await captureRef.current();
       if (!blob) throw new Error(t('stage3d.captureEmpty', { defaultValue: '未能抓取三维画面，请稍后再试' }));
       const file = new File([blob], `previz-${preset}-${focalMm}mm-${Date.now()}.png`, { type: 'image/png' });
-      const created = await narralumeApi.uploadAssetFile(file, project.id);
+      const created = await narralumeApi.uploadAssetFile(file, project.id, { rightsBasis: 'owned' });
       setLastShotAsset(created);
       if (applyToShot && shotId) {
         await narralumeApi.useOwnMedia(project.id, shotId, created.id);

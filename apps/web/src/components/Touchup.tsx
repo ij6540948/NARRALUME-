@@ -28,7 +28,7 @@ export const PickAsset: React.FC<{ kind: string; label: string; value: string; o
     multiple: false,
     onDrop: ([file]) =>
       file &&
-      void narralumeApi.uploadAssetFile(file).then(
+      void narralumeApi.uploadAssetFile(file, undefined, { rightsBasis: 'owned' }).then(
         async (a) => {
           await cache.invalidateQueries({ queryKey: ['assets'] });
           onPick(String(a.id));

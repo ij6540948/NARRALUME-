@@ -178,13 +178,13 @@ export const ReferenceComparePanel: React.FC<ReferenceComparePanelProps> = ({ pr
           {refVideoUrl && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[12.5px] text-[var(--muted)]"><span className="font-medium text-[var(--text)]">授权参考原片：{data?.reference_title || '原片'}</span><span>{audioSide === 'both' || audioSide === 'ref' ? '发声' : '静音'}</span></div>
-              <video ref={refVideoRef} src={refVideoUrl} muted={audioSide === 'gen' || audioSide === 'mute'} playsInline onLoadedMetadata={(e) => setDuration((d) => Math.max(d, e.currentTarget.duration || 0))} onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)} onEnded={() => setPlaying(false)} className="aspect-video w-full rounded-xl bg-black object-contain" />
+              <video ref={refVideoRef} src={refVideoUrl} muted={audioSide === 'gen' || audioSide === 'mute'} playsInline onLoadedMetadata={(e) => { const dur = e.currentTarget.duration || 0; setDuration((d) => Math.max(d, dur)); }} onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)} onEnded={() => setPlaying(false)} className="aspect-video w-full rounded-xl bg-black object-contain" />
             </div>
           )}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[12.5px] text-[var(--muted)]"><span className="font-medium text-[var(--text)]">生成作品成片：{activeProject?.title || data?.project_title || '当前作品'}</span>{refVideoUrl && <span>{audioSide === 'both' || audioSide === 'gen' ? '发声' : '静音'}</span>}</div>
             {genVideoUrl ? (
-              <video ref={genVideoRef} src={genVideoUrl} muted={Boolean(refVideoUrl) && (audioSide === 'ref' || audioSide === 'mute')} controls={!refVideoUrl} playsInline onLoadedMetadata={(e) => setDuration((d) => Math.max(d, e.currentTarget.duration || 0))} onTimeUpdate={(e) => !refVideoUrl && setCurrentTime(e.currentTarget.currentTime)} onEnded={() => setPlaying(false)} className="aspect-video w-full rounded-xl bg-black object-contain" />
+              <video ref={genVideoRef} src={genVideoUrl} muted={Boolean(refVideoUrl) && (audioSide === 'ref' || audioSide === 'mute')} controls={!refVideoUrl} playsInline onLoadedMetadata={(e) => { const dur = e.currentTarget.duration || 0; setDuration((d) => Math.max(d, dur)); }} onTimeUpdate={(e) => !refVideoUrl && setCurrentTime(e.currentTarget.currentTime)} onEnded={() => setPlaying(false)} className="aspect-video w-full rounded-xl bg-black object-contain" />
             ) : (
               <div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] text-[13px] text-[var(--muted)]"><Film className="h-5 w-5" /><span>尚未合成整条成片，可先在下方逐镜头标注保留、替换或锁定</span></div>
             )}

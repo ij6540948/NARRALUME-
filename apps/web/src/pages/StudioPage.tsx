@@ -105,7 +105,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
     onDrop: (added) =>
       void attempt(async () => {
         for (const f of added) {
-          const { id: asset } = (await narralumeApi.uploadAssetFile(f)) as unknown as { id: string };
+          const { id: asset } = (await narralumeApi.uploadAssetFile(f, undefined, { rightsBasis: 'owned' })) as unknown as { id: string };
           setFiles((now) => {
             if (kind.ordered && now.length >= kind.max_files!) {
               setToast(`最多放 ${kind.max_files} 张，多出来的没有放`);

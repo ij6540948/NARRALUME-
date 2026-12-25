@@ -6,7 +6,19 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = Path(SPECPATH).parent
 VENDOR_DIR = ROOT / "vendor"
 
-datas = [(str(ROOT / "config" / n), "config") for n in ("generation_workflows.json", "device_pools.json", "tools.json", "trendradar.yaml")]
+datas = [
+    (str(ROOT / "config" / n), "config")
+    for n in (
+        "generation_workflows.json",
+        "device_pools.json",
+        "tools.json",
+        "trendradar.yaml",
+        "storage.json",
+        "custom_nodes_lock.json",
+        "platform.json",
+        "model_manifest.json",
+    )
+]
 for sub in ("tools", "lib"):
     vp = VENDOR_DIR / "openmontage" / sub
     if vp.is_dir():
@@ -29,17 +41,26 @@ hiddenimports = [
     "httpx",
     "huggingface_hub",
     "yaml",
+    "diskcache",
+    "packaging",
+    "zeroconf",
+    "modelscan",
+    "safetensors",
+    "narralume_worker.worker_entry",
     "adapters.gpu_discovery",
     "adapters.comfy_cli_bridge",
     "adapters.mlt_render",
     "adapters.tool_runner",
     "adapters.temporal_worker",
     "adapters.local_engine",
+    "adapters.model_trust",
+    "adapters.model_cache",
+    "adapters.net_bench",
     "adapters.wangp.bridge",
     "keyring.backends.Windows",
 ]
 
-for pkg in ("temporalio", "certifi", "mcp"):
+for pkg in ("temporalio", "certifi", "mcp", "diskcache", "modelscan", "safetensors", "zeroconf", "packaging"):
     try:
         p_datas, p_bins, p_hidden = collect_all(pkg)
         datas.extend(p_datas)

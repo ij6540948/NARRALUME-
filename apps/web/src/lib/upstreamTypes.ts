@@ -3,7 +3,7 @@ import type { AssetRecord, JobRecord } from './types';
 export interface TusCapabilities { available: boolean; version: string; extensions: string[]; max_size: number | null; }
 export interface UploadProgressInfo { bytesSent: number; bytesTotal: number; percent: number; uploadId: string | null; viaTus: boolean; }
 export interface TusUploadControl { uploadId: string | null; abort: (terminate?: boolean) => Promise<void>; }
-export interface UploadAssetOptions { resumable?: boolean; chunkSize?: number; onProgress?: (info: UploadProgressInfo) => void; onTusStart?: (ctrl: TusUploadControl) => void; }
+export interface UploadAssetOptions { resumable?: boolean; chunkSize?: number; rightsBasis?: 'owned' | 'licensed' | 'authorized_analysis_only' | 'unverified_local'; onProgress?: (info: UploadProgressInfo) => void; onTusStart?: (ctrl: TusUploadControl) => void; }
 
 export type ColorSpaceId = 'Rec.709' | 'ACEScg' | 'sRGB' | 'Rec.2020';
 export type DisplaySpaceId = 'Rec.709' | 'sRGB' | 'Rec.2020';
