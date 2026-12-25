@@ -88,6 +88,7 @@ export const AutoProducePage: React.FC = () => {
   // Inline stage editors (no page jump required!)
   const [inlineBrief, setInlineBrief] = useState(project?.prompt || '');
   const [inlineLogline, setInlineLogline] = useState(project?.script_data?.logline || project?.prompt || '');
+  const loadedAutoProjectIdRef = useRef<string | null>(null);
 
   // Batch Variants (Hypit SVML + Budget Cap + Reuse Rate)
   const [variantCount, setVariantCount] = useState('4');
@@ -126,7 +127,8 @@ export const AutoProducePage: React.FC = () => {
   }, [projectId, backendOnline, selectProject]);
 
   useEffect(() => {
-    if (project) {
+    if (project && loadedAutoProjectIdRef.current !== project.id) {
+      loadedAutoProjectIdRef.current = project.id;
       setInlineBrief(project.prompt || '');
       setInlineLogline(project.script_data?.logline || project.prompt || '');
       setFbPubId(`pub-${(project.id || 'ep01').slice(0, 8)}`);

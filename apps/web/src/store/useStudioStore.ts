@@ -1256,18 +1256,35 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   updateProjectSettings: async (projectId, patch) => {
+    const nextPrompt = typeof patch.prompt === 'string' ? patch.prompt : undefined;
+    const nextTitle =
+      typeof patch.title === 'string'
+        ? patch.title
+        : typeof patch.series_title === 'string' && patch.series_title.trim()
+          ? patch.series_title.trim()
+          : undefined;
     set((s) => ({
       projects: s.projects.map((p) =>
-        p.id === projectId ? { ...p, settings: { ...p.settings, ...patch } } : p,
+        p.id === projectId
+          ? {
+              ...p,
+              ...(nextPrompt !== undefined ? { prompt: nextPrompt } : {}),
+              ...(nextTitle !== undefined ? { title: nextTitle } : {}),
+              settings: { ...p.settings, ...patch },
+            }
+          : p,
       ),
     }));
     if (get().backendOnline && isBackendProjectId(projectId)) {
-      narralumeApi
-        .projectCommand(projectId, { command: 'update_meta', payload: { settings: patch } })
-        .then((res) => {
-          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
-        })
-        .catch(() => {});
+      const payload: Record<string, unknown> = { settings: patch };
+      if (nextPrompt !== undefined) payload.prompt = nextPrompt;
+      if (nextTitle !== undefined) payload.title = nextTitle;
+      try {
+        const res = await narralumeApi.projectCommand(projectId, { command: 'update_meta', payload });
+        set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
+      } catch {
+        // preserve optimistic local state on transient network failure
+      }
     }
   },
 

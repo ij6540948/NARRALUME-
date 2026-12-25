@@ -248,13 +248,17 @@ export const GuidedPage: React.FC = () => {
   const [aiBusy, setAiBusy] = useState(false);
   const [genCapability, setGenCapability] = useState<'video.generate' | 'image.keyframe'>('video.generate');
   const [seriesTitle, setSeriesTitle] = useState(project?.title || '短剧系列 · 第一季');
-  const [genre, setGenre] = useState('cinema_short');
-  const [mood, setMood] = useState('冷调电影感');
+  const [genre, setGenre] = useState(String(project?.settings?.genre || 'cinema_short'));
+  const [mood, setMood] = useState(String(project?.settings?.style_mood || '冷调电影感'));
   const [exportOpen, setExportOpen] = useState(false);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewFrame, setPreviewFrame] = useState(0);
 
   const [scenes, setScenes] = useState<EditableScene[]>([]);
+  const loadedProjectIdRef = useRef<string | null>(null);
+  const ideaDirtyRef = useRef(false);
+  const titleDirtyRef = useRef(false);
+  const scenesDirtyRef = useRef(false);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
@@ -262,24 +266,42 @@ export const GuidedPage: React.FC = () => {
 
   useEffect(() => {
     if (!project) return;
-    if (project.prompt) setIdeaText(project.prompt);
-    if (project.title) setSeriesTitle(project.title);
-    const srcScenes = project.script_data?.scenes || project.script_data?.outline;
-    if (srcScenes && srcScenes.length > 0) {
-      setScenes(
-        srcScenes.map((sc, idx) => ({
-          scene_id: sc.scene_id || `scene-0${idx + 1}`,
-          title: sc.title || `第 ${idx + 1} 场`,
-          location: sc.location || '主场景',
-          summary: sc.summary || '',
-          dialogues:
-            sc.dialogues && sc.dialogues.length > 0
-              ? sc.dialogues.map((d) => ({ speaker: d.speaker || '主角', line: d.line || '' }))
-              : [{ speaker: '旁白', line: sc.summary || '' }],
-        })),
-      );
+    const isNewProject = loadedProjectIdRef.current !== project.id;
+    if (isNewProject) {
+      loadedProjectIdRef.current = project.id;
+      ideaDirtyRef.current = false;
+      titleDirtyRef.current = false;
+      scenesDirtyRef.current = false;
+      setIdeaText(project.prompt || '');
+      setSeriesTitle(project.title || '短剧系列 · 第一季');
+      setGenre(String(project.settings?.genre || 'cinema_short'));
+      setMood(String(project.settings?.style_mood || '冷调电影感'));
     } else {
-      setScenes([]);
+      if (!ideaDirtyRef.current && project.prompt && !ideaText) {
+        setIdeaText(project.prompt);
+      }
+      if (!titleDirtyRef.current && project.title && !seriesTitle) {
+        setSeriesTitle(project.title);
+      }
+    }
+    const srcScenes = project.script_data?.scenes || project.script_data?.outline;
+    if (isNewProject || !scenesDirtyRef.current) {
+      if (srcScenes && srcScenes.length > 0) {
+        setScenes(
+          srcScenes.map((sc, idx) => ({
+            scene_id: sc.scene_id || `scene-0${idx + 1}`,
+            title: sc.title || `第 ${idx + 1} 场`,
+            location: sc.location || '主场景',
+            summary: sc.summary || '',
+            dialogues:
+              sc.dialogues && sc.dialogues.length > 0
+                ? sc.dialogues.map((d) => ({ speaker: d.speaker || '主角', line: d.line || '' }))
+                : [{ speaker: '旁白', line: sc.summary || '' }],
+          })),
+        );
+      } else if (isNewProject) {
+        setScenes([]);
+      }
     }
   }, [project?.id, project?.prompt, project?.title, project?.script_data]);
 
@@ -365,6 +387,7 @@ export const GuidedPage: React.FC = () => {
     setAiBusy(true);
     try {
       if (backendOnline) {
+        scenesDirtyRef.current = false;
         await narralumeApi.aiGenerateScript(project.id, {
           prompt: ideaText || project.prompt,
           genre,
@@ -448,8 +471,11 @@ export const GuidedPage: React.FC = () => {
 
   const handleConfirmNext = async () => {
     if (step === 1) {
-      await updateProjectSettings(project.id, { style_mood: mood, genre, series_title: seriesTitle, prompt: ideaText });
+      ideaDirtyRef.current = false;
+      titleDirtyRef.current = false;
+      await updateProjectSettings(project.id, { style_mood: mood, genre, series_title: seriesTitle, title: seriesTitle, prompt: ideaText });
       if (backendOnline && scenes.length === 0) {
+        scenesDirtyRef.current = false;
         setAiBusy(true);
         try {
           await narralumeApi.aiGenerateScript(project.id, {
@@ -581,7 +607,15 @@ export const GuidedPage: React.FC = () => {
                   <input
                     type="text"
                     value={seriesTitle}
-                    onChange={(e) => setSeriesTitle(e.target.value)}
+                    onChange={(e) => {
+                      titleDirtyRef.current = true;
+                      setSeriesTitle(e.target.value);
+                    }}
+                    onBlur={() => {
+                      if (titleDirtyRef.current) {
+                        void updateProjectSettings(project.id, { title: seriesTitle, series_title: seriesTitle });
+                      }
+                    }}
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)]"
                   />
                 </label>
@@ -589,7 +623,10 @@ export const GuidedPage: React.FC = () => {
                   <span>作品题材</span>
                   <StudioSelect
                     value={genre}
-                    onValueChange={setGenre}
+                    onValueChange={(v) => {
+                      setGenre(v);
+                      void updateProjectSettings(project.id, { genre: v, prompt: ideaText, title: seriesTitle });
+                    }}
                     className="w-full"
                     options={[
                       { value: 'cinema_short', label: '电影感剧情短片' },
@@ -603,8 +640,17 @@ export const GuidedPage: React.FC = () => {
                   <span>输出画幅与时长</span>
                   <div className="grid grid-cols-2 gap-2">
                     <StudioSelect
+                      testId="guided-aspect-select"
                       value={aspect}
-                      onValueChange={(v) => updateProjectSettings(project.id, { aspect: v })}
+                      onValueChange={(v) =>
+                        void updateProjectSettings(project.id, {
+                          aspect: v,
+                          prompt: ideaText,
+                          title: seriesTitle,
+                          genre,
+                          style_mood: mood,
+                        })
+                      }
                       className="w-full"
                       options={[
                         { value: '16:9', label: '16:9 横屏' },
@@ -613,8 +659,17 @@ export const GuidedPage: React.FC = () => {
                       ]}
                     />
                     <StudioSelect
+                      testId="guided-duration-select"
                       value={durationSec}
-                      onValueChange={(v) => updateProjectSettings(project.id, { duration_seconds: Number(v) })}
+                      onValueChange={(v) =>
+                        void updateProjectSettings(project.id, {
+                          duration_seconds: Number(v),
+                          prompt: ideaText,
+                          title: seriesTitle,
+                          genre,
+                          style_mood: mood,
+                        })
+                      }
                       className="w-full"
                       options={(() => {
                         const base = [
@@ -635,8 +690,17 @@ export const GuidedPage: React.FC = () => {
 
               <textarea
                 rows={5}
+                data-testid="guided-idea-textarea"
                 value={ideaText}
-                onChange={(e) => setIdeaText(e.target.value)}
+                onChange={(e) => {
+                  ideaDirtyRef.current = true;
+                  setIdeaText(e.target.value);
+                }}
+                onBlur={() => {
+                  if (ideaDirtyRef.current) {
+                    void updateProjectSettings(project.id, { prompt: ideaText });
+                  }
+                }}
                 placeholder="用自然语言描述你想拍的故事、情绪与核心画面……"
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-[14.5px] leading-relaxed text-[var(--text)]"
               />
@@ -648,7 +712,10 @@ export const GuidedPage: React.FC = () => {
                     <button
                       key={m}
                       type="button"
-                      onClick={() => setMood(m)}
+                      onClick={() => {
+                        setMood(m);
+                        void updateProjectSettings(project.id, { style_mood: m, prompt: ideaText, title: seriesTitle });
+                      }}
                       className={`rounded-full px-4 py-1.5 text-[13px] ${
                         mood === m
                           ? 'btn-iris'
@@ -662,7 +729,10 @@ export const GuidedPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <VoiceDictationButton
                     value={ideaText}
-                    onChange={setIdeaText}
+                    onChange={(nextText) => {
+                      ideaDirtyRef.current = true;
+                      setIdeaText(nextText);
+                    }}
                     variant="pill"
                     tone="surface"
                     label="麦克风口述创意"
@@ -686,7 +756,10 @@ export const GuidedPage: React.FC = () => {
                       key={c.concept_id || c.title}
                       type="button"
                       onClick={() => {
-                        setIdeaText(`${c.logline}\n开场钩子：${c.hook_3s || ''}`);
+                        const nextTxt = `${c.logline}\n开场钩子：${c.hook_3s || ''}`;
+                        ideaDirtyRef.current = true;
+                        setIdeaText(nextTxt);
+                        void updateProjectSettings(project.id, { prompt: nextTxt });
                         setToast(`已选用创意方向：${c.title}`);
                       }}
                       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-left text-[12px] hover:border-[var(--accent)]"
@@ -740,7 +813,8 @@ export const GuidedPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        scenesDirtyRef.current = true;
                         setScenes([
                           {
                             scene_id: 'scene-01',
@@ -749,8 +823,8 @@ export const GuidedPage: React.FC = () => {
                             summary: ideaText || '开场建立人物处境与视觉悬念。',
                             dialogues: [{ speaker: '主角', line: '' }],
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                       className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--text)] hover:border-[var(--accent)]"
                     >
                       手动创建第一场
@@ -764,26 +838,29 @@ export const GuidedPage: React.FC = () => {
                     <input
                       type="text"
                       value={sc.title}
-                      onChange={(e) =>
-                        setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it)))
-                      }
+                      onChange={(e) => {
+                        scenesDirtyRef.current = true;
+                        setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it)));
+                      }}
                       className="min-w-[200px] flex-1 bg-transparent text-[15.5px] font-semibold text-[var(--text)] focus:outline-none"
                     />
                     <input
                       type="text"
                       value={sc.location}
-                      onChange={(e) =>
-                        setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, location: e.target.value } : it)))
-                      }
+                      onChange={(e) => {
+                        scenesDirtyRef.current = true;
+                        setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, location: e.target.value } : it)));
+                      }}
                       className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--muted)]"
                     />
                   </div>
                   <textarea
                     rows={2}
                     value={sc.summary}
-                    onChange={(e) =>
-                      setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, summary: e.target.value } : it)))
-                    }
+                    onChange={(e) => {
+                      scenesDirtyRef.current = true;
+                      setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, summary: e.target.value } : it)));
+                    }}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[13px] leading-relaxed text-[var(--text)]"
                   />
 
