@@ -559,7 +559,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* Center-Lower Editorial Cinema Headline + Iconic Floating Darkroom Glass Composer */}
-          <div className="relative z-10 mx-auto flex w-full max-w-[960px] flex-1 flex-col items-center justify-center px-4 pb-6 pt-8 md:px-8 xl:max-w-[1080px] 2xl:max-w-[1180px]">
+          <div className="relative z-30 mx-auto flex w-full max-w-[960px] flex-1 flex-col items-center justify-center px-4 pb-6 pt-8 md:px-8 xl:max-w-[1080px] 2xl:max-w-[1180px]">
             <div className="mb-7 text-center">
               <h1 className="text-[32px] font-semibold tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)] sm:text-[42px] md:text-[50px]">
                 {tUi(locale, 'hero_headline')}
@@ -570,7 +570,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* Iconic Floating Darkroom Glass Director Composer */}
-            <div className="relative w-full rounded-[24px] border border-white/20 bg-[#0E0E0D]/80 p-3.5 text-white shadow-[0_32px_90px_-14px_rgba(0,0,0,0.92)] backdrop-blur-2xl transition-all focus-within:border-white/44 focus-within:bg-[#0E0E0D]/90">
+            <div className="relative z-30 w-full rounded-[24px] border border-white/20 bg-[#0E0E0D]/80 p-3.5 text-white shadow-[0_32px_90px_-14px_rgba(0,0,0,0.92)] backdrop-blur-2xl transition-all focus-within:border-white/44 focus-within:bg-[#0E0E0D]/90">
               {/* Top Mode Whisper Bar */}
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div className="flex flex-wrap items-center gap-1">
@@ -654,7 +654,7 @@ export const HomePage: React.FC = () => {
                       handleStart();
                     }
                   }}
-                  placeholder="描述你想拍的故事、镜头画面或商业短片；也可以直接上传图片/视频/音频或点击下方教学样板开始……"
+                  placeholder={tUi(locale, 'composer_placeholder')}
                   className="composer-input min-h-[70px] flex-1 resize-none bg-transparent py-0.5 text-[15px] leading-relaxed text-white placeholder:text-white/44"
                 />
               </div>
@@ -973,7 +973,7 @@ export const HomePage: React.FC = () => {
                     onClick={() => handleStart()}
                     className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-5 py-1.5 text-[13px] font-semibold text-[#111110] shadow-lg transition hover:bg-[#EFECE5] active:scale-[0.98] disabled:opacity-60"
                   >
-                    <span>{busy ? '正在创建…' : '开始创作'}</span>
+                    <span>{busy ? (locale === 'en' ? 'Creating…' : '正在创建…') : tUi(locale, 'start_create')}</span>
                     <ArrowUp className="h-3.5 w-3.5 stroke-[2.4]" />
                   </button>
                 </div>
@@ -983,7 +983,7 @@ export const HomePage: React.FC = () => {
             {projects.length > 0 && !projects[0].id.startsWith('blank-') && (
               <div
                 data-testid="home-continue-strip"
-                className="mt-4 flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/14 bg-black/48 px-4 py-2.5 text-white backdrop-blur-xl"
+                className="relative z-10 mt-4 flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/14 bg-black/48 px-4 py-2.5 text-white backdrop-blur-xl"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#121211]">
@@ -991,7 +991,7 @@ export const HomePage: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="rounded-full bg-white/14 px-2 py-0.5 text-[10px] font-medium text-white/85">继续制作</span>
+                      <span className="rounded-full bg-white/14 px-2 py-0.5 text-[10px] font-medium text-white/85">{tUi(locale, 'continue_editing')}</span>
                       <span className="truncate text-[13px] font-semibold text-white">{projects[0].title}</span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-white/60">
@@ -1002,10 +1002,10 @@ export const HomePage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
                   {(
                     [
-                      ['guided', '引导制作'],
-                      ['assisted', 'AI 导演'],
-                      ['manual', '专业精剪'],
-                      ['auto', '自动工厂'],
+                      ['guided', tUi(locale, 'mode_guided')],
+                      ['assisted', tUi(locale, 'mode_assisted')],
+                      ['manual', tUi(locale, 'mode_manual')],
+                      ['auto', tUi(locale, 'mode_auto')],
                     ] as const
                   ).map(([slug, lbl]) => (
                     <button
@@ -1210,17 +1210,17 @@ export const HomePage: React.FC = () => {
                             title={`以「${card.title}」新建并开始`}
                             className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-all group-hover:border-white group-hover:bg-white group-hover:text-[#111110]"
                           >
-                            <span>立即开始</span>
+                            <span>{tUi(locale, 'start_now')}</span>
                             <ArrowUpRight className="h-3 w-3" />
                           </button>
                         </div>
 
                         <div className="relative z-10">
                           <div className="flex items-center gap-2">
-                            <span className="text-[16.5px] font-semibold tracking-tight text-white">{card.title}</span>
+                            <span className="text-[16.5px] font-semibold tracking-tight text-white">{tUi(locale, `mode_${card.mode}`)}</span>
                             {active && (
                               <span className="rounded-full bg-white px-2 py-0.5 text-[9.5px] font-semibold text-[#111110]">
-                                已推荐
+                                {tUi(locale, 'recommended_badge')}
                               </span>
                             )}
                           </div>

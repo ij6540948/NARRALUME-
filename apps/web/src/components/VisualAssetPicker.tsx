@@ -263,7 +263,7 @@ export const VisualAssetPicker: React.FC<VisualAssetPickerProps> = ({
             const isVideo = String(a.mime || '').startsWith('video/');
             const isAudio = String(a.mime || '').startsWith('audio/');
             const friendlyName = formatFriendlyAssetName(a);
-            const previewSrc = a.thumb_url || a.content_url || `/api/v1/assets/${a.id}/content`;
+            const previewSrc = a.thumb_url || (a.content_url !== undefined ? a.content_url : `/api/v1/assets/${a.id}/content`);
             return (
               <button
                 key={a.id}

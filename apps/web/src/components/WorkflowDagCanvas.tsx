@@ -617,10 +617,13 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
             onConnect={onConnect}
             onNodeClick={(_, n) => setSelectedNodeId(n.id)}
             fitView
+            fitViewOptions={{ padding: 0.24 }}
           >
             <Background gap={18} size={1} color={theme === 'dark' ? '#2C323F' : '#CBD5E1'} />
-            <Controls />
+            <Controls position="top-left" />
             <MiniMap
+              position="bottom-left"
+              style={{ width: 128, height: 80 }}
               pannable
               zoomable
               bgColor={theme === 'dark' ? '#14171D' : '#F8FAFC'}

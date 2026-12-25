@@ -477,7 +477,7 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
                       {pack.ref_asset_ids.map((aid) => {
                         const matched = mergedAssets.find((x) => x.id === aid);
                         const w = Number(pack.ref_weights?.[aid] ?? 1.0);
-                        const previewSrc = matched?.thumb_url || matched?.content_url || `/api/v1/assets/${aid}/content`;
+                        const previewSrc = matched ? (matched.thumb_url || matched.content_url || '') : '';
                         const friendlyName = matched ? formatFriendlyAssetName(matched) : '已绑定参考图';
                         return (
                           <div

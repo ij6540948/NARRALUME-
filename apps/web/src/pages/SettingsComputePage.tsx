@@ -64,7 +64,10 @@ export const SettingsComputePage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { theme, toggleTheme, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
   const validTabs: SettingsSectionTab[] = ['general', 'ai', 'models', 'cluster', 'system'];
-  const qTab = searchParams.get('tab') as SettingsSectionTab | null;
+  const rawTab = searchParams.get('tab');
+  const qTab = (
+    rawTab === 'compute' || rawTab === 'workers' || rawTab === 'gpu' ? 'cluster' : rawTab
+  ) as SettingsSectionTab | null;
   const activeTab: SettingsSectionTab = qTab && validTabs.includes(qTab) ? qTab : 'general';
   const setActiveTab = (next: SettingsSectionTab) => {
     setSearchParams({ tab: next }, { replace: true });
@@ -605,7 +608,18 @@ export const SettingsComputePage: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <div className="mt-1.5 text-[12px] text-[var(--muted)]">{String(m.quantization || '')}</div>
+                      <div className="mt-1.5 text-[12px] text-[var(--muted)]">
+                        {(() => {
+                          const raw = String(m.quantization || '');
+                          const lo = raw.toLowerCase();
+                          if (lo.includes('nvfp4') && lo.includes('lightx2v')) return '50系极速低显存量化 · 4步快出加速 · 硬件并行渲染';
+                          if (lo.includes('nvfp4') && lo.includes('w6a8')) return '50系极速低显存量化 · 音画原生同步加速';
+                          if (lo.includes('nvfp4') && lo.includes('fp8')) return '50系高速低显存量化 / 均衡精度 · 硬件并行渲染';
+                          if (lo.includes('nvfp4') || lo.includes('blackwell')) return '50系显卡原生高速低显存量化';
+                          if (lo.includes('gguf')) return '轻量化低显存高兼容模式';
+                          return raw.replace(/KJNodes\s*/gi, '').replace(/SageAttention/gi, '硬件加速渲染');
+                        })()}
+                      </div>
                       {Boolean(m.license_warning) && <p className="mt-1.5 text-[12px] text-[var(--error)]">{String(m.license_warning)}</p>}
                     </div>
                   ))

@@ -471,11 +471,11 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <option value="cpu">CPU 池</option>
           </select>
           <select value={quant} onChange={(e) => setQuant(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
-            <option value="nvfp4">NVFP4</option>
-            <option value="fp8">FP8</option>
-            <option value="int8">INT8 / INT4</option>
-            <option value="gguf">GGUF</option>
-            <option value="bf16">BF16 / FP16</option>
+            <option value="nvfp4">50系极速低显存（推荐）</option>
+            <option value="fp8">均衡高速精度（默认）</option>
+            <option value="int8">轻量节能精度</option>
+            <option value="gguf">低显存高兼容模式</option>
+            <option value="bf16">无损高精原画</option>
           </select>
           <input
             type="text"
@@ -529,7 +529,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-[var(--text)]">{String(m.id)}</div>
                   <div className="text-[11px] text-[var(--muted)]">
-                    {String(m.family)} · {String(m.quant)} · 池：{String(m.device_pool)} · CPU卸载:{m.cpu_offload ? '开' : '关'} · BlockSwap:{String(m.block_swap || 0)}
+                    {String(m.family)} · {String(m.quant) === 'nvfp4' ? '极速低显存' : String(m.quant) === 'gguf' ? '轻量化兼容' : String(m.quant)} · 池：{String(m.device_pool)} · 内存借用:{m.cpu_offload ? '开' : '关'} · 分级缓存:{String(m.block_swap || 0)}层
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">

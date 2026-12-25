@@ -1039,8 +1039,10 @@ def list_assets(
     if favorite is not None:
         rows = [r for r in rows if bool((r.source or {}).get("favorite", False)) is favorite]
     vault = _vault()
-    return {
-        "items": [
+    items = []
+    for a in rows:
+        on_disk = vault.object_path(a.sha256).is_file()
+        items.append(
             {
                 "id": a.id,
                 "project_id": a.project_id,
@@ -1052,20 +1054,22 @@ def list_assets(
                 "immutable": a.immutable,
                 "proxy_ids": a.proxy_ids,
                 "original_name": a.original_name,
+                "file_available": on_disk,
                 "thumb_url": (a.media_info or {}).get("thumb_url") or (
                     f"/api/v1/assets/{a.id}/thumbnail"
-                    if a.mime.startswith(("image/", "video/")) and vault.object_path(a.sha256).is_file()
+                    if a.mime.startswith(("image/", "video/")) and on_disk
                     else None
                 ),
-                "content_url": f"/api/v1/assets/{a.id}/content",
+                "content_url": f"/api/v1/assets/{a.id}/content" if on_disk else None,
                 "tags": list((a.source or {}).get("tags") or []),
                 "collection": (a.source or {}).get("collection") or "未分类素材",
                 "favorite": bool((a.source or {}).get("favorite", False)),
                 "deduplicated": bool((a.source or {}).get("deduplicated", False)),
                 "created_at": a.created_at.isoformat(),
             }
-            for a in rows
-        ],
+        )
+    return {
+        "items": items,
         "next_cursor": None,
     }
 
