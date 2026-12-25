@@ -215,8 +215,9 @@ if ALEMBIC_INI.is_file():
 if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
-    if (SCRIPTS_DIR / "setup_master_temporal_wsl.ps1").is_file():
-        datas.append((str(SCRIPTS_DIR / "setup_master_temporal_wsl.ps1"), "scripts"))
+    for helper_ps1 in ("setup_master_temporal_wsl.ps1", "sync_models_10gbe.ps1"):
+        if (SCRIPTS_DIR / helper_ps1).is_file():
+            datas.append((str(SCRIPTS_DIR / helper_ps1), "scripts"))
     for mjs in ("openreel_edit_bridge.mjs", "openreel_edit_bridge.bundle.mjs"):
         if (SCRIPTS_DIR / mjs).is_file():
             datas.append((str(SCRIPTS_DIR / mjs), "scripts"))

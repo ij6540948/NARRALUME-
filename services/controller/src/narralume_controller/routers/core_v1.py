@@ -1855,6 +1855,9 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
     w = db.get(WorkerModel, worker_id)
     if w:
         w.active_attempt = None
+        warm_model = str(req.metrics.get("model_used") or (job.model_ids[0] if job.model_ids else "") or (job.params or {}).get("engine") or "").strip()
+        if warm_model:
+            w.metrics = {**(w.metrics or {}), "last_model_id": warm_model, "last_task_kind": job.kind}
 
     # Automatically link real generated outputs back to Take, Shot, Audio/Video Timeline, and Advance Runs
     if req.output_asset_ids:

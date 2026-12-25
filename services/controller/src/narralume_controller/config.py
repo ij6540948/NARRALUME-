@@ -35,6 +35,55 @@ class ControllerSettings(BaseSettings):
         p.mkdir(parents=True, exist_ok=True)
         return p
 
+    def _read_storage_cfg(self) -> dict[str, object]:
+        import json
+
+        if os.getenv("NARRALUME_TEST_MODE") == "1" or os.getenv("PYTEST_CURRENT_TEST"):
+            return {}
+        try:
+            fp = self.resolved_data_dir() / "config" / "studio_settings.json"
+            if fp.is_file():
+                data = json.loads(fp.read_text(encoding="utf-8"))
+                st = data.get("storage")
+                if isinstance(st, dict):
+                    return st
+        except Exception:
+            pass
+        return {}
+
+    def resolved_vault_dir(self) -> Path:
+        """Resolve media AssetVault root (supports external LAN file server while keeping narralume.db strictly on local SSD)."""
+        env_v = (os.getenv("NARRALUME_VAULT_DIR") or "").strip()
+        if env_v:
+            p = Path(env_v)
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+        cfg_v = str(self._read_storage_cfg().get("vault_dir") or "").strip()
+        if cfg_v:
+            try:
+                p = Path(cfg_v)
+                p.mkdir(parents=True, exist_ok=True)
+                return p
+            except Exception:
+                pass
+        p = self.resolved_data_dir() / "vault"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def resolved_thumbs_dir(self) -> Path:
+        """Keep fast UI thumbnails on Master local SSD when vault_dir points to an external/HDD file server."""
+        st = self._read_storage_cfg()
+        keep_local = bool(st.get("keep_thumbs_local", True))
+        vault_root = self.resolved_vault_dir()
+        local_default = self.resolved_data_dir() / "vault"
+        if keep_local and vault_root.resolve() != local_default.resolve():
+            p = self.resolved_data_dir() / "vault_thumbs_local"
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+        p = vault_root / "thumbs"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
     def resolved_db_url(self) -> str:
         env_db = os.getenv("NARRALUME_DB_URL")
         if env_db:

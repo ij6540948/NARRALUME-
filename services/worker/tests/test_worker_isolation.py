@@ -391,6 +391,20 @@ def test_worker_10gbe_lan_retry_and_persistent_config(tmp_path, monkeypatch):
     assert calls["put_attempts"] == 3
 
 
+def test_amd_rx6700_and_rx6600_pool_classification_and_isolation():
+    """Confirm AMD RX 6700 10GB & RX 6600 8GB classify into aux_amd (AMF + Vulkan) and NEVER accept video generation."""
+    from adapters.gpu_discovery import classify_gpu_pool
+
+    for name, vram in (("AMD Radeon RX 6700", 10 * 1024**3), ("AMD Radeon RX 6600", 8 * 1024**3)):
+        prof = classify_gpu_pool(name, vram)
+        assert prof["pool"] == "aux_amd"
+        assert "render.final" in prof["allow_tasks"] and "enhance.video" in prof["allow_tasks"] and "media.proxy" in prof["allow_tasks"]
+        assert "video.generate" in prof["deny_tasks"]
+        assert not is_task_permitted_on_hardware(prof, "video.generate")
+        assert is_task_permitted_on_hardware(prof, "render.final")
+        assert is_task_permitted_on_hardware(prof, "enhance.video")
+
+
 
 
 

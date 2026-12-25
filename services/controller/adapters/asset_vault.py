@@ -14,17 +14,33 @@ from typing import Any
 
 
 class AssetVault:
-    def __init__(self, root_dir: Path) -> None:
-        self.root = root_dir
-        self.objects_dir = root_dir / "objects"
-        self.uploads_dir = root_dir / "uploads"
-        self.proxies_dir = root_dir / "proxies"
-        self.thumbs_dir = root_dir / "thumbs"
-        self.exports_dir = root_dir / "exports"
+    def __init__(self, root_dir: Path | None = None, *, thumbs_dir: Path | None = None) -> None:
+        resolved_root, resolved_thumbs = self._resolve_effective_dirs(root_dir, thumbs_dir)
+        self.root = resolved_root
+        self.objects_dir = resolved_root / "objects"
+        self.uploads_dir = resolved_root / "uploads"
+        self.proxies_dir = resolved_root / "proxies"
+        self.thumbs_dir = resolved_thumbs
+        self.exports_dir = resolved_root / "exports"
         for d in (self.objects_dir, self.uploads_dir, self.proxies_dir, self.thumbs_dir, self.exports_dir):
             d.mkdir(parents=True, exist_ok=True)
         self.rustfs_endpoint = os.getenv("RUSTFS_ENDPOINT")
         self.rustfs_bucket = os.getenv("RUSTFS_BUCKET", "narralume")
+
+    @staticmethod
+    def _resolve_effective_dirs(root_dir: Path | None, thumbs_dir: Path | None) -> tuple[Path, Path]:
+        try:
+            from narralume_controller.config import settings
+
+            default_local = (settings.resolved_data_dir() / "vault").resolve()
+            if root_dir is None or root_dir.resolve() == default_local:
+                eff_root = settings.resolved_vault_dir()
+                eff_thumbs = thumbs_dir if thumbs_dir is not None else settings.resolved_thumbs_dir()
+                return eff_root, eff_thumbs
+        except Exception:
+            pass
+        assert root_dir is not None
+        return root_dir, (thumbs_dir if thumbs_dir is not None else root_dir / "thumbs")
 
     def _sync_to_rustfs(self, digest: str, data: bytes) -> bool:
         """Mirror immutable object to RustFS S3-compatible endpoint when RUSTFS_ENDPOINT is configured."""

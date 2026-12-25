@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from adapters.cluster_ops import load_hardware_affinity_config, match_worker_affinity_profile, worker_tier_score
 from adapters.orchestrator_bridge import probe_orchestrator_health
 from adapters.playbook_loader import repo_root
 from adapters.series_continuity import (
@@ -19,7 +20,7 @@ from adapters.series_continuity import (
     query_effective_continuity_entries,
     upsert_continuity_entry_cas,
 )
-from adapters.studio_config import load_studio_settings
+from adapters.studio_config import load_studio_settings, update_studio_settings
 from adapters.temporal_activities import load_automation_strategies, resolve_strategy_inputs
 from adapters.temporal_facade import (
     audit_startup_production_consistency,
@@ -31,7 +32,7 @@ from adapters.temporal_facade import (
 from narralume_controller.config import settings
 from narralume_controller.db import get_db
 from narralume_controller.helpers import emit_event
-from narralume_controller.models import ProjectModel, SeriesContinuityEntryModel, SeriesModel, StudioProductionQueueModel
+from narralume_controller.models import ProjectModel, SeriesContinuityEntryModel, SeriesModel, StudioProductionQueueModel, WorkerModel
 
 router = APIRouter(prefix="/api/v1", tags=["v5-series-automation"])
 
@@ -39,6 +40,97 @@ router = APIRouter(prefix="/api/v1", tags=["v5-series-automation"])
 @router.get("/automation/strategies")
 def get_automation_strategies_catalog():
     return load_automation_strategies()
+
+
+def _disk_stats(path: Path) -> dict[str, Any]:
+    try:
+        target = path if path.exists() else path.parent
+        u = shutil.disk_usage(str(target))
+        return {"total_gb": round(u.total / (1024**3), 1), "free_gb": round(u.free / (1024**3), 1), "used_pct": round((u.used / max(1, u.total)) * 100.0, 1)}
+    except Exception:
+        return {"total_gb": None, "free_gb": None, "used_pct": None}
+
+
+@router.get("/system/storage-routing")
+def get_storage_and_hardware_routing(db: Session = Depends(get_db)):
+    st_all = load_studio_settings()
+    st_cfg = dict(st_all.get("storage") or {})
+    aff_cfg = load_hardware_affinity_config()
+    data_dir = settings.resolved_data_dir()
+    vault_dir = settings.resolved_vault_dir()
+    thumbs_dir = settings.resolved_thumbs_dir()
+    db_file = data_dir / "narralume.db"
+    is_external_vault = vault_dir.resolve() != (data_dir / "vault").resolve()
+    workers = db.scalars(select(WorkerModel).order_by(WorkerModel.last_seen.desc())).all()
+    matched_workers = []
+    for w in workers:
+        prof = match_worker_affinity_profile(w, aff_cfg)
+        matched_workers.append({
+            "id": w.id, "gpu_name": w.gpu_name, "pool": w.pool, "health": w.health,
+            "tier_weight": worker_tier_score(w),
+            "last_model_id": (w.metrics or {}).get("last_model_id"),
+            "profile_id": prof.get("id") if prof else None,
+            "profile_label": prof.get("label") if prof else "默认池规则",
+        })
+    return {
+        "storage": {
+            "db_path": str(db_file),
+            "db_locked_local": True,
+            "data_dir": str(data_dir),
+            "data_disk": _disk_stats(data_dir),
+            "vault_dir": str(vault_dir),
+            "configured_vault_dir": str(st_cfg.get("vault_dir") or ""),
+            "is_external_vault": is_external_vault,
+            "vault_disk": _disk_stats(vault_dir),
+            "thumbs_dir": str(thumbs_dir),
+            "keep_thumbs_local": bool(st_cfg.get("keep_thumbs_local", True)),
+            "file_server_note": str(st_cfg.get("file_server_note") or ""),
+        },
+        "hardware_affinity": aff_cfg,
+        "matched_workers": matched_workers,
+    }
+
+
+class StorageRoutingPatchReq(BaseModel):
+    vault_dir: str | None = None
+    keep_thumbs_local: bool | None = None
+    affinity_enabled: bool | None = None
+    peer_yield_enabled: bool | None = None
+    model_affinity_bonus: int | None = None
+
+
+@router.patch("/system/storage-routing")
+def update_storage_and_hardware_routing(req: StorageRoutingPatchReq, db: Session = Depends(get_db)):
+    patch: dict[str, Any] = {}
+    if req.vault_dir is not None or req.keep_thumbs_local is not None:
+        st_patch: dict[str, Any] = {}
+        if req.vault_dir is not None:
+            raw_v = req.vault_dir.strip()
+            if raw_v:
+                p = Path(raw_v)
+                try:
+                    p.mkdir(parents=True, exist_ok=True)
+                    probe = p / ".narralume_write_probe"
+                    probe.write_text("ok", encoding="utf-8")
+                    probe.unlink(missing_ok=True)
+                except Exception as exc:
+                    raise HTTPException(status_code=400, detail={"code": "vault_unwritable", "message": f"素材库路径不可写或无法访问：{raw_v} ({exc})"}) from exc
+            st_patch["vault_dir"] = raw_v
+        if req.keep_thumbs_local is not None:
+            st_patch["keep_thumbs_local"] = bool(req.keep_thumbs_local)
+        patch["storage"] = st_patch
+    if req.affinity_enabled is not None or req.peer_yield_enabled is not None or req.model_affinity_bonus is not None:
+        aff_patch: dict[str, Any] = {}
+        if req.affinity_enabled is not None:
+            aff_patch["enabled"] = bool(req.affinity_enabled)
+        if req.peer_yield_enabled is not None:
+            aff_patch["peer_yield_enabled"] = bool(req.peer_yield_enabled)
+        if req.model_affinity_bonus is not None:
+            aff_patch["model_affinity_bonus"] = max(0, min(200, int(req.model_affinity_bonus)))
+        patch["hardware_affinity"] = aff_patch
+    if patch:
+        update_studio_settings(patch)
+    return get_storage_and_hardware_routing(db)
 
 
 @router.get("/system/temporal-ops")

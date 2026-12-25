@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .aux_engines import _find_binary
+from .aux_engines import _find_binary, _run_ffmpeg_video_encode, discover_aux_engines
 from .comfy_runner import _pick, submit_and_wait_comfyui, upload_image_to_comfyui, upload_video_to_comfyui
 from .workflow_loader import load_worker_studio_settings, load_workflow_template, render_template_obj
 
@@ -114,8 +114,11 @@ def execute_visual_enhance(
             vname = upload_video_to_comfyui(comfy_catalog["url"], src.name, src.read_bytes())
             wf, model_used = build_rife_vfi_workflow(vname, comfy_catalog, multiplier=multiplier, target_fps=target_fps, prefer_model=str(params.get("interp_model", "rife")))
             return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=600.0), model_used
+        vk_rife = _try_vulkan_rife_interpolate(src, work_dir, multiplier=multiplier, target_fps=target_fps, prefer_amf=bool(params.get("_prefer_amf")))
+        if vk_rife is not None:
+            return vk_rife
         if not allow_fallback:
-            raise RuntimeError("WAITING_ENGINE: 本机 ComfyUI 未就绪 FrameInterpolate / RIFE 权重，拒绝用传统 FFmpeg 冒充 AI 补帧")
+            raise RuntimeError("WAITING_ENGINE: 本机 ComfyUI 未就绪 FrameInterpolate / RIFE 权重且未检测到 rife-ncnn-vulkan，拒绝用传统 FFmpeg 冒充 AI 补帧")
         ffmpeg = _find_binary("ffmpeg")
         if not ffmpeg:
             raise RuntimeError("未找到 FFmpeg 二进制")
@@ -135,6 +138,11 @@ def execute_visual_enhance(
         uploaded_name = upload_image_to_comfyui(comfy_catalog["url"], src.name, src.read_bytes())
         wf, model_used = build_upscale_workflow(uploaded_name, comfy_catalog)
         return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=300.0), model_used
+
+    if src.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+        vk_img = _try_vulkan_upscayl_image(src, work_dir, scale=int(params.get("scale_factor", 2)))
+        if vk_img is not None:
+            return vk_img
 
     if comfy_catalog.get("reachable") and comfy_catalog.get("has_seedvr2"):
         vname = upload_video_to_comfyui(comfy_catalog["url"], src.name, src.read_bytes())
@@ -190,3 +198,39 @@ def run_lora_train_job(
         raise RuntimeError(f"ai-toolkit training failed: {(res.stderr or res.stdout)[-400:]}")
     loras = sorted(output_dir.rglob("*.safetensors"))
     return {"status": "SUCCEEDED", "engine": "ostris/ai-toolkit", "config": str(cfg_path), "output_dir": str(output_dir), "lora_path": str(loras[-1]) if loras else None}
+
+
+def _try_vulkan_upscayl_image(src: Path, work_dir: Path, scale: int = 2) -> tuple[list[dict[str, Any]], str] | None:
+    """Invoke active open-source `upscayl-bin` (Vulkan NCNN) on AMD RX 6700/6600 when installed."""
+    bin_path = discover_aux_engines().get("upscayl_vulkan")
+    if not bin_path:
+        return None
+    out = work_dir / f"{src.stem}_vulkan_x{max(2, min(4, scale))}.png"
+    res = subprocess.run([bin_path, "-i", str(src), "-o", str(out), "-s", str(max(2, min(4, scale)))], capture_output=True, text=True, timeout=240, check=False)
+    if res.returncode != 0 or not out.is_file():
+        return None
+    raw = out.read_bytes()
+    return [{"filename": out.name, "mime": "image/png", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"upscayl-vulkan:x{scale}"
+
+
+def _try_vulkan_rife_interpolate(src: Path, work_dir: Path, *, multiplier: int = 2, target_fps: float | None = None, prefer_amf: bool = False) -> tuple[list[dict[str, Any]], str] | None:
+    """Invoke native `rife-ncnn-vulkan` + FFmpeg AMF/x264 muxing on AMD RX 6700/6600 when installed."""
+    eng = discover_aux_engines()
+    rife_bin, ffmpeg = eng.get("rife_vulkan"), eng.get("ffmpeg")
+    if not (rife_bin and ffmpeg):
+        return None
+    in_dir, out_dir = work_dir / "vk_in", work_dir / "vk_out"
+    in_dir.mkdir(exist_ok=True)
+    out_dir.mkdir(exist_ok=True)
+    subprocess.run([ffmpeg, "-y", "-i", str(src), str(in_dir / "f_%06d.png")], capture_output=True, text=True, timeout=240, check=False)
+    frames = sorted(in_dir.glob("f_*.png"))
+    if len(frames) < 2:
+        return None
+    res = subprocess.run([rife_bin, "-i", str(in_dir), "-o", str(out_dir), "-n", str(len(frames) * max(2, int(multiplier)))], capture_output=True, text=True, timeout=600, check=False)
+    if res.returncode != 0 or not list(out_dir.glob("*.png")):
+        return None
+    fps_val = float(target_fps or (24.0 * max(2, int(multiplier))))
+    out = work_dir / f"{src.stem}_rife_vulkan_{int(round(fps_val))}fps.mp4"
+    _run_ffmpeg_video_encode(ffmpeg, ["-framerate", f"{fps_val:.2f}", "-i", str(out_dir / "%08d.png"), "-i", str(src), "-map", "0:v:0", "-map", "1:a?"], out, prefer_amf=prefer_amf)
+    raw = out.read_bytes()
+    return [{"filename": out.name, "mime": "video/mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"rife-ncnn-vulkan:x{multiplier}"

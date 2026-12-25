@@ -120,6 +120,57 @@ export const SettingsComputePage: React.FC = () => {
   const [temporalActionBusy, setTemporalActionBusy] = useState<string | null>(null);
   const [temporalActionResult, setTemporalActionResult] = useState<TemporalOpsActionResult | null>(null);
 
+  // External File Server Vault & Tiered Multi-GPU / AMD RX 6700·6600 Affinity Routing
+  const [storageRouting, setStorageRouting] = useState<Awaited<ReturnType<typeof narralumeApi.getStorageHardwareRouting>> | null>(null);
+  const [vaultDirInput, setVaultDirInput] = useState('');
+  const [keepThumbsLocal, setKeepThumbsLocal] = useState(true);
+  const [affinityEnabled, setAffinityEnabled] = useState(true);
+  const [peerYieldEnabled, setPeerYieldEnabled] = useState(true);
+  const [storageSaving, setStorageSaving] = useState(false);
+
+  const loadStorageRouting = async () => {
+    if (!backendOnline) return;
+    try {
+      const data = await narralumeApi.getStorageHardwareRouting();
+      setStorageRouting(data);
+      setVaultDirInput(data.storage.configured_vault_dir || '');
+      setKeepThumbsLocal(Boolean(data.storage.keep_thumbs_local));
+      setAffinityEnabled(Boolean(data.hardware_affinity.enabled));
+      setPeerYieldEnabled(Boolean(data.hardware_affinity.peer_yield_enabled));
+    } catch {
+      // ignore offline
+    }
+  };
+
+  useEffect(() => {
+    if (backendOnline && (activeTab === 'cluster' || activeTab === 'system')) {
+      void loadStorageRouting();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendOnline, activeTab, reloadTick]);
+
+  const handleSaveStorageRouting = async (patch: {
+    vault_dir?: string;
+    keep_thumbs_local?: boolean;
+    affinity_enabled?: boolean;
+    peer_yield_enabled?: boolean;
+  }) => {
+    if (!backendOnline) {
+      setToast('主控端未连接，无法保存存储与硬件分工配置');
+      return;
+    }
+    setStorageSaving(true);
+    try {
+      await narralumeApi.updateStorageHardwareRouting(patch);
+      await loadStorageRouting();
+      setToast('已保存存储路径与多卡优先分工策略（实时生效）');
+    } catch (err) {
+      setToast(`保存失败：${formatApiError(err)}`);
+    } finally {
+      setStorageSaving(false);
+    }
+  };
+
   const loadTemporalOps = async () => {
     if (!backendOnline) return;
     setTemporalOpsLoading(true);
@@ -942,12 +993,144 @@ export const SettingsComputePage: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Tiered Multi-GPU / RTX 3050 / AMD RX 6700·6600 Specialization Routing */}
+            <div data-testid="settings-hardware-affinity-panel" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[14px] font-semibold text-[var(--text)]">全机群多卡优先级分工（5080 / 5070 Ti / 5060 Ti / 3050 / AMD RX 6700·6600）</div>
+                  <div className="text-[12px] text-[var(--muted)]">
+                    5080 吃重镜、5070 Ti 同模型连跑、5060 Ti 优先关键帧与超分、3050 专职 CUDA 音频口型、A 卡优先 AMF 硬件压片与 Vulkan 补帧。
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[12px]">
+                  <label className="flex items-center gap-1.5 text-[var(--text)]">
+                    <input
+                      type="checkbox"
+                      data-testid="affinity-enabled-checkbox"
+                      checked={affinityEnabled}
+                      disabled={storageSaving}
+                      onChange={(e) => {
+                        const v = e.target.checked;
+                        setAffinityEnabled(v);
+                        void handleSaveStorageRouting({ affinity_enabled: v });
+                      }}
+                    />
+                    <span>启用精细分层调度</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[var(--text)]">
+                    <input
+                      type="checkbox"
+                      data-testid="peer-yield-checkbox"
+                      checked={peerYieldEnabled}
+                      disabled={storageSaving}
+                      onChange={(e) => {
+                        const v = e.target.checked;
+                        setPeerYieldEnabled(v);
+                        void handleSaveStorageRouting({ peer_yield_enabled: v });
+                      }}
+                    />
+                    <span>A卡在线时3050/CPU主动让出压片</span>
+                  </label>
+                </div>
+              </div>
+              {storageRouting && (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+                  {storageRouting.hardware_affinity.profiles.map((prof) => {
+                    const matched = storageRouting.matched_workers.filter((w) => w.profile_id === prof.id);
+                    return (
+                      <div key={prof.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 text-[12px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--text)]">{prof.label}</span>
+                          <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                            {matched.length} 台匹配
+                          </span>
+                        </div>
+                        <div className="mt-1.5 text-[11px] text-[var(--muted)]">
+                          优先：{prof.preferred_tasks.slice(0, 4).join(' · ')}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </section>
         )}
 
         {/* TAB 5: SYSTEM MAINTENANCE, RADAR BUDGET & BACKUP */}
         {activeTab === 'system' && (
           <div className="space-y-5">
+            {/* Independent File Server Media Vault vs Local SSD Database Separation */}
+            <section data-testid="settings-file-server-vault-panel" className="surface-card space-y-4 p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
+                    <HardDriveDownload className="h-4.5 w-4.5 text-[var(--accent)]" />
+                    <span>独立文件服务器素材库与主控本地库分离</span>
+                    <span className="rounded-full bg-[var(--success)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
+                      数据库锁定本地 SSD
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    业务库 narralume.db 永远留在主控本地固态以防共享盘锁表；填写辅助文件服务器共享路径后，镜头原片、参考剧与成片大文件自动落盘至文件服务器。
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 text-[12px] md:grid-cols-2">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
+                  <div className="text-[11px] text-[var(--muted)]">主控本地数据库（不可迁移至 SMB）</div>
+                  <div className="timecode mt-1 truncate text-[12px] text-[var(--text)]">{storageRouting?.storage.db_path || '主控本地 .narralume/data/narralume.db'}</div>
+                  {storageRouting?.storage.data_disk.free_gb != null && (
+                    <div className="mt-1 text-[11px] text-[var(--muted)]">
+                      主控磁盘剩余 {storageRouting.storage.data_disk.free_gb} GB / 共 {storageRouting.storage.data_disk.total_gb} GB
+                    </div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
+                  <div className="text-[11px] text-[var(--muted)]">
+                    当前素材大文件仓库（{storageRouting?.storage.is_external_vault ? '独立文件服务器模式' : '默认主控本地'}）
+                  </div>
+                  <div className="timecode mt-1 truncate text-[12px] text-[var(--text)]">{storageRouting?.storage.vault_dir || '主控默认 vault'}</div>
+                  {storageRouting?.storage.vault_disk.free_gb != null && (
+                    <div className="mt-1 text-[11px] text-[var(--muted)]">
+                      仓库磁盘剩余 {storageRouting.storage.vault_disk.free_gb} GB / 共 {storageRouting.storage.vault_disk.total_gb} GB
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
+                <input
+                  type="text"
+                  data-testid="vault-dir-input"
+                  value={vaultDirInput}
+                  onChange={(e) => setVaultDirInput(e.target.value)}
+                  placeholder="留空用主控默认，或填文件服务器路径如 \\192.168.1.50\NarralumeVault 或 Z:\NarralumeVault"
+                  className="min-w-[280px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px] text-[var(--text)]"
+                />
+                <label className="flex items-center gap-1.5 text-[12px] text-[var(--text)]">
+                  <input
+                    type="checkbox"
+                    data-testid="keep-thumbs-local-checkbox"
+                    checked={keepThumbsLocal}
+                    onChange={(e) => setKeepThumbsLocal(e.target.checked)}
+                  />
+                  <span>缩略图留主控 SSD 秒开</span>
+                </label>
+                <button
+                  type="button"
+                  data-testid="save-vault-dir-btn"
+                  disabled={storageSaving}
+                  onClick={() => void handleSaveStorageRouting({ vault_dir: vaultDirInput.trim(), keep_thumbs_local: keepThumbsLocal })}
+                  className="rounded-full bg-[var(--accent)] px-4 py-2 text-[12px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50"
+                >
+                  {storageSaving ? '校验写入中…' : '校验并保存路径'}
+                </button>
+              </div>
+            </section>
+
             {/* Temporal Production Durable Orchestration & Database Protection Diagnostics */}
             <section data-testid="settings-temporal-ops-panel" className="surface-card space-y-4 p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">

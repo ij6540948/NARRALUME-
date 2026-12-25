@@ -10,6 +10,7 @@ import psutil
 
 BLACKWELL_50_KEYWORDS = ("5080", "5070 ti", "5060 ti", "5090", "rtx 50")
 AUX_CUDA_KEYWORDS = ("3050", "3060", "4060", "2060", "1660")
+AUX_AMD_KEYWORDS = ("rx 6700", "rx6700", "rx 6600", "rx6600", "rx 6800", "rx 6900", "rx 7", "rx 9", "radeon rx", "radeon pro")
 
 
 def gpu_benchmark_weight(gpu_name: str, pool: str) -> float:
@@ -23,9 +24,13 @@ def gpu_benchmark_weight(gpu_name: str, pool: str) -> float:
         return 1.0
     if "5060 ti" in low:
         return 0.78
+    if "6700" in low:
+        return 0.70
+    if "6600" in low or "radeon" in low:
+        return 0.60
     if "3050" in low:
         return 0.45
-    return 1.0 if pool == "video" else (0.5 if pool == "aux_cuda" else 0.15)
+    return 1.0 if pool == "video" else (0.65 if pool == "aux_amd" else (0.5 if pool == "aux_cuda" else 0.15))
 
 
 def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
@@ -84,6 +89,28 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
             "deny_tasks": ["video.generate", "video.extend", "video.retake"],
             "acceleration": {"arch": "cuda_aux_8gb", "engines": ["qwen3-tts", "moss-tts", "ace-step-1.5", "faster-whisper", "paddleocr", "pyscenedetect", "adefossez-demucs", "python-audio-separator", "deepfilternet"]},
             "engines": ["aux_audio", "aux_asr_ocr", "ffmpeg"],
+        }
+    if any(k in low for k in AUX_AMD_KEYWORDS) or ("amd" in low and "radeon" in low and vram_gb >= 4.0):
+        return {
+            "pool": "aux_amd",
+            "role": "AMD RX 6700/6600 Aux Pool (AMF Hardware Encode & Vulkan RIFE/Upscayl)",
+            "task_queue": "narralume-aux-3050",
+            "benchmark_weight": gpu_benchmark_weight(gpu_name, "aux_amd"),
+            "allow_tasks": [
+                "render.final",
+                "media.proxy",
+                "enhance.video",
+                "color.grade",
+                "scene.detect",
+                "media.ingest",
+                "quality.technical",
+                "ocr.extract",
+                "llm.light",
+                "embedding.light",
+            ],
+            "deny_tasks": ["video.generate", "video.extend", "video.retake"],
+            "acceleration": {"arch": "amd_vulkan_amf", "encoders": ["h264_amf", "hevc_amf"], "vulkan_tools": ["upscayl-bin", "rife-ncnn-vulkan"]},
+            "engines": ["ffmpeg_amf", "vulkan_enhance", "pyscenedetect"],
         }
     return {
         "pool": "cpu",
@@ -190,5 +217,57 @@ def probe_local_hardware() -> dict[str, Any]:
     except Exception:
         pass
 
+    if not base["nvml_available"]:
+        amd_info = _probe_windows_amd_gpu()
+        if amd_info:
+            base.update(amd_info)
+
     profile = classify_gpu_pool(base["gpu_name"], base["vram_bytes"])
     return {**base, **profile, "local_engines": profile["engines"], "telemetry": probe_live_gpu_telemetry()}
+
+
+def _probe_windows_amd_gpu() -> dict[str, Any] | None:
+    """Zero-popup Windows registry probe for discrete AMD GPUs (64-bit qwMemorySize avoids 4GB WMI overflow)."""
+    if platform.system().lower() != "windows":
+        return None
+    try:
+        import winreg  # type: ignore
+
+        cls_key = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        best: dict[str, Any] | None = None
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, cls_key) as root:
+            for idx in range(32):
+                try:
+                    sub_name = winreg.EnumKey(root, idx)
+                except OSError:
+                    break
+                if not sub_name.isdigit():
+                    continue
+                try:
+                    with winreg.OpenKey(root, sub_name) as sk:
+                        desc, _ = winreg.QueryValueEx(sk, "DriverDesc")
+                        low = str(desc or "").lower()
+                        if not ("amd" in low or "radeon" in low):
+                            continue
+                        vram = 0
+                        for val_name in ("HardwareInformation.qwMemorySize", "HardwareInformation.MemorySize"):
+                            try:
+                                raw_v, _ = winreg.QueryValueEx(sk, val_name)
+                                if isinstance(raw_v, int) and raw_v > vram:
+                                    vram = int(raw_v)
+                                elif isinstance(raw_v, (bytes, bytearray)) and len(raw_v) >= 4:
+                                    vram = max(vram, int.from_bytes(raw_v[:8], "little"))
+                            except OSError:
+                                continue
+                        try:
+                            drv, _ = winreg.QueryValueEx(sk, "DriverVersion")
+                        except OSError:
+                            drv = "amd-win"
+                        cand = {"gpu_uuid": f"AMD-{platform.node()}-{sub_name}", "gpu_name": str(desc), "vram_bytes": vram, "driver": str(drv)}
+                        if best is None or cand["vram_bytes"] > best["vram_bytes"]:
+                            best = cand
+                except OSError:
+                    continue
+        return best
+    except Exception:
+        return None

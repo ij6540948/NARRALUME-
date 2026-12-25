@@ -58,23 +58,54 @@ def _engines_root() -> Path:
     return Path.home() / ".narralume" / "engines"
 
 
+_AMF_ENCODER_CACHE: dict[str, bool] = {}
+
+
+def _ffmpeg_supports_amf(ffmpeg: str | None) -> bool:
+    if not ffmpeg:
+        return False
+    if ffmpeg in _AMF_ENCODER_CACHE:
+        return _AMF_ENCODER_CACHE[ffmpeg]
+    try:
+        res = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=4, check=False)
+        ok = "h264_amf" in (res.stdout or "")
+    except Exception:
+        ok = False
+    _AMF_ENCODER_CACHE[ffmpeg] = ok
+    return ok
+
+
 def discover_aux_engines() -> dict[str, Any]:
-    """Probe real installed auxiliary tools and isolated engine venvs on this host."""
+    """Probe real installed auxiliary tools and isolated engine venvs on this host (incl. AMD AMF & Vulkan tools)."""
     eroot = _engines_root()
+    ffmpeg = _find_binary(
+        "ffmpeg",
+        [eroot / "ffmpeg" / "ffmpeg.exe", Path(r"C:\FilmForge\platform\runtime\ffmpeg\ffmpeg.exe"), Path(r"C:\Program Files\Shotcut\ffmpeg.exe")],
+    )
     base = {
-        "ffmpeg": _find_binary(
-            "ffmpeg",
-            [eroot / "ffmpeg" / "ffmpeg.exe", Path(r"C:\FilmForge\platform\runtime\ffmpeg\ffmpeg.exe"), Path(r"C:\Program Files\Shotcut\ffmpeg.exe")],
-        ),
+        "ffmpeg": ffmpeg,
         "ffprobe": _find_binary(
             "ffprobe",
             [eroot / "ffmpeg" / "ffprobe.exe", Path(r"C:\FilmForge\platform\runtime\ffmpeg\ffprobe.exe"), Path(r"C:\Program Files\Shotcut\ffprobe.exe")],
         ),
         "melt": _find_binary("melt", [Path(r"C:\Program Files\Shotcut\melt.exe"), eroot / "shotcut" / "melt.exe"]),
         "scenedetect": _find_binary("scenedetect"),
+        "amf_h264": _ffmpeg_supports_amf(ffmpeg),
+        "upscayl_vulkan": _find_binary("upscayl-bin", [eroot / "vulkan" / "upscayl-bin.exe"]),
+        "rife_vulkan": _find_binary("rife-ncnn-vulkan", [eroot / "vulkan" / "rife-ncnn-vulkan.exe"]),
     }
     base.update(discover_extended_aux_engines())
     return base
+
+
+def _run_ffmpeg_video_encode(ffmpeg: str, base_args: list[str], out: Path, *, prefer_amf: bool = False, extra_args: list[str] | None = None) -> None:
+    """Encode via AMD AMF GPU hardware encoder when requested & available, safely falling back to libx264."""
+    tail = [*(extra_args or []), "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(out)]
+    if prefer_amf and _ffmpeg_supports_amf(ffmpeg):
+        res = subprocess.run([ffmpeg, "-y", *base_args, "-c:v", "h264_amf", "-quality", "balanced", *tail], capture_output=True, text=True, timeout=600, check=False)
+        if res.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+            return
+    _run_checked([ffmpeg, "-y", *base_args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", *tail])
 
 
 def _pack_artifact(path: Path, mime: str) -> dict[str, Any]:
@@ -113,7 +144,7 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
         preset = str(params.get("preset", "720p_h264"))
         scale = "scale=-2:720" if "720" in preset else "scale=-2:540"
         out = work_dir / f"{input_files[0].stem}_proxy.mp4"
-        _run_checked([ffmpeg, "-y", "-i", str(input_files[0]), "-vf", scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-ar", "48000", str(out)])
+        _run_ffmpeg_video_encode(ffmpeg, ["-i", str(input_files[0]), "-vf", scale], out, prefer_amf=bool(params.get("_prefer_amf")))
         return [_pack_artifact(out, "video/mp4")]
 
     if kind in {"render.final", "color.grade"}:
@@ -161,11 +192,11 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
         if len(input_files) == 1:
             lut_path = params.get("lut_path")
             vf = f"lut3d='{Path(lut_path).as_posix()}'" if (lut_path and Path(lut_path).is_file()) else ("eq=contrast=1.05:saturation=1.06" if kind == "color.grade" else "null")
-            _run_checked([ffmpeg, "-y", "-i", str(input_files[0]), "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(out)])
+            _run_ffmpeg_video_encode(ffmpeg, ["-i", str(input_files[0]), "-vf", vf], out, prefer_amf=bool(params.get("_prefer_amf")))
         else:
             concat = work_dir / "concat.txt"
             concat.write_text("\n".join(f"file '{p.as_posix()}'" for p in input_files), encoding="utf-8")
-            _run_checked([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(out)])
+            _run_ffmpeg_video_encode(ffmpeg, ["-f", "concat", "-safe", "0", "-i", str(concat)], out, prefer_amf=bool(params.get("_prefer_amf")))
         return [_pack_artifact(out, mime_map[ext])]
 
     if kind == "scene.detect":

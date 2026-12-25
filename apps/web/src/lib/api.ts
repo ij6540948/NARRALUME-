@@ -1771,4 +1771,54 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  getStorageHardwareRouting: () =>
+    apiFetch<{
+      storage: {
+        db_path: string;
+        db_locked_local: boolean;
+        data_dir: string;
+        data_disk: { total_gb: number | null; free_gb: number | null; used_pct: number | null };
+        vault_dir: string;
+        configured_vault_dir: string;
+        is_external_vault: boolean;
+        vault_disk: { total_gb: number | null; free_gb: number | null; used_pct: number | null };
+        thumbs_dir: string;
+        keep_thumbs_local: boolean;
+        file_server_note: string;
+      };
+      hardware_affinity: {
+        enabled: boolean;
+        model_affinity_bonus: number;
+        peer_yield_enabled: boolean;
+        profiles: Array<{
+          id: string;
+          label: string;
+          pool: string;
+          tier_weight: number;
+          preferred_tasks: string[];
+          secondary_tasks: string[];
+        }>;
+      };
+      matched_workers: Array<{
+        id: string;
+        gpu_name: string;
+        pool: string;
+        health: string;
+        tier_weight: number;
+        last_model_id?: string | null;
+        profile_id?: string | null;
+        profile_label: string;
+      }>;
+    }>('/api/v1/system/storage-routing'),
+  updateStorageHardwareRouting: (body: {
+    vault_dir?: string;
+    keep_thumbs_local?: boolean;
+    affinity_enabled?: boolean;
+    peer_yield_enabled?: boolean;
+    model_affinity_bonus?: number;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v1/system/storage-routing', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
 };

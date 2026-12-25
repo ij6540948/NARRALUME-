@@ -319,3 +319,58 @@ def test_v5_production_temporal_refuses_silent_dev_fallback(monkeypatch: pytest.
     with pytest.raises(RuntimeError, match="禁止静默降级"):
         asyncio.run(mgr._serve_forever())
 
+
+def test_v5_tiered_gpu_amd_3050_affinity_and_external_file_server_vault(v5_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Verify 5080/5070Ti/5060Ti/3050/AMD RX 6700·6600 priority routing & independent file-server vault_dir vs local DB."""
+    from adapters.asset_vault import AssetVault
+    from adapters.cluster_ops import rank_candidates_for_worker
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, WorkerModel
+
+    proj = v5_client.post("/api/v1/projects", json={"title": "多卡分层与独立文件库测试", "prompt": "测试"}).json()
+    pid = proj["id"]
+
+    with SessionLocal() as db:
+        w5080 = WorkerModel(id="w-5080", pool="video", gpu_uuid="G-5080", gpu_name="NVIDIA GeForce RTX 5080 16GB", health="online")
+        w5070 = WorkerModel(id="w-5070", pool="video", gpu_uuid="G-5070", gpu_name="NVIDIA GeForce RTX 5070 Ti 16GB", health="online", metrics={"last_model_id": "minimax-h3"})
+        w5060 = WorkerModel(id="w-5060", pool="video", gpu_uuid="G-5060", gpu_name="NVIDIA GeForce RTX 5060 Ti 16GB", health="online")
+        w3050 = WorkerModel(id="w-3050", pool="aux_cuda", gpu_uuid="G-3050", gpu_name="NVIDIA GeForce RTX 3050 8GB", health="online")
+        wamd = WorkerModel(id="w-6700", pool="aux_amd", gpu_uuid="G-6700", gpu_name="AMD Radeon RX 6700", health="online")
+        db.add_all([w5080, w5070, w5060, w3050, wamd])
+        db.flush()
+
+        j_hero = JobModel(project_id=pid, kind="video.generate", input_digest="a1", model_ids=["wan-2.2"], params={"frames": 81, "width": 1280, "height": 720}, idempotency_key="tier-hero")
+        j_short = JobModel(project_id=pid, kind="video.generate", input_digest="a2", model_ids=["minimax-h3"], params={"frames": 33, "width": 832, "height": 480}, idempotency_key="tier-short")
+        j_kf = JobModel(project_id=pid, kind="image.keyframe", input_digest="a3", model_ids=["flux"], params={"width": 1024, "height": 1024}, idempotency_key="tier-kf")
+        j_tts = JobModel(project_id=pid, kind="audio.tts", input_digest="a4", idempotency_key="tier-tts")
+        j_render = JobModel(project_id=pid, kind="render.final", input_digest="a5", idempotency_key="tier-render")
+        db.add_all([j_hero, j_short, j_kf, j_tts, j_render])
+        db.commit()
+
+        # 5080 grabs heaviest hero video first; 5060 Ti grabs keyframe first; 5070 Ti prefers warm minimax-h3 model!
+        assert rank_candidates_for_worker(db, w5080, [j_kf, j_short, j_hero])[0].id == j_hero.id
+        assert rank_candidates_for_worker(db, w5060, [j_hero, j_short, j_kf])[0].id == j_kf.id
+        assert rank_candidates_for_worker(db, w5070, [j_hero, j_short])[0].id == j_short.id
+        # When AMD RX 6700 is online: 3050 prioritizes CUDA TTS & yields render.final; AMD grabs render.final first!
+        assert rank_candidates_for_worker(db, w3050, [j_render, j_tts])[0].id == j_tts.id
+        assert rank_candidates_for_worker(db, wamd, [j_tts, j_render])[0].id == j_render.id
+
+    # Verify independent file-server vault_dir keeps DB & local thumbs on Master SSD while objects land on file server
+    ext_vault = tmp_path / "lan_file_server_vault"
+    monkeypatch.setenv("NARRALUME_VAULT_DIR", str(ext_vault))
+    v = AssetVault()
+    assert v.root.resolve() == ext_vault.resolve()
+    assert v.thumbs_dir.resolve() != (ext_vault / "thumbs").resolve()
+
+    sr_get = v5_client.get("/api/v1/system/storage-routing")
+    assert sr_get.status_code == 200
+    body = sr_get.json()
+    assert body["storage"]["db_locked_local"] is True
+    assert body["storage"]["is_external_vault"] is True
+    assert len(body["hardware_affinity"]["profiles"]) >= 6
+    assert any(m["profile_id"] == "amd_rx_vulkan_amf" for m in body["matched_workers"])
+
+    sr_patch = v5_client.patch("/api/v1/system/storage-routing", json={"vault_dir": str(ext_vault), "keep_thumbs_local": True, "peer_yield_enabled": True})
+    assert sr_patch.status_code == 200, sr_patch.text
+
+

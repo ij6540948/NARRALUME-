@@ -220,6 +220,8 @@ class NarralumeWorkerAgent:
             if aux.get("ffmpeg"):
                 for tk in ("media.proxy", "render.final", "color.grade", "audio.mix", "scene.detect"):
                     pairs.append((tk, "default"))
+            if aux.get("upscayl_vulkan") or aux.get("rife_vulkan"):
+                pairs.extend([("enhance.video", "default"), ("enhance.video", "rife-ncnn-vulkan"), ("enhance.video", "upscayl-vulkan")])
             if aux.get("ffprobe"):
                 pairs.append(("quality.technical", "default"))
             if aux.get("whisper_python"):
@@ -832,8 +834,12 @@ class NarralumeWorkerAgent:
                     else:
                         raise RuntimeError(f"当前 50 系节点不支持任务类型 {kind}")
                 else:
-                    model_used = self.hardware["pool"]
-                    artifacts = execute_aux_task(kind, params, input_files, work_dir)
+                    aux_params = {**params, "_prefer_amf": self.hardware["pool"] == "aux_amd"}
+                    if kind == "enhance.video":
+                        artifacts, model_used = execute_visual_enhance({"reachable": False}, input_files, aux_params, work_dir)
+                    else:
+                        model_used = f"{self.hardware['pool']}:amf" if self.hardware["pool"] == "aux_amd" else self.hardware["pool"]
+                        artifacts = execute_aux_task(kind, aux_params, input_files, work_dir)
 
                 uploaded_ids: list[str] = []
                 uploaded_hashes: list[str] = []

@@ -254,5 +254,81 @@
       "RodinAPI",
       "ComfyAPINode"
     ]
+  },
+  "storage": {
+    "vault_dir": "",
+    "keep_thumbs_local": true,
+    "db_must_stay_local": true,
+    "file_server_note": "数据库 narralume.db 与缩略图缓存锁定在主控本地 SSD；填写独立文件服务器路径（如 \\\\文件服务器IP\\NarralumeVault 或 Z:\\NarralumeVault）后，镜头、参考剧、配音与成片自动落盘到文件服务器。"
+  },
+  "hardware_affinity": {
+    "enabled": true,
+    "model_affinity_bonus": 40,
+    "peer_yield_enabled": true,
+    "profiles": [
+      {
+        "id": "rtx_5080_hero",
+        "label": "RTX 5080 16GB · Hero 重镜与长镜头视频主力",
+        "pool": "video",
+        "match_keywords": ["5090", "5080"],
+        "tier_weight": 1.35,
+        "prefer_heavy_video": true,
+        "preferred_tasks": ["video.generate", "video.extend", "video.retake", "video.condition"],
+        "secondary_tasks": ["image.keyframe", "image.generate", "enhance.video", "lora.train"]
+      },
+      {
+        "id": "rtx_5070ti_workhorse",
+        "label": "RTX 5070 Ti 16GB · 跨集同模型连续视频主力",
+        "pool": "video",
+        "match_keywords": ["5070 ti", "5070"],
+        "tier_weight": 1.0,
+        "prefer_heavy_video": true,
+        "preferred_tasks": ["video.generate", "video.extend", "video.retake", "video.condition"],
+        "secondary_tasks": ["image.keyframe", "image.generate", "enhance.video", "lora.train"]
+      },
+      {
+        "id": "rtx_5060ti_keyframe_mobile",
+        "label": "RTX 5060 Ti 16GB · 关键帧生图/LoRA/超分机动（空闲补位短镜）",
+        "pool": "video",
+        "match_keywords": ["5060 ti", "5060"],
+        "tier_weight": 0.78,
+        "prefer_heavy_video": false,
+        "preferred_tasks": ["image.keyframe", "image.generate", "lora.train", "enhance.video"],
+        "secondary_tasks": ["video.generate", "video.extend", "video.retake"]
+      },
+      {
+        "id": "rtx_3050_cuda_audio",
+        "label": "RTX 3050 8GB · CUDA 音频/口型/ASR 专职（A卡在线时主动让出压片）",
+        "pool": "aux_cuda",
+        "match_keywords": ["3050", "3060", "4060"],
+        "tier_weight": 0.55,
+        "preferred_tasks": ["audio.tts", "audio.lip", "audio.music", "audio.sfx", "asr.transcribe", "asr.diarize", "quality.semantic"],
+        "secondary_tasks": ["audio.mix", "ocr.extract", "scene.detect", "media.proxy", "render.final"],
+        "yield_tasks_when_pool_online": {
+          "aux_amd": ["render.final", "media.proxy", "enhance.video", "color.grade", "scene.detect"]
+        }
+      },
+      {
+        "id": "amd_rx_vulkan_amf",
+        "label": "AMD RX 6700/6600 · AMF 硬件成片导出/转码 & Vulkan 超分补帧",
+        "pool": "aux_amd",
+        "match_keywords": ["rx 6700", "rx6700", "rx 6600", "rx6600", "rx 6800", "rx 7", "radeon", "amd"],
+        "tier_weight": 0.65,
+        "preferred_tasks": ["render.final", "media.proxy", "enhance.video", "color.grade", "scene.detect", "media.ingest"],
+        "secondary_tasks": ["llm.light", "embedding.light", "ocr.extract", "quality.technical"]
+      },
+      {
+        "id": "cpu_control_aux",
+        "label": "纯 CPU 节点 · 调度编排/热点采集/质检/文件服务",
+        "pool": "cpu",
+        "match_keywords": ["cpu"],
+        "tier_weight": 0.2,
+        "preferred_tasks": ["trend.collect", "trend.normalize", "trend.rank", "quality.technical", "media.ingest", "ocr.light"],
+        "secondary_tasks": ["scene.detect", "media.proxy", "render.final"],
+        "yield_tasks_when_pool_online": {
+          "aux_amd": ["render.final", "media.proxy", "scene.detect"]
+        }
+      }
+    ]
   }
 }
