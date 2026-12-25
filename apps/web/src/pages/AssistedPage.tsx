@@ -179,23 +179,43 @@ export const AssistedPage: React.FC = () => {
     });
   }, [backendOnline, project?.id, rightTab]);
 
-  // Real-time job polling for AI Assisted live visual execution dock
+  // Adaptive real-time job polling: 4s when jobs are active, 18s when idle, paused in background tabs
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
     let alive = true;
-    const poll = () => {
+    let timer = 0;
+    const poll = (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.hidden) {
+        timer = window.setTimeout(() => poll(false), 18000);
+        return;
+      }
       narralumeApi
         .listJobs(project.id)
         .then((res) => {
-          if (alive) setLiveJobs((res.items || []) as Array<Record<string, unknown>>);
+          if (!alive) return;
+          const items = (res.items || []) as Array<Record<string, unknown>>;
+          setLiveJobs(items);
+          const hasActive = items.some((j) =>
+            ['queued', 'running', 'waiting_device', 'dispatched'].includes(String(j.state || '').toLowerCase()),
+          );
+          timer = window.setTimeout(() => poll(false), hasActive ? 4000 : 18000);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (alive) timer = window.setTimeout(() => poll(false), 18000);
+        });
     };
-    poll();
-    const timer = window.setInterval(poll, 3500);
+    const onVis = () => {
+      if (!document.hidden && alive) {
+        window.clearTimeout(timer);
+        poll(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    poll(true);
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [backendOnline, project?.id]);
 

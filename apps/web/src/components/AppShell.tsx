@@ -301,7 +301,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   useEffect(() => {
     if (!backendOnline) return;
     let active = true;
-    const loadJobs = () => {
+    const loadJobs = (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.hidden) return;
       narralumeApi
         .listJobs()
         .then((res) => {
@@ -309,14 +310,18 @@ export const AppShell: React.FC<AppShellProps> = ({
         })
         .catch(() => {});
     };
-    loadJobs();
-    const timer = window.setInterval(loadJobs, tasksOpen ? 4000 : 12000);
+    loadJobs(true);
+    const timer = window.setInterval(() => loadJobs(false), tasksOpen ? 4000 : 15000);
+    const onVis = () => {
+      if (!document.hidden) loadJobs(true);
+    };
+    document.addEventListener('visibilitychange', onVis);
     let es: EventSource | null = null;
     if (tasksOpen) {
       try {
         es = new EventSource('/api/v1/events');
         es.onmessage = () => {
-          if (active) loadJobs();
+          if (active) loadJobs(true);
         };
       } catch {
         // fallback polling active
@@ -325,6 +330,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
       es?.close();
     };
   }, [tasksOpen, backendOnline]);

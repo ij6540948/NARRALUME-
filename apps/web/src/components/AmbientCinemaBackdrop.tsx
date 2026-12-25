@@ -28,13 +28,15 @@ export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ va
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const W = 540;
-    const H = isHero ? 300 : 150;
+    const W = 360;
+    const H = isHero ? 200 : 110;
     canvas.width = W;
     canvas.height = H;
 
     let rafId = 0;
     let lastTick = 0;
+    let inViewport = true;
+    let tabVisible = typeof document === 'undefined' ? true : !document.hidden;
 
     const drawFrame = (tSec: number) => {
       ctx.clearRect(0, 0, W, H);
@@ -131,15 +133,56 @@ export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ va
     drawFrame(1.8);
     if (prefersReduced) return;
 
-    const loop = (now: number) => {
-      if (now - lastTick >= 33) {
-        lastTick = now;
-        drawFrame(now * 0.001);
-      }
+    const startLoop = () => {
+      if (rafId || !inViewport || !tabVisible) return;
+      const loop = (now: number) => {
+        if (!inViewport || !tabVisible) {
+          rafId = 0;
+          return;
+        }
+        // Native smooth 60fps pacing (16ms) with 0% CPU/GPU whenever hidden or scrolled off-screen
+        if (now - lastTick >= 16) {
+          lastTick = now;
+          drawFrame(now * 0.001);
+        }
+        rafId = window.requestAnimationFrame(loop);
+      };
       rafId = window.requestAnimationFrame(loop);
     };
-    rafId = window.requestAnimationFrame(loop);
-    return () => window.cancelAnimationFrame(rafId);
+
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const onVisibility = () => {
+      tabVisible = !document.hidden;
+      if (tabVisible && inViewport) startLoop();
+      else stopLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          inViewport = entries.some((e) => e.isIntersecting);
+          if (inViewport && tabVisible) startLoop();
+          else stopLoop();
+        },
+        { threshold: 0.01 },
+      );
+      observer.observe(canvas);
+    }
+
+    startLoop();
+    return () => {
+      stopLoop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      observer?.disconnect();
+    };
   }, [theme, isHero]);
 
   return (
@@ -151,8 +194,8 @@ export const AmbientCinemaBackdrop: React.FC<AmbientCinemaBackdropProps> = ({ va
     >
       <canvas
         ref={canvasRef}
-        className="h-full w-full scale-105 opacity-100"
-        style={{ filter: isHero ? 'blur(11px)' : 'blur(10px)' }}
+        className="h-full w-full scale-105 opacity-100 will-change-transform"
+        style={{ filter: isHero ? 'blur(6px)' : 'blur(5px)', transform: 'translateZ(0) scale(1.05)' }}
       />
       {/* Seamless architectural dissolve into canvas surface */}
       <div
