@@ -507,3 +507,68 @@ class BenchmarkRecordModel(Base):
     status: Mapped[str] = mapped_column(String(32), default="succeeded")
     metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class LanSessionModel(Base):
+    """Scoped LAN multi-device browser/client session (`owner` or read-only `viewer`) with TTL & revocation."""
+
+    __tablename__ = "lan_sessions"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    label: Mapped[str] = mapped_column(String(128), default="局域网设备")
+    role: Mapped[str] = mapped_column(String(16), default="viewer", index=True)  # owner | viewer
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    device_hint: Mapped[str] = mapped_column(String(255), default="")
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PublishMonitorModel(Base):
+    """Scalable SQLite/PostgreSQL global publish viewership monitor (zero 500-item truncation cap)."""
+
+    __tablename__ = "publish_monitors"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    url: Mapped[str] = mapped_column(Text, default="", index=True)
+    platform: Mapped[str] = mapped_column(String(64), index=True, default="其他平台")
+    video_id: Mapped[str] = mapped_column(String(128), default="")
+    market: Mapped[str] = mapped_column(String(32), index=True, default="US")
+    title: Mapped[str] = mapped_column(String(255), default="")
+    title_locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    thumbnail_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    project_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    revision_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    variant_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    recipe_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hook_label: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    auto_poll: Mapped[bool] = mapped_column(Boolean, default=True)
+    poll_interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    auth_state: Mapped[str] = mapped_column(String(64), default="public_or_manual")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PublishSnapshotModel(Base):
+    """Time-series publish performance observation with exact timestamp, source, and metric provenance."""
+
+    __tablename__ = "publish_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    monitor_id: Mapped[str] = mapped_column(String(64), ForeignKey("publish_monitors.id", ondelete="CASCADE"), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    platform: Mapped[str] = mapped_column(String(64), default="")
+    video_id: Mapped[str] = mapped_column(String(128), default="")
+    source: Mapped[str] = mapped_column(String(64), default="unavailable")
+    metric_status: Mapped[str] = mapped_column(String(64), default="PENDING")
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duration_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    views: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    likes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    comments: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    shares: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    favorites: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    retention_3s_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    completion_rate_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    metric_definitions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(Text, default="")

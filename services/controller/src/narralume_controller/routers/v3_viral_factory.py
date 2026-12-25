@@ -1114,9 +1114,11 @@ def open_variant_in_unified_nle(run_id: str, variant_id: str, db: Session = Depe
     new_tl = {**existing, "id": existing.get("id") or f"tl-{proj.id[:8]}", "fps": {"num": 24, "den": 1}, "active_variant_id": variant_id, "tracks": tracks}
     new_tl["render_hash"] = canonical_sha256(new_tl)
     proj.timeline_data = new_tl
-    proj.current_revision = int(proj.current_revision or 1) + 1
+    from ..helpers import record_revision
+
+    rev = record_revision(db, proj, "viral.load_variant_timeline", {"variant_id": variant_id, "clips_loaded": len(v1_clips)})
     db.commit()
-    return {"project_id": proj.id, "variant_id": variant_id, "timeline_revision": proj.current_revision, "clips_loaded": len(v1_clips), "nle_route": f"/projects/{proj.id}/manual"}
+    return {"project_id": proj.id, "variant_id": variant_id, "timeline_revision": rev.id, "clips_loaded": len(v1_clips), "nle_route": f"/projects/{proj.id}/manual"}
 
 
 # 82. GET /api/v3/production/runs/{run_id}/artifacts
@@ -1269,7 +1271,10 @@ class PublishMonitorCreateReq(BaseModel):
     market: str = "US"
     title: str | None = None
     project_id: str | None = None
+    run_id: str | None = None
+    revision_id: str | None = None
     variant_id: str | None = None
+    recipe_id: str | None = None
     hook_label: str | None = None
     auto_poll: bool = True
     poll_interval_minutes: int = 60
@@ -1323,41 +1328,66 @@ def _rollup_monitors(items: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 @router.get("/publish-monitors")
-def list_publish_monitors_api(market: str | None = None, platform: str | None = None):
-    from adapters.publish_monitor import compute_monitor_analytics, load_publish_monitors, yt_dlp_available
+def list_publish_monitors_api(
+    market: str | None = None,
+    platform: str | None = None,
+    limit: int = 200,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+):
+    from adapters.publish_monitor import migrate_legacy_json_monitors, serialize_monitor_db, yt_dlp_available
     from ..config import settings as ctrl_settings
+    from ..models import PublishMonitorModel
 
-    items = load_publish_monitors(ctrl_settings.resolved_data_dir())
-    for it in items:
-        it["analytics"] = compute_monitor_analytics(it.get("snapshots") or [])
+    if migrate_legacy_json_monitors(db, ctrl_settings.resolved_data_dir()):
+        db.commit()
+    q = select(PublishMonitorModel).order_by(desc(PublishMonitorModel.created_at))
     if market:
-        items = [x for x in items if str(x.get("market") or "").upper() == market.upper()]
+        q = q.where(PublishMonitorModel.market == market.upper())
+    all_rows = db.scalars(q).all()
     if platform:
-        items = [x for x in items if platform.lower() in str(x.get("platform") or "").lower()]
+        all_rows = [r for r in all_rows if platform.lower() in str(r.platform or "").lower()]
+    total_count = len(all_rows)
+    safe_offset = max(0, int(offset))
+    safe_limit = max(1, min(1000, int(limit)))
+    page_rows = all_rows[safe_offset : safe_offset + safe_limit]
+    items = [serialize_monitor_db(db, r) for r in page_rows]
+    summary = _rollup_monitors(items)
+    summary["total_monitored"] = total_count
     return {
         "items": items,
-        "summary": _rollup_monitors(items),
+        "total": total_count,
+        "limit": safe_limit,
+        "offset": safe_offset,
+        "has_more": (safe_offset + len(items)) < total_count,
+        "summary": summary,
         "yt_dlp_available": yt_dlp_available(),
     }
 
 
 @router.post("/publish-monitors")
-def create_publish_monitor_api(req: PublishMonitorCreateReq):
+def create_publish_monitor_api(req: PublishMonitorCreateReq, db: Session = Depends(get_db)):
     from adapters.publish_monitor import (
-        compute_monitor_analytics,
+        append_snapshot_db,
         detect_platform_and_id,
-        load_publish_monitors,
         probe_published_video_metrics,
-        save_publish_monitors,
+        serialize_monitor_db,
+        validate_public_publish_url,
     )
-    from ..config import settings as ctrl_settings
+    from ..models import PublishMonitorModel
 
-    data_dir = ctrl_settings.resolved_data_dir()
+    ok_url, reason = validate_public_publish_url(req.url)
+    if not ok_url:
+        raise HTTPException(status_code=422, detail={"code": "ssrf_target_blocked", "message": reason})
     platform, vid = detect_platform_and_id(req.url, req.platform)
-    snap = probe_published_video_metrics(req.url, platform_hint=platform)
+    try:
+        snap = probe_published_video_metrics(req.url, platform_hint=platform)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "ssrf_target_blocked", "message": str(exc)}) from exc
     if req.initial_views is not None and snap.get("views") is None:
         snap["views"] = req.initial_views
         snap["metric_status"] = "CREATOR_REPORTED"
+        snap["source"] = "creator_reported_initial"
     if req.initial_likes is not None and snap.get("likes") is None:
         snap["likes"] = req.initial_likes
     if req.retention_3s_pct is not None:
@@ -1366,102 +1396,99 @@ def create_publish_monitor_api(req: PublishMonitorCreateReq):
         snap["completion_rate_pct"] = req.completion_rate_pct
 
     mid = f"mon-{uuid.uuid4().hex[:10]}"
-    now = datetime.now(timezone.utc).isoformat()
-    rec: dict[str, Any] = {
-        "id": mid,
-        "url": req.url.strip(),
-        "platform": snap.get("platform") or platform,
-        "video_id": snap.get("video_id") or vid,
-        "market": (req.market or "US").upper(),
-        "title": (req.title or "").strip() or snap.get("title") or f"{platform} 发布作品 ({vid[:12]})",
-        "title_locked": bool((req.title or "").strip()),
-        "thumbnail_url": snap.get("thumbnail_url"),
-        "project_id": req.project_id,
-        "variant_id": req.variant_id,
-        "hook_label": req.hook_label,
-        "auto_poll": bool(req.auto_poll),
-        "poll_interval_minutes": max(15, int(req.poll_interval_minutes or 60)),
-        "created_at": now,
-        "last_polled_at": snap["observed_at"],
-        "snapshots": [snap],
-    }
-    rec["analytics"] = compute_monitor_analytics(rec["snapshots"])
-    items = load_publish_monitors(data_dir)
-    items.insert(0, rec)
-    save_publish_monitors(data_dir, items)
-    return rec
+    now_dt = datetime.now(timezone.utc)
+    mon = PublishMonitorModel(
+        id=mid,
+        url=req.url.strip(),
+        platform=str(snap.get("platform") or platform),
+        video_id=str(snap.get("video_id") or vid),
+        market=(req.market or "US").upper(),
+        title=((req.title or "").strip() or str(snap.get("title") or "") or f"{platform} 发布作品 ({vid[:12]})")[:255],
+        title_locked=bool((req.title or "").strip()),
+        thumbnail_url=snap.get("thumbnail_url"),
+        project_id=req.project_id,
+        run_id=req.run_id,
+        revision_id=req.revision_id,
+        variant_id=req.variant_id,
+        recipe_id=req.recipe_id,
+        hook_label=req.hook_label,
+        auto_poll=bool(req.auto_poll),
+        poll_interval_minutes=max(15, int(req.poll_interval_minutes or 60)),
+        auth_state=str(snap.get("metric_status") or "public_or_manual"),
+        created_at=now_dt,
+        last_polled_at=now_dt,
+    )
+    db.add(mon)
+    db.flush()
+    append_snapshot_db(db, mon, snap)
+    db.commit()
+    return serialize_monitor_db(db, mon)
 
 
 @router.post("/publish-monitors/{monitor_id}/poll")
-def poll_single_publish_monitor_api(monitor_id: str):
-    from adapters.publish_monitor import (
-        compute_monitor_analytics,
-        load_publish_monitors,
-        probe_published_video_metrics,
-        save_publish_monitors,
-    )
-    from ..config import settings as ctrl_settings
+def poll_single_publish_monitor_api(monitor_id: str, db: Session = Depends(get_db)):
+    from adapters.publish_monitor import append_snapshot_db, probe_published_video_metrics, serialize_monitor_db
+    from ..models import PublishMonitorModel
 
-    data_dir = ctrl_settings.resolved_data_dir()
-    items = load_publish_monitors(data_dir)
-    target = next((x for x in items if x.get("id") == monitor_id), None)
-    if not target:
+    mon = db.get(PublishMonitorModel, monitor_id)
+    if not mon:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "监控记录不存在"})
-    snap = probe_published_video_metrics(str(target.get("url") or ""), platform_hint=target.get("platform"))
-    target["snapshots"] = [*(target.get("snapshots") or []), snap][-96:]
-    target["last_polled_at"] = snap["observed_at"]
-    if snap.get("title") and not target.get("title_locked"):
-        target["title"] = snap["title"]
+    try:
+        snap = probe_published_video_metrics(str(mon.url or ""), platform_hint=mon.platform)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "ssrf_target_blocked", "message": str(exc)}) from exc
+    append_snapshot_db(db, mon, snap)
+    mon.last_polled_at = datetime.now(timezone.utc)
+    mon.auth_state = str(snap.get("metric_status") or mon.auth_state)
+    if snap.get("title") and not mon.title_locked:
+        mon.title = str(snap["title"])[:255]
     if snap.get("thumbnail_url"):
-        target["thumbnail_url"] = snap["thumbnail_url"]
-    target["analytics"] = compute_monitor_analytics(target["snapshots"])
-    save_publish_monitors(data_dir, items)
-    return target
+        mon.thumbnail_url = str(snap["thumbnail_url"])
+    db.commit()
+    return serialize_monitor_db(db, mon)
 
 
 @router.post("/publish-monitors/poll-all")
-def poll_all_publish_monitors_api():
-    from adapters.publish_monitor import (
-        compute_monitor_analytics,
-        load_publish_monitors,
-        probe_published_video_metrics,
-        save_publish_monitors,
-    )
-    from ..config import settings as ctrl_settings
+def poll_all_publish_monitors_api(limit: int = 50, offset: int = 0, db: Session = Depends(get_db)):
+    from adapters.publish_monitor import append_snapshot_db, probe_published_video_metrics, serialize_monitor_db
+    from ..models import PublishMonitorModel
 
-    data_dir = ctrl_settings.resolved_data_dir()
-    items = load_publish_monitors(data_dir)
+    safe_limit = max(1, min(200, int(limit)))
+    safe_offset = max(0, int(offset))
+    rows = db.scalars(select(PublishMonitorModel).order_by(PublishMonitorModel.last_polled_at.asc().nullsfirst()).offset(safe_offset).limit(safe_limit)).all()
     polled = 0
-    for it in items[:20]:
-        if not str(it.get("url") or "").startswith(("http://", "https://")):
+    for mon in rows:
+        if not str(mon.url or "").startswith(("http://", "https://")):
             continue
-        snap = probe_published_video_metrics(str(it["url"]), platform_hint=it.get("platform"))
-        it["snapshots"] = [*(it.get("snapshots") or []), snap][-96:]
-        it["last_polled_at"] = snap["observed_at"]
-        if snap.get("title") and not it.get("title_locked"):
-            it["title"] = snap["title"]
+        try:
+            snap = probe_published_video_metrics(str(mon.url), platform_hint=mon.platform)
+        except ValueError:
+            continue
+        append_snapshot_db(db, mon, snap)
+        mon.last_polled_at = datetime.now(timezone.utc)
+        mon.auth_state = str(snap.get("metric_status") or mon.auth_state)
+        if snap.get("title") and not mon.title_locked:
+            mon.title = str(snap["title"])[:255]
         if snap.get("thumbnail_url"):
-            it["thumbnail_url"] = snap["thumbnail_url"]
-        it["analytics"] = compute_monitor_analytics(it["snapshots"])
+            mon.thumbnail_url = str(snap["thumbnail_url"])
         polled += 1
-    save_publish_monitors(data_dir, items)
-    return {"polled_count": polled, "items": items, "summary": _rollup_monitors(items)}
+    db.commit()
+    items = [serialize_monitor_db(db, r) for r in rows]
+    return {"polled_count": polled, "offset": safe_offset, "limit": safe_limit, "items": items, "summary": _rollup_monitors(items)}
 
 
 @router.post("/publish-monitors/{monitor_id}/snapshot")
-def add_monitor_manual_snapshot_api(monitor_id: str, req: PublishMonitorSnapshotReq):
-    from adapters.publish_monitor import compute_monitor_analytics, load_publish_monitors, save_publish_monitors
-    from ..config import settings as ctrl_settings
+def add_monitor_manual_snapshot_api(monitor_id: str, req: PublishMonitorSnapshotReq, db: Session = Depends(get_db)):
+    from adapters.publish_monitor import append_snapshot_db, serialize_monitor_db
+    from ..models import PublishMonitorModel
 
-    data_dir = ctrl_settings.resolved_data_dir()
-    items = load_publish_monitors(data_dir)
-    target = next((x for x in items if x.get("id") == monitor_id), None)
-    if not target:
+    mon = db.get(PublishMonitorModel, monitor_id)
+    if not mon:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "监控记录不存在"})
     snap = {
         "observed_at": datetime.now(timezone.utc).isoformat(),
-        "platform": target.get("platform"),
-        "video_id": target.get("video_id"),
+        "platform": mon.platform,
+        "video_id": mon.video_id,
         "source": "creator_studio_manual_snapshot",
         "metric_status": "CREATOR_REPORTED",
         "views": req.views,
@@ -1472,35 +1499,35 @@ def add_monitor_manual_snapshot_api(monitor_id: str, req: PublishMonitorSnapshot
         "completion_rate_pct": req.completion_rate_pct,
         "note": req.note,
     }
-    target["snapshots"] = [*(target.get("snapshots") or []), snap][-96:]
-    target["analytics"] = compute_monitor_analytics(target["snapshots"])
-    save_publish_monitors(data_dir, items)
-    return target
+    append_snapshot_db(db, mon, snap)
+    db.commit()
+    return serialize_monitor_db(db, mon)
 
 
 @router.post("/publish-monitors/import-csv")
-def import_publish_monitors_csv_api(req: PublishMonitorImportReq):
+def import_publish_monitors_csv_api(req: PublishMonitorImportReq, db: Session = Depends(get_db)):
     from adapters.publish_monitor import (
-        compute_monitor_analytics,
+        append_snapshot_db,
         detect_platform_and_id,
-        load_publish_monitors,
-        save_publish_monitors,
+        serialize_monitor_db,
+        validate_public_publish_url,
     )
-    from ..config import settings as ctrl_settings
+    from ..models import PublishMonitorModel
 
-    data_dir = ctrl_settings.resolved_data_dir()
-    items = load_publish_monitors(data_dir)
-    by_url = {str(x.get("url") or "").strip(): x for x in items if x.get("url")}
     imported = 0
-    now = datetime.now(timezone.utc).isoformat()
-    for row in req.rows[:200]:
+    touched: list[PublishMonitorModel] = []
+    now_dt = datetime.now(timezone.utc)
+    for row in req.rows[:1000]:
         url = str(row.get("url") or row.get("link") or row.get("publish_id") or "").strip()
         title = str(row.get("title") or "").strip()
         if not url and not title:
             continue
+        ok_url, _ = validate_public_publish_url(url)
+        if not ok_url:
+            continue
         platform, vid = detect_platform_and_id(url, str(row.get("platform") or "") or None)
         snap = {
-            "observed_at": str(row.get("observed_at") or now),
+            "observed_at": str(row.get("observed_at") or now_dt.isoformat()),
             "platform": platform,
             "video_id": vid,
             "source": "creator_studio_csv_import",
@@ -1513,47 +1540,48 @@ def import_publish_monitors_csv_api(req: PublishMonitorImportReq):
             "completion_rate_pct": float(row["completion_rate_pct"]) if row.get("completion_rate_pct") not in (None, "") else None,
             "note": "创作者中心 CSV/JSON 报表批量导入",
         }
-        if url and url in by_url:
-            t = by_url[url]
-            t["snapshots"] = [*(t.get("snapshots") or []), snap][-96:]
-            t["analytics"] = compute_monitor_analytics(t["snapshots"])
-        else:
-            rec = {
-                "id": f"mon-{uuid.uuid4().hex[:10]}",
-                "url": url,
-                "platform": platform,
-                "video_id": vid,
-                "market": str(row.get("market") or "US").upper(),
-                "title": title or f"{platform} 导入作品 ({vid[:12]})",
-                "title_locked": bool(title),
-                "thumbnail_url": None,
-                "project_id": row.get("project_id"),
-                "variant_id": row.get("variant_id"),
-                "hook_label": row.get("hook_label"),
-                "auto_poll": bool(url.startswith(("http://", "https://"))),
-                "poll_interval_minutes": 60,
-                "created_at": now,
-                "last_polled_at": now,
-                "snapshots": [snap],
-            }
-            rec["analytics"] = compute_monitor_analytics(rec["snapshots"])
-            items.insert(0, rec)
-            if url:
-                by_url[url] = rec
+        mon = db.scalar(select(PublishMonitorModel).where(PublishMonitorModel.url == url)) if url else None
+        if mon is None:
+            mon = PublishMonitorModel(
+                id=f"mon-{uuid.uuid4().hex[:10]}",
+                url=url,
+                platform=platform,
+                video_id=vid,
+                market=str(row.get("market") or "US").upper(),
+                title=(title or f"{platform} 导入作品 ({vid[:12]})")[:255],
+                title_locked=bool(title),
+                project_id=row.get("project_id"),
+                run_id=row.get("run_id"),
+                revision_id=row.get("revision_id"),
+                variant_id=row.get("variant_id"),
+                recipe_id=row.get("recipe_id"),
+                hook_label=row.get("hook_label"),
+                auto_poll=bool(url.startswith(("http://", "https://"))),
+                poll_interval_minutes=60,
+                auth_state="CREATOR_REPORTED",
+                created_at=now_dt,
+                last_polled_at=now_dt,
+            )
+            db.add(mon)
+            db.flush()
+        append_snapshot_db(db, mon, snap)
+        touched.append(mon)
         imported += 1
-    save_publish_monitors(data_dir, items)
-    return {"imported_count": imported, "items": items, "summary": _rollup_monitors(items)}
+    db.commit()
+    all_mons = db.scalars(select(PublishMonitorModel).order_by(desc(PublishMonitorModel.created_at))).all()
+    all_serialized = [serialize_monitor_db(db, m) for m in all_mons[:200]]
+    summary = _rollup_monitors(all_serialized)
+    summary["total_monitored"] = len(all_mons)
+    return {"imported_count": imported, "items": [serialize_monitor_db(db, m) for m in touched[:200]], "summary": summary}
 
 
 @router.delete("/publish-monitors/{monitor_id}")
-def delete_publish_monitor_api(monitor_id: str):
-    from adapters.publish_monitor import load_publish_monitors, save_publish_monitors
-    from ..config import settings as ctrl_settings
+def delete_publish_monitor_api(monitor_id: str, db: Session = Depends(get_db)):
+    from ..models import PublishMonitorModel
 
-    data_dir = ctrl_settings.resolved_data_dir()
-    items = load_publish_monitors(data_dir)
-    next_items = [x for x in items if x.get("id") != monitor_id]
-    if len(next_items) == len(items):
+    mon = db.get(PublishMonitorModel, monitor_id)
+    if not mon:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "监控记录不存在"})
-    save_publish_monitors(data_dir, next_items)
+    db.delete(mon)
+    db.commit()
     return {"deleted": True, "id": monitor_id}

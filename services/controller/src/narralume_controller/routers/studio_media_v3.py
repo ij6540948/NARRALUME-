@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -313,7 +313,10 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
         override_vid = "wangp-wan2.2-i2v"
     elif req.engine not in {"", "auto", "wan2.2"}:
         override_vid = req.engine
-    vid_res = resolve_capability_engine("video.generate", override_id=override_vid, project_settings=proj.settings)
+    try:
+        vid_res = resolve_capability_engine("video.generate", override_id=override_vid, project_settings=proj.settings)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_or_disabled_model", "message": str(exc)}) from exc
     effective_engine = (
         "minimax_h3"
         if (req.sync_audio or req.engine == "minimax_h3" or vid_res["model_id"] == "minimax-h3-nvfp4")
@@ -626,3 +629,32 @@ def compare_videos_motion_smoothness(project_id: str, req: MotionCompareReq, db:
         "recommended_asset_id": ranked[0]["asset_id"] if ranked else None,
         "candidates": ranked,
     }
+
+
+@router.get("/audio/dictation-status")
+def voice_dictation_status(db: Session = Depends(get_db)):
+    """Report real available local/cloud speech-to-text backends for microphone dictation."""
+    from adapters.voice_dictation import get_dictation_capabilities
+
+    return get_dictation_capabilities(db)
+
+
+@router.post("/audio/transcribe")
+async def voice_dictation_transcribe(
+    file: UploadFile = File(...),
+    language: str = Form("zh"),
+    db: Session = Depends(get_db),
+):
+    """Transcribe recorded studio microphone voice notes via locked faster-whisper or connected AI."""
+    from adapters.voice_dictation import transcribe_voice_audio
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail={"code": "empty_audio", "message": "未收到有效音频内容"})
+    return transcribe_voice_audio(
+        audio_bytes=raw,
+        filename=file.filename or "dictation.webm",
+        mime=file.content_type or "audio/webm",
+        language=language,
+        db=db,
+    )

@@ -150,6 +150,7 @@ hiddenimports = [
     "adapters.viral_cohorts_io",
     "adapters.viral_factory_exec",
     "adapters.viral_master_compiler",
+    "adapters.voice_dictation",
     "adapters.workbench_library",
 ]
 
@@ -264,6 +265,8 @@ for pkg in (
     "videomd",
     "onnxruntime",
     "yt_dlp",
+    "faster_whisper",
+    "ctranslate2",
 ):
     try:
         d = collect_data_files(pkg, include_py_files=True)

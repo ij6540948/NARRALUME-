@@ -748,7 +748,7 @@ export const CloudAccountsPanel: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleDeleteCustomAgent(roleKey)}
-                              className="rounded-full border border-[var(--danger)]/40 px-2 py-1 text-[11px] text-[var(--danger)]"
+                              className="rounded-full border border-[var(--error)]/40 px-2 py-1 text-[11px] text-[var(--error)]"
                             >
                               删
                             </button>
@@ -793,7 +793,7 @@ export const CloudAccountsPanel: React.FC = () => {
                                 {(prof.custom_skills as Array<{ name: string }>).map((cs) => (
                                   <span key={cs.name} className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px]">
                                     <span>{cs.name}</span>
-                                    <button type="button" onClick={() => handleRemoveAgentSkill(roleKey, cs.name)} className="text-[var(--danger)] hover:underline">
+                                    <button type="button" onClick={() => handleRemoveAgentSkill(roleKey, cs.name)} className="text-[var(--error)] hover:underline">
                                       移除
                                     </button>
                                   </span>

@@ -46,10 +46,18 @@ def affine_geometry_str(clip: dict[str, Any], width: int, height: int, fps: floa
     if not by_f:
         return f"{x0}/{y0}:{ow}x{oh}:{op0}"
     parts = []
+    cur_x, cur_y, cur_sc, cur_op = float(x0), float(y0), float(scale), float(op0) / 100.0
     for fr in sorted(by_f):
         vals = by_f[fr]
-        sc = max(0.05, min(2.0, vals.get("scale", scale)))
-        parts.append(f"{fr}={int(round(vals.get('x', x0)))}/{int(round(vals.get('y', y0)))}:{max(16, int(round(width * sc)))}x{max(16, int(round(height * sc)))}:{int(round(max(0.05, min(1.0, vals.get('opacity', op0 / 100.0))) * 100))}")
+        if "x" in vals:
+            cur_x = vals["x"]
+        if "y" in vals:
+            cur_y = vals["y"]
+        if "scale" in vals:
+            cur_sc = max(0.05, min(2.0, vals["scale"]))
+        if "opacity" in vals:
+            cur_op = max(0.05, min(1.0, vals["opacity"]))
+        parts.append(f"{fr}={int(round(cur_x))}/{int(round(cur_y))}:{max(16, int(round(width * cur_sc)))}x{max(16, int(round(height * cur_sc)))}:{int(round(cur_op * 100))}")
     return ";".join(parts)
 
 

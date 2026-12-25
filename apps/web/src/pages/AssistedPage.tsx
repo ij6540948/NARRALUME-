@@ -39,6 +39,7 @@ import { FlowingNMark } from '@/components/BrandLogo';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
+import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -374,10 +375,17 @@ export const AssistedPage: React.FC = () => {
   const handleSelectTake = async (take: TakeCandidate) => {
     if (!activeShot) return;
     setSelectedTakesByShot((prev) => ({ ...prev, [activeShot.id]: take.id }));
-    await updateShot(project.id, activeShot.id, { selected_take_id: take.id, preview_url: take.preview_url });
     if (backendOnline) {
-      narralumeApi.selectShotTake(project.id, activeShot.id, take.id, project.current_revision).catch(() => {});
+      try {
+        await narralumeApi.selectShotTake(project.id, activeShot.id, take.id, project.current_revision);
+        await selectProject(project.id);
+        setToast(`已切换镜头 ${safeIdx + 1} 为 ${take.label}`);
+        return;
+      } catch {
+        // fallback to updateShot below
+      }
     }
+    await updateShot(project.id, activeShot.id, { selected_take_id: take.id, preview_url: take.preview_url });
     setToast(`已切换镜头 ${safeIdx + 1} 为 ${take.label}`);
   };
 
@@ -392,27 +400,34 @@ export const AssistedPage: React.FC = () => {
 
   const handleAddCharacterLock = async () => {
     if (!newCharName.trim()) return;
-    const item: CharacterBibleItem = {
-      id: `char-${Date.now().toString(36)}`,
+    const baseItem = {
       name: newCharName.trim(),
       role: '跨集角色',
       appearance: '跨集面部与发色保持一致',
       costume: newCharCostume.trim() || '自定义标志服装',
       voice: '专属固定音色',
     };
+    let resolvedId = `char-${Date.now().toString(36)}`;
+    if (backendOnline) {
+      try {
+        const created = await narralumeApi.createCharacter({
+          project_id: project.id,
+          name: baseItem.name,
+          role: baseItem.role,
+          appearance: baseItem.appearance,
+          costume: baseItem.costume,
+        });
+        if (created && typeof created.id === 'string' && created.id) {
+          resolvedId = created.id;
+        }
+      } catch (err) {
+        setToast(`写入角色锁失败：${String(err)}`);
+        return;
+      }
+    }
+    const item: CharacterBibleItem = { id: resolvedId, ...baseItem };
     setCharacters((prev) => [...prev, item]);
     setContinuityLocks((prev) => [...prev, `${item.name} · ${item.costume}`]);
-    if (backendOnline) {
-      narralumeApi
-        .createCharacter({
-          project_id: project.id,
-          name: item.name,
-          role: item.role,
-          appearance: item.appearance,
-          costume: item.costume,
-        })
-        .catch(() => {});
-    }
     setNewCharName('');
     setNewCharCostume('');
     setToast(`已将「${item.name}」写入故事圣经并锁定跨集一致性`);
@@ -536,7 +551,7 @@ export const AssistedPage: React.FC = () => {
           {/* Center Broadcast Cinema Preview Monitor + Inline Quick-Edit + Multi-Take Comparison */}
           <section className="surface-card flex flex-col overflow-hidden p-3">
             <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
-              {activeShot && (
+              {activeShot ? (
                 <MediaPreview
                   src={activeTake?.preview_url || activeShot.preview_url}
                   alt={activeShot.title}
@@ -544,6 +559,37 @@ export const AssistedPage: React.FC = () => {
                   muted={previewMuted}
                   className="h-full w-full object-cover"
                 />
+              ) : (
+                <div className="flex max-w-[440px] flex-col items-center justify-center gap-3 px-6 text-center text-white">
+                  <Sparkles className="h-8 w-8 text-white/75" />
+                  <div className="text-[16px] font-semibold">AI 导演工作台已就绪</div>
+                  <p className="text-[12.5px] leading-relaxed text-white/65">
+                    当前工程还没有分镜画面。你可以直接在右侧和 AI 导演对话生成第一镜，或点击下方按钮快速开拍。
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => sendDirectorPrompt(project.id, `请根据作品《${project.title}》的创意构思开场分镜与两个镜头方案`, planningDepth)}
+                      className="rounded-full bg-white px-4 py-1.5 text-[12.5px] font-semibold text-[#111110] hover:bg-white/90"
+                    >
+                      AI 构思开场方案
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addShot(project.id)}
+                      className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-[12.5px] text-white hover:bg-white/20"
+                    >
+                      + 新增第一镜
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStudioDrawerOpen(true)}
+                      className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-[12.5px] text-white hover:bg-white/20"
+                    >
+                      打开图像/视频/3D工坊
+                    </button>
+                  </div>
+                </div>
               )}
 
               {/* Bottom-left Subtle Cinema Slate Caption */}
@@ -1106,12 +1152,31 @@ export const AssistedPage: React.FC = () => {
                 </div>
 
                 {/* Approve / Reject / Regenerate Actions */}
+                {messages.length <= 1 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {[
+                      '把开场改为 3 秒强悬念特写镜头',
+                      '增加一段人物微表情推进与反转镜头',
+                      '统一全片冷调电影光影与景深层次',
+                    ].map((starter) => (
+                      <button
+                        key={starter}
+                        type="button"
+                        onClick={() => sendDirectorPrompt(project.id, starter, planningDepth)}
+                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                      >
+                        {starter}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     data-testid="ai-apply-proposal-btn"
+                    disabled={!chosenProposal}
                     onClick={handleConfirmApply}
-                    className="btn-iris rounded-full py-2 text-[12.5px] font-medium"
+                    className="btn-iris rounded-full py-2 text-[12.5px] font-medium disabled:opacity-40"
                   >
                     采纳方案
                   </button>
@@ -1134,8 +1199,8 @@ export const AssistedPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Chat Input with live @asset & @pack mentions (A03-08, A14-04) */}
-                <div className="mt-2.5 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5">
+                {/* Chat Input with live @asset & @pack mentions + Microphone Dictation (A03-08, A14-04) */}
+                <div className="mt-2.5 flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5">
                   <AssetMentionInput
                     projectId={project.id}
                     value={chatInput}
@@ -1143,8 +1208,15 @@ export const AssistedPage: React.FC = () => {
                     onSubmit={handleSend}
                     backendOnline={backendOnline}
                     testId="ai-director-chat-input"
-                    placeholder="告诉你想怎样修改，输入 @ 可引用素材或参考包…"
+                    placeholder="告诉你想怎样修改，或点右侧麦克风直接口述，输入 @ 引用素材…"
                     className="min-w-0 w-full bg-transparent text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
+                  />
+                  <VoiceDictationButton
+                    value={chatInput}
+                    onChange={setChatInput}
+                    variant="icon"
+                    tone="surface"
+                    testId="assisted-voice-dictation-btn"
                   />
                   <button
                     type="button"

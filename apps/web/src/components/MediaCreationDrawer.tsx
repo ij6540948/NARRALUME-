@@ -17,6 +17,7 @@ import { AssetMentionInput } from './AssetMentionInput';
 import { BeforeAfterCompare } from './BeforeAfterCompare';
 import { StudioPrevisTools, type Camera3DConfig } from './StudioPrevisTools';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
+import { VoiceDictationButton } from './VoiceDictationButton';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
@@ -395,16 +396,27 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             {/* Shared ReferencePack binding bar (directly consumes Wave 1 ReferencePacks!) */}
             {studioTab !== 'camera' && (
               <div className="space-y-2">
-                <AssetMentionInput
-                  projectId={projectId}
-                  value={prompt}
-                  onChange={setPrompt}
-                  multiline
-                  rows={2}
-                  backendOnline={backendOnline}
-                  placeholder="输入画面描述或编辑指令，输入 @ 可直接引用项目素材或人物/商品/场景/风格参考包..."
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[13px] text-[var(--text)]"
-                />
+                <div className="relative">
+                  <AssetMentionInput
+                    projectId={projectId}
+                    value={prompt}
+                    onChange={setPrompt}
+                    multiline
+                    rows={2}
+                    backendOnline={backendOnline}
+                    placeholder="输入画面描述或编辑指令，点击右下角麦克风可直接口述，输入 @ 引用素材或参考包..."
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 pr-11 text-[13px] text-[var(--text)]"
+                  />
+                  <div className="absolute bottom-2 right-2">
+                    <VoiceDictationButton
+                      value={prompt}
+                      onChange={setPrompt}
+                      variant="icon"
+                      tone="surface"
+                      testId="studio-voice-dictation-btn"
+                    />
+                  </div>
+                </div>
                 {refPacks.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] text-[var(--muted)]">绑定参考资产包（多参考/固定人物/商品/场景/风格）：</span>
@@ -753,14 +765,20 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                               <option value="depth_proxy">按空间景深生成</option>
                               <option value="pose_silhouette">按人物姿态生成</option>
                             </select>
-                            {controlSignalType && sourceImageAssetId && backendOnline && (
+                            {controlSignalType && (firstFrameId || sourceImageAssetId || imageAssets[0]) && backendOnline && (
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  const cs = await narralumeApi.extractControlSignal(projectId, sourceImageAssetId, controlSignalType);
-                                  setControlSignalAssetId(cs.asset_id);
-                                  setCompareAfterUrl(cs.preview_url);
-                                  setToast('已提取构图参考图并绑定');
+                                  const srcId = firstFrameId || sourceImageAssetId || String(imageAssets[0]?.id || '');
+                                  if (!srcId) return;
+                                  try {
+                                    const cs = await narralumeApi.extractControlSignal(projectId, srcId, controlSignalType);
+                                    setControlSignalAssetId(cs.asset_id);
+                                    setCompareAfterUrl(cs.preview_url);
+                                    setToast('已提取构图参考图并绑定');
+                                  } catch (err) {
+                                    setToast(`构图提取提示：${String(err)}`);
+                                  }
                                 }}
                                 className="rounded-lg border border-[var(--accent)] px-2.5 py-1 text-[11.5px] text-[var(--accent)]"
                               >
@@ -994,7 +1012,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               <button type="button" onClick={() => onOpenChange(false)} className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12.5px] text-[var(--muted)]">
                 关闭
               </button>
-              {studioTab !== 'camera' && (
+              {studioTab !== 'camera' ? (
                 <button
                   type="button"
                   disabled={busy}
@@ -1004,6 +1022,22 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                 >
                   <Wand2 className="h-3.5 w-3.5" />
                   <span>{busy ? '提交中…' : studioTab === 'image' ? (imageMode === 'generate' ? '开始生成图像' : '执行图像精修') : videoMode === 'generate' ? '开始生成视频' : '执行视频局部编辑'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="studio-apply-camera-btn"
+                  onClick={() => {
+                    onCameraApplied?.(cameraConfig);
+                    setToast(
+                      `已锁定 3D 导演机位（${cameraConfig.shot_size} · ${cameraConfig.movement} · ${cameraConfig.lens_mm}mm${motionTrackPts.length ? ` · ${motionTrackPts.length} 个轨迹点` : ''}），可直接切至「视频生成」出片`,
+                    );
+                    setStudioTab('video');
+                  }}
+                  className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-medium"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>应用 3D 机位并去生成视频</span>
                 </button>
               )}
             </div>

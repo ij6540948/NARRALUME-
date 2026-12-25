@@ -36,7 +36,7 @@ def estimate_slot_gpu_seconds(
     resolved_id = model_id or resolve_capability_engine("video.generate")["model_id"]
     recs = db.scalars(select(BenchmarkRecordModel).where(BenchmarkRecordModel.model_id == resolved_id)).all()
     if recs:
-        avg_s = sum(float(r.elapsed_seconds or 0.0) for r in recs) / max(1, len(recs))
+        avg_s = sum(float(r.duration_s or 0.0) for r in recs) / max(1, len(recs))
         if avg_s > 1.0:
             return round(avg_s * (max(17, target_frames) / 81.0), 2)
     px_scale = max(0.4, (width * height) / float(640 * 384))
@@ -120,6 +120,28 @@ def dispatch_batch_factory_jobs(
     if enforce_budget and cost_check["estimated_gpu_seconds"] > max_budget_s:
         raise ValueError(f"BUDGET_EXCEEDED: 预计消耗 {cost_check['estimated_gpu_seconds']} GPU秒 超过硬预算上限 {max_budget_s} GPU秒（共 {cost_check['unique_video_slots']} 个独立镜头）")
 
+    engine_spec_sha = canonical_sha256(vid_res["engine_spec"])
+    policy_version = str((plan.budget or {}).get("policy_version") or "v1")
+    import os
+    from pathlib import Path
+    from adapters.asset_vault import AssetVault
+    from narralume_controller.config import settings as ctrl_settings
+
+    data_root = Path(os.environ["NARRALUME_DATA_DIR"]) if os.environ.get("NARRALUME_DATA_DIR") else ctrl_settings.resolved_data_dir()
+    vault = AssetVault(data_root / "vault")
+
+    def _has_decodable_cached_assets(asset_ids: list[str]) -> bool:
+        if not asset_ids:
+            return False
+        for aid in asset_ids:
+            a = db.get(AssetModel, aid)
+            if not a or not a.sha256:
+                return False
+            p = vault.object_path(a.sha256)
+            if not p.is_file() or p.stat().st_size <= 0:
+                return False
+        return True
+
     slot_job_map: dict[str, str] = {}
     all_job_ids, variant_manifest, artifact_reuse_ledger = [], [], []
     unique_video_jobs, cache_hit_jobs, total_scene_slots, blocked_tts_handoff_slots, accumulated_gpu_s = 0, 0, 0, 0, 0.0
@@ -160,7 +182,8 @@ def dispatch_batch_factory_jobs(
                 + (f" | 变体因子：{', '.join(f'{k}={val}' for k, val in sorted(slot_assigns.items()))}" if slot_assigns else " | 多变体共享中段场景")
                 + (f" | 角色一致：{char_ctx}" if char_ctx else "")
             )
-            digest = canonical_sha256({"project_id": plan.project_id, "slot_key": slot_key, "prompt": prompt_text, "purpose": str(b.get("purpose") or ""), "assigns": slot_assigns, "model_ids": model_ids, "source_asset_hashes": merged_ref_hashes, "resolution_mode": res_mode, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
+            slot_wf_sha = canonical_sha256({"engine_spec_sha": engine_spec_sha, "svml_version": "@hypit/markup@1", "hypit_op": hypit_need.get("operation"), "policy_version": policy_version})
+            digest = canonical_sha256({"project_id": plan.project_id, "slot_key": slot_key, "prompt": prompt_text, "purpose": str(b.get("purpose") or ""), "assigns": slot_assigns, "model_ids": model_ids, "workflow_sha": slot_wf_sha, "source_asset_hashes": merged_ref_hashes, "resolution_mode": res_mode, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
             cached_assets: list[str] = []
             reused_from_job_id: str | None = None
 
@@ -169,7 +192,7 @@ def dispatch_batch_factory_jobs(
             else:
                 reused_flag = False
                 prev = db.scalar(select(JobModel).where(JobModel.project_id == plan.project_id, JobModel.input_digest == digest, JobModel.state == "succeeded"))
-                if prev and prev.outputs:
+                if prev and prev.outputs and _has_decodable_cached_assets(list(prev.outputs or [])):
                     v_job_id, reused_flag, reuse_status, reused_from_job_id, cached_assets = prev.id, True, "CACHE_HIT_PRIOR_RUN", prev.id, list(prev.outputs or [])
                     cache_hit_jobs += 1
                 else:

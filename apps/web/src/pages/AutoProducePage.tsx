@@ -290,7 +290,7 @@ export const AutoProducePage: React.FC = () => {
     }
   };
 
-  const handlePreviewBatchVariants = async () => {
+  const handlePreviewBatchVariants = async (): Promise<{ plan_id: string; reuse_ratio: number; variants: Array<{ variant_id: string; hook: string; rhythm: string; cta: string; reuse_pct: number }>; est_gpu_minutes: number } | null> => {
     const count = Number(variantCount);
     const factorMatrix =
       hookDimension === '快切短剧 vs 电影慢推'
@@ -339,34 +339,37 @@ export const AutoProducePage: React.FC = () => {
             reuse_pct: Math.max(ratioPct, 33),
           };
         });
-        setBatchPlan({
+        const nextPlan = {
           plan_id: res.plan_id,
           reuse_ratio: ratioPct,
           variants: mapped,
           est_gpu_minutes: Math.max(1, Math.round(Number(est.estimated_gpu_seconds ?? count * 55) / 60)),
-        });
+        };
+        setBatchPlan(nextPlan);
         if (mapped[0]) setFbVariantId(mapped[0].variant_id);
         setToast(`已按「${hookDimension}」编译 ${mapped.length} 组多版本批量变体（预计共享镜头复用率 ${ratioPct}%）`);
-        return;
+        return nextPlan;
       } catch (err) {
         setToast(`批量变体编译失败（主控端报错）：${String(err)}`);
-        return;
+        return null;
       }
     }
-    setBatchPlan({
+    const fallbackPlan = {
       plan_id: `plan-${Date.now().toString(36)}`,
       reuse_ratio: 75,
       variants: localVariants,
       est_gpu_minutes: Math.min(gpuBudgetMin, count * 6),
-    });
+    };
+    setBatchPlan(fallbackPlan);
     setToast(`已生成 ${count} 组批量变体矩阵（预估镜头复用率 75%）`);
+    return fallbackPlan;
   };
 
   const handleLaunchBatchRun = async () => {
-    if (!batchPlan) await handlePreviewBatchVariants();
-    if (backendOnline && batchPlan) {
+    const targetPlan = batchPlan || (await handlePreviewBatchVariants());
+    if (backendOnline && targetPlan) {
       try {
-        const res = await narralumeApi.startProductionRun(batchPlan.plan_id);
+        const res = await narralumeApi.startProductionRun(targetPlan.plan_id);
         setActiveProdRunId(res.run_id);
         const q = await narralumeApi.getProductionQuality(res.run_id).catch(() => null);
         if (q?.unreadable_reason) {
@@ -387,15 +390,27 @@ export const AutoProducePage: React.FC = () => {
   };
 
   const handleSubmitHumanReview = async () => {
+    if (backendOnline && !activeProdRunId) {
+      setToast('请先点击「启动批量变体生产」生成真实生产批次，再提交签核结论');
+      return;
+    }
     const newItem = { check: '创作者人工抽检签核', status: reviewStatus, detail: reviewNote, reviewer: 'human' };
     setQualityChecks((prev) => [newItem, ...prev]);
     if (backendOnline && activeProdRunId) {
       try {
+        const arts = await narralumeApi.getProductionQuality(activeProdRunId).catch(() => null);
+        const realSha =
+          String(((arts?.artifacts || []) as Array<Record<string, unknown>>).find((a) => typeof a.sha256 === 'string' && String(a.sha256).length === 64)?.sha256 || '') ||
+          String((run?.outputs as Record<string, unknown> | undefined)?.master_sha256 || '');
+        if (!realSha) {
+          setToast('已记录本地审片意见（当前批次尚无已落盘成片 SHA-256，待算力机产出后即可写入正式签核）');
+          return;
+        }
         await narralumeApi.postProductionReview(activeProdRunId, {
           finding: {
             finding_id: `find-${Date.now().toString(36)}`,
             revision_id: project.current_revision || 'rev-1',
-            artifact_sha256: '0'.repeat(64),
+            artifact_sha256: realSha,
             shot_id: shots[0]?.id || null,
             check: 'human_review',
             status: reviewStatus,
@@ -1610,9 +1625,23 @@ export const AutoProducePage: React.FC = () => {
               ? '已暂停 · 人工接管中'
               : isWaitingApproval
                 ? '等待确认分镜，点击放行后自动继续'
-                : run
-                  ? `正在推进流水线 · 已完成 ${completedSteps}/${steps.length} 阶段`
-                  : `自动成片准备就绪 · 共 ${shots.length} 镜`
+                : run?.state === 'SUCCEEDED'
+                  ? `全自动成片已完成 · ${completedSteps}/${steps.length} 阶段通过`
+                  : run?.state === 'DEGRADED_PREVIEW'
+                    ? '仅生成降级预览（MLT 未启用，未达正式母版）'
+                    : run?.state === 'WAITING_AI_HANDOFF'
+                      ? '等待 AI 编剧授权或人工接管'
+                      : run?.state === 'WAITING_LOCALIZATION'
+                        ? '等待多语种本土化确认（已阻断未译配音）'
+                        : run?.state === 'NEEDS_REVIEW'
+                          ? '成片已产出 · 待创作者复核告警项'
+                          : run?.state === 'FAILED' || run?.state === 'PARTIAL_FAILED'
+                            ? '流水线存在失败项，请检查后重试'
+                            : run?.state === 'CANCELLED' || run?.state === 'CANCELED'
+                              ? '流水线已停止'
+                              : run
+                                ? `正在推进流水线 · 已完成 ${completedSteps}/${steps.length} 阶段`
+                                : `自动成片准备就绪 · 共 ${shots.length} 镜`
           }
           statusSubtitle={
             isPaused
@@ -1622,11 +1651,21 @@ export const AutoProducePage: React.FC = () => {
                 : '运行期间支持随时暂停、随时人工接管单镜修改、失败重试或安全停止'
           }
           previewUrl={run?.outputs?.download_url || activePreviewShot?.preview_url}
-          progressPct={realProgressPct}
-          isRunning={Boolean(run) && !isPaused && !isWaitingApproval && run?.state !== 'SUCCEEDED'}
+          progressPct={run ? realProgressPct : null}
+          isRunning={
+            Boolean(run) &&
+            !isPaused &&
+            !isWaitingApproval &&
+            !['SUCCEEDED', 'FAILED', 'CANCELLED', 'CANCELED', 'PARTIAL_FAILED', 'PARTIAL_COMPLETED', 'WAITING_LOCALIZATION', 'NEEDS_REVIEW', 'DEGRADED_PREVIEW', 'WAITING_AI_HANDOFF'].includes(
+              String(run?.state || ''),
+            )
+          }
           isPaused={isPaused}
           isWaitingApproval={isWaitingApproval}
-          hasFailed={projectJobs.some((j) => String(j.state || '').toLowerCase() === 'failed')}
+          hasFailed={
+            ['FAILED', 'PARTIAL_FAILED'].includes(String(run?.state || '')) ||
+            projectJobs.some((j) => String(j.state || '').toLowerCase() === 'failed')
+          }
           stages={steps.map((st) => ({
             id: st.step_id,
             label: st.title,

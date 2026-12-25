@@ -135,7 +135,14 @@ export const ExportModal: React.FC<{
   const [burnSubtitles, setBurnSubtitles] = useState(false);
   const [executionMode, setExecutionMode] = useState<'auto' | 'local' | 'worker'>('auto');
   const [busy, setBusy] = useState(false);
-  const [lastResult, setLastResult] = useState<{ filename?: string; content?: string; mime?: string; summary: string } | null>(null);
+  const [lastResult, setLastResult] = useState<{
+    filename?: string;
+    content?: string;
+    dlUrl?: string;
+    mime?: string;
+    deliverables?: Array<{ format?: string; preset?: string; filename?: string; download_url?: string; status?: string }>;
+    summary: string;
+  } | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -170,9 +177,16 @@ export const ExportModal: React.FC<{
     try {
       if (backendOnline && format === 'batch_all') {
         const res = await narralumeApi.exportBatchMultiFormat(project.id, 'v1');
-        const okCount = (res.deliverables || []).filter((d) => d.status === 'succeeded').length;
-        const msg = `批量交付已完成：共处理 ${res.deliverables.length} 项规格（${okCount} 项已生成可下载文件）`;
-        setLastResult({ summary: msg });
+        const deliverables = (res.deliverables || []) as Array<{
+          format?: string;
+          preset?: string;
+          filename?: string;
+          download_url?: string;
+          status?: string;
+        }>;
+        const okCount = deliverables.filter((d) => d.status === 'succeeded' || Boolean(d.download_url)).length;
+        const msg = `批量交付已完成：共处理 ${deliverables.length} 项规格（${okCount} 项已生成可下载文件）`;
+        setLastResult({ summary: msg, deliverables });
         setToast(msg);
         return;
       }
@@ -194,7 +208,12 @@ export const ExportModal: React.FC<{
           document.body.appendChild(a);
           a.click();
           a.remove();
-          setLastResult({ filename: dlName || `${project.id}.mp4`, mime: dlMime, summary: `服务端已真实合成并开始下载 ${dlName || `${project.id}.mp4`}（${colorSpace} · ${loudness} LUFS）` });
+          setLastResult({
+            filename: dlName || `${project.id}.mp4`,
+            dlUrl,
+            mime: dlMime,
+            summary: `服务端已真实合成并开始下载 ${dlName || `${project.id}.mp4`}（${colorSpace} · ${loudness} LUFS）`,
+          });
           setToast(`真实视频导出完成：已开始下载 ${dlName || `${project.id}.mp4`}`);
         } else if (dlName && dlContent) {
           triggerBrowserDownload(dlName, dlContent, dlMime);
@@ -354,19 +373,53 @@ export const ExportModal: React.FC<{
           </div>
 
             {lastResult && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
-                  <span>{lastResult.summary}</span>
+              <div className="space-y-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
+                    <span>{lastResult.summary}</span>
+                  </div>
+                  {lastResult.dlUrl ? (
+                    <a
+                      href={lastResult.dlUrl}
+                      download={lastResult.filename || `${project.id}.mp4`}
+                      className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] hover:border-[var(--accent)]"
+                    >
+                      重新下载
+                    </a>
+                  ) : lastResult.filename && lastResult.content ? (
+                    <button
+                      type="button"
+                      onClick={() => triggerBrowserDownload(lastResult.filename!, lastResult.content!, lastResult.mime)}
+                      className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] hover:border-[var(--accent)]"
+                    >
+                      重新下载
+                    </button>
+                  ) : null}
                 </div>
-                {lastResult.filename && lastResult.content && (
-                  <button
-                    type="button"
-                    onClick={() => triggerBrowserDownload(lastResult.filename!, lastResult.content!, lastResult.mime)}
-                    className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] hover:border-[var(--accent)]"
-                  >
-                    重新下载
-                  </button>
+                {lastResult.deliverables && lastResult.deliverables.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {lastResult.deliverables.map((d, idx) =>
+                      d.download_url ? (
+                        <a
+                          key={`${d.filename || d.format || idx}`}
+                          href={d.download_url}
+                          download={d.filename || `${project.id}_${d.format || idx}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                        >
+                          <Download className="h-3 w-3 text-[var(--accent)]" />
+                          <span>{d.filename || d.preset || d.format || `交付项 ${idx + 1}`}</span>
+                        </a>
+                      ) : (
+                        <span
+                          key={`${d.filename || d.format || idx}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/70 px-2.5 py-1 text-[11px] text-[var(--muted)]"
+                        >
+                          {d.preset || d.format || `规格 ${idx + 1}`}（{d.status || '排队中'}）
+                        </span>
+                      ),
+                    )}
+                  </div>
                 )}
               </div>
             )}

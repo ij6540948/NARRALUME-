@@ -126,28 +126,33 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
         if kind == "render.final" and isinstance(params.get("render_plan"), dict) and ffmpeg:
             id_order = list(params.get("asset_id_order") or [])
             resolver = {aid: input_files[idx] for idx, aid in enumerate(id_order) if idx < len(input_files)}
-            # Execute full multi-track compositor on the auxiliary worker node
+            # Execute full multi-track compositor on the auxiliary worker node without shadowing worker `adapters` package
+            import importlib.util
             import sys
 
             ctrl_root = Path(__file__).resolve().parents[2] / "controller"
-            if ctrl_root.is_dir() and str(ctrl_root) not in sys.path:
-                sys.path.insert(0, str(ctrl_root))
-            try:
-                from adapters.timeline_compositor import composite_multitrack_ffmpeg
-
-                composite_multitrack_ffmpeg(
-                    ffmpeg,
-                    params["render_plan"],
-                    [],
-                    resolver,
-                    out,
-                    preset=str(params.get("preset", "1080p_h264")),
-                    loudness_lufs=float(params.get("loudness_lufs", -14.0)),
-                    burn_subtitles=bool(params.get("burn_subtitles", False)),
-                )
-                return [_pack_artifact(out, mime_map[ext])]
-            except ImportError:
-                pass
+            comp_file = ctrl_root / "adapters" / "timeline_compositor.py"
+            if comp_file.is_file():
+                try:
+                    if str(ctrl_root) not in sys.path:
+                        sys.path.append(str(ctrl_root))
+                    spec = importlib.util.spec_from_file_location("_narralume_ctrl_timeline_compositor", str(comp_file))
+                    if spec and spec.loader:
+                        mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(mod)
+                        mod.composite_multitrack_mlt(
+                            ffmpeg,
+                            params["render_plan"],
+                            [],
+                            resolver,
+                            out,
+                            preset=str(params.get("preset", "1080p_h264")),
+                            loudness_lufs=float(params.get("loudness_lufs", -14.0)),
+                            burn_subtitles=bool(params.get("burn_subtitles", False)),
+                        )
+                        return [_pack_artifact(out, mime_map[ext])]
+                except Exception:
+                    pass
         if engines["melt"] and kind == "render.final":
             _run_checked([engines["melt"], *[str(p) for p in input_files], "-consumer", f"avformat:{out}", "vcodec=libx264", "acodec=aac", "ar=48000"])
             return [_pack_artifact(out, mime_map[ext])]

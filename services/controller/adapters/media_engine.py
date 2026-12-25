@@ -184,8 +184,12 @@ def render_timeline_headless(
             melt_bin=melt if (prefer_engine == "melt" or prefer_mlt) else None,
         )
         eng = comp_meta["encoder"]
+        is_degraded = bool(comp_meta.get("degraded") or (comp_meta.get("features_applied") or {}).get("degraded_mode"))
         return {
-            "status": "SUCCEEDED",
+            "status": "DEGRADED_PREVIEW" if is_degraded else "SUCCEEDED",
+            "deliverable": not is_degraded,
+            "degraded": is_degraded,
+            "degraded_reason": comp_meta.get("degraded_reason") if is_degraded else None,
             "engine": "mlt-melt" if eng.startswith("mlt:") else eng,
             "encoder": eng,
             "features_applied": comp_meta["features_applied"],
@@ -208,7 +212,16 @@ def render_timeline_headless(
         for pkt in stream.encode():
             out_c.mux(pkt)
     if written > 0 and output_path.is_file():
-        return {"status": "SUCCEEDED", "engine": f"pyav-{av.__version__}", "output_path": str(output_path), "probe": probe_media(output_path)}
+        return {
+            "status": "DEGRADED_PREVIEW",
+            "deliverable": False,
+            "degraded": True,
+            "degraded_reason": "pyav_single_video_stream_only",
+            "engine": f"pyav-{av.__version__}",
+            "features_applied": {"degraded_mode": True, "degraded_reason": "pyav_single_video_stream_only"},
+            "output_path": str(output_path),
+            "probe": probe_media(output_path),
+        }
     raise RuntimeError("No frames written during headless render")
 
 

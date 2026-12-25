@@ -4,6 +4,7 @@ const API_BASE = '';
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
       'X-Narralume-Csrf': '1',
@@ -336,6 +337,7 @@ export const narralumeApi = {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const put = await fetch(`/api/v1/assets/uploads/${init.upload_id}/chunks/${idx}`, {
           method: 'PUT',
+          credentials: 'same-origin',
           headers: { 'x-chunk-sha256': chunkSha, 'X-Narralume-Csrf': '1' },
           body: slice,
         });
@@ -656,8 +658,28 @@ export const narralumeApi = {
       body: JSON.stringify({ enabled, preserve_config_on_uninstall: preserveConfig, apply_registry: false }),
     }),
   getSystemSecurity: () => apiFetch<Record<string, unknown>>('/api/v1/system/security'),
-  updateSystemSecurity: (payload: { lan_session_required?: boolean; csrf_guard_enabled?: boolean; test_secret?: string }) =>
+  updateSystemSecurity: (payload: { lan_enabled?: boolean; lan_session_required?: boolean; csrf_guard_enabled?: boolean; test_secret?: string }) =>
     apiFetch<Record<string, unknown>>('/api/v1/system/security', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getLanSessionMe: () =>
+    apiFetch<{ authenticated: boolean; role: string; can_write: boolean }>('/api/v1/lan-sessions/me'),
+  listLanSessions: () =>
+    apiFetch<{ items: Array<{ id: string; label: string; role: string; device_hint: string; expires_at: string; created_at: string; revoked: boolean }>; total: number }>('/api/v1/lan-sessions'),
+  createLanSession: (payload: { label?: string; role?: 'owner' | 'viewer'; ttl_hours?: number; device_hint?: string }) =>
+    apiFetch<{ id: string; label: string; role: string; token: string; expires_at: string }>('/api/v1/lan-sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  exchangeLanSession: (token: string) =>
+    apiFetch<{ ok: boolean; role: string; expires_at: string }>('/api/v1/lan-sessions/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  revokeLanSession: (sessionId: string) =>
+    apiFetch<{ revoked: boolean; id: string }>(`/api/v1/lan-sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    }),
+  logoutLanSession: () =>
+    apiFetch<{ logged_out: boolean }>('/api/v1/lan-sessions/logout', { method: 'POST', body: '{}' }),
   checkSystemUpdates: () => apiFetch<Record<string, unknown>>('/api/v1/system/updates'),
   listSystemComponents: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/system/components'),
   getSharedStorageConfig: () => apiFetch<Record<string, unknown>>('/api/v1/storage/shared-config'),
@@ -1059,6 +1081,11 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  setCapabilityEngineEnabled: (capability: string, engineId: string, enabled: boolean) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/capabilities/engines/${encodeURIComponent(capability)}/${encodeURIComponent(engineId)}/enabled`,
+      { method: 'PATCH', body: JSON.stringify({ enabled }) },
+    ),
   applyPipelinePreset: (presetId: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/capabilities/presets/${encodeURIComponent(presetId)}/apply`, {
       method: 'POST',
@@ -1172,4 +1199,34 @@ export const narralumeApi = {
     apiFetch<{ deleted: boolean; id: string }>(`/api/v3/publish-monitors/${encodeURIComponent(monitorId)}`, {
       method: 'DELETE',
     }),
+
+  // Voice Dictation (Dual-engine: Browser Web Speech + Local faster-whisper / Connected Cloud AI)
+  getDictationStatus: () =>
+    apiFetch<{
+      faster_whisper_local: boolean;
+      cloud_ai_provider: string | null;
+      server_asr_ready: boolean;
+      browser_web_speech_supported: boolean;
+      default_language: string;
+      max_audio_mb: number;
+    }>('/api/v1/audio/dictation-status'),
+  transcribeVoice: async (
+    audioBlob: Blob,
+    filename = 'dictation.webm',
+    language = 'zh',
+  ): Promise<{ ok: boolean; status: string; text: string; engine: string | null; message?: string }> => {
+    const fd = new FormData();
+    fd.append('file', audioBlob, filename);
+    fd.append('language', language);
+    const resp = await fetch(`${API_BASE}/api/v1/audio/transcribe`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Narralume-Csrf': '1' },
+      body: fd,
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    return resp.json();
+  },
 };

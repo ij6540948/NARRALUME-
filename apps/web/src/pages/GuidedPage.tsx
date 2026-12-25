@@ -25,6 +25,7 @@ import { ExportModal } from '@/components/ExportModal';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
+import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -228,26 +229,7 @@ export const GuidedPage: React.FC = () => {
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewFrame, setPreviewFrame] = useState(0);
 
-  const [scenes, setScenes] = useState<EditableScene[]>([
-    {
-      scene_id: 'scene-01',
-      title: '第一场 · 海岸启程',
-      location: '外景 · 礁石崖畔 · 暮色',
-      summary: '女孩身着深锈棕色连帽大衣站在礁石崖畔，望向远处暮色中的灯塔，风吹起发丝。',
-      dialogues: [
-        { speaker: '林汐（旁白）', line: '所有人都说那座灯塔早就熄灭了，可我昨晚又看见了它的光。' },
-      ],
-    },
-    {
-      scene_id: 'scene-02',
-      title: '第二场 · 靠近光束',
-      location: '外景 · 海岸岩径 · 涨潮',
-      summary: '海风骤起，她沿着潮湿岩径走向灯塔，镜头逐步推进至人物内心情绪特写。',
-      dialogues: [
-        { speaker: '林汐', line: '只要在潮水漫过礁石前到达，就能找到答案。' },
-      ],
-    },
-  ]);
+  const [scenes, setScenes] = useState<EditableScene[]>([]);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
@@ -271,6 +253,8 @@ export const GuidedPage: React.FC = () => {
               : [{ speaker: '旁白', line: sc.summary || '' }],
         })),
       );
+    } else {
+      setScenes([]);
     }
   }, [project?.id, project?.prompt, project?.title, project?.script_data]);
 
@@ -421,20 +405,54 @@ export const GuidedPage: React.FC = () => {
 
   const handleConfirmNext = async () => {
     if (step === 1) {
-      await updateProjectSettings(project.id, { style_mood: mood, genre, series_title: seriesTitle });
+      await updateProjectSettings(project.id, { style_mood: mood, genre, series_title: seriesTitle, prompt: ideaText });
+      if (backendOnline && scenes.length === 0) {
+        setAiBusy(true);
+        try {
+          await narralumeApi.aiGenerateScript(project.id, {
+            prompt: ideaText || project.prompt || project.title,
+            genre,
+            mood,
+            duration_seconds: Number(durationSec) || 60,
+            aspect,
+          });
+          await selectProject(project.id);
+        } catch {
+          // Allow manual script editing in Step 2
+        } finally {
+          setAiBusy(false);
+        }
+      }
       await updateGuidedStep(project.id, 2);
       return;
     }
     if (step === 2) {
-      await updateScriptOutline(
-        project.id,
-        ideaText || project.title,
-        scenes.map((sc) => ({
-          scene_id: sc.scene_id,
-          title: `${sc.title}（${sc.location}）`,
-          summary: `${sc.summary}${sc.dialogues.length ? ` | 台词：${sc.dialogues.map((d) => `${d.speaker}「${d.line}」`).join(' ')}` : ''}`,
-        })),
-      );
+      if (scenes.length > 0) {
+        await updateScriptOutline(
+          project.id,
+          ideaText || project.title,
+          scenes.map((sc) => ({
+            scene_id: sc.scene_id,
+            title: `${sc.title}（${sc.location}）`,
+            summary: `${sc.summary}${sc.dialogues.length ? ` | 台词：${sc.dialogues.map((d) => `${d.speaker}「${d.line}」`).join(' ')}` : ''}`,
+          })),
+        );
+      }
+      if (backendOnline && shots.length === 0) {
+        setAiBusy(true);
+        try {
+          await narralumeApi.aiGenerateStoryboard(project.id, {
+            duration_seconds: Number(durationSec) || 60,
+            aspect,
+            mood,
+          });
+          await selectProject(project.id);
+        } catch {
+          // Allow manual storyboard editing in Step 3
+        } finally {
+          setAiBusy(false);
+        }
+      }
       await updateGuidedStep(project.id, 3);
       return;
     }
@@ -587,15 +605,25 @@ export const GuidedPage: React.FC = () => {
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  disabled={aiBusy}
-                  onClick={handleAiIdeate}
-                  className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{aiBusy ? '构思中…' : 'AI 构思 3 组创意'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <VoiceDictationButton
+                    value={ideaText}
+                    onChange={setIdeaText}
+                    variant="pill"
+                    tone="surface"
+                    label="麦克风口述创意"
+                    testId="guided-voice-dictation-btn"
+                  />
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={handleAiIdeate}
+                    className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{aiBusy ? '构思中…' : 'AI 构思 3 组创意'}</span>
+                  </button>
+                </div>
               </div>
               {aiConcepts.length > 0 && (
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
@@ -639,6 +667,43 @@ export const GuidedPage: React.FC = () => {
         {step === 2 && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_290px]">
             <div className="space-y-3.5">
+              {scenes.length === 0 && (
+                <div className="surface-card flex flex-col items-center justify-center gap-3 p-8 text-center">
+                  <Sparkles className="h-7 w-7 text-[var(--accent)]" />
+                  <div className="text-[15px] font-semibold text-[var(--text)]">还没有分场剧本</div>
+                  <p className="max-w-[420px] text-[12.5px] text-[var(--muted)]">
+                    根据您的创意「{(ideaText || project.title).slice(0, 40)}」，一键让 AI 编剧拆出分场与对白，或手动新增第一场。
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={aiBusy}
+                      onClick={handleAiGenerateScript}
+                      className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium disabled:opacity-40"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>{aiBusy ? '正在生成剧本…' : 'AI 一键生成分场剧本'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScenes([
+                          {
+                            scene_id: 'scene-01',
+                            title: '第一场 · 开场建立',
+                            location: '主场景 · 日/夜',
+                            summary: ideaText || '开场建立人物处境与视觉悬念。',
+                            dialogues: [{ speaker: '主角', line: '' }],
+                          },
+                        ])
+                      }
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      手动创建第一场
+                    </button>
+                  </div>
+                </div>
+              )}
               {scenes.map((sc, idx) => (
                 <div key={sc.scene_id} className="surface-card space-y-3 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -678,7 +743,7 @@ export const GuidedPage: React.FC = () => {
                           setScenes((prev) =>
                             prev.map((it, i) =>
                               i === idx
-                                ? { ...it, dialogues: [...it.dialogues, { speaker: '林汐', line: '新台词内容……' }] }
+                                ? { ...it, dialogues: [...it.dialogues, { speaker: '主角', line: '' }] }
                                 : it,
                             ),
                           )
@@ -737,10 +802,10 @@ export const GuidedPage: React.FC = () => {
                     ...prev,
                     {
                       scene_id: `scene-0${prev.length + 1}`,
-                      title: `第 ${prev.length + 1} 场 · 情感高潮`,
-                      location: '外景 · 灯塔光束下 · 夜晚',
-                      summary: '延续前场因果逻辑与角色造型，推向视觉高潮。',
-                      dialogues: [{ speaker: '林汐', line: '原来这束光一直在等我回来。' }],
+                      title: `第 ${prev.length + 1} 场 · 剧情推进`,
+                      location: '主场景',
+                      summary: '延续前场因果逻辑与角色造型，推进核心冲突。',
+                      dialogues: [{ speaker: '主角', line: '' }],
                     },
                   ])
                 }
@@ -776,6 +841,33 @@ export const GuidedPage: React.FC = () => {
         {step === 3 && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_270px]">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {shots.length === 0 && (
+                <div className="surface-card col-span-full flex flex-col items-center justify-center gap-3 p-10 text-center">
+                  <Film className="h-8 w-8 text-[var(--accent)]" />
+                  <div className="text-[15.5px] font-semibold text-[var(--text)]">分镜表尚未生成</div>
+                  <p className="max-w-[440px] text-[12.5px] text-[var(--muted)]">
+                    点击下方按钮由 AI 分镜导演自动把剧本拆解为带景别、运镜与时长的镜头卡片，或手动添加第一个镜头。
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={aiBusy}
+                      onClick={handleAiGenerateStoryboard}
+                      className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-2 text-[13px] font-medium disabled:opacity-40"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>{aiBusy ? '拆镜中…' : 'AI 自动拆解分镜'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addShot(project.id)}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      + 手动添加镜头
+                    </button>
+                  </div>
+                </div>
+              )}
               {shots.map((shot, idx) => (
                 <DraggableShotCard
                   key={shot.id}
@@ -807,14 +899,17 @@ export const GuidedPage: React.FC = () => {
               <h2 className="text-[16px] font-semibold text-[var(--text)]">导演提示</h2>
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-4">
                 <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">
-                  第 3 个镜头建议再靠近一些，突出她的情绪，让观众更好地感受到人物的内心。
+                  {shots.length > 0
+                    ? `建议强化第 ${Math.min(3, shots.length)} 镜「${(shots[2] || shots[0]).title}」的景别与光影提示词，提升关键情节点的视觉冲击力。`
+                    : '先点击下方「AI 按剧本自动拆解分镜」生成镜头列表，随后即可由 AI 导演逐镜精修构图与景别。'}
                 </p>
                 <button
                   type="button"
+                  disabled={shots.length === 0}
                   onClick={handleApplyDirectorTip}
-                  className="btn-iris mt-4 w-full rounded-xl py-2 text-[13.5px] font-medium"
+                  className="btn-iris mt-4 w-full rounded-xl py-2 text-[13.5px] font-medium disabled:opacity-40"
                 >
-                  {tipApplied ? '已应用建议' : '应用建议'}
+                  {tipApplied ? '已应用导演精修' : '一键 AI 精修关键镜'}
                 </button>
               </div>
 
@@ -880,6 +975,19 @@ export const GuidedPage: React.FC = () => {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {shots.length === 0 && (
+                <div className="surface-card col-span-full flex flex-col items-center justify-center gap-2.5 p-8 text-center">
+                  <div className="text-[14.5px] font-semibold text-[var(--text)]">当前工程还没有可生成的分镜</div>
+                  <p className="text-[12.5px] text-[var(--muted)]">请先返回第 3 步「分镜」拆出镜头，再回来批量生成动态画面。</p>
+                  <button
+                    type="button"
+                    onClick={() => updateGuidedStep(project.id, 3)}
+                    className="btn-iris rounded-full px-4 py-1.5 text-[12.5px] font-medium"
+                  >
+                    返回第 3 步拆解分镜
+                  </button>
+                </div>
+              )}
               {shots.map((shot, idx) => (
                 <div key={shot.id} className="surface-card flex items-center gap-4 p-3.5">
                   <div className="h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-[#151515]">

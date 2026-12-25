@@ -169,7 +169,7 @@ def test_gpu_isolation_and_route_guard(client: TestClient):
     # Valid qualification on 5080 -> lease admitted
     ok_q = client.post(
         "/api/v3/cluster/qualifications",
-        json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "video.generate", "model_lock": "wan-2.2-14b-nvfp4-lightx2v", "evidence_hash": "c" * 64},
+        json={"device_uuid": "GPU-5080-TEST", "pool": "video", "task_type": "video.generate", "model_lock": "minimax-h3-nvfp4", "evidence_hash": "c" * 64},
     )
     assert ok_q.status_code == 200
 

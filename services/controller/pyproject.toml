@@ -32,6 +32,8 @@ dependencies = [
   "videomd>=1.2.0",
   "onnxruntime>=1.16.0",
   "pillow>=10.0.0",
+  "yt-dlp>=2025.4.30",
+  "faster-whisper>=1.1.0",
 ]
 
 [project.optional-dependencies]

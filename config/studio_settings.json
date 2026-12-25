@@ -161,7 +161,30 @@
       "http://localhost:5173"
     ],
     "pairing_ttl_seconds": 300,
-    "enforce_worker_bearer_on_lan": true
+    "lan_session_default_ttl_hours": 24,
+    "enforce_worker_bearer_on_lan": true,
+    "lan_enabled_by_default": false
+  },
+  "publish_monitor": {
+    "allowed_domains": [
+      "youtube.com",
+      "youtu.be",
+      "tiktok.com",
+      "douyin.com",
+      "iesdouyin.com",
+      "bilibili.com",
+      "b23.tv",
+      "vimeo.com",
+      "instagram.com",
+      "kuaishou.com",
+      "xiaohongshu.com",
+      "xhslink.com",
+      "x.com",
+      "twitter.com"
+    ],
+    "breakout_views_per_hour": 500,
+    "breakout_total_views": 50000,
+    "breakout_min_completion_pct": 35.0
   },
   "comfyui_security": {
     "allow_cloud_nodes": false,

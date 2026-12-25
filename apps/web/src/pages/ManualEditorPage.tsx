@@ -146,8 +146,18 @@ const DropTrackLane: React.FC<{
       className={`relative h-full flex-1 transition-colors ${over ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg)]/45'}`}
     >
       {track.kind === 'audio' ? (
-        track.clips.length > 0 ? (
-          track.clips.map((clip) => {
+        <div className="relative h-full w-full">
+          <div className="pointer-events-none flex h-full items-center px-1 opacity-55">
+            <WaveformTrack
+              color={track.id === 'A1' ? '#16805B' : '#0E746D'}
+              progressColor={track.id === 'A1' ? '#34D399' : '#2CA69B'}
+              audioUrl={track.clips[0]?.preview_url}
+              seed={track.id === 'A1' ? 2 : 7}
+              height={32}
+              muted={track.muted}
+            />
+          </div>
+          {track.clips.map((clip) => {
             const left = Math.round(clip.timeline_start_frame * pxPerFrame);
             const width = Math.max(56, Math.round(clip.timeline_duration_frames * pxPerFrame));
             const sel = selectedClipId === clip.id;
@@ -158,7 +168,7 @@ const DropTrackLane: React.FC<{
                 onClick={() => onSelectClip(clip.id)}
                 style={{ left: `${left}px`, width: `${width}px` }}
                 className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 overflow-hidden rounded-lg border px-2 text-left text-[11px] transition-all ${
-                  track.id === 'A1' ? 'bg-[#163326] text-[#BBF7D0]' : 'bg-[#1B2A32] text-[#BAE6FD]'
+                  track.id === 'A1' ? 'bg-[#163326]/85 text-[#BBF7D0]' : 'bg-[#1B2A32]/85 text-[#BAE6FD]'
                 } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
               >
                 <Music className="h-3 w-3 shrink-0 opacity-80" />
@@ -168,19 +178,8 @@ const DropTrackLane: React.FC<{
                 </span>
               </button>
             );
-          })
-        ) : (
-          <div className="flex h-full items-center px-1 opacity-75">
-            <WaveformTrack
-              color={track.id === 'A1' ? '#16805B' : '#0E746D'}
-              progressColor={track.id === 'A1' ? '#34D399' : '#2CA69B'}
-              audioUrl={undefined}
-              seed={track.id === 'A1' ? 2 : 7}
-              height={34}
-              muted={track.muted}
-            />
-          </div>
-        )
+          })}
+        </div>
       ) : (
         track.clips.map((clip) => {
           const left = Math.round(clip.timeline_start_frame * pxPerFrame);
@@ -260,6 +259,8 @@ export const ManualEditorPage: React.FC = () => {
   const [previewMuted, setPreviewMuted] = useState(false);
   const [previsOpen, setPrevisOpen] = useState<'none' | '2d' | '3d' | 'map'>('none');
   const previewMonitorRef = useRef<HTMLDivElement | null>(null);
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
+  const handPanRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({ active: false, startX: 0, scrollLeft: 0 });
 
   // Real Audio / Subtitle UI state (clip & timeline params read/write directly to project.timeline_data!)
   const [denoiseEnabled, setDenoiseEnabled] = useState(true);
@@ -325,21 +326,36 @@ export const ManualEditorPage: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [playing, totalFrames]);
 
-  // Professional NLE keyboard shortcuts (Space, Ctrl/Cmd+Z, C split, Left/Right frame step)
+  // Professional NLE keyboard shortcuts (Space, Ctrl/Cmd+Z/Y, C/S split, J/K/L shuttle, Left/Right frame step)
   useEffect(() => {
     if (!project) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const lower = e.key.toLowerCase();
       if (e.code === 'Space') {
         e.preventDefault();
         setPlaying((p) => !p);
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      } else if ((e.metaKey || e.ctrlKey) && lower === 'z') {
         e.preventDefault();
         if (e.shiftKey) redoTimeline(project.id);
         else undoTimeline(project.id);
-      } else if (e.key.toLowerCase() === 'c') {
+      } else if ((e.metaKey || e.ctrlKey) && lower === 'y') {
+        e.preventDefault();
+        redoTimeline(project.id);
+      } else if (lower === 'c' || lower === 's') {
+        e.preventDefault();
         splitClip(project.id, selectedClipId, playheadFrame);
+      } else if (lower === 'j') {
+        e.preventDefault();
+        setPlaying(false);
+        setPlayheadFrame((f) => Math.max(0, f - 12));
+      } else if (lower === 'k') {
+        e.preventDefault();
+        setPlaying(false);
+      } else if (lower === 'l') {
+        e.preventDefault();
+        setPlaying(true);
       } else if (e.key === 'ArrowLeft') {
         setPlayheadFrame((f) => Math.max(0, f - 1));
       } else if (e.key === 'ArrowRight') {
@@ -619,42 +635,84 @@ export const ManualEditorPage: React.FC = () => {
           <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
             <div ref={previewMonitorRef} className="cinema-monitor relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
               {previsOpen === 'none' ? (
-                <div className="relative flex aspect-[16/9] h-full max-h-full w-full max-w-full items-center justify-center overflow-hidden">
-                  <MediaPreview
-                    src={activeVideoClip?.preview_url}
-                    alt={activeVideoClip?.label || '主画面预览'}
-                    playing={playing}
-                    muted={previewMuted}
-                    style={{
-                      filter: previewFilter,
-                      transform: `translate(${posX}px, ${posY}px) scale(${scalePct / 100}) rotate(${rotation}deg)`,
-                    }}
-                    className="h-full w-full object-contain transition-transform duration-100"
-                  />
-                  {showSafeArea && (
-                    <div
-                      data-testid="manual-safe-area-guide"
-                      className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-white/65"
-                    >
-                      <div className="absolute inset-[6%] border border-dotted border-white/40" />
-                      <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
-                        字幕安全区 90% / 80%
-                      </span>
+                activeVideoClip ? (
+                  <div className="relative flex aspect-[16/9] h-full max-h-full w-full max-w-full items-center justify-center overflow-hidden">
+                    <MediaPreview
+                      src={
+                        useProxyMode && activeVideoClip.preview_url && /\/api\/v1\/assets\/[^/?#]+\/content$/i.test(activeVideoClip.preview_url)
+                          ? `${activeVideoClip.preview_url}?variant=proxy`
+                          : activeVideoClip.preview_url
+                      }
+                      alt={activeVideoClip.label || '主画面预览'}
+                      playing={playing}
+                      muted={previewMuted}
+                      style={{
+                        filter: previewFilter,
+                        opacity: clipOpacity / 100,
+                        transform: `translate(${posX}px, ${posY}px) scale(${scalePct / 100}) rotate(${rotation}deg)`,
+                      }}
+                      className="h-full w-full object-contain transition-transform duration-100"
+                    />
+                    {showSafeArea && (
+                      <div
+                        data-testid="manual-safe-area-guide"
+                        className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-white/65"
+                      >
+                        <div className="absolute inset-[6%] border border-dotted border-white/40" />
+                        <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
+                          字幕安全区 90% / 80%
+                        </span>
+                      </div>
+                    )}
+                    <div className="pointer-events-none absolute left-3 top-3 max-w-[260px] truncate rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
+                      {formatFriendlyAssetName({ original_name: activeVideoClip.label || 'V1 主画面' })}
                     </div>
-                  )}
-                  <div className="pointer-events-none absolute left-3 top-3 max-w-[260px] truncate rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
-                    {formatFriendlyAssetName({ original_name: activeVideoClip?.label || 'V1 主画面' })}
+                    {activeSubtitle?.text && (
+                      <div
+                        data-testid="manual-live-subtitle"
+                        style={{ fontSize: `${subtitleFontSize}px` }}
+                        className="pointer-events-none absolute bottom-5 left-1/2 max-w-[82%] -translate-x-1/2 rounded-lg bg-black/65 px-4 py-1.5 text-center font-medium text-white backdrop-blur-sm"
+                      >
+                        {activeSubtitle.text}
+                      </div>
+                    )}
                   </div>
-                  {activeSubtitle?.text && (
-                    <div
-                      data-testid="manual-live-subtitle"
-                      style={{ fontSize: `${subtitleFontSize}px` }}
-                      className="pointer-events-none absolute bottom-5 left-1/2 max-w-[82%] -translate-x-1/2 rounded-lg bg-black/65 px-4 py-1.5 text-center font-medium text-white backdrop-blur-sm"
-                    >
-                      {activeSubtitle.text}
+                ) : (
+                  <div className="flex max-w-[420px] flex-col items-center justify-center gap-3 px-6 text-center text-white">
+                    <div className="text-[15.5px] font-semibold">专业多轨时间线已就绪</div>
+                    <p className="text-[12px] leading-relaxed text-white/65">
+                      当前 V1 视频轨为空。你可以点击左侧导入本地素材，或一键把项目分镜装入时间线开始剪辑、调色与配音。
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => uploadInputRef.current?.click()}
+                        className="rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-[#111110] hover:bg-white/90"
+                      >
+                        导入视频/音频素材
+                      </button>
+                      {shotBinItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            for (const sb of shotBinItems) {
+                              await appendClipToTrack(project.id, 'V1', {
+                                asset_id: sb.id,
+                                label: sb.label,
+                                duration_frames: sb.frames,
+                                preview_url: sb.thumb,
+                              });
+                            }
+                            setToast(`已将全部 ${shotBinItems.length} 个项目分镜依次载入 V1 轨道`);
+                          }}
+                          className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-[12px] text-white hover:bg-white/20"
+                        >
+                          一键载入 {shotBinItems.length} 个项目分镜
+                        </button>
+                      )}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )
               ) : (
                 <div className="w-full p-2">
                   <StudioPrevisTools
@@ -666,11 +724,13 @@ export const ManualEditorPage: React.FC = () => {
                         setToast(`已将 2D 主体蒙版锚点 (${Math.round(anchor.x)}, ${Math.round(anchor.y)}) 绑定到当前镜头`);
                       }
                     }}
-                    onCameraPresetChange={(preset) => {
+                    onCameraPresetChange={(preset, cfg) => {
                       const sid = activeVideoClip?.shot_id;
                       if (sid) {
-                        updateShot(project.id, sid, { camera: { ...(project.shots?.find((s) => s.id === sid)?.camera || {}), shot_size: preset } });
-                        setToast(`已将 3D 导演机位预设（${preset}）写入当前镜头`);
+                        updateShot(project.id, sid, {
+                          camera: { ...(project.shots?.find((s) => s.id === sid)?.camera || {}), ...(cfg || {}), shot_size: preset },
+                        });
+                        setToast(`已将完整 3D 导演机位（${preset}${cfg?.lens_mm ? ` · ${cfg.lens_mm}mm` : ''}）写入当前镜头`);
                       }
                     }}
                   />
@@ -1168,8 +1228,20 @@ export const ManualEditorPage: React.FC = () => {
                         type="button"
                         onClick={async () => {
                           if (!backendOnline) return;
-                          const fb = await narralumeApi.exportFontBundle(project.id).catch(() => null);
-                          if (fb) setToast(`已打包字体与字幕排版清单 (${Math.round(fb.bytes / 1024)} KB)`);
+                          try {
+                            const fb = await narralumeApi.exportFontBundle(project.id);
+                            if (fb.download_url) {
+                              const a = document.createElement('a');
+                              a.href = fb.download_url;
+                              a.download = `${project.id}_fonts_bundle.zip`;
+                              document.body.appendChild(a);
+                              a.click();
+                              a.remove();
+                            }
+                            setToast(`已打包并开始下载字体与字幕排版包 (${Math.max(1, Math.round(fb.bytes / 1024))} KB)`);
+                          } catch (err) {
+                            setToast(`打包字体排版包失败：${String(err)}`);
+                          }
                         }}
                         className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
                       >
@@ -1349,6 +1421,7 @@ export const ManualEditorPage: React.FC = () => {
                       appendClipToTrack(project.id, 'T1', {
                         asset_id: `sub-${Date.now()}`,
                         label: '新字幕对白内容',
+                        text: '新字幕对白内容',
                         duration_frames: 120,
                       })
                     }
@@ -1530,7 +1603,24 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="relative flex-1 overflow-y-auto overflow-x-auto">
+          <div
+            ref={timelineScrollRef}
+            onMouseDown={(e) => {
+              if (tool !== 'hand' || !timelineScrollRef.current) return;
+              handPanRef.current = { active: true, startX: e.clientX, scrollLeft: timelineScrollRef.current.scrollLeft };
+            }}
+            onMouseMove={(e) => {
+              if (!handPanRef.current.active || !timelineScrollRef.current) return;
+              timelineScrollRef.current.scrollLeft = handPanRef.current.scrollLeft - (e.clientX - handPanRef.current.startX);
+            }}
+            onMouseUp={() => {
+              handPanRef.current.active = false;
+            }}
+            onMouseLeave={() => {
+              handPanRef.current.active = false;
+            }}
+            className={`relative flex-1 overflow-y-auto overflow-x-auto ${tool === 'hand' ? 'cursor-grab active:cursor-grabbing select-none' : ''}`}
+          >
             <div className="sticky top-0 z-20 flex h-7 items-center border-b border-[var(--border-subtle)] bg-[var(--surface)]">
               <div className="timecode w-[142px] shrink-0 border-r border-[var(--border-subtle)] px-3 text-[12px] font-semibold text-[var(--accent)]">
                 {formatTimecode(playheadFrame)}

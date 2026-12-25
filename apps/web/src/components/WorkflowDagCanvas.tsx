@@ -148,12 +148,45 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       .catch(() => {});
   }, [workflowId, backendOnline]);
 
+  useEffect(() => {
+    if (!activeDagRun || !backendOnline) return;
+    const terminal = new Set(['SUCCEEDED', 'FAILED', 'CANCELLED', 'DEGRADED_PREVIEW', 'PARTIAL_FAILED', 'NEEDS_REVIEW', 'WAITING_LOCALIZATION', 'WAITING_AI_HANDOFF']);
+    if (terminal.has(activeDagRun.state)) return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const latest = await narralumeApi.getWorkflowRun(activeDagRun.id);
+        if (!alive) return;
+        setActiveDagRun(latest);
+        const ns = ((latest.outputs || {}).node_states || {}) as Record<string, string>;
+        if (Object.keys(ns).length > 0) {
+          setNodes((prev) =>
+            prev.map((n) => ({
+              ...n,
+              style: { border: `2px solid ${stateBorder(ns[n.id])}`, borderRadius: 12, background: '#1F232B', color: '#ECEEF2', fontSize: 12 },
+              data: { ...n.data, state: ns[n.id] || n.data.state },
+            })),
+          );
+        }
+      } catch {
+        // ignore transient poll failures
+      }
+    };
+    const timer = window.setInterval(poll, 2500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [activeDagRun?.id, activeDagRun?.state, backendOnline, setNodes]);
+
   const handleCompileNl = async () => {
     if (!nlPrompt.trim()) return;
     setBusy(true);
     try {
       if (backendOnline) {
         const res = await narralumeApi.compileNlWorkflow(nlPrompt.trim(), projectId);
+        const compiledId = (res as Record<string, unknown>).id || (res as Record<string, unknown>).workflow_id;
+        if (typeof compiledId === 'string' && compiledId) setWorkflowId(compiledId);
         setWorkflowName(res.name || workflowName);
         applySchemaToCanvas(res.schema);
         setToast(`已由自然语言编译可视化工作流（${res.route_source || 'DAG'}）`);
@@ -407,6 +440,53 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                 {String(tpl.name || tpl.id)}
               </button>
             ))}
+          </div>
+        )}
+        {activeDagRun && activeDagRun.state === 'WAITING_APPROVAL' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/60 bg-[var(--warning)]/10 px-3.5 py-2.5 text-[12px]">
+            <span className="font-medium text-[var(--text)]">
+              当前工作流运行（{activeDagRun.id.slice(0, 8)}）已暂停在人工审批门禁，确认后将继续执行下游节点。
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const updated = await narralumeApi.approveRun(activeDagRun.id, 'approval', 'approve');
+                    setActiveDagRun(updated);
+                    setToast('已批准放行，工作流继续执行');
+                  } catch (err) {
+                    setToast(`放行失败：${String(err)}`);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="btn-iris rounded-full px-3.5 py-1 text-[11.5px] font-medium"
+              >
+                批准继续执行
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const updated = await narralumeApi.approveRun(activeDagRun.id, 'approval', 'reject');
+                    setActiveDagRun(updated);
+                    setToast('已驳回并中止本次工作流运行');
+                  } catch (err) {
+                    setToast(`驳回失败：${String(err)}`);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
+              >
+                驳回中止
+              </button>
+            </div>
           </div>
         )}
       </section>

@@ -113,27 +113,34 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
     );
   }
 
-  const pct = typeof progressPct === 'number' ? Math.max(4, Math.min(100, progressPct)) : isRunning ? 36 : 0;
+  const hasKnownPct = typeof progressPct === 'number' && !Number.isNaN(progressPct);
+  const pct = hasKnownPct ? Math.max(0, Math.min(100, progressPct)) : 0;
 
   return (
     <div
       data-testid="live-execution-dock"
       className="fixed bottom-[66px] left-1/2 z-40 w-[min(940px,calc(100vw-24px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/15 bg-[#121211]/92 text-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.82)] backdrop-blur-2xl transition-all md:bottom-4 md:left-[calc(68px+(100vw-68px)/2)] md:w-[min(940px,calc(100vw-104px))]"
     >
-      {/* Razor-thin animated cinema illumination progress rail */}
-      <div className="h-[2.5px] w-full bg-white/10">
-        <div
-          style={{ width: `${pct}%` }}
-          className={`h-full transition-all duration-500 ${
-            hasFailed
-              ? 'bg-red-500'
-              : isPaused
-                ? 'bg-amber-400'
-                : isRunning
-                  ? 'cinema-sweep bg-white'
-                  : 'bg-emerald-400'
-          }`}
-        />
+      {/* Razor-thin honest cinema illumination progress rail (indeterminate pulse when exact % unknown) */}
+      <div className="relative h-[2.5px] w-full overflow-hidden bg-white/10">
+        {!hasKnownPct && isRunning && !isPaused ? (
+          <div className="cinema-sweep h-full w-1/3 animate-pulse bg-white/85" />
+        ) : (
+          <div
+            style={{ width: `${pct}%` }}
+            className={`h-full transition-all duration-500 ${
+              hasFailed
+                ? 'bg-red-500'
+                : isPaused
+                  ? 'bg-amber-400'
+                  : isRunning
+                    ? 'cinema-sweep bg-white'
+                    : pct >= 100
+                      ? 'bg-emerald-400'
+                      : 'bg-white/30'
+            }`}
+          />
+        )}
       </div>
 
       {/* Expandable live stage & task queue inspection drawer */}

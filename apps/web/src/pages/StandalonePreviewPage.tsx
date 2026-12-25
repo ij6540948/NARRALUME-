@@ -54,7 +54,27 @@ export const StandalonePreviewPage: React.FC = () => {
           setSubtitle(`工程 ${proj.id} · 共 ${shots.length} 镜 · ${String(proj.settings?.aspect || '16:9')}`);
           if (firstMedia) {
             setMediaUrl(firstMedia);
-            setMime(/\.(mp4|webm|mov)/i.test(firstMedia) ? 'video/mp4' : 'image/jpeg');
+            let detectedMime = /\.(mp4|webm|mov)/i.test(firstMedia)
+              ? 'video/mp4'
+              : /\.(mp3|wav|ogg|m4a)/i.test(firstMedia)
+                ? 'audio/mpeg'
+                : 'image/jpeg';
+            const assetMatch = firstMedia.match(/\/api\/v1\/assets\/([^/?#]+)\/content/i);
+            const matchedAsset = assetMatch
+              ? (res.items || []).find((a) => String(a.id) === assetMatch[1])
+              : undefined;
+            if (matchedAsset && matchedAsset.mime) {
+              detectedMime = String(matchedAsset.mime);
+            } else {
+              try {
+                const head = await fetch(firstMedia, { method: 'HEAD', credentials: 'same-origin' });
+                const ct = head.headers.get('content-type');
+                if (ct) detectedMime = ct.split(';')[0].trim();
+              } catch {
+                // keep best-effort fallback
+              }
+            }
+            if (active) setMime(detectedMime);
           } else {
             setMediaUrl(null);
           }

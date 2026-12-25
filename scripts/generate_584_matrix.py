@@ -98,6 +98,11 @@ EXPLICIT_PYTEST_BINDINGS: dict[str, list[str]] = {
     "X02-04": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
     "X02-07": ["test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_failover", "test_p1_18_all_10_specialist_agents_have_skills_workflows_editable_prompts_and_self_correction"],
     "A30-09": ["test_p0_11_584_matrix_requires_real_junit_execution_and_demotes_unexecuted"],
+    "A12-19": ["test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure"],
+    "A12-20": ["test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure"],
+    "X04-03": ["test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure"],
+    "A26-07": ["test_audit_v38_p0_lan_auth_scope_csrf_and_ssrf_guard"],
+    "A17-14": ["test_audit_v38_p1_minimax_default_strict_models_sqlite_505_and_cache_invalidation"],
 }
 
 # Multi-feature contract / integration suite bindings (honestly classified as VERIFIED_CONTRACT_SUITE, NOT dedicated per-feature unit proof!)
@@ -813,6 +818,11 @@ VERIFIED_AUTOMATED: dict[str, str] = {
     "X04-06": "VIDEO.md 三幕叙事/钩子结构蓝图 + 跨文化改编分场结构面板",
     "X06-09": "批跑运行记录与断点恢复控制闭环",
     "X07-07": "零假交互静态与 Playwright E2E 双重可达性验证",
+    "A12-19": "本机已完成 faster-whisper 实测语音转文字与词级时间戳生成 (test_audit_p0_remediation.py::test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure)",
+    "A12-20": "本机已完成 faster-whisper 语音自动生成标准 SRT 时间码字幕 (test_audit_p0_remediation.py::test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure)",
+    "X04-03": "本机已完成 faster-whisper 实测 ASR 输出归并至爆款拆解 ReferenceModel.track_status[asr]=COMPLETE (test_audit_p0_remediation.py::test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure)",
+    "A26-07": "已实现局域网最小权限会话(owner/viewer/worker)+吊销+CSRF+SSRF 硬门禁 (test_audit_p0_remediation.py::test_audit_v38_p0_lan_auth_scope_csrf_and_ssrf_guard)",
+    "A17-14": "开放模型目录支持自由增删/停用启用/MiniMax H3 默认偏好与严格422校验 (test_audit_p0_remediation.py::test_audit_v38_p1_minimax_default_strict_models_sqlite_505_and_cache_invalidation)",
     "X08-05": "test_closure_waves_9_to_12.py 离线零外联隐私 + 故障注入专项回归通过",
 }
 
@@ -820,7 +830,7 @@ VERIFIED_AUTOMATED: dict[str, str] = {
 PENDING_SITE_HARDWARE: dict[str, str] = {
     **{fid: "已按 ComfyUI 0.48 蓝图对齐 SAM3_Detect/SAM3_VideoTrack，缺本地权重 sam3.1_multiplex_fp16.safetensors" for fid in ("A05-02", "A05-03", "A05-06", "A05-11", "A07-03", "A07-04", "A07-05")},
     **{fid: "已对接 LoRA 训练派发与资格门，需在 50 系显卡安装 ostris/ai-toolkit 后实机微调" for fid in ("A09-11", "A09-12")},
-    **{fid: "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs/faster-whisper 权重实机验收" for fid in ("A12-04", "A12-05", "A12-06", "A12-07", "A12-08", "A12-09", "A12-10", "A12-11", "A12-17", "A12-19", "A12-20", "X04-03")},
+    **{fid: "隔离 runner 与自动衔接链已补齐，需在物理 RTX 3050 8GB 运行 install_aux_3050_engines.ps1 下载 Qwen3-TTS/MOSS/MuseTalk/ACE-Step/MMAudio/Demucs 权重实机验收" for fid in ("A12-04", "A12-05", "A12-06", "A12-07", "A12-08", "A12-09", "A12-10", "A12-11", "A12-17")},
     **{fid: "需现场 6×50系主力卡 + 3050/RX6700/RX6600 + 10GbE 局域网实机联机压测与 5分钟/8小时耐久验收" for fid in ("A22-02", "A22-09", "A22-10", "A22-16", "A22-17", "A22-18", "A22-19", "A22-20", "A22-21", "A22-22", "A24-03", "A24-15", "A30-02", "A30-06", "X01-06", "X08-03")},
 }
 
@@ -901,16 +911,16 @@ def _classify(fid: str, junit_info: dict[str, Any], gpu_files_ok: list[str]) -> 
             req_funcs = CONTRACT_SUITE_BINDINGS[fid]
             matched = [fn for fn in req_funcs if fn in passed_names]
             if len(matched) == len(req_funcs):
-                return "VERIFIED_CONTRACT_SUITE", f"{basis} [JUnit集成合同套件通过: {', '.join(matched)}]", matched
+                return "CONTRACT_COVERED_UNISOLATED", f"{basis} [组合契约测试覆盖，非逐项独立验收: {', '.join(matched)}]", matched
             return "CODE_WIRED_UNEXECUTED", f"绑定合同套件未在 JUnit 中实跑通过({req_funcs})：{basis}", matched
 
-        # 4. Suite-level pytest filename citation -> HONESTLY VERIFIED_CONTRACT_SUITE (never padded as dedicated unit test!)
+        # 4. Suite-level pytest filename citation -> HONESTLY CONTRACT_COVERED_UNISOLATED (never padded as dedicated unit test!)
         matched_suite_tests: list[str] = []
         for fname, stem in PYTEST_FILE_STEMS.items():
             if fname in basis and passed_by_file.get(stem):
                 matched_suite_tests.extend(passed_by_file[stem])
         if matched_suite_tests:
-            return "VERIFIED_CONTRACT_SUITE", f"{basis} [JUnit所属套件实跑通过: {len(matched_suite_tests)} 用例]", matched_suite_tests[:5]
+            return "CONTRACT_COVERED_UNISOLATED", f"{basis} [所属套件实跑覆盖，非逐项独立单测: {len(matched_suite_tests)} 用例]", matched_suite_tests[:5]
 
         # 5. Playwright E2E / CI gate bindings (verify referenced spec/gate file & live E2E evidence ACTUALLY exist on disk!)
         refs_to_check = EXPLICIT_PLAYWRIGHT_BINDINGS.get(fid) or [ref for ref in CI_GATE_REFS if ref in basis]
@@ -971,8 +981,9 @@ def main() -> None:
                 "title": f.get("title") or f.get("name") or f.get("summary") or fid,
                 "conditional": bool(f.get("scope") == "conditional" or f.get("conditional", False)),
                 "status": status,
-                "junit_verified": status in {"VERIFIED_EXECUTED_PYTEST", "VERIFIED_CONTRACT_SUITE"},
+                "junit_verified": status == "VERIFIED_EXECUTED_PYTEST",
                 "dedicated_pytest_verified": status == "VERIFIED_EXECUTED_PYTEST",
+                "contract_suite_covered": status == "CONTRACT_COVERED_UNISOLATED",
                 "executed_evidence_refs": evidence_refs,
                 "independent_review_status": "NOT_REVIEWED",
                 "verification_basis": basis,
@@ -985,7 +996,7 @@ def main() -> None:
         "baseline_count": len(base),
         "overlay_count": len(over),
         "conditional_count": conditional_count,
-        "audit_policy": "strict_per_item_evidence_separated_contract_vs_dedicated_pytest_v3.8.0",
+        "audit_policy": "brutally_honest_isolated_vs_contract_separated_v3.8.1",
         "junit_execution_summary": {
             "files_parsed": junit_info["files_parsed"],
             "passed_test_cases": junit_info["passed_count"],
@@ -995,7 +1006,7 @@ def main() -> None:
         "counts_by_status": {
             "VERIFIED_LIVE_GPU": counts["VERIFIED_LIVE_GPU"],
             "VERIFIED_EXECUTED_PYTEST": counts["VERIFIED_EXECUTED_PYTEST"],
-            "VERIFIED_CONTRACT_SUITE": counts["VERIFIED_CONTRACT_SUITE"],
+            "CONTRACT_COVERED_UNISOLATED": counts["CONTRACT_COVERED_UNISOLATED"],
             "VERIFIED_CI_AND_PLAYWRIGHT": counts["VERIFIED_CI_AND_PLAYWRIGHT"],
             "CODE_WIRED_UNEXECUTED": counts["CODE_WIRED_UNEXECUTED"],
             "PARTIAL_SHELL": counts["PARTIAL_SHELL"],
@@ -1013,7 +1024,7 @@ def main() -> None:
     md = [
         "# NARRALUME 叙光 — 584 项功能 JUnit 实跑证据驱动诚实审计台账 (v3.8.0)",
         "",
-        "> **零静态自证 & 零大杂烩虚报铁律**：本台账由 `scripts/generate_584_matrix.py` 实时读取真实 pytest JUnit XML（`docs/test_evidence/junit_controller.xml` + `junit_worker.xml`）、逐项实机 GPU 证据 JSON 及浏览器端到端实测留档生成。**专项逐条单测（`VERIFIED_EXECUTED_PYTEST`）与多特征集成合同套件（`VERIFIED_CONTRACT_SUITE`）严格分列；SAPI5/FFmpeg 替代项如实标为 `PARTIAL_SHELL`；无实跑证据项自动降级为 `CODE_WIRED_UNEXECUTED`。** 独立第三方复审保持 `0 / 584 NOT_REVIEWED`。",
+        "> **零静态自证 & 零大杂烩虚报铁律**：本台账由 `scripts/generate_584_matrix.py` 实时读取真实 pytest JUnit XML（`docs/test_evidence/junit_controller.xml` + `junit_worker.xml`）、逐项实机 GPU 证据 JSON 及浏览器端到端实测留档生成。**专项逐条单测（`VERIFIED_EXECUTED_PYTEST`，`junit_verified=true`）与多功能组合契约覆盖（`CONTRACT_COVERED_UNISOLATED`，`junit_verified=false`）严格分列；SAPI5/FFmpeg 替代项如实标为 `PARTIAL_SHELL`；无实跑证据项自动降级为 `CODE_WIRED_UNEXECUTED`。** 独立第三方复审保持 `0 / 584 NOT_REVIEWED`。",
         "",
         f"- **JUnit 实跑解析文件**：`{', '.join(junit_info['files_parsed']) or '无'}`（实跑通过 `{junit_info['passed_count']}` 项，失败 `{junit_info['failed_count']}` 项）",
         f"- **RTX 5070 Ti 实机证据文件**：`{', '.join(gpu_files_ok) or '无'}`",
@@ -1025,8 +1036,8 @@ def main() -> None:
     ]
     labels = [
         ("VERIFIED_LIVE_GPU", "已在本机 RTX 5070 Ti 实机跑出真实媒体/向量产物并核验对应 JSON 证据文件存在"),
-        ("VERIFIED_EXECUTED_PYTEST", "绑定独立专项 pytest 实跑用例并在本次 JUnit XML 中全部通过"),
-        ("VERIFIED_CONTRACT_SUITE", "由 JUnit 实跑通过的多功能集成/合同测试套件覆盖（与独立专项单测诚实区分）"),
+        ("VERIFIED_EXECUTED_PYTEST", "绑定独立专项 pytest 实跑用例并在本次 JUnit XML 中全部通过（junit_verified=true）"),
+        ("CONTRACT_COVERED_UNISOLATED", "仅由多功能组合契约套件覆盖（非逐项独立实测，junit_verified=false，不计入独立验收率）"),
         ("VERIFIED_CI_AND_PLAYWRIGHT", "已核验 Playwright 规格/反自研门禁/CI 流水线及真实浏览器走查留档存在"),
         ("CODE_WIRED_UNEXECUTED", "代码与符号已接线落盘，但尚无对应 JUnit/实机/浏览器实跑映射（不计入已实跑通过）"),
         ("PARTIAL_SHELL", "仅完成部分实现、使用替代引擎（如 SAPI5/FFmpeg）或待创作者盲测/人工复核"),
@@ -1042,17 +1053,28 @@ def main() -> None:
         "",
         "## 分模块逐条统计",
         "",
-        "| 模块 | 总数 | LIVE_GPU | DEDICATED_PYTEST | CONTRACT_SUITE | CI_E2E | WIRED_UNEXEC | PARTIAL | MISSING | PENDING_HW | INTERFACE |",
+        "| 模块 | 总数 | LIVE_GPU | DEDICATED_PYTEST | CONTRACT_UNISOLATED | CI_E2E | WIRED_UNEXEC | PARTIAL | MISSING | PENDING_HW | INTERFACE |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ])
     for mod in sorted(mod_breakdown):
         c = mod_breakdown[mod]
         tot = sum(c.values())
         md.append(
-            f"| `{mod}` | {tot} | {c['VERIFIED_LIVE_GPU']} | {c['VERIFIED_EXECUTED_PYTEST']} | {c['VERIFIED_CONTRACT_SUITE']} | "
+            f"| `{mod}` | {tot} | {c['VERIFIED_LIVE_GPU']} | {c['VERIFIED_EXECUTED_PYTEST']} | {c['CONTRACT_COVERED_UNISOLATED']} | "
             f"{c['VERIFIED_CI_AND_PLAYWRIGHT']} | {c['CODE_WIRED_UNEXECUTED']} | {c['PARTIAL_SHELL']} | "
             f"{c['MISSING_OMITTED']} | {c['PENDING_SITE_HARDWARE']} | {c['INTERFACE_ONLY']} |"
         )
+
+    unclosed_rows = [r for r in rows if r["status"] in {"PENDING_SITE_HARDWARE", "PARTIAL_SHELL", "CODE_WIRED_UNEXECUTED", "MISSING_OMITTED"} and not r["conditional"]]
+    md.extend([
+        "",
+        f"## 全部尚未关闭必做项透明清单（共 {len(unclosed_rows)} 项）",
+        "",
+        "| 编号 | 状态 | 标题 | 诚实阻塞/待补说明 |",
+        "| --- | --- | --- | --- |",
+    ])
+    for ur in unclosed_rows:
+        md.append(f"| `{ur['id']}` | `{ur['status']}` | {ur['title']} | {ur['verification_basis']} |")
 
     out_md = ROOT / "docs" / "AUDIT_584_HONEST_LEDGER.md"
     out_md.write_text("\n".join(md) + "\n", encoding="utf-8")

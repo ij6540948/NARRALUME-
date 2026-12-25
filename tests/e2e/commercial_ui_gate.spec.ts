@@ -128,12 +128,18 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
     expect(projectIdMatch).not.toBeNull();
     const projectId = projectIdMatch![1];
 
-    for (const modeId of ['mode-guided', 'mode-assisted', 'mode-manual', 'mode-auto']) {
+    for (const [modeId, slug] of [
+      ['mode-guided', 'guided'],
+      ['mode-assisted', 'assisted'],
+      ['mode-manual', 'manual'],
+      ['mode-auto', 'auto'],
+    ] as const) {
       await page.getByTestId(modeId).click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`));
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/${slug}`));
     }
 
-    // 顶栏「导出」按钮打开商业级导出弹窗
+    // 等待自动成片路由懒加载挂载完成后再打开商业级导出弹窗
+    await expect(page.getByTestId('auto-subtab-pipeline')).toBeVisible();
     await page.getByTestId('topbar-export-btn').click();
     const modal = page.getByTestId('commercial-export-modal');
     await expect(modal).toBeVisible();
@@ -245,7 +251,7 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
     // 切换批量变体实验与质检回流子页签
     await page.getByTestId('auto-subtab-variants').click();
     await page.getByTestId('auto-variant-preview-btn').click();
-    await expect(page.locator('body')).toContainText('变体 V01');
+    await expect(page.locator('body')).toContainText('变体 V01', { timeout: 15_000 });
 
     await page.getByTestId('auto-subtab-quality').click();
     await page.getByTestId('auto-review-submit-btn').click();

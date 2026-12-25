@@ -151,7 +151,7 @@ def test_auto_film_e2e_dag_progresses_to_qc_and_real_multitrack_master(v2_client
     assert reg["pool"] == "video"
     client.post(
         "/api/v3/cluster/qualifications",
-        json={"device_uuid": "GPU-TEST-5070", "pool": "video", "task_type": "video.generate", "model_lock": "wan-2.2-14b-nvfp4-lightx2v", "evidence_hash": "a" * 64},
+        json={"device_uuid": "GPU-TEST-5070", "pool": "video", "task_type": "video.generate", "model_lock": "minimax-h3-nvfp4", "evidence_hash": "a" * 64},
     ).raise_for_status()
 
     # Upload an audio track and place it on A1 so final export mixes real audio!

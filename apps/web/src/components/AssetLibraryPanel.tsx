@@ -451,7 +451,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
           {visibleAssets.slice(0, visibleLimit).map((a) => {
             const checked = selectedIds.includes(a.id);
             const isVisual = a.mime.startsWith('image/') || a.mime.startsWith('video/');
-            const thumb = a.thumb_url || (isVisual ? a.content_url || `/api/v1/assets/${a.id}/content` : null);
+            const thumb = a.thumb_url || (isVisual && a.content_url ? a.content_url : null);
             const friendlyTitle = formatFriendlyAssetName(a);
             return (
               <div

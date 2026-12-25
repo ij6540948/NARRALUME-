@@ -53,7 +53,7 @@ export const WaveformTrack: React.FC<WaveformTrackProps> = ({
     return (
       <div
         style={{ height }}
-        className={`flex w-full items-center justify-between rounded-md border border-dashed border-[var(--border-subtle)] bg-[var(--surface-2)]/40 px-3 text-[11px] text-[var(--muted)] ${muted ? 'opacity-30' : 'opacity-90'}`}
+        className={`flex w-full items-center justify-between rounded-md border border-dashed border-[var(--border-subtle)] bg-[var(--surface-raised)]/40 px-3 text-[11px] text-[var(--muted)] ${muted ? 'opacity-30' : 'opacity-90'}`}
       >
         <span>{loadErr ? '音频解码失败，请重新上传标准 WAV/MP3' : '待上传配音 / 配乐或一键生成真实音轨'}</span>
         <span className="h-[2px] w-24 rounded-full bg-[var(--border-subtle)]" />

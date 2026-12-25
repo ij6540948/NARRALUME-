@@ -27,7 +27,7 @@ const POOL_LABELS: Record<string, string> = {
  * Queue Priority & Historical Job Re-Run, and Benchmark Analytics Panel (A15-10, A17-14..20, A18-02/15/16).
  */
 export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ section = 'all' }) => {
-  const { backendOnline, setToast } = useStudioStore();
+  const { backendOnline, projects, setToast } = useStudioStore();
   const [customModels, setCustomModels] = useState<Array<Record<string, unknown>>>([]);
   const [hwRecs, setHwRecs] = useState<Array<Record<string, unknown>>>([]);
   const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
@@ -181,9 +181,13 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               <button
                 type="button"
                 onClick={async () => {
-                  await narralumeApi.resetCapabilityEngines();
-                  setToast('已恢复出厂推荐组合（可随时再次修改）');
-                  await refreshAll();
+                  try {
+                    await narralumeApi.resetCapabilityEngines();
+                    setToast('已恢复出厂推荐组合（可随时再次修改）');
+                    await refreshAll();
+                  } catch (err) {
+                    setToast(`恢复默认组合失败：${String(err)}`);
+                  }
                 }}
                 className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[12px] hover:border-[var(--accent)]"
               >
@@ -203,9 +207,13 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                   key={pr.id}
                   type="button"
                   onClick={async () => {
-                    await narralumeApi.applyPipelinePreset(pr.id);
-                    setToast(`已一键切换组合方案：${pr.name}`);
-                    await refreshAll();
+                    try {
+                      await narralumeApi.applyPipelinePreset(pr.id);
+                      setToast(`已一键切换组合方案：${pr.name}`);
+                      await refreshAll();
+                    } catch (err) {
+                      setToast(`切换组合方案失败：${String(err)}`);
+                    }
                   }}
                   className={`rounded-xl border p-3 text-left transition-colors ${
                     active
@@ -345,28 +353,62 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                       value={activeId}
                       onChange={async (e) => {
                         const eid = e.target.value;
-                        await narralumeApi.switchCapabilityDefault(cap, eid);
-                        setToast(`已将「${label}」切换为 ${eid}`);
-                        await refreshAll();
+                        try {
+                          await narralumeApi.switchCapabilityDefault(cap, eid);
+                          setToast(`已将「${label}」切换为 ${eid}`);
+                          await refreshAll();
+                        } catch (err) {
+                          setToast(`切换引擎失败：${String(err)}`);
+                        }
                       }}
                       className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[11.5px]"
                     >
-                      {list.map((eng) => (
-                        <option key={String(eng.id)} value={String(eng.id)}>
-                          {String(eng.name || eng.id)}
-                        </option>
-                      ))}
+                      {list.map((eng) => {
+                        const engEnabled = eng.enabled !== false;
+                        return (
+                          <option key={String(eng.id)} value={String(eng.id)}>
+                            {String(eng.name || eng.id)}{!engEnabled ? '（已停用）' : ''}
+                          </option>
+                        );
+                      })}
                     </select>
+                    {activeObj && list.length > 1 && (
+                      <button
+                        type="button"
+                        title={activeObj.enabled === false ? '重新启用该引擎' : '停用该引擎（不删除配置）'}
+                        onClick={async () => {
+                          const nextEnabled = activeObj.enabled === false;
+                          try {
+                            await narralumeApi.setCapabilityEngineEnabled(cap, activeId, nextEnabled);
+                            setToast(nextEnabled ? `已重新启用引擎 ${activeId}` : `已停用引擎 ${activeId}`);
+                            await refreshAll();
+                          } catch (err) {
+                            setToast(`切换引擎状态失败：${String(err)}`);
+                          }
+                        }}
+                        className={`shrink-0 rounded-lg border px-2 py-1 text-[10.5px] ${
+                          activeObj.enabled === false
+                            ? 'border-[var(--warning)]/60 text-[var(--warning)]'
+                            : 'border-[var(--border)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {activeObj.enabled === false ? '启用' : '停用'}
+                      </button>
+                    )}
                     {activeObj && list.length > 1 && String(activeObj.runner_kind || 'builtin_runner') !== 'builtin_runner' && (
                       <button
                         type="button"
                         title="移除此自定义引擎"
                         onClick={async () => {
-                          await narralumeApi.deleteCapabilityEngine(cap, activeId);
-                          setToast(`已从「${label}」移除 ${activeId}`);
-                          await refreshAll();
+                          try {
+                            await narralumeApi.deleteCapabilityEngine(cap, activeId);
+                            setToast(`已从「${label}」移除 ${activeId}`);
+                            await refreshAll();
+                          } catch (err) {
+                            setToast(`移除引擎失败：${String(err)}`);
+                          }
                         }}
-                        className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted)] hover:border-red-400 hover:text-red-400"
+                        className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -695,8 +737,12 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               type="button"
               onClick={async () => {
                 if (!backendOnline) return;
-                await narralumeApi.controlModelVram({ action: 'free_memory', pin_shared_components: true, eviction_policy: 'priority_aware' }).catch(() => {});
-                setToast('已触发 ComfyUI 显存缓存清理并保持公共 CLIP/VAE 共享常驻');
+                try {
+                  await narralumeApi.controlModelVram({ action: 'free_memory', pin_shared_components: true, eviction_policy: 'priority_aware' });
+                  setToast('已触发 ComfyUI 显存缓存清理并保持公共 CLIP/VAE 共享常驻');
+                } catch (err) {
+                  setToast(`释放显存缓存失败：${String(err)}`);
+                }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
             >
@@ -706,8 +752,12 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               type="button"
               onClick={async () => {
                 if (!backendOnline) return;
-                await narralumeApi.controlModelVram({ action: 'unload_all', eviction_policy: 'strict_single_model' }).catch(() => {});
-                setToast('已向本机 ComfyUI 发送全模型卸载指令，释放全部显存');
+                try {
+                  await narralumeApi.controlModelVram({ action: 'unload_all', eviction_policy: 'strict_single_model' });
+                  setToast('已向本机 ComfyUI 发送全模型卸载指令，释放全部显存');
+                } catch (err) {
+                  setToast(`卸载模型失败：${String(err)}`);
+                }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
             >
@@ -717,15 +767,25 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               type="button"
               onClick={async () => {
                 if (!backendOnline) return;
-                await narralumeApi.createUnattendedBatch({
-                  name: '夜间全自动短剧批跑队列',
-                  start_hour_local: 23,
-                  max_gpu_temp_c: 82,
-                  max_retries_per_shot: 2,
-                  auto_export_master: true,
-                  enabled: true,
-                }).catch(() => {});
-                setToast('已登记夜间无人值守批跑策略（23:00 启动 · 温控 82°C 上限 · 自动重试）');
+                const targetIds = projects.map((p) => p.id).filter(Boolean);
+                if (targetIds.length === 0) {
+                  setToast('当前尚无可加入批跑的工程，请先新建至少一个作品项目');
+                  return;
+                }
+                try {
+                  await narralumeApi.createUnattendedBatch({
+                    name: `夜间全自动批跑（${targetIds.length} 个工程）`,
+                    project_ids: targetIds,
+                    start_hour_local: 23,
+                    max_gpu_temp_c: 82,
+                    max_retries_per_shot: 2,
+                    auto_export_master: true,
+                    enabled: true,
+                  });
+                  setToast(`已登记夜间无人值守批跑策略（包含 ${targetIds.length} 个工程 · 23:00 启动 · 温控 82°C 上限）`);
+                } catch (err) {
+                  setToast(`登记夜间批跑失败：${String(err)}`);
+                }
               }}
               className="btn-iris rounded-xl px-3.5 py-1.5 font-medium"
             >

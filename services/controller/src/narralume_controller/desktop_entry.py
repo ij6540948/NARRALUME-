@@ -230,9 +230,24 @@ def run_smoke_check() -> int:
     return 0 if not failures else 1
 
 
+def _resolve_default_bind_host() -> str:
+    env_host = os.getenv("NARRALUME_HOST", "").strip()
+    if env_host:
+        return env_host
+    sec_path = settings.resolved_data_dir() / "system_security.json"
+    if sec_path.is_file():
+        try:
+            sec = json.loads(sec_path.read_text(encoding="utf-8"))
+            if bool(sec.get("lan_enabled", False)):
+                return "0.0.0.0"
+        except Exception:
+            pass
+    return "127.0.0.1"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="NARRALUME Master Controller")
-    ap.add_argument("--host", default=os.getenv("NARRALUME_HOST", "0.0.0.0"))
+    ap.add_argument("--host", default=_resolve_default_bind_host())
     ap.add_argument("--port", type=int, default=int(os.getenv("NARRALUME_PORT", "8000")))
     ap.add_argument("--no-browser", action="store_true", default=os.getenv("NARRALUME_NO_BROWSER") == "1")
     ap.add_argument("--smoke-check", action="store_true", help="Verify bundled assets & APIs and exit")

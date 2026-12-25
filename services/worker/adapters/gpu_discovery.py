@@ -131,7 +131,9 @@ def probe_live_gpu_telemetry() -> dict[str, Any]:
                 except Exception:
                     pass
                 try:
-                    metrics["temp_celsius"] = int(pynvml.nvmlDeviceGetTemperature(h, pynvml.NVML_TEMPERATURE_GPU))
+                    t_c = int(pynvml.nvmlDeviceGetTemperature(h, pynvml.NVML_TEMPERATURE_GPU))
+                    metrics["temp_celsius"] = t_c
+                    metrics["gpu_temp_c"] = t_c
                 except Exception:
                     pass
                 try:

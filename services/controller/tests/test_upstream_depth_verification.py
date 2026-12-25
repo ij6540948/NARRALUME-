@@ -188,7 +188,8 @@ def test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selec
     from narralume_controller.db import Base, SessionLocal, engine
     from narralume_controller.models import JobModel, ProductionPlanModel, ProductionRunModel, ProjectModel
 
-    monkeypatch.setattr(ctrl_config.settings, "data_dir", tmp_path / "data")
+    monkeypatch.setenv("NARRALUME_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(ctrl_config.settings, "data_dir", str(tmp_path / "data"))
     Base.metadata.create_all(bind=engine)
 
     scenes = [
@@ -226,12 +227,20 @@ def test_multilingual_unlocalized_source_blocked_from_target_tts_and_hypit_selec
         sc02_b1 = [r for r in ledger1 if r["scene_id"] == "sc-02"]
         assert len(sc02_b1) == 2 and {r["reuse_status"] for r in sc02_b1} == {"GENERATED", "REUSED_IN_BATCH"}
 
-        # Simulate Batch 1 video jobs succeeding with produced asset IDs
+        # Simulate Batch 1 video jobs succeeding with real persisted vault assets (P1-08 decodable file verification!)
+        from adapters.asset_vault import AssetVault
+        from narralume_controller.models import AssetModel
+
+        vault = AssetVault(tmp_path / "data" / "vault")
         for jid in res1["job_ids"]:
             jm = db.get(JobModel, jid)
             if jm and jm.kind == "video.generate":
+                _, sz, sha = vault.store_bytes(f"real-video-bytes-{jm.id}".encode("utf-8"))
+                a_row = AssetModel(project_id=proj.id, sha256=sha, size=sz, mime="video/mp4", original_name=f"{jm.id[:8]}.mp4")
+                db.add(a_row)
+                db.flush()
                 jm.state = "succeeded"
-                jm.outputs = [f"asset-for-{jm.id[:8]}"]
+                jm.outputs = [a_row.id]
         db.commit()
 
         # Batch 2: Selectively invalidate ONLY the Hook (`hook="new_twist_open"`), keeping shared `sc-02` & `ending` unchanged!

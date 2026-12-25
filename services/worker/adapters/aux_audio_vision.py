@@ -55,8 +55,13 @@ def _venv_python(folder: str, env_key: str) -> str | None:
 
 
 def discover_extended_aux_engines() -> dict[str, str | None]:
+    import importlib.util
+
+    whisper_py = _venv_python("asr", "NARRALUME_ASR_PYTHON")
+    if not whisper_py and importlib.util.find_spec("faster_whisper") is not None:
+        whisper_py = sys.executable
     return {
-        "whisper_python": _venv_python("asr", "NARRALUME_ASR_PYTHON"),
+        "whisper_python": whisper_py,
         "ocr_python": _venv_python("ocr", "NARRALUME_OCR_PYTHON"),
         "audio_sep_python": _venv_python("audio_sep", "NARRALUME_AUDIO_SEP_PYTHON"),
         "tts_python": _venv_python("tts", "NARRALUME_TTS_PYTHON"),
@@ -73,7 +78,8 @@ def _pack(path: Path, mime: str) -> dict[str, Any]:
 
 
 def _run(cmd: list[str], timeout_s: int = 600, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    res = subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout_s, check=False)
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    res = subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout_s, check=False, creationflags=creationflags)
     if res.returncode != 0:
         raise RuntimeError(f"Aux engine command failed ({res.returncode}): {(res.stderr or res.stdout)[-400:]}")
     return res
@@ -98,26 +104,36 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
         out_srt = work_dir / f"{input_files[0].stem}.srt"
         w_model = str(params.get("whisper_model") or "base")
         w_compute = str(params.get("compute_type") or "int8")
+        w_dev = "cpu" if os.getenv("NARRALUME_FORCE_CPU") == "1" else str(params.get("device") or "cpu")
         want_diarize = "1" if kind == "asr.diarize" else "0"
         code = (
-            "import json, os, sys; from faster_whisper import WhisperModel; "
-            "m = WhisperModel(sys.argv[4], device='auto', compute_type=sys.argv[5]); "
-            "segs, info = m.transcribe(sys.argv[1], word_timestamps=True); "
-            "rows = [{'start': s.start, 'end': s.end, 'text': s.text.strip(), 'words': [{'word': w.word, 'start': w.start, 'end': w.end} for w in (s.words or [])]} for s in segs]; "
-            "diar_status = 'NOT_REQUESTED'; "
+            "import json, os, subprocess, sys; import numpy as np; from faster_whisper import WhisperModel\n"
+            "src = sys.argv[1]\n"
+            "try:\n"
+            "  import imageio_ffmpeg\n"
+            "  ff = imageio_ffmpeg.get_ffmpeg_exe()\n"
+            "  cf = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0\n"
+            "  p = subprocess.run([ff, '-nostdin', '-i', src, '-f', 'f32le', '-ac', '1', '-acodec', 'pcm_f32le', '-ar', '16000', 'pipe:1'], capture_output=True, timeout=60, creationflags=cf)\n"
+            "  audio_in = np.frombuffer(p.stdout, dtype=np.float32) if (p.returncode == 0 and p.stdout) else src\n"
+            "except Exception:\n"
+            "  audio_in = src\n"
+            "m = WhisperModel(sys.argv[4], device=sys.argv[7], compute_type=sys.argv[5])\n"
+            "segs, info = m.transcribe(audio_in, word_timestamps=True)\n"
+            "rows = [{'start': s.start, 'end': s.end, 'text': s.text.strip(), 'words': [{'word': w.word, 'start': w.start, 'end': w.end} for w in (s.words or [])]} for s in segs]\n"
+            "diar_status = 'NOT_REQUESTED'\n"
             "if sys.argv[6] == '1':\n"
             "  try:\n"
-            "    import whisperx; dev = 'cuda' if os.getenv('NARRALUME_FORCE_CPU') != '1' else 'cpu'; "
-            "    dp = whisperx.DiarizationPipeline(use_auth_token=os.getenv('HF_TOKEN') or None, device=dev); "
-            "    diar_df = dp(sys.argv[1]); res = whisperx.assign_word_speakers(diar_df, {'segments': rows}); "
+            "    import whisperx; dev = 'cuda' if os.getenv('NARRALUME_FORCE_CPU') != '1' else 'cpu'\n"
+            "    dp = whisperx.DiarizationPipeline(use_auth_token=os.getenv('HF_TOKEN') or None, device=dev)\n"
+            "    diar_df = dp(src); res = whisperx.assign_word_speakers(diar_df, {'segments': rows})\n"
             "    rows = res.get('segments', rows); diar_status = 'WHISPERX_PYANNOTE_EXECUTED'\n"
             "  except Exception as exc:\n"
             "    diar_status = f'WHISPERX_PYANNOTE_UNAVAILABLE:{type(exc).__name__}'\n"
-            "open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps({'language': info.language, 'diarization_status': diar_status, 'segments': rows}, ensure_ascii=False, indent=2)); "
-            "fmt = lambda t: f'{int(t//3600):02d}:{int((t%3600)//60):02d}:{int(t%60):02d},{int((t%1)*1000):03d}'; "
-            "open(sys.argv[3], 'w', encoding='utf-8').write('\\n'.join(f'{i}\\n{fmt(r[\"start\"])} --> {fmt(r[\"end\"])}\\n{r[\"text\"]}\\n' for i, r in enumerate(rows, 1)))"
+            "open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps({'language': info.language, 'diarization_status': diar_status, 'segments': rows}, ensure_ascii=False, indent=2))\n"
+            "fmt = lambda t: f'{int(t//3600):02d}:{int((t%3600)//60):02d}:{int(t%60):02d},{int((t%1)*1000):03d}'\n"
+            "open(sys.argv[3], 'w', encoding='utf-8').write('\\n'.join(f'{i}\\n{fmt(r[\"start\"])} --> {fmt(r[\"end\"])}\\n{r[\"text\"]}\\n' for i, r in enumerate(rows, 1)))\n"
         )
-        _run([py, "-c", code, str(input_files[0]), str(out_json), str(out_srt), w_model, w_compute, want_diarize])
+        _run([py, "-c", code, str(input_files[0]), str(out_json), str(out_srt), w_model, w_compute, want_diarize, w_dev])
         return [_pack(out_json, "application/json"), _pack(out_srt, "text/plain;charset=utf-8")]
 
     if kind == "ocr.extract":

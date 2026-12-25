@@ -135,6 +135,8 @@ class NarralumeWorkerAgent:
                 if comfy.get("has_wan_i2v") and comfy.get("has_save_video"):
                     for tk in ("video.generate", "video.extend", "video.retake"):
                         pairs.extend([(tk, "wan-2.2-14b-nvfp4-lightx2v"), (tk, "default")])
+                if comfy.get("has_minimax_h3"):
+                    pairs.extend([("video.generate", "minimax-h3-nvfp4"), ("video.extend", "minimax-h3-nvfp4")])
                 if comfy.get("has_seedvr2") or comfy.get("upscale_models") or comfy.get("has_rife"):
                     pairs.extend([("enhance.video", "seedvr2-3b-int8-upscaler"), ("enhance.video", "seedvr2-3b-int8"), ("enhance.video", "default")])
                 # Allow user-configured ComfyUI workflow engines on video pool (strictly filtered by is_task_permitted_on_hardware below)
@@ -299,6 +301,8 @@ class NarralumeWorkerAgent:
                     "audio/ogg": ".ogg",
                     "application/json": ".json",
                 }
+                asset_files_by_id: dict[str, Path] = {}
+                input_asset_ids = list(job_snapshot.get("input_assets") or [])
                 for idx, ref in enumerate(lease.get("download_refs") or []):
                     dr = client.get(f"{self.controller_url}{ref}", timeout=120.0)
                     if dr.status_code == 200:
@@ -307,6 +311,8 @@ class NarralumeWorkerAgent:
                         p = work_dir / f"input_{idx}{ext}"
                         p.write_bytes(dr.content)
                         input_files.append(p)
+                        if idx < len(input_asset_ids):
+                            asset_files_by_id[str(input_asset_ids[idx])] = p
 
                 def _progress(pct: float, msg: str) -> None:
                     nonlocal seq
@@ -471,14 +477,29 @@ class NarralumeWorkerAgent:
                     elif kind == "video.extend":
                         artifacts, model_used = execute_video_extend(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
                     elif kind in {"video.generate", "video.retake"}:
-                        img_inputs = [p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}]
+                        img_exts = {".png", ".jpg", ".jpeg", ".webp"}
+                        img_inputs = [p for p in input_files if p.suffix.lower() in img_exts]
+                        first_id = str(params.get("first_frame_asset_id") or "")
+                        last_id = str(params.get("last_frame_asset_id") or "")
+                        ctrl_id = str(params.get("control_signal_asset_id") or "")
                         start_img_name: str | None = None
                         end_img_name: str | None = None
-                        if img_inputs:
-                            start_img_name = upload_image_to_comfyui(comfy["url"], img_inputs[0].name, img_inputs[0].read_bytes())
-                            if len(img_inputs) > 1:
-                                end_img_name = upload_image_to_comfyui(comfy["url"], img_inputs[1].name, img_inputs[1].read_bytes())
-                        elif requested_engine != "minimax_h3" and (comfy.get("checkpoints") or comfy.get("unets")):
+                        ref_img_names: list[str] = []
+                        if first_id and first_id in asset_files_by_id and asset_files_by_id[first_id].suffix.lower() in img_exts:
+                            fp = asset_files_by_id[first_id]
+                            start_img_name = upload_image_to_comfyui(comfy["url"], fp.name, fp.read_bytes())
+                        if last_id and last_id in asset_files_by_id and asset_files_by_id[last_id].suffix.lower() in img_exts:
+                            lp = asset_files_by_id[last_id]
+                            end_img_name = upload_image_to_comfyui(comfy["url"], lp.name, lp.read_bytes())
+                        if not start_img_name and not last_id and img_inputs:
+                            non_ctrl = [p for aid, p in asset_files_by_id.items() if aid != ctrl_id and p.suffix.lower() in img_exts] or img_inputs
+                            start_img_name = upload_image_to_comfyui(comfy["url"], non_ctrl[0].name, non_ctrl[0].read_bytes())
+                            if len(non_ctrl) > 1 and not params.get("character_ref") and not params.get("control_signal_asset_id"):
+                                end_img_name = upload_image_to_comfyui(comfy["url"], non_ctrl[1].name, non_ctrl[1].read_bytes())
+                        for aid, p in asset_files_by_id.items():
+                            if aid not in {first_id, last_id, ctrl_id} and p.suffix.lower() in img_exts and len(ref_img_names) < 4:
+                                ref_img_names.append(upload_image_to_comfyui(comfy["url"], p.name, p.read_bytes()))
+                        if not start_img_name and requested_engine != "minimax_h3" and (comfy.get("checkpoints") or comfy.get("unets")):
                             _progress(0.08, "自动先由 FLUX/主图模型生成首帧关键帧，再送入 Wan 2.2 视频模型...")
                             kf_wf, _ = build_live_image_workflow(
                                 prompt=prompt_text,
@@ -503,11 +524,11 @@ class NarralumeWorkerAgent:
                                 seed=seed,
                             )
                         elif requested_engine == "minimax_h3" and comfy.get("has_minimax_h3"):
-                            ref_names = [start_img_name] if (start_img_name and params.get("character_ref")) else None
+                            ref_names = ref_img_names or ([start_img_name] if (start_img_name and params.get("character_ref")) else None)
                             wf, model_used = build_minimax_h3_video_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
-                                start_image_name=None if ref_names else start_img_name,
+                                start_image_name=None if (ref_names and not first_id) else start_img_name,
                                 end_image_name=end_img_name,
                                 ref_image_names=ref_names,
                                 width=int(params.get("width", 832)),

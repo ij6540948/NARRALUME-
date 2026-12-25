@@ -36,7 +36,7 @@ def ideate_concepts(
     )
     skill_refs = res.get("loaded_skills") or []
     if res["ok"] and isinstance((res["data"] or {}).get("concepts"), list) and res["data"]["concepts"]:
-        return {"concepts": res["data"]["concepts"][:4], "route_source": res["route_source"], "skill_refs": skill_refs}
+        return {"concepts": res["data"]["concepts"][:4], "route_source": res["route_source"], "is_template_draft": False, "ai_handoff_required": False, "skill_refs": skill_refs}
 
     short = seed_idea[:28]
     return {
@@ -45,7 +45,9 @@ def ideate_concepts(
             {"concept_id": "c2", "title": f"{short} · 情感共鸣电影版", "logline": f"以人物内心抉择切入「{seed_idea}」，用克制对白与环境光影放大人物弧光。", "hook_3s": f"环境远景转入主角眼神特写，潜台词点破「{short}」执念。", "visual_style": "胶片质感自然光 · 舒缓推镜", "conflict": "个人执念与现实代价拉扯"},
             {"concept_id": "c3", "title": f"{short} · 快节奏多集爽感版", "logline": f"将「{seed_idea}」拆成高频反转短剧结构，每 15 秒一次信息升级，结尾留强钩子。", "hook_3s": "双人对峙中景直切核心矛盾，台词短促有力。", "visual_style": "明快商业高质感 · 竖屏构图优化", "conflict": "弱势开局与当场反击逆转"},
         ],
-        "route_source": res["route_source"],
+        "route_source": "local_template_draft",
+        "is_template_draft": True,
+        "ai_handoff_required": True,
         "skill_refs": skill_refs,
     }
 
@@ -91,6 +93,7 @@ def generate_structured_script(
     res = run_specialist_agent("scriptwriter", user_p, active_provider=active_provider, market=market, required_keys=["logline", "scenes"])
     skill_refs = res.get("loaded_skills") or []
     data = res["data"] if res["ok"] and isinstance(res["data"], dict) and res["data"].get("scenes") else None
+    is_template_draft = data is None
 
     if data is None:
         chars = list(character_bible or []) or [
@@ -111,7 +114,7 @@ def generate_structured_script(
     total_dlg_s = sum(float(d.get("est_seconds") or max(2.0, len(str(d.get("line", ""))) / 4.5)) for sc in data.get("scenes", []) for d in (sc.get("dialogues") or []))
     warnings = [f"对白预估时长 {total_dlg_s:.1f}s 接近片长 {duration_seconds}s，建议精简台词或拉长片长"] if total_dlg_s > duration_seconds * 0.85 else []
     outline = [{"scene_id": sc.get("scene_id", f"scene-{i:02d}"), "title": sc.get("title", f"第 {i} 场"), "summary": sc.get("summary", ""), "location": sc.get("location", ""), "dialogues": sc.get("dialogues", [])} for i, sc in enumerate(data.get("scenes", []), start=1)]
-    return {"logline": str(data.get("logline") or idea), "characters": data.get("characters") or [], "scenes": outline, "outline": outline, "dialogue_est_seconds": round(total_dlg_s, 1), "timing_warnings": warnings, "route_source": res["route_source"], "skill_refs": skill_refs}
+    return {"logline": str(data.get("logline") or idea), "characters": data.get("characters") or [], "scenes": outline, "outline": outline, "dialogue_est_seconds": round(total_dlg_s, 1), "timing_warnings": warnings, "route_source": "local_template_draft" if is_template_draft else res["route_source"], "is_template_draft": is_template_draft, "ai_handoff_required": is_template_draft, "skill_refs": skill_refs}
 
 
 def generate_storyboard_from_script(
@@ -141,6 +144,7 @@ def generate_storyboard_from_script(
     playbooks = [{"name": n} for n in (res.get("loaded_skills") or [])]
 
     raw_shots: list[dict[str, Any]] = []
+    sb_template_draft = False
     if res["ok"] and isinstance((res["data"] or {}).get("shots"), list) and res["data"]["shots"]:
         for idx, sh in enumerate(res["data"]["shots"][:16], start=1):
             raw_shots.append({
@@ -155,6 +159,7 @@ def generate_storyboard_from_script(
                 "dialogues": list(sh.get("dialogues") or []),
             })
     else:
+        sb_template_draft = True
         idea = clean_subject(prompt, title)
         sizes, moves = ["wide", "medium", "closeup", "over_shoulder", "medium", "closeup"], ["slow_pan", "tracking", "push_in", "static", "orbit", "push_in"]
         src_scenes = scenes or [{"scene_id": "scene-01", "title": "开场建立", "summary": idea, "dialogues": []}]
@@ -183,7 +188,7 @@ def generate_storyboard_from_script(
                 idx += 1
 
     balanced = balance_shot_frames(raw_shots, duration_seconds, fps=24)
-    return {"shots": balanced, "total_frames": sum(s["duration_frames"] for s in balanced), "target_frames": duration_seconds * 24, "route_source": res["route_source"], "skill_refs": [p["name"] for p in playbooks]}
+    return {"shots": balanced, "total_frames": sum(s["duration_frames"] for s in balanced), "target_frames": duration_seconds * 24, "route_source": "local_template_draft" if sb_template_draft else res["route_source"], "is_template_draft": sb_template_draft, "ai_handoff_required": sb_template_draft, "skill_refs": [p["name"] for p in playbooks]}
 
 
 def optimize_shot_prompt(

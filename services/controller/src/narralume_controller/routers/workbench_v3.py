@@ -49,6 +49,20 @@ def _vector_index() -> SemanticVectorIndex:
 def _serialize_asset(a: AssetModel) -> dict[str, Any]:
     src = a.source or {}
     mi = a.media_info or {}
+    vault = _vault()
+    has_blob = False
+    has_thumb = False
+    try:
+        has_blob = vault.object_path(a.sha256).is_file()
+        has_thumb = vault.thumb_path(a.sha256).is_file()
+    except Exception:
+        pass
+    resolved_thumb = (
+        f"/api/v1/assets/{a.id}/thumbnail"
+        if (has_thumb or (has_blob and a.mime.startswith("image/")))
+        else None
+    )
+    resolved_content = f"/api/v1/assets/{a.id}/content" if has_blob else None
     return {
         "id": a.id,
         "project_id": a.project_id,
@@ -60,8 +74,8 @@ def _serialize_asset(a: AssetModel) -> dict[str, Any]:
         "immutable": a.immutable,
         "proxy_ids": a.proxy_ids,
         "original_name": a.original_name,
-        "thumb_url": mi.get("thumb_url") or (f"/api/v1/assets/{a.id}/thumbnail" if a.mime.startswith(("image/", "video/")) else None),
-        "content_url": f"/api/v1/assets/{a.id}/content",
+        "thumb_url": resolved_thumb,
+        "content_url": resolved_content,
         "tags": list(src.get("tags") or []),
         "collection": src.get("collection") or "未分类素材",
         "favorite": bool(src.get("favorite", False)),

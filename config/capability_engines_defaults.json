@@ -1,6 +1,6 @@
 {
   "schema_version": "narralume-capability-registry/v1",
-  "active_pipeline_preset": "studio_fast_draft_upscale",
+  "active_pipeline_preset": "sync_av_cinema",
   "slot_meta": {
     "video.generate": {"label": "视频生成", "pool": "video", "default_mime": "video/mp4"},
     "video.retake": {"label": "视频局部重绘 / 编辑", "pool": "video", "default_mime": "video/mp4"},
@@ -19,6 +19,19 @@
   "engines_by_capability": {
     "video.generate": [
       {
+        "id": "minimax-h3-nvfp4",
+        "name": "MiniMax H3 原生音画同步主力引擎 (ComfyUI)",
+        "capability": "video.generate",
+        "pool": "video",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "comfyui_minimax_h3",
+        "workflow_template_id": "comfyui_video_minimax_h3",
+        "output_mime": "video/mp4",
+        "default_params": {"engine": "minimax_h3"},
+        "enabled": true,
+        "builtin": true
+      },
+      {
         "id": "wan-2.2-14b-nvfp4-lightx2v",
         "name": "Wan 2.2 14B LightX2V (ComfyUI)",
         "capability": "video.generate",
@@ -28,19 +41,6 @@
         "workflow_template_id": "comfyui_video_wan22_i2v",
         "output_mime": "video/mp4",
         "default_params": {"engine": "comfyui"},
-        "enabled": true,
-        "builtin": true
-      },
-      {
-        "id": "minimax-h3-nvfp4",
-        "name": "MiniMax H3 音画同步 [美/欧/英/韩商用受限对照] (ComfyUI)",
-        "capability": "video.generate",
-        "pool": "video",
-        "runner_kind": "builtin_runner",
-        "builtin_adapter": "comfyui_minimax_h3",
-        "workflow_template_id": "comfyui_video_minimax_h3",
-        "output_mime": "video/mp4",
-        "default_params": {"engine": "minimax_h3"},
         "enabled": true,
         "builtin": true
       },
@@ -371,11 +371,11 @@
   },
   "pipeline_presets": [
     {
-      "id": "studio_fast_draft_upscale",
-      "name": "工作室默认：快速草稿出片 + SeedVR2 后期时序超分",
-      "description": "Wan 2.2 (Apache-2.0) 低清草稿极速出片 → 多角色 Qwen3-TTS → MuseTalk 口型 → SeedVR2 3B 后期高清增强",
+      "id": "sync_av_cinema",
+      "name": "主力默认：MiniMax H3 原生音画同步电影流 + SeedVR2",
+      "description": "MiniMax H3 原生音画同出主力引擎 → Qwen3-TTS/MOSS-TTS 精修旁白 → MuseTalk/LatentSync 口型 → SeedVR2 专业画质增强（可随时自由增删换模）",
       "slots": {
-        "video.generate": "wan-2.2-14b-nvfp4-lightx2v",
+        "video.generate": "minimax-h3-nvfp4",
         "image.generate": "flux-qwen-image-nvfp4",
         "enhance.video": "seedvr2-3b-int8",
         "audio.tts": "qwen3-tts-0.6b",
@@ -386,15 +386,15 @@
       "builtin": true
     },
     {
-      "id": "sync_av_cinema",
-      "name": "原生音画同步电影流 (MiniMax H3 + SeedVR2)",
-      "description": "MiniMax H3 原生音画同出 [非受限区/对照] → MOSS-TTS 精修旁白 → LatentSync 口型 → SeedVR2 专业画质增强",
+      "id": "studio_fast_draft_upscale",
+      "name": "快速草稿出片 + SeedVR2 后期时序超分 (Wan 2.2)",
+      "description": "Wan 2.2 (Apache-2.0) 低清草稿极速出片 → 多角色 Qwen3-TTS → MuseTalk 口型 → SeedVR2 3B 后期高清增强",
       "slots": {
-        "video.generate": "minimax-h3-nvfp4",
+        "video.generate": "wan-2.2-14b-nvfp4-lightx2v",
         "image.generate": "flux-qwen-image-nvfp4",
         "enhance.video": "seedvr2-3b-int8",
-        "audio.tts": "moss-tts",
-        "audio.lip": "latentsync-1.6",
+        "audio.tts": "qwen3-tts-0.6b",
+        "audio.lip": "musetalk-v1.5",
         "audio.music": "ace-step-1.5",
         "audio.sfx": "mmaudio"
       },

@@ -45,12 +45,20 @@ def _frames_to_ass_ts(frames: int, fps: float = 24.0) -> str:
     return f"{hrs}:{mins:02d}:{secs:02d}.{cs:02d}"
 
 
-def build_subtitle_text(timeline: dict[str, Any], fallback_title: str = "NARRALUME", fmt: str = "srt") -> tuple[str, int]:
+def build_subtitle_text(
+    timeline: dict[str, Any],
+    fallback_title: str = "NARRALUME",
+    fmt: str = "srt",
+    *,
+    allow_fallback: bool = True,
+) -> tuple[str, int]:
     fps_obj = timeline.get("fps") or {"num": 24, "den": 1}
     fps = float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1))) if isinstance(fps_obj, dict) else 24.0
     sub_tracks = [t for t in timeline.get("tracks", []) if t.get("kind") == "subtitle" and not t.get("muted")]
-    clips = sub_tracks[0].get("clips", []) if sub_tracks else []
+    clips = [c for c in (sub_tracks[0].get("clips", []) if sub_tracks else []) if str(c.get("text") or c.get("label") or "").strip()]
     fmt_l = fmt.lower()
+    if not clips and not allow_fallback:
+        return ("WEBVTT\n" if fmt_l == "vtt" else ""), 0
     items = clips or [{"timeline_start_frame": 0, "timeline_duration_frames": int(round(fps * 4)), "text": fallback_title}]
     if fmt_l == "ass":
         cfg = load_studio_settings()
@@ -174,7 +182,7 @@ def composite_multitrack_mlt(
             res = subprocess.run([melt, str(mlt_path), "-consumer", f"avformat:{output_path}", *codec_props], capture_output=True, text=True, timeout=240, check=False)
         if res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100:
             raise RuntimeError(f"Shotcut MLT melt.exe render failed (rc={res.returncode}): {(res.stderr or res.stdout)[-400:]}")
-        return {"output_path": str(output_path), "mlt_path": str(mlt_path), "encoder": f"mlt:{encoder_used}", "features_applied": features}
+        return {"output_path": str(output_path), "mlt_path": str(mlt_path), "encoder": f"mlt:{encoder_used}", "degraded": False, "features_applied": features}
 
     # Minimal headless CI fallback ONLY when Shotcut melt.exe is unavailable on host (honestly report degraded features!)
     if not clip_entries:
@@ -200,7 +208,14 @@ def composite_multitrack_mlt(
         "sidechain_ducking": False,
         "dialogue_eq": False,
     }
-    return {"output_path": str(output_path), "mlt_path": str(mlt_path), "encoder": "ffmpeg-basic-fallback", "features_applied": degraded_features}
+    return {
+        "output_path": str(output_path),
+        "mlt_path": str(mlt_path),
+        "encoder": "ffmpeg-basic-fallback",
+        "degraded": True,
+        "degraded_reason": "melt_exe_absent_v1_concat_only",
+        "features_applied": degraded_features,
+    }
 
 
 # Backwards-compatible alias pointing strictly to native Shotcut MLT melt.exe bridge

@@ -134,7 +134,10 @@ def rerun_historical_job(job_id: str, req: JobRerunReq, db: Session = Depends(ge
     orig = db.get(JobModel, job_id)
     if not orig:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "历史任务不存在"})
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.health == "online")).all()
+    from adapters.route_admission import allowed_pools_for_task
+
+    pools = allowed_pools_for_task(orig.kind) or ["video"]
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all()
     new_params = {**(orig.params or {}), **req.override_params, "rerun_of_job_id": orig.id}
     new_seed = int(req.override_seed) if req.override_seed is not None else orig.seed
     new_job = JobModel(
@@ -500,7 +503,26 @@ def switch_capability_default_route(capability: str, req: CapabilityDefaultReq, 
         res = set_capability_default(capability, req.engine_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={"code": "engine_not_found", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "engine_disabled", "message": str(exc)}) from exc
     emit_event(db, "capability.default_switched", {"capability": capability, "engine_id": req.engine_id})
+    db.commit()
+    return res
+
+
+class CapabilityEnableReq(BaseModel):
+    enabled: bool
+
+
+@router.patch("/capabilities/engines/{capability}/{engine_id}/enabled")
+def toggle_capability_engine_enabled_route(capability: str, engine_id: str, req: CapabilityEnableReq, db: Session = Depends(get_db)):
+    from adapters.capability_registry import set_capability_enabled
+
+    try:
+        res = set_capability_enabled(capability, engine_id, req.enabled)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "engine_not_found", "message": str(exc)}) from exc
+    emit_event(db, "capability.engine_toggled", {"capability": capability, "engine_id": engine_id, "enabled": req.enabled})
     db.commit()
     return res
 

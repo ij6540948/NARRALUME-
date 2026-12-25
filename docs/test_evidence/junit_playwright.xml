@@ -1,0 +1,38 @@
+<testsuites id="" name="" tests="16" failures="0" skipped="0" errors="0" time="82.44843999999999">
+<testsuite name="commercial_ui_gate.spec.ts" timestamp="2026-12-25T00:40:56.699Z" hostname="chromium" tests="11" failures="0" skipped="0" time="81.647" errors="0">
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › N13: 6 大商业核心界面 (00..05) 1920x1080 全量截图、单 Logo 与 3 张不重复作品卡校验" classname="commercial_ui_gate.spec.ts" time="18.748">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › N01/N02: 叙光品牌、画廊纸白/电影暗房双主题持久化且零装饰金色" classname="commercial_ui_gate.spec.ts" time="6.016">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › 零技术参数红线: 首页与核心创作模式主界面严禁出现极客开发参数" classname="commercial_ui_gate.spec.ts" time="13.767">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › N09: 四入口三模式共享同一工程真源 + 商业级导出弹窗 (MP4/9:16/OTIO/SRT)" classname="commercial_ui_gate.spec.ts" time="3.831">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › 引导 5 步各自独立向导 + 专业手动真逐帧播放/3 分栏素材/字幕实时预览" classname="commercial_ui_gate.spec.ts" time="6.27">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › AI 辅助可视化人机协同: 同步播放条、多 Take 对比、故事圣经、差异预览与撤销回滚" classname="commercial_ui_gate.spec.ts" time="3.435">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › 自动成片全程可视化、Radix 控件、3 子页签（流水线/批量变体/质检回流）与设置页配对预算" classname="commercial_ui_gate.spec.ts" time="14.998">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › N11/N13: laptop-1366 (1366x768) 零横向溢出并输出视觉验收截图" classname="commercial_ui_gate.spec.ts" time="3.049">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › N11/N13: fhd-1080p (1920x1080) 零横向溢出并输出视觉验收截图" classname="commercial_ui_gate.spec.ts" time="3.308">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › N11/N13: qhd-1440p (2560x1440) 零横向溢出并输出视觉验收截图" classname="commercial_ui_gate.spec.ts" time="3.612">
+</testcase>
+<testcase name="NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质检复审) › N11/N13: uhd-4k (3840x2160) 零横向溢出并输出视觉验收截图" classname="commercial_ui_gate.spec.ts" time="4.613">
+</testcase>
+</testsuite>
+<testsuite name="live_backend_e2e.spec.ts" timestamp="2026-12-25T00:40:56.699Z" hostname="chromium" tests="5" failures="0" skipped="0" time="34.214" errors="0">
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 1. Backend health, 30 specialist AI Agents, Home quick-start &amp; 4-mode consistency" classname="live_backend_e2e.spec.ts" time="4.738">
+</testcase>
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 2. Asset library grid/list/search/quota, reference packs &amp; zero-fake viral breakdown" classname="live_backend_e2e.spec.ts" time="3.766">
+</testcase>
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 3. Assisted director multi-take compare, diff preview/rollback &amp; media creation studio" classname="live_backend_e2e.spec.ts" time="3.659">
+</testcase>
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 4. Manual NLE persistence (keyframes/reverse/ducking/proxy/markers/brand), standalone preview &amp; MLT export" classname="live_backend_e2e.spec.ts" time="4.825">
+</testcase>
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 5. Auto-Produce DAG/triggers/takeover, global i18n/shortcuts/ARIA/tasks, settings cluster/AI brain &amp; zero fake buttons" classname="live_backend_e2e.spec.ts" time="17.226">
+</testcase>
+</testsuite>
+</testsuites>

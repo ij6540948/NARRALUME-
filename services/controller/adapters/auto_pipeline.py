@@ -93,9 +93,27 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
     logs.append({"ts": _now_iso(), "level": "info", "step": "idea", "message": f"创意解析完成（{genre} · {aspect} · {duration_s}s，digest={brief_digest[:10]}）"})
     chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)).all()
     char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
+    strict_ai = bool((run.inputs or {}).get("require_real_ai", False)) or (bool((run.inputs or {}).get("unattended_batch_id")) and not bool((run.inputs or {}).get("allow_template_draft", False)))
+    used_template_draft = False
     script_data = proj.script_data if isinstance(proj.script_data, dict) else {}
     if not script_data.get("scenes") or (run.inputs or {}).get("regenerate_script"):
         script_res = generate_structured_script(proj.title, proj.prompt or proj.title, genre=genre, mood=mood, duration_seconds=duration_s, aspect=aspect, market=market, language=lang, character_bible=char_dicts, style_bible=s.get("shooting_style_bible"), active_provider=script_prov)
+        if script_res.get("is_template_draft"):
+            used_template_draft = True
+            if strict_ai:
+                run.state = "WAITING_AI_HANDOFF"
+                run.outputs = {**(run.outputs or {}), "waiting_ai_handoff": True, "is_template_draft": True, "handoff_reason": "NO_LIVE_AI_PROVIDER_FOR_UNATTENDED_SCRIPT"}
+                logs.append({"ts": _now_iso(), "level": "warn", "step": "script", "message": "未连接可用 AI 编剧且未允许模板草稿，已暂停等待 AI 授权或人工交接（绝不以模板充当 AI 完成）"})
+                run.logs = logs
+                return [
+                    {"step_id": "idea", "title": "创意解析", "subtitle": f"{genre} · {duration_s}s", "state": "SUCCEEDED"},
+                    {"step_id": "script", "title": "剧本生成", "subtitle": "等待 AI 授权或人工接管", "state": "WAITING_AI_HANDOFF"},
+                    {"step_id": "storyboard", "title": "分镜设计", "subtitle": "等待剧本确认", "state": "QUEUED"},
+                    {"step_id": "video_gen", "title": "视频生成", "subtitle": "待审批/排队", "state": "QUEUED"},
+                    {"step_id": "audio_post", "title": "配音与音轨", "subtitle": "对白/音效/配乐对齐", "state": "QUEUED"},
+                    {"step_id": "qc", "title": "自动质检", "subtitle": "技术+时长+黑场/卡顿校验", "state": "QUEUED"},
+                    {"step_id": "export", "title": "合成导出", "subtitle": "多轨母版输出", "state": "QUEUED"},
+                ]
         proj.script_data = script_res
         if not chars:
             for ch in script_res.get("characters") or []:
@@ -103,13 +121,15 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
             db.flush()
             chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)).all()
             char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
-        logs.append({"ts": _now_iso(), "level": "info", "step": "script", "message": f"AI 编剧完成：{len(script_res['scenes'])} 场剧本（来源：{script_res['route_source']}）"})
+        logs.append({"ts": _now_iso(), "level": "info", "step": "script", "message": f"{'本地模板草稿' if script_res.get('is_template_draft') else 'AI 编剧'}生成：{len(script_res['scenes'])} 场剧本（来源：{script_res['route_source']}）"})
     else:
         logs.append({"ts": _now_iso(), "level": "info", "step": "script", "message": f"复用已编辑剧本（{len(script_data.get('scenes', []))} 场）"})
 
     existing_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
     if not existing_shots or (run.inputs or {}).get("regenerate_storyboard"):
         sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, style_bible=s.get("shooting_style_bible"), active_provider=sb_prov)
+        if sb.get("is_template_draft"):
+            used_template_draft = True
         locked_shots, unlocked_shots = [sh for sh in existing_shots if sh.locked], [sh for sh in existing_shots if not sh.locked]
         for sh in unlocked_shots:
             for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == sh.id)).all():
@@ -134,16 +154,18 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
         db.flush()
         existing_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
         sync_shots_to_timeline(proj, existing_shots)
-        logs.append({"ts": _now_iso(), "level": "info", "step": "storyboard", "message": f"AI 分镜完成：{len(existing_shots)} 镜头（{sb['total_frames']} 帧，已同步时间线）"})
+        logs.append({"ts": _now_iso(), "level": "info", "step": "storyboard", "message": f"{'模板分镜草稿' if sb.get('is_template_draft') else 'AI 分镜'}完成：{len(existing_shots)} 镜头（{sb['total_frames']} 帧，已同步时间线）"})
     else:
         sync_shots_to_timeline(proj, existing_shots)
         logs.append({"ts": _now_iso(), "level": "info", "step": "storyboard", "message": f"复用当前 {len(existing_shots)} 个镜头（其中 {sum(1 for x in existing_shots if x.locked)} 镜已锁）"})
 
+    if used_template_draft:
+        run.outputs = {**(run.outputs or {}), "is_template_draft": True}
     run.logs = logs
     return [
         {"step_id": "idea", "title": "创意解析", "subtitle": f"{genre} · {duration_s}s", "state": "SUCCEEDED"},
-        {"step_id": "script", "title": "剧本生成", "subtitle": f"{len((proj.script_data or {}).get('scenes', []))} 场剧本", "state": "SUCCEEDED"},
-        {"step_id": "storyboard", "title": "分镜设计", "subtitle": f"{len(existing_shots)} 镜头就绪", "state": "SUCCEEDED"},
+        {"step_id": "script", "title": "剧本生成", "subtitle": f"{len((proj.script_data or {}).get('scenes', []))} 场{'模板草稿' if used_template_draft else '剧本'}", "state": "DRAFT_READY" if used_template_draft else "SUCCEEDED"},
+        {"step_id": "storyboard", "title": "分镜设计", "subtitle": f"{len(existing_shots)} 镜头{'草稿' if used_template_draft else '就绪'}", "state": "DRAFT_READY" if used_template_draft else "SUCCEEDED"},
         {"step_id": "video_gen", "title": "视频生成", "subtitle": "待审批/排队", "state": "WAITING_APPROVAL"},
         {"step_id": "audio_post", "title": "配音与音轨", "subtitle": "对白/音效/配乐对齐", "state": "QUEUED"},
         {"step_id": "qc", "title": "自动质检", "subtitle": "技术+时长+黑场/卡顿校验", "state": "QUEUED"},

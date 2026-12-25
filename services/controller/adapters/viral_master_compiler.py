@@ -75,16 +75,17 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
 
     arts = [a for a in (prun.artifacts or []) if a.get("kind") != "variant_master"]
     findings = list(prun.quality_findings or [])
-    masters_rendered = 0
+    masters_rendered = deliverable_count = blocked_count = loc_blocked_count = degraded_count = warn_count = 0
     asset_use_counts: dict[str, int] = {}
 
     for vm in manifest:
         vid, v_lang = vm["variant_id"], str(vm.get("target_language") or "zh-CN")
+        expected_slots = list(vm.get("slots") or [])
         v1_clips, v2_clips, a1_clips, a2_clips, a3_clips, t1_clips = [], [], [], [], [], []
         resolver: dict[str, Path] = {}
         reused_assets, adapted_texts, adapted_beats, total_frames = [], ([adapt_logline] if adapt_logline else []), [], 0
 
-        for idx, slot in enumerate(vm.get("slots") or [], start=1):
+        for idx, slot in enumerate(expected_slots, start=1):
             vj = db.get(JobModel, slot["video_job_id"])
             v_aid = vj.outputs[0] if (vj and vj.outputs) else None
             if v_aid and (asset := db.get(AssetModel, v_aid)) and (p := vault.object_path(asset.sha256)).is_file():
@@ -107,6 +108,13 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
                 adapted_beats.append(str(slot["purpose"]))
 
         if not v1_clips:
+            blocked_count += 1
+            arts.append({
+                "kind": "variant_master", "variant_id": vid, "language": v_lang, "asset_id": None, "subtitle_asset_id": None,
+                "qc_passed": False, "delivery_blocked": True, "delivery_block_reasons": ["MISSING_ALL_VIDEO_SLOTS"],
+                "delivery_package": {"variant_id": vid, "language": v_lang, "market": str((vm.get("assignments") or {}).get("market") or ""), "master_url": None, "subtitle_url": None},
+                "download_url": None,
+            })
             continue
 
         if brand_kit and brand_kit.logo_asset_id and (la := db.get(AssetModel, brand_kit.logo_asset_id)) and (lp := vault.object_path(la.sha256)).is_file():
@@ -141,16 +149,19 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
             preset=f"{str(vm.get('aspect', '9:16')).replace(':', 'x')}_{export_q}",
             burn_subtitles=bool(t1_clips),
         )
-        if res.get("status") == "SUCCEEDED" and out_mp4.is_file():
+        is_degraded = (res.get("status") == "DEGRADED_PREVIEW") or bool(res.get("degraded"))
+        if res.get("status") in {"SUCCEEDED", "DEGRADED_PREVIEW"} and out_mp4.is_file():
             _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
-            m_asset = AssetModel(project_id=prun.project_id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "viral_factory_variant_master", "production_run_id": prun.id, "variant_id": vid, "language": v_lang})
+            m_asset = AssetModel(project_id=prun.project_id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "viral_factory_degraded_preview" if is_degraded else "viral_factory_variant_master", "production_run_id": prun.id, "variant_id": vid, "language": v_lang, "degraded": is_degraded})
             db.add(m_asset)
             db.flush()
-            srt_text, sub_cnt = build_subtitle_text(tl, fallback_title=vid, fmt="srt")
-            _, srt_sz, srt_sha = vault.store_bytes(srt_text.encode("utf-8"))
-            srt_asset = AssetModel(project_id=prun.project_id, sha256=srt_sha, size=srt_sz, mime="text/plain", original_name=f"{vid}_{v_lang}.srt", source={"origin": "variant_subtitle_sidecar", "variant_id": vid, "language": v_lang, "lines": sub_cnt})
-            db.add(srt_asset)
-            db.flush()
+            srt_text, sub_cnt = build_subtitle_text(tl, fallback_title=vid, fmt="srt", allow_fallback=False)
+            srt_asset: AssetModel | None = None
+            if sub_cnt > 0 and srt_text.strip():
+                _, srt_sz, srt_sha = vault.store_bytes(srt_text.encode("utf-8"))
+                srt_asset = AssetModel(project_id=prun.project_id, sha256=srt_sha, size=srt_sz, mime="text/plain", original_name=f"{vid}_{v_lang}.srt", source={"origin": "variant_subtitle_sidecar", "variant_id": vid, "language": v_lang, "lines": sub_cnt})
+                db.add(srt_asset)
+                db.flush()
 
             exp_master_s = round(total_frames / 24.0, 3) if total_frames > 0 else None
             m_qc = technical_qc(out_mp4, expected_duration_s=exp_master_s, strict_frame_tolerance=True)
@@ -160,24 +171,37 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
             adapted_audio = _extract_audio_features_any_container(out_mp4) if (res.get("probe") or {}).get("audio") else None
             req_dims = ("text_tfidf", "plot_structure", "visual_dhash", "audio_rhythm") if (ref_audio and adapted_audio) else ("text_tfidf", "plot_structure", "visual_dhash")
             orig_audit = check_multimodal_originality(ref_texts, adapted_texts, source_beats=ref_beats, adapted_beats=adapted_beats, source_dhashes=ref_dhashes, adapted_dhashes=adapted_dhashes, source_audio=ref_audio, adapted_audio=adapted_audio, required_dimensions=req_dims)
-            qc_ok = all(q.get("status") != "FAIL" for q in m_qc)
-            loc_blocked_slots = [s["scene_id"] for s in (vm.get("slots") or []) if s.get("tts_blocked_reason") == "LOCALIZATION_HANDOFF_REQUIRED"]
+            qc_ok = bool(m_qc) and any(q.get("status") == "PASS" for q in m_qc) and all(q.get("status") != "FAIL" for q in m_qc)
+            if any(q.get("status") == "WARN" for q in m_qc):
+                warn_count += 1
+            loc_blocked_slots = [s["scene_id"] for s in expected_slots if s.get("tts_blocked_reason") == "LOCALIZATION_HANDOFF_REQUIRED"]
             block_reasons: list[str] = []
             if loc_blocked_slots:
                 block_reasons.append(f"LOCALIZATION_HANDOFF_REQUIRED:{','.join(loc_blocked_slots)}")
+                loc_blocked_count += 1
+            if is_degraded:
+                block_reasons.append(f"MLT_DEGRADED_PREVIEW:{res.get('degraded_reason') or 'fallback'}")
+                degraded_count += 1
+            if len(v1_clips) < len(expected_slots):
+                block_reasons.append(f"MISSING_VIDEO_SLOTS:{len(expected_slots) - len(v1_clips)}")
             if orig_audit.get("status") == "WARN_HIGH_OVERLAP":
                 block_reasons.append("WARN_HIGH_OVERLAP")
             if not qc_ok:
-                block_reasons.append("TECHNICAL_QC_FAILED")
+                block_reasons.append("TECHNICAL_QC_FAILED_OR_EMPTY")
             delivery_blocked = bool(block_reasons)
+            if delivery_blocked:
+                blocked_count += 1
+            else:
+                deliverable_count += 1
             master_url = None if delivery_blocked else f"/api/v1/assets/{m_asset.id}/content"
+            subtitle_url = None if (delivery_blocked or srt_asset is None) else f"/api/v1/assets/{srt_asset.id}/content"
             arts.append({
-                "kind": "variant_master", "variant_id": vid, "language": v_lang, "asset_id": m_asset.id, "subtitle_asset_id": srt_asset.id,
-                "sha256": fsha, "mime": "video/mp4", "timeline_snapshot": tl,
+                "kind": "variant_master", "variant_id": vid, "language": v_lang, "asset_id": m_asset.id, "subtitle_asset_id": srt_asset.id if srt_asset else None,
+                "sha256": fsha, "mime": "video/mp4", "timeline_snapshot": tl, "render_status": res.get("status"), "degraded": is_degraded,
                 "tracks_included": {"V1": len(v1_clips), "V2": len(v2_clips), "T1": len(t1_clips), "A1": len(a1_clips), "A2": len(a2_clips), "A3": len(a3_clips)},
                 "reused_asset_ids": sorted(set(reused_assets)), "qc_passed": qc_ok, "originality_audit": orig_audit,
-                "delivery_blocked": delivery_blocked, "delivery_block_reasons": block_reasons,
-                "delivery_package": {"variant_id": vid, "language": v_lang, "market": str((vm.get("assignments") or {}).get("market") or ""), "master_url": master_url, "subtitle_url": f"/api/v1/assets/{srt_asset.id}/content"},
+                "delivery_blocked": delivery_blocked, "delivery_block_reasons": block_reasons, "preview_url": f"/api/v1/assets/{m_asset.id}/content",
+                "delivery_package": {"variant_id": vid, "language": v_lang, "market": str((vm.get("assignments") or {}).get("market") or ""), "master_url": master_url, "subtitle_url": subtitle_url},
                 "download_url": master_url,
             })
             masters_rendered += 1
@@ -185,5 +209,5 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
     truly_reused_assets = sum(1 for cnt in asset_use_counts.values() if cnt > 1)
     prun.artifacts, prun.quality_findings = arts, findings
     if plan:
-        plan.cost_estimate = {**(plan.cost_estimate or {}), "actual_runtime_reuse": {"masters_rendered": masters_rendered, "unique_video_assets_reused_across_variants": truly_reused_assets, "asset_use_counts": asset_use_counts, "computed_at": datetime.now(timezone.utc).isoformat()}}
-    return {"masters_rendered": masters_rendered, "unique_assets_reused": truly_reused_assets}
+        plan.cost_estimate = {**(plan.cost_estimate or {}), "actual_runtime_reuse": {"expected_variants": len(manifest), "masters_rendered": masters_rendered, "deliverable_count": deliverable_count, "blocked_count": blocked_count, "degraded_count": degraded_count, "unique_video_assets_reused_across_variants": truly_reused_assets, "asset_use_counts": asset_use_counts, "computed_at": datetime.now(timezone.utc).isoformat()}}
+    return {"expected_variants": len(manifest), "masters_rendered": masters_rendered, "deliverable_count": deliverable_count, "blocked_count": blocked_count, "localization_blocked_count": loc_blocked_count, "degraded_count": degraded_count, "qc_warn_count": warn_count, "unique_assets_reused": truly_reused_assets}

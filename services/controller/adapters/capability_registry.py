@@ -137,9 +137,26 @@ def set_capability_default(capability: str, engine_id: str) -> dict[str, Any]:
     matched = next((r for r in rows if r.get("id") == engine_id), None)
     if not matched:
         raise KeyError(f"能力槽位 `{capability}` 中未找到引擎 `{engine_id}`")
+    if not matched.get("enabled", True):
+        raise ValueError(f"模型 `{engine_id}` 在槽位 `{capability}` 中已被禁用，无法设为默认")
     state["active_defaults"][capability] = engine_id
     save_capability_registry(state)
     return {"capability": capability, "active_default": engine_id, "engine": matched}
+
+
+def set_capability_enabled(capability: str, engine_id: str, enabled: bool) -> dict[str, Any]:
+    state = load_capability_registry()
+    rows = state["engines_by_capability"].get(capability) or []
+    matched = next((r for r in rows if r.get("id") == engine_id), None)
+    if not matched:
+        raise KeyError(f"能力槽位 `{capability}` 中未找到引擎 `{engine_id}`")
+    matched["enabled"] = bool(enabled)
+    matched["updated_at"] = datetime.now(timezone.utc).isoformat()
+    if not enabled and state["active_defaults"].get(capability) == engine_id:
+        nxt = next((r["id"] for r in rows if r.get("enabled", True)), None)
+        state["active_defaults"][capability] = nxt
+    save_capability_registry(state)
+    return {"capability": capability, "engine_id": engine_id, "enabled": bool(enabled), "active_default": state["active_defaults"].get(capability)}
 
 
 def delete_capability_engine(capability: str, engine_id: str) -> dict[str, Any]:
@@ -215,18 +232,20 @@ def resolve_capability_engine(
     rows = list(state["engines_by_capability"].get(capability) or [])
     by_id = {str(r["id"]): r for r in rows if r.get("id")}
 
+    is_slotted_cap = capability in state["engines_by_capability"]
+    explicit_requested = False
     chosen_id: str | None = None
     source = "global_active_registry"
     if override_id and str(override_id).strip():
-        chosen_id, source = str(override_id).strip(), "explicit_override"
+        chosen_id, source, explicit_requested = str(override_id).strip(), "explicit_override", True
     elif isinstance((run_inputs or {}).get("capability_overrides"), dict) and run_inputs["capability_overrides"].get(capability):
-        chosen_id, source = str(run_inputs["capability_overrides"][capability]).strip(), "run_inputs"
+        chosen_id, source, explicit_requested = str(run_inputs["capability_overrides"][capability]).strip(), "run_inputs", True
     elif isinstance((project_settings or {}).get("capability_overrides"), dict) and project_settings["capability_overrides"].get(capability):
-        chosen_id, source = str(project_settings["capability_overrides"][capability]).strip(), "project_settings"
+        chosen_id, source, explicit_requested = str(project_settings["capability_overrides"][capability]).strip(), "project_settings", True
     elif (project_settings or {}).get("pipeline_preset"):
         pr = next((p for p in state["pipeline_presets"] if p.get("id") == project_settings["pipeline_preset"]), None)
         if pr and (pr.get("slots") or {}).get(capability):
-            chosen_id, source = str(pr["slots"][capability]), f"project_preset:{pr['id']}"
+            chosen_id, source, explicit_requested = str(pr["slots"][capability]), f"project_preset:{pr['id']}", True
 
     if not chosen_id:
         active_id = state["active_defaults"].get(capability)
@@ -236,8 +255,12 @@ def resolve_capability_engine(
             first_enabled = next((r for r in rows if r.get("enabled", True)), None)
             if first_enabled:
                 chosen_id, source = str(first_enabled["id"]), "slot_first_enabled"
+            elif is_slotted_cap:
+                raise ValueError(f"能力槽位 `{capability}` 当前无任何已启用模型（禁止静默回退至未配置模型）")
 
     if chosen_id and chosen_id in by_id:
+        if not by_id[chosen_id].get("enabled", True):
+            raise ValueError(f"所选模型 `{chosen_id}` 在槽位 `{capability}` 中已被禁用（来源={source}），请先启用或更换可用模型")
         spec = copy.deepcopy(by_id[chosen_id])
         if spec.get("workflow_template_id") and not spec.get("workflow_json"):
             from adapters.studio_config import get_workflow_template
@@ -245,6 +268,8 @@ def resolve_capability_engine(
             tpl = get_workflow_template(str(spec["workflow_template_id"]))
             if tpl and isinstance(tpl.get("workflow"), dict):
                 spec["workflow_json"] = copy.deepcopy(tpl["workflow"])
+    elif explicit_requested and chosen_id != "default":
+        raise ValueError(f"未在能力槽位 `{capability}` 中找到指定模型 `{chosen_id}`（来源={source}），禁止静默伪造可执行引擎")
     else:
         chosen_id = chosen_id or "default"
         source = source if chosen_id != "default" else "unconfigured_default"

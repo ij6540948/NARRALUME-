@@ -183,6 +183,7 @@ def resolve_mentions_in_prompt(db: Session, project_id: str | None, prompt_text:
         return {"assets": [], "reference_packs": [], "resolved_asset_ids": []}
 
     bracket_matches = re.findall(r"@\[([^\]]+)\]\(([^)]+)\)", prompt_text)
+    bracket_name_only = re.findall(r"@\[([^\]]+)\](?!\()", prompt_text)
     bare_matches = re.findall(r"@(?!\[)([^\s，。！？,;:()]+)", prompt_text)
 
     q_assets = select(AssetModel)
@@ -204,7 +205,7 @@ def resolve_mentions_in_prompt(db: Session, project_id: str | None, prompt_text:
             if p.id == ref_id:
                 matched_packs[p.id] = serialize_reference_pack(p)
 
-    for token in bare_matches:
+    for token in [*bracket_name_only, *bare_matches]:
         tl = token.lower()
         for a in assets:
             if tl in (a.original_name or "").lower() or tl == a.id.lower():

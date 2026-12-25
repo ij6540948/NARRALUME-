@@ -77,6 +77,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     activeProjectId,
     activeMode,
     setActiveMode,
+    bootstrap,
     projectHistoryStack,
     rollbackProjectRevision,
     toastMessage,
@@ -91,6 +92,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [atlasQuery, setAtlasQuery] = useState('');
   const [lanPopoverOpen, setLanPopoverOpen] = useState(false);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
+  const [lanEnabled, setLanEnabled] = useState<boolean>(false);
+  const [lanBoundHost, setLanBoundHost] = useState<string>('127.0.0.1');
+  const [lanSessions, setLanSessions] = useState<Array<{ id: string; label: string; role: string; expires_at: string }>>([]);
+  const [lanBusy, setLanBusy] = useState(false);
   const [studioDrawerOpen, setStudioDrawerOpen] = useState(false);
   const [studioDrawerTab, setStudioDrawerTab] = useState<'image' | 'video' | 'camera'>('image');
   const [cmdQuery, setCmdQuery] = useState('');
@@ -129,16 +134,93 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (mainRef.current) mainRef.current.scrollTop = 0;
   }, [location.pathname]);
 
+  // Auto-exchange ?lan_token= on remote LAN devices into secure HttpOnly session cookie
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const tok = sp.get('lan_token');
+    if (!tok) return;
+    narralumeApi
+      .exchangeLanSession(tok)
+      .then((res) => {
+        sp.delete('lan_token');
+        const nextUrl = `${window.location.pathname}${sp.toString() ? `?${sp.toString()}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        setToast(`局域网设备已授权连接（权限：${res.role === 'owner' ? '所有者控制' : '只读监看'}）`);
+        bootstrap();
+      })
+      .catch((err) => {
+        setToast(`局域网授权令牌无效或已过期：${String(err)}`);
+      });
+  }, [bootstrap, setToast]);
+
   useEffect(() => {
     if (!backendOnline) return;
     narralumeApi
       .getHealth()
       .then((h) => {
-        const lan = (h?.lan_access as { urls?: string[] } | undefined)?.urls;
-        if (Array.isArray(lan) && lan.length > 0) setLanUrls(lan);
+        const lanObj = h?.lan_access as { urls?: string[]; enabled?: boolean; bound_host?: string } | undefined;
+        if (Array.isArray(lanObj?.urls) && lanObj.urls.length > 0) setLanUrls(lanObj.urls);
+        if (typeof lanObj?.enabled === 'boolean') setLanEnabled(lanObj.enabled);
+        if (typeof lanObj?.bound_host === 'string') setLanBoundHost(lanObj.bound_host);
       })
       .catch(() => {});
   }, [backendOnline]);
+
+  useEffect(() => {
+    if (!lanPopoverOpen || !backendOnline) return;
+    narralumeApi
+      .listLanSessions()
+      .then((res) => setLanSessions((res.items || []).filter((s) => !s.revoked)))
+      .catch(() => {});
+    narralumeApi
+      .getSystemSecurity()
+      .then((sec) => {
+        if (typeof sec.lan_enabled === 'boolean') setLanEnabled(sec.lan_enabled);
+      })
+      .catch(() => {});
+  }, [lanPopoverOpen, backendOnline]);
+
+  const handleIssueLanLink = async (role: 'owner' | 'viewer') => {
+    if (!backendOnline || lanBusy) return;
+    setLanBusy(true);
+    try {
+      const created = await narralumeApi.createLanSession({
+        label: role === 'owner' ? '局域网遥控端 (iPad/手机)' : '副屏只读监看端',
+        role,
+        ttl_hours: 24,
+      });
+      const base = lanUrls[0] || window.location.origin;
+      const pairUrl = `${base}/?lan_token=${encodeURIComponent(created.token)}`;
+      navigator.clipboard?.writeText(pairUrl).catch(() => {});
+      setToast(`已签发${role === 'owner' ? '所有者控制' : '只读监看'}授权链接并复制到剪贴板（24小时有效）`);
+      const list = await narralumeApi.listLanSessions().catch(() => ({ items: [] }));
+      setLanSessions((list.items || []).filter((s) => !s.revoked));
+    } catch (err) {
+      setToast(`签发授权链接失败：${String(err)}`);
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
+  const handleToggleLanEnabled = async () => {
+    if (!backendOnline || lanBusy) return;
+    setLanBusy(true);
+    try {
+      const next = !lanEnabled;
+      await narralumeApi.updateSystemSecurity({ lan_enabled: next });
+      setLanEnabled(next);
+      setToast(
+        next
+          ? '已开启局域网多端接入策略（若当前仅监听 127.0.0.1，请重启主控生效）'
+          : '已关闭局域网多端接入策略（重启主控后仅本机可访问）',
+      );
+    } catch (err) {
+      setToast(`更新局域网策略失败：${String(err)}`);
+    } finally {
+      setLanBusy(false);
+    }
+  };
 
   const currentProjectId = params.projectId || activeProjectId || projects[0]?.id || 'coast-light';
   const currentProject = projects.find((p) => p.id === currentProjectId) || projects[0];
@@ -175,7 +257,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       if (!isInput && e.altKey && ['1', '2', '3', '4'].includes(e.key)) {
         e.preventDefault();
         const modes: CreationMode[] = ['guided', 'assisted', 'manual', 'auto'];
-        handleModeSwitch(modes[Number(e.key) - 1]);
+        const nextMode = modes[Number(e.key) - 1];
+        setActiveMode(nextMode);
+        navigate(`/projects/${currentProjectId}/${nextMode}`);
         return;
       }
       if (!isInput && e.key === '?') {
@@ -185,7 +269,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [currentProjectId, navigate, setActiveMode]);
 
   useEffect(() => {
     if (!historyOpen || !backendOnline || !currentProjectId) return;
@@ -716,9 +800,48 @@ export const AppShell: React.FC<AppShellProps> = ({
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    <p className="text-[11.5px] leading-relaxed text-[var(--muted)]">
-                      主控已监听全网卡（0.0.0.0），同一 Wi-Fi / 局域网下的 iPad、手机或其他电脑浏览器直接输入下方地址即可控制与上传素材：
-                    </p>
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2 text-[11.5px]">
+                      <div>
+                        <div className="font-medium text-[var(--text)]">
+                          监听状态：{lanBoundHost === '0.0.0.0' ? '已开放局域网 (0.0.0.0)' : '仅本机回环 (127.0.0.1)'}
+                        </div>
+                        <div className="text-[10.5px] text-[var(--muted)]">
+                          远端设备需凭下方签发的一次性授权链接登录，防止未授权操控
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={lanBusy}
+                        onClick={handleToggleLanEnabled}
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                          lanEnabled
+                            ? 'border-[var(--success)]/50 bg-[var(--success)]/10 text-[var(--success)]'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                        }`}
+                      >
+                        {lanEnabled ? '已启用' : '启用局域网'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="lan-issue-owner-btn"
+                        disabled={lanBusy}
+                        onClick={() => handleIssueLanLink('owner')}
+                        className="btn-iris rounded-xl px-2.5 py-1.5 text-[11px] font-medium"
+                      >
+                        复制所有者遥控链接
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="lan-issue-viewer-btn"
+                        disabled={lanBusy}
+                        onClick={() => handleIssueLanLink('viewer')}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        复制只读监看链接
+                      </button>
+                    </div>
                     <div className="space-y-1.5">
                       {(lanUrls.length > 0 ? lanUrls : [typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000']).map((url) => (
                         <div key={url} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2">
@@ -737,6 +860,35 @@ export const AppShell: React.FC<AppShellProps> = ({
                         </div>
                       ))}
                     </div>
+                    {lanSessions.length > 0 && (
+                      <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                        <div className="text-[11px] font-medium text-[var(--muted)]">已授权远端会话 ({lanSessions.length})</div>
+                        <div className="max-h-[110px] space-y-1 overflow-y-auto">
+                          {lanSessions.map((sess) => (
+                            <div key={sess.id} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/80 px-2.5 py-1 text-[11px]">
+                              <span className="truncate text-[var(--text)]">
+                                {sess.label} · {sess.role === 'owner' ? '所有者' : '只读'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await narralumeApi.revokeLanSession(sess.id);
+                                    setLanSessions((prev) => prev.filter((x) => x.id !== sess.id));
+                                    setToast('已吊销该局域网设备会话');
+                                  } catch (err) {
+                                    setToast(`吊销失败：${String(err)}`);
+                                  }
+                                }}
+                                className="shrink-0 text-[var(--error)] hover:underline"
+                              >
+                                吊销
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div className="rounded-xl bg-[var(--surface-raised)]/80 px-3 py-2 text-[11px] text-[var(--muted)]">
                       若手机/iPad 首次无法打开，请在本机 Windows 防火墙放行 TCP 8000 端口（或将网络设为「专用网络」）。
                     </div>
@@ -1223,6 +1375,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     {[
                       ['Ctrl / ⌘ + K', '全局快捷命令与工程跳转'],
+                      ['Alt + 1 / 2 / 3 / 4', '一键切换 引导 / 辅助 / 手动 / 自动 模式'],
                       ['?', '打开/关闭本快捷键与指南'],
                       ['Space', '时间线 / 预览播放与暂停'],
                       ['S', '专业剪辑：在播放头精准分割片段'],

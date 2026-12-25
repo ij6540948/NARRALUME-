@@ -172,15 +172,16 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     const pid = (await projRes.json()).id;
 
     await page.goto(`${LIVE_URL}/projects/${pid}/manual`, { waitUntil: 'networkidle' });
-    await page.getByTestId('manual-add-keyframe-btn').click();
-    await page.getByTestId('manual-clip-reverse').click();
-    await page.getByTestId('manual-add-marker-btn').click();
+    const waitCmd = () =>
+      page.waitForResponse((r) => r.url().includes(`/api/v1/projects/${pid}/timeline/commands`) && r.request().method() === 'POST');
+    await Promise.all([waitCmd(), page.getByTestId('manual-add-keyframe-btn').click()]);
+    await Promise.all([waitCmd(), page.getByTestId('manual-clip-reverse').click()]);
+    await Promise.all([waitCmd(), page.getByTestId('manual-add-marker-btn').click()]);
     await page.getByTestId('manual-proxy-toggle-btn').click();
     await page.getByTestId('manual-inspector-tab-audio').click();
-    await page.getByTestId('manual-sidechain-ducking-switch').click();
+    await Promise.all([waitCmd(), page.getByTestId('manual-sidechain-ducking-switch').click()]);
     await page.getByTestId('manual-inspector-tab-brand').click();
     await expect(page.getByTestId('brand-motion-panel')).toBeVisible();
-    await page.waitForTimeout(400);
 
     const tlRes = await request.get(`${LIVE_URL}/api/v1/projects/${pid}/timeline`);
     expect(tlRes.status()).toBe(200);

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -109,20 +109,46 @@ def set_autostart_status(req: AutostartReq, db: Session = Depends(get_db)):
 
 
 class SecurityPolicyReq(BaseModel):
+    lan_enabled: bool | None = None
     lan_session_required: bool | None = None
     csrf_guard_enabled: bool | None = None
     test_secret: str | None = None
 
 
-@router.get("/system/security")
-def get_system_security():
-    cfg = _load_cfg("system_security.json", {"lan_session_required": True, "csrf_guard_enabled": True, "dpapi_verified": False})
+class LanSessionCreateReq(BaseModel):
+    label: str = "局域网控制设备"
+    role: str = "viewer"  # owner | viewer
+    ttl_hours: int = 24
+    device_hint: str = ""
+
+
+class LanSessionExchangeReq(BaseModel):
+    token: str
+
+
+def _require_owner_role(request: Request) -> None:
+    role = getattr(request.state, "auth_role", "host_owner")
+    if role not in {"host_owner", "owner"}:
+        raise HTTPException(status_code=403, detail={"code": "owner_scope_required", "message": "该操作仅限主控所有者授权执行"})
+
+
+def _read_system_security() -> dict[str, Any]:
+    cfg = _load_cfg("system_security.json", {"lan_enabled": False, "lan_session_required": True, "csrf_guard_enabled": True, "dpapi_verified": False})
     return {**cfg, "dpapi_available": is_windows_dpapi_available()}
 
 
+@router.get("/system/security")
+def get_system_security(request: Request):
+    _require_owner_role(request)
+    return _read_system_security()
+
+
 @router.patch("/system/security")
-def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)):
-    cfg = _load_cfg("system_security.json", {"lan_session_required": True, "csrf_guard_enabled": True, "dpapi_verified": False})
+def update_system_security(req: SecurityPolicyReq, request: Request, db: Session = Depends(get_db)):
+    _require_owner_role(request)
+    cfg = _load_cfg("system_security.json", {"lan_enabled": False, "lan_session_required": True, "csrf_guard_enabled": True, "dpapi_verified": False})
+    if req.lan_enabled is not None:
+        cfg["lan_enabled"] = req.lan_enabled
     if req.lan_session_required is not None:
         cfg["lan_session_required"] = req.lan_session_required
     if req.csrf_guard_enabled is not None:
@@ -136,9 +162,110 @@ def update_system_security(req: SecurityPolicyReq, db: Session = Depends(get_db)
         cfg["dpapi_backend"] = env["backend"]
         secret_check = {"roundtrip_ok": ok, "backend": env["backend"]}
     _save_cfg("system_security.json", cfg)
-    emit_event(db, "system.security_updated", {"lan_session_required": cfg["lan_session_required"], "csrf_guard_enabled": cfg["csrf_guard_enabled"]})
+    emit_event(db, "system.security_updated", {"lan_enabled": cfg.get("lan_enabled", False), "lan_session_required": cfg["lan_session_required"], "csrf_guard_enabled": cfg["csrf_guard_enabled"]})
     db.commit()
     return {**cfg, "dpapi_available": is_windows_dpapi_available(), "secret_check": secret_check}
+
+
+@router.get("/lan-sessions/me")
+def get_lan_session_me(request: Request):
+    role = getattr(request.state, "auth_role", "anonymous")
+    return {"authenticated": role in {"host_owner", "owner", "viewer"}, "role": role, "can_write": role in {"host_owner", "owner"}}
+
+
+@router.get("/lan-sessions")
+def list_lan_sessions(request: Request, db: Session = Depends(get_db)):
+    _require_owner_role(request)
+    from ..models import LanSessionModel
+
+    rows = db.scalars(select(LanSessionModel).order_by(LanSessionModel.created_at.desc())).all()
+    now = datetime.now(timezone.utc)
+    items = []
+    for r in rows:
+        exp = r.expires_at if r.expires_at.tzinfo else r.expires_at.replace(tzinfo=timezone.utc)
+        items.append({
+            "id": r.id, "label": r.label, "role": r.role, "device_hint": r.device_hint,
+            "revoked": r.revoked, "expired": exp <= now,
+            "expires_at": exp.isoformat(),
+            "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        })
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/lan-sessions")
+def create_lan_session(req: LanSessionCreateReq, request: Request, db: Session = Depends(get_db)):
+    _require_owner_role(request)
+    import hashlib
+    import secrets
+    from datetime import timedelta
+    from ..models import LanSessionModel
+    from .core_v1 import _detect_lan_access_urls
+
+    role = req.role.strip().lower()
+    if role not in {"owner", "viewer"}:
+        raise HTTPException(status_code=422, detail={"code": "invalid_role", "message": "局域网会话角色仅支持 owner 或 viewer"})
+    ttl_h = max(1, min(720, int(req.ttl_hours or 24)))
+    raw_token = f"nrlm_lan_{secrets.token_urlsafe(24)}"
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(hours=ttl_h)
+    sess = LanSessionModel(
+        label=(req.label or "局域网设备").strip()[:120],
+        role=role,
+        token_sha256=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        device_hint=req.device_hint[:200],
+        revoked=False,
+        expires_at=exp,
+    )
+    db.add(sess)
+    emit_event(db, "security.lan_session_issued", {"session_id": sess.id, "role": role, "ttl_hours": ttl_h})
+    db.commit()
+    lan_info = _detect_lan_access_urls()
+    pair_urls = [f"{u}/?lan_token={raw_token}" for u in lan_info.get("urls") or [lan_info.get("primary_url")]]
+    return {"id": sess.id, "label": sess.label, "role": sess.role, "token": raw_token, "expires_at": exp.isoformat(), "pair_urls": pair_urls, "primary_pair_url": pair_urls[0] if pair_urls else None}
+
+
+@router.post("/lan-sessions/exchange")
+def exchange_lan_session(req: LanSessionExchangeReq, response: Response, db: Session = Depends(get_db)):
+    import hashlib
+    from ..models import LanSessionModel
+
+    tok = (req.token or "").strip()
+    if not tok:
+        raise HTTPException(status_code=401, detail={"code": "invalid_lan_token", "message": "缺少局域网访问令牌"})
+    tsha = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    sess = db.scalar(select(LanSessionModel).where(LanSessionModel.token_sha256 == tsha, LanSessionModel.revoked.is_(False)))
+    if sess is None:
+        raise HTTPException(status_code=401, detail={"code": "invalid_lan_token", "message": "局域网访问令牌无效或已被吊销"})
+    exp = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=timezone.utc)
+    if exp <= now:
+        raise HTTPException(status_code=401, detail={"code": "lan_token_expired", "message": "局域网访问令牌已过期，请在主控本机重新签发"})
+    max_age = max(60, int((exp - now).total_seconds()))
+    sess.last_used_at = now
+    db.commit()
+    response.set_cookie(key="narralume_lan_session", value=tok, max_age=max_age, httponly=True, samesite="lax", path="/")
+    return {"authenticated": True, "session_id": sess.id, "label": sess.label, "role": sess.role, "can_write": sess.role == "owner", "expires_at": exp.isoformat()}
+
+
+@router.post("/lan-sessions/logout")
+def logout_lan_session(response: Response):
+    response.delete_cookie(key="narralume_lan_session", path="/")
+    return {"authenticated": False}
+
+
+@router.delete("/lan-sessions/{session_id}")
+def revoke_lan_session(session_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_owner_role(request)
+    from ..models import LanSessionModel
+
+    sess = db.get(LanSessionModel, session_id)
+    if not sess:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "局域网会话不存在"})
+    sess.revoked = True
+    emit_event(db, "security.lan_session_revoked", {"session_id": session_id})
+    db.commit()
+    return {"revoked": True, "id": session_id}
 
 
 @router.get("/system/updates")
@@ -423,7 +550,7 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
     scored: list[dict[str, Any]] = []
     for tk in takes:
         job = db.get(JobModel, tk.job_id) if tk.job_id else None
-        out_ids = _extract_job_output_asset_ids(job.outputs if job else None)
+        out_ids = _extract_job_output_asset_ids(job.outputs if job else None) or [str(x) for x in (tk.output_asset_ids or []) if x]
         a = db.get(AssetModel, out_ids[0]) if out_ids else None
         if a and a.sha256 in seen_sha:
             duplicates_removed += 1
@@ -562,6 +689,8 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
     winner = scored[0] if scored else None
     if winner:
         shot.selected_take_id = winner["take_id"]
+        if winner.get("asset_id"):
+            shot.preview_url = f"/api/v1/assets/{winner['asset_id']}/content"
         db.commit()
     return {
         "shot_id": shot_id,
@@ -988,7 +1117,7 @@ def record_blind_evaluation(req: BlindEvalReq, db: Session = Depends(get_db)):
 @router.get("/system/privacy-audit")
 def get_privacy_and_observability_audit(db: Session = Depends(get_db)):
     """Structured privacy & zero-leakage observability audit inspecting real DB encryption & CORS config (A24-10, A26-17)."""
-    sec = get_system_security()
+    sec = _read_system_security()
     accts = db.scalars(select(AccountProfileModel)).all()
     keyed = [a for a in accts if (a.api_key or "").strip()]
     encrypted_cnt = sum(1 for a in keyed if is_encrypted_api_key(a.api_key))
@@ -1097,7 +1226,8 @@ def submit_run_final_review(project_id: str, run_id: str, req: FinalReviewReq, d
         prev_jid = shot_latest.get(sid)
         prev_job = db.get(JobModel, prev_jid) if prev_jid else None
         if not prev_job:
-            prev_job = db.scalar(select(JobModel).where(JobModel.project_id == project_id, JobModel.kind.in_(["video.generate", "video.retake", "enhance.video"])).order_by(JobModel.created_at.desc()))
+            cand_jobs = db.scalars(select(JobModel).where(JobModel.project_id == project_id, JobModel.kind.in_(["video.generate", "video.retake", "enhance.video"])).order_by(JobModel.created_at.desc())).all()
+            prev_job = next((cj for cj in cand_jobs if str((cj.params or {}).get("shot_id") or "") == sid), None)
         if not prev_job:
             continue
         src_aid = prev_job.outputs[0] if prev_job.outputs else None

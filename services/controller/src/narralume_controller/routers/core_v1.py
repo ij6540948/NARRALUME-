@@ -235,6 +235,18 @@ async def get_health(db: Session = Depends(get_db)):
     from ..paths import find_static_dir
 
     spec_status = bundled_spec_status()
+    from ..models import LanSessionModel
+
+    active_lan_sessions = 0
+    try:
+        now_u = datetime.now(timezone.utc)
+        for ls in db.scalars(select(LanSessionModel).where(LanSessionModel.revoked.is_(False))).all():
+            exp = ls.expires_at if ls.expires_at.tzinfo else ls.expires_at.replace(tzinfo=timezone.utc)
+            if exp > now_u:
+                active_lan_sessions += 1
+    except Exception:
+        pass
+    lan_info = {**_detect_lan_access_urls(), "lan_auth_required": True, "active_sessions": active_lan_sessions}
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
@@ -242,7 +254,7 @@ async def get_health(db: Session = Depends(get_db)):
         "schema_version": ctrl_config.settings.schema_version,
         "offline_mode": ctrl_config.settings.offline_mode,
         "mode": ctrl_config.settings.mode,
-        "lan_access": _detect_lan_access_urls(),
+        "lan_access": lan_info,
         "orchestrator": orch,
         "cognition": probe_provider_capabilities(active_conn.provider_id if active_conn else None),
         "vendor_engines": vendor_engine_status(),
@@ -289,8 +301,10 @@ def _save_pairing_codes(items: list[dict[str, Any]]) -> None:
 
 
 @router.post("/pairing/issue")
-def pairing_issue(db: Session = Depends(get_db)):
-    """Issue a cryptographically random one-time pairing code with configurable TTL (never hardcoded)."""
+def pairing_issue(request: Request, db: Session = Depends(get_db)):
+    """Issue a cryptographically random one-time pairing code with configurable TTL (owner-only)."""
+    if getattr(request.state, "auth_role", "host_owner") not in {"host_owner", "owner"}:
+        raise HTTPException(status_code=403, detail={"code": "owner_scope_required", "message": "仅主控所有者可签发一次性设备配对码"})
     from adapters.studio_config import load_studio_settings
 
     sec_cfg = dict(load_studio_settings().get("security") or {})
@@ -982,7 +996,23 @@ def get_asset_content(
     asset = db.get(AssetModel, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在"})
-    path = _vault().object_path(asset.sha256)
+    vault = _vault()
+    served_variant = "original"
+    path = vault.object_path(asset.sha256)
+    if (variant or "original").lower() == "proxy":
+        proxy_cand: Path | None = None
+        for pid in reversed(list(asset.proxy_ids or [])):
+            cand = vault.proxies_dir / Path(str(pid)).name
+            if cand.is_file():
+                proxy_cand = cand
+                break
+        if proxy_cand is None:
+            matches = sorted(vault.proxies_dir.glob(f"{asset.id}_*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if matches:
+                proxy_cand = matches[0]
+        if proxy_cand is not None:
+            path = proxy_cand
+            served_variant = "proxy"
     if not path.is_file():
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材文件尚未落盘"})
     size = path.stat().st_size
@@ -997,15 +1027,16 @@ def get_asset_content(
         return Response(
             content=data,
             status_code=206,
-            media_type=asset.mime,
+            media_type="video/mp4" if served_variant == "proxy" else asset.mime,
             headers={
                 "Content-Range": f"bytes {start}-{end}/{size}",
                 "Accept-Ranges": "bytes",
                 "ETag": f'"{asset.sha256}"',
                 "X-Asset-SHA256": asset.sha256,
+                "X-Asset-Variant": served_variant,
             },
         )
-    return FileResponse(path, media_type=asset.mime, headers={"ETag": f'"{asset.sha256}"', "X-Asset-SHA256": asset.sha256})
+    return FileResponse(path, media_type="video/mp4" if served_variant == "proxy" else asset.mime, headers={"ETag": f'"{asset.sha256}"', "X-Asset-SHA256": asset.sha256, "X-Asset-Variant": served_variant})
 
 
 # 14. POST /api/v1/assets/{asset_id}/proxy
@@ -1036,6 +1067,11 @@ def create_asset_proxy(asset_id: str, req: ProxyReq, db: Session = Depends(get_d
             job.state = "succeeded"
             job.progress = 1.0
             job.events = [{"seq": 1, "state": "succeeded", "detail": res["engine"]}]
+            if dst.is_file():
+                pids = list(asset.proxy_ids or [])
+                if dst.name not in pids:
+                    pids.append(dst.name)
+                asset.proxy_ids = pids
         except Exception as exc:
             job.state = "retry_wait"
             job.wait_reason = str(exc)
@@ -1233,7 +1269,7 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
         if w.pool in paused_pools:
             return None
         max_temp = pdata.get("max_gpu_temp_c")
-        live_temp = (w.metrics or {}).get("gpu_temp_c") or (w.metrics or {}).get("temp_c")
+        live_temp = (w.metrics or {}).get("gpu_temp_c") or (w.metrics or {}).get("temp_celsius") or (w.metrics or {}).get("temp_c")
         if max_temp is not None and live_temp is not None and float(live_temp) >= float(max_temp):
             return None
     quals = db.scalars(select(QualificationModel).where(QualificationModel.device_uuid == w.gpu_uuid, QualificationModel.enabled.is_(True))).all()
@@ -1316,11 +1352,19 @@ async def create_job(req: JobCreateReq, db: Session = Depends(get_db)):
         wait_reason = None
 
     proj = db.get(ProjectModel, req.project_id)
-    cap_res = resolve_capability_engine(
-        req.capability,
-        override_id=req.model_selection[0] if req.model_selection else None,
-        project_settings=proj.settings if proj else None,
+    explicit_override = (
+        req.model_selection[0]
+        if req.model_selection
+        else (str(req.params.get("engine")) if req.params.get("engine") not in {None, "", "auto"} else None)
     )
+    try:
+        cap_res = resolve_capability_engine(
+            req.capability,
+            override_id=explicit_override,
+            project_settings=proj.settings if proj else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_or_disabled_model", "message": str(exc)}) from exc
     merged_params = {**(cap_res["engine_spec"].get("default_params") or {}), **req.params}
     merged_params.setdefault("engine_spec", cap_res["engine_spec"])
 
@@ -1397,8 +1441,8 @@ def retry_job(job_id: str, req: JobReasonReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "任务不存在"})
-    pool = "aux_cuda" if job.kind.startswith(("audio.", "asr.", "ocr.")) else "video"
-    has_worker = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all())
+    pools = allowed_pools_for_task(job.kind) or ["video"]
+    has_worker = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
     job.fence = int(job.fence or 0) + 1
     job.attempt_id = None
     job.worker_id = None
@@ -1950,7 +1994,8 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
     output_asset_ids: list[str] = []
     download_url: str | None = None
     download_filename: str | None = None
-    if result["status"] == "SUCCEEDED" and out_file.is_file():
+    is_degraded = (result.get("status") == "DEGRADED_PREVIEW") or bool(result.get("degraded"))
+    if result["status"] in {"SUCCEEDED", "DEGRADED_PREVIEW"} and out_file.is_file():
         _, fsize, fsha = vault.store_bytes(out_file.read_bytes())
         export_asset = AssetModel(
             project_id=project_id,
@@ -1959,26 +2004,31 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
             mime=mime_map[ext],
             original_name=out_file.name,
             media_info=result.get("probe") or {},
-            source={"origin": "headless_export", "engine": result.get("engine"), "preset": req.preset, "features_applied": result.get("features_applied")},
+            source={"origin": "headless_degraded_preview" if is_degraded else "headless_export", "engine": result.get("engine"), "preset": req.preset, "degraded": is_degraded, "degraded_reason": result.get("degraded_reason"), "features_applied": result.get("features_applied")},
         )
         db.add(export_asset)
         db.flush()
         output_asset_ids.append(export_asset.id)
         download_url = f"/api/v1/assets/{export_asset.id}/content"
         download_filename = out_file.name
+    job_state = "succeeded" if result["status"] == "SUCCEEDED" else ("degraded_preview" if is_degraded else "WAITING_DEVICE")
     job = JobModel(
         project_id=project_id,
         kind="render.final",
-        params={"preset": req.preset, "container": ext, "range": req.range, "engine_result": result},
+        params={"preset": req.preset, "container": ext, "range": req.range, "engine_result": result, "degraded": is_degraded, "deliverable": not is_degraded and result["status"] == "SUCCEEDED"},
         outputs=output_asset_ids,
-        state="succeeded" if result["status"] == "SUCCEEDED" else "WAITING_DEVICE",
-        wait_reason=None if result["status"] == "SUCCEEDED" else result.get("detail"),
-        progress=1.0 if result["status"] == "SUCCEEDED" else None,
+        state=job_state,
+        wait_reason=None if result["status"] == "SUCCEEDED" else (result.get("degraded_reason") if is_degraded else result.get("detail")),
+        progress=1.0 if result["status"] in {"SUCCEEDED", "DEGRADED_PREVIEW"} else None,
         idempotency_key=req.idempotency_key or str(uuid.uuid4()),
     )
     db.add(job)
     db.commit()
     payload = _serialize_job(job)
+    payload["degraded"] = is_degraded
+    payload["deliverable"] = (result["status"] == "SUCCEEDED" and not is_degraded)
+    if is_degraded:
+        payload["degraded_reason"] = result.get("degraded_reason")
     if download_url:
         payload["download_url"] = download_url
         payload["download_filename"] = download_filename
@@ -2450,7 +2500,9 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
         run = db.get(WorkflowRunModel, run_id_str) or run
         run.steps = list((pre_out or {}).get("steps") or run.steps or [])
         run.outputs = {**(run.outputs or {}), "canonical_dag": build_canonical_autofilm_dag_schema(confirm_before)}
-        if confirm_before:
+        if run.state == "WAITING_AI_HANDOFF":
+            pass
+        elif confirm_before:
             run.state = "WAITING_APPROVAL"
             run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": "分镜已生成完毕，按人工门禁等待创作者审批后派发算力机"}]
         else:
@@ -2554,36 +2606,55 @@ class RunApproveReq(BaseModel):
 
 @router.post("/runs/{run_id}/approve")
 def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
+    cached = check_idempotency(db, f"wf_approve:{run_id}", req.idempotency_key, req.model_dump())
+    if cached is not None:
+        return cached
     run = db.get(WorkflowRunModel, run_id)
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
     proj = db.get(ProjectModel, run.project_id)
+    from adapters.orchestrator_bridge import execute_step_via_temporal
+
     if (run.outputs or {}).get("dag_mode") and proj:
         wf_def = db.get(WorkflowDefModel, run.workflow_id)
         outs = dict(run.outputs or {})
         nstates = dict(outs.get("node_states") or {})
         if req.decision == "approve" and wf_def:
-            nstates[req.step_id] = "SUCCEEDED"
-            outs["node_states"] = nstates
-            run.outputs = outs
-            execute_dag_frontier(db, proj, wf_def, run)
+            if nstates.get(req.step_id) != "SUCCEEDED":
+                nstates[req.step_id] = "SUCCEEDED"
+                outs["node_states"] = nstates
+                run.outputs = outs
+                db.commit()
+                _, tr_dag = execute_step_via_temporal(run.id, f"dag_approve_{req.step_id}", "video.generate", {"project_id": proj.id, "workflow_id": wf_def.id, "workflow_run_id": run.id}, "dag.frontier")
+                db.expire_all()
+                run = db.get(WorkflowRunModel, run_id) or run
+                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": [*(run.orchestrator_meta or {}).get("step_traces", []), tr_dag], "unified_execution": True}
         else:
             control_run_child_jobs(db, list(outs.get("dispatched_job_ids") or []), "cancel")
             nstates[req.step_id] = "CANCELED"
             outs["node_states"] = nstates
             run.outputs = outs
             run.state = "CANCELED"
+        resp = {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "logs": run.logs}
+        save_idempotency(db, f"wf_approve:{run_id}", req.idempotency_key, req.model_dump(), resp)
         db.commit()
-        return {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "logs": run.logs}
+        return resp
 
     if req.decision == "approve" and proj:
-        dispatch_auto_generation_jobs(db, proj, run)
+        if run.state in {"WAITING_APPROVAL", "WAITING_MANUAL", "WAITING_AI_HANDOFF"}:
+            db.commit()
+            _, tr_disp = execute_step_via_temporal(run.id, "auto_dispatch_jobs", "video.generate", {"project_id": proj.id, "workflow_id": run.workflow_id, "workflow_run_id": run.id}, "autofilm.dispatch_jobs")
+            db.expire_all()
+            run = db.get(WorkflowRunModel, run_id) or run
+            run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": [*(run.orchestrator_meta or {}).get("step_traces", []), tr_disp], "unified_execution": True}
     else:
         control_run_child_jobs(db, list((run.outputs or {}).get("dispatched_job_ids") or []), "cancel")
         run.steps = [{**st, "state": "CANCELED"} if st.get("step_id") == req.step_id else st for st in (run.steps or [])]
         run.state = "CANCELED"
+    resp = {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "logs": run.logs}
+    save_idempotency(db, f"wf_approve:{run_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()
-    return {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "logs": run.logs}
+    return resp
 
 
 # 47. POST /api/v1/runs/{run_id}/invalidate

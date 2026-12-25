@@ -680,6 +680,21 @@ class TrainLoraReq(BaseModel):
 def train_character_lora(character_id: str, req: TrainLoraReq, db: Session = Depends(get_db)):
     char = db.get(CharacterBibleModel, character_id)
     if not char:
+        from ..models import ReferencePackModel
+
+        pack = db.get(ReferencePackModel, character_id)
+        if pack and pack.pack_type == "character":
+            char = CharacterBibleModel(
+                id=pack.id,
+                project_id=pack.project_id,
+                name=pack.name,
+                role="character_pack",
+                appearance=pack.description or "",
+                ref_asset_ids=list(pack.ref_asset_ids or []),
+            )
+            db.add(char)
+            db.flush()
+    if not char:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "角色不存在"})
     try:
         res = dispatch_character_lora_training(db, char, steps=req.steps)

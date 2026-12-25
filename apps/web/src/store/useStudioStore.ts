@@ -156,7 +156,7 @@ interface StudioState {
   updateColorConfig: (projectId: string, patch: Partial<ColorConfig>) => void;
   updateAudioConfig: (projectId: string, patch: Partial<AudioMixConfig>) => void;
   toggleTrackFlag: (projectId: string, trackId: string, flag: 'muted' | 'locked') => void;
-  appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; label: string; duration_frames: number; preview_url?: string }) => void;
+  appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; label: string; text?: string; duration_frames: number; preview_url?: string }) => void;
   updateSubtitleClip: (projectId: string, clipId: string, text: string) => void;
   updateScriptOutline: (projectId: string, logline: string, outline: Array<{ scene_id: string; title: string; summary: string }>) => Promise<void>;
   undoTimeline: (projectId: string) => void;
@@ -903,6 +903,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             id: `clip-${trackId}-${Date.now().toString(36)}`,
             asset_id: clipMeta.asset_id,
             label: clipMeta.label,
+            ...(clipMeta.text !== undefined ? { text: clipMeta.text } : {}),
             timeline_start_frame: tail,
             timeline_duration_frames: clipMeta.duration_frames,
             source_pts: 0,

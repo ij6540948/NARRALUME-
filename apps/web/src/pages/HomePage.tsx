@@ -31,6 +31,7 @@ import {
 import { AmbientCinemaBackdrop } from '@/components/AmbientCinemaBackdrop';
 import { AppShell } from '@/components/AppShell';
 import { MediaPreview } from '@/components/MediaPreview';
+import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
@@ -600,7 +601,7 @@ export const HomePage: React.FC = () => {
                                   key={pk.id}
                                   type="button"
                                   onClick={() => {
-                                    setPrompt((prev) => `${prev.trim()} @[${pk.name}] `.trimStart());
+                                    setPrompt((prev) => `${prev.trim()} @[${pk.name}](${pk.id}) `.trimStart());
                                     setRefsOpen(false);
                                   }}
                                   className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[12px] text-white/85 hover:bg-white/12"
@@ -633,6 +634,14 @@ export const HomePage: React.FC = () => {
                     <FileText className="h-3.5 w-3.5" />
                     <span>导入剧本</span>
                   </button>
+                  <VoiceDictationButton
+                    value={prompt}
+                    onChange={setPrompt}
+                    variant="pill"
+                    tone="dark"
+                    label="语音口述"
+                    testId="home-voice-dictation-btn"
+                  />
                   <input
                     ref={scriptInputRef}
                     type="file"

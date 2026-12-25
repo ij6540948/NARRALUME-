@@ -85,6 +85,7 @@ def test_phase1_autofilm_audio_alignment_and_qc_retry_closure(v3_client: TestCli
     v3_client.post("/api/v1/workers/register", json={"worker_id": "w5070-p1", "hardware": {"pool": "video", "gpu_uuid": "GPU-5070-P1", "gpu_name": "RTX 5070 Ti 16GB", "vram_bytes": 16 * 1024**3}})
     v3_client.post("/api/v1/workers/register", json={"worker_id": "w3050-p1", "hardware": {"pool": "aux_cuda", "gpu_uuid": "GPU-3050-P1", "gpu_name": "RTX 3050 8GB", "vram_bytes": 8 * 1024**3}})
     for cap in ("video.generate",):
+        v3_client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-5070-P1", "pool": "video", "task_type": cap, "model_lock": "minimax-h3-nvfp4", "evidence_hash": "1" * 64})
         v3_client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-5070-P1", "pool": "video", "task_type": cap, "model_lock": "wan-2.2-14b-nvfp4-lightx2v", "evidence_hash": "1" * 64})
     for cap, ml in (("audio.tts", "qwen3-tts-0.6b"), ("audio.tts", "default"), ("audio.music", "ace-step-1.5"), ("audio.sfx", "default")):
         v3_client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-3050-P1", "pool": "aux_cuda", "task_type": cap, "model_lock": ml, "evidence_hash": "2" * 64})
@@ -442,6 +443,7 @@ def test_phase5_cluster_reaper_cancel_tier_models_and_consistency(v3_client: Tes
 
     # 2. Heartbeat cancel command delivery + GPU tier scoring + stale-lease reaper
     v3_client.post("/api/v1/workers/register", json={"worker_id": "w5080-p5", "hardware": {"pool": "video", "gpu_uuid": "GPU-5080-P5", "gpu_name": "RTX 5080 16GB", "vram_bytes": 16 * 1024**3}})
+    v3_client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-5080-P5", "pool": "video", "task_type": "video.generate", "model_lock": "minimax-h3-nvfp4", "evidence_hash": "7" * 64})
     v3_client.post("/api/v3/cluster/qualifications", json={"device_uuid": "GPU-5080-P5", "pool": "video", "task_type": "video.generate", "model_lock": "wan-2.2-14b-nvfp4-lightx2v", "evidence_hash": "7" * 64})
     j_cancel = v3_client.post("/api/v1/jobs", json={"project_id": "p5-test", "capability": "video.generate", "params": {"frames": 81, "width": 1280, "height": 720}}).json()
     l_5080 = v3_client.post("/api/v1/workers/w5080-p5/lease", json={}).json()

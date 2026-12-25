@@ -1282,6 +1282,357 @@ def test_v38_lan_access_and_global_publish_viewership_monitor(audit_client: Test
     assert dl.status_code == 200 and dl.json()["deleted"] is True
 
 
+def test_v38_voice_dictation_status_and_transcribe_contract(audit_client: TestClient):
+    """Voice dictation endpoints MUST report real ASR capability and reject empty audio honestly."""
+    st = audit_client.get("/api/v1/audio/dictation-status")
+    assert st.status_code == 200
+    body = st.json()
+    assert "faster_whisper_local" in body
+    assert body["browser_web_speech_supported"] is True
+    assert body["max_audio_mb"] >= 5
+
+    empty_resp = audit_client.post(
+        "/api/v1/audio/transcribe",
+        files={"file": ("empty.webm", b"", "audio/webm")},
+        data={"language": "zh"},
+    )
+    assert empty_resp.status_code == 400
+
+
+def test_audit_v38_p0_lan_auth_scope_csrf_and_ssrf_guard(audit_client: TestClient):
+    """P0-01: Scoped LAN auth (owner/viewer/worker), session revocation, CSRF enforcement & SSRF block."""
+    app = audit_client.app
+    lan_client = TestClient(app, client=("192.168.1.99", 50000))
+
+    # 1. Unauthenticated LAN access to API MUST be rejected with 401
+    r_unauth = lan_client.get("/api/v1/projects")
+    assert r_unauth.status_code == 401
+
+    # 2. Host owner issues a viewer session -> remote exchanges token -> GET 200, writes 403, vault 403
+    v_sess = audit_client.post("/api/v1/lan-sessions", json={"label": "iPad Wall Viewer", "role": "viewer", "ttl_hours": 4})
+    assert v_sess.status_code == 200
+    v_data = v_sess.json()
+    ex_v = lan_client.post("/api/v1/lan-sessions/exchange", json={"token": v_data["token"]})
+    assert ex_v.status_code == 200 and ex_v.json()["role"] == "viewer"
+    assert lan_client.get("/api/v1/projects").status_code == 200
+    assert lan_client.post("/api/v1/projects", json={"title": "blocked", "prompt": "x"}, headers={"X-Narralume-Csrf": "1"}).status_code == 403
+    assert lan_client.get("/api/v2/accounts").status_code == 403
+
+    # 3. Revoking session immediately invalidates cookie -> 401
+    rev = audit_client.delete(f"/api/v1/lan-sessions/{v_data['id']}")
+    assert rev.status_code == 200 and rev.json()["revoked"] is True
+    assert lan_client.get("/api/v1/projects").status_code == 401
+
+    # 4. Owner LAN session allows CSRF-verified writes, blocks cross-origin cookie writes without CSRF header
+    o_sess = audit_client.post("/api/v1/lan-sessions", json={"label": "Studio iPad Owner", "role": "owner", "ttl_hours": 4}).json()
+    lan_owner = TestClient(app, client=("192.168.1.88", 50001))
+    assert lan_owner.post("/api/v1/lan-sessions/exchange", json={"token": o_sess["token"]}).status_code == 200
+    assert lan_owner.post("/api/v1/projects", json={"title": "csrf-blocked", "prompt": "x"}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert lan_owner.post("/api/v1/projects", json={"title": "lan-owner-ok", "prompt": "ok"}, headers={"X-Narralume-Csrf": "1"}).status_code == 200
+
+    # 5. Worker Bearer token is strictly scoped to /api/v1/workers/* (403 on owner/admin/project routes)
+    pair = audit_client.post("/api/v1/pairing/issue").json()
+    redeemed = audit_client.post("/api/v1/pairing/redeem", json={"pairing_code": pair["pairing_code"], "worker_public_id": "w-scoped-01", "nonce": "nonce-01"})
+    assert redeemed.status_code == 200
+    w_tok = redeemed.json()["worker_token"]
+    lan_worker = TestClient(app, client=("192.168.1.77", 50002))
+    reg = lan_worker.post(
+        "/api/v1/workers/register",
+        json={"worker_id": "w-scoped-01", "hardware": {"pool": "video", "gpu_name": "RTX 5070 Ti", "vram_bytes": 16 * 1024**3}},
+        headers={"Authorization": f"Bearer {w_tok}"},
+    )
+    assert reg.status_code == 200
+    assert lan_worker.post("/api/v1/workers/w-scoped-01/heartbeat", json={"status": "online"}, headers={"Authorization": f"Bearer {w_tok}"}).status_code == 200
+    assert lan_worker.get("/api/v1/projects", headers={"Authorization": f"Bearer {w_tok}"}).status_code == 403
+    assert lan_worker.post("/api/v1/pairing/issue", headers={"Authorization": f"Bearer {w_tok}"}).status_code == 403
+
+    # 6. SSRF guard rejects loopback, RFC1918 private IPs & cloud metadata endpoints with 422
+    for bad_url in (
+        "http://127.0.0.1:8188/prompt",
+        "http://192.168.1.1/admin",
+        "http://169.254.169.254/latest/meta-data/",
+        "file:///C:/Windows/win.ini",
+    ):
+        resp = audit_client.post("/api/v3/publish-monitors", json={"url": bad_url, "market": "US"})
+        assert resp.status_code == 422, f"SSRF URL MUST be rejected with 422: {bad_url} -> {resp.status_code}"
+
+
+def test_audit_v38_p0_multilang_block_and_mlt_degraded_honesty(audit_client: TestClient, tmp_path: Path, monkeypatch):
+    """P0-02 & P0-03: Blocked localization NEVER succeeds & emits zero fake V001 SRT; MLT fallback is DEGRADED_PREVIEW; sparse keyframes carry forward."""
+    import adapters.media_engine as me
+    import adapters.mlt_filters as mf
+    import adapters.run_progression as rp
+    import adapters.timeline_compositor as tc
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, ProductionPlanModel, ProductionRunModel, ProjectModel, WorkflowRunModel
+
+    # 1. Sparse keyframe carry-forward in mlt_filters.affine_geometry_str
+    geom = mf.affine_geometry_str(
+        {"keyframes": [{"frame": 0, "x": 120, "y": 40, "scale": 1.2, "opacity": 1.0}, {"frame": 24, "opacity": 0.5}]},
+        1920,
+        1080,
+        24.0,
+    )
+    parts = dict(p.split("=", 1) for p in geom.split(";"))
+    assert "0" in parts and "24" in parts
+    # Frame 24 omitted x/y/scale -> MUST carry forward exact same geometry as frame 0 with opacity 50!
+    assert parts["0"].rsplit(":", 1)[0] == parts["24"].rsplit(":", 1)[0]
+    assert parts["24"].endswith(":50")
+
+    # 2. MLT absent fallback MUST return status=DEGRADED_PREVIEW & deliverable=False (NEVER SUCCEEDED!)
+    c1 = tmp_path / "mlt_deg_src.mp4"
+    _make_mp4(c1, dur_s=2.0, width=480, height=270)
+    real_find_bin = me.find_ffmpeg_binary
+    monkeypatch.setattr(me, "find_ffmpeg_binary", lambda name="ffmpeg": None if name == "melt" else real_find_bin(name))
+    monkeypatch.setattr(tc, "_find_melt_exe", lambda: None)
+    render_plan = {
+        "id": "tl-deg",
+        "fps": {"num": 24, "den": 1},
+        "tracks": [{"id": "V1", "kind": "video", "order": 1, "muted": False, "clips": [{"id": "c1", "asset_id": "a1", "timeline_start_frame": 0, "timeline_duration_frames": 48, "source_pts": 0}]}],
+    }
+    res = me.render_timeline_headless(render_plan, tmp_path / "deg_out.mp4", {"a1": c1}, preset="720p_h264")
+    assert res["status"] == "DEGRADED_PREVIEW"
+    assert res["deliverable"] is False and res["degraded"] is True
+
+    # 3. WorkflowRunModel & ProductionRunModel state progression honesty
+    proj = audit_client.post("/api/v1/projects", json={"title": "门禁状态诚实测试", "prompt": "p02"}).json()
+    pid = proj["id"]
+    vid_aid = _upload_bytes(audit_client, pid, c1.read_bytes(), "video/mp4", "slot_ok.mp4")
+
+    with SessionLocal() as db:
+        # 3a. WorkflowRun with MLT absent during final export -> DEGRADED_PREVIEW (NOT SUCCEEDED)
+        proj_row = db.get(ProjectModel, pid)
+        assert proj_row is not None
+        proj_row.timeline_data = {
+            "id": f"tl-{pid}",
+            "fps": {"num": 24, "den": 1},
+            "tracks": [{"id": "V1", "kind": "video", "order": 1, "muted": False, "clips": [{"id": "c-deg-1", "asset_id": vid_aid, "timeline_start_frame": 0, "timeline_duration_frames": 48, "source_pts": 0}]}],
+        }
+        wfr = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", version="1.0.0", state="RUNNING", outputs={})
+        db.add(wfr)
+        db.flush()
+        rj = JobModel(project_id=pid, kind="video.generate", input_digest="deg-r", state="succeeded", outputs=[vid_aid], params={"workflow_run_id": wfr.id}, idempotency_key="p03-deg-r")
+        db.add(rj)
+        db.flush()
+        wfr.outputs = {"dispatched_job_ids": [rj.id]}
+        rp.advance_runs_on_job_complete(db, rj)
+        assert wfr.state == "DEGRADED_PREVIEW"
+        assert wfr.outputs.get("degraded_export") is True and wfr.outputs.get("master_asset_id") is None
+
+        # 3b. ProductionRun with blocked localization slot -> WAITING_LOCALIZATION (NOT SUCCEEDED), no subtitle_url, no fake V001 SRT
+        vj = JobModel(project_id=pid, kind="video.generate", input_digest="loc-v", state="succeeded", outputs=[vid_aid], params={}, idempotency_key="p02-loc-v")
+        db.add(vj)
+        db.flush()
+        plan = ProductionPlanModel(
+            project_id=pid,
+            workflow_draft_id="wfd-loc-blk",
+            variants=[{"variant_id": "v001"}],
+            cost_estimate={
+                "variant_manifest": [
+                    {
+                        "variant_id": "v001",
+                        "target_language": "ja-JP",
+                        "aspect": "16:9",
+                        "slots": [
+                            {
+                                "scene_id": "sc-01",
+                                "slot_key": "override:v001:sc-01",
+                                "video_job_id": vj.id,
+                                "tts_job_id": None,
+                                "tts_blocked_reason": "LOCALIZATION_HANDOFF_REQUIRED",
+                                "timeline_start_frame": 0,
+                                "timeline_duration_frames": 48,
+                                "subtitle_text": None,
+                                "language": "ja-JP",
+                                "localization": {"localized": False, "localization_status": "NEEDS_LOCALIZATION_HANDOFF"},
+                            }
+                        ],
+                    }
+                ]
+            },
+            budget={},
+        )
+        db.add(plan)
+        db.flush()
+        prun = ProductionRunModel(project_id=pid, plan_id=plan.id, state="RUNNING", job_ids=[vj.id])
+        db.add(prun)
+        db.flush()
+        vj.params = {"production_run_id": prun.id}
+        rp.advance_runs_on_job_complete(db, vj)
+        db.commit()
+        assert prun.state == "WAITING_LOCALIZATION", f"Blocked localization run MUST NOT become SUCCEEDED (got {prun.state})"
+        deliv = next(a for a in (prun.artifacts or []) if a.get("kind") == "variant_master")
+        assert deliv["delivery_blocked"] is True
+        assert any("LOCALIZATION_HANDOFF_REQUIRED" in r for r in (deliv.get("delivery_block_reasons") or []))
+        assert deliv["subtitle_asset_id"] is None
+        assert deliv["delivery_package"]["master_url"] is None
+        assert deliv["delivery_package"]["subtitle_url"] is None
+
+
+def test_audit_v38_p0_unattended_handoff_and_approve_idempotency(audit_client: TestClient, monkeypatch):
+    """P0-04: Offline fallback marks is_template_draft=True; unattended auto mode pauses in WAITING_AI_HANDOFF; approve is idempotent."""
+    import adapters.agent_registry as ar
+    from adapters.script_storyboard import generate_structured_script
+
+    monkeypatch.setattr(ar, "invoke_cognition_json", lambda *a, **kw: {"ok": False, "error": "offline_test"})
+    sc = generate_structured_script("雨夜海港悬疑短片", "雨夜海港悬疑短片", active_provider=None)
+    assert sc["is_template_draft"] is True and sc["route_source"] == "local_template_draft"
+
+    # Unattended auto run with allow_template_draft=False on empty-shots project -> WAITING_AI_HANDOFF (NOT silent template fabrication!)
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import ShotModel
+
+    proj = audit_client.post("/api/v1/projects", json={"title": "无人值守诚实交接测试", "prompt": "雨夜悬疑", "settings": {"allow_template_draft": False, "confirm_storyboard_before_generate": False}}).json()
+    pid = proj["id"]
+    with SessionLocal() as db:
+        for sh in db.query(ShotModel).filter(ShotModel.project_id == pid).all():
+            db.delete(sh)
+        db.commit()
+    run_resp = audit_client.post(
+        "/api/v1/workflows/auto-film-v1/runs",
+        json={"project_id": pid, "inputs": {"auto_approve": True, "unattended_batch_id": "nb-strict-01", "allow_template_draft": False}},
+    )
+    assert run_resp.status_code == 200
+    assert run_resp.json()["state"] == "WAITING_AI_HANDOFF"
+
+    # Approve idempotency: approving a WAITING_APPROVAL run twice MUST NOT duplicate dispatched jobs!
+    proj2 = audit_client.post("/api/v1/projects", json={"title": "审批幂等测试", "prompt": "测试防重复派发", "settings": {"confirm_storyboard_before_generate": True}}).json()
+    pid2 = proj2["id"]
+    r2 = audit_client.post("/api/v1/workflows/auto-film-v1/runs", json={"project_id": pid2, "inputs": {"auto_approve": False, "allow_template_draft": True}})
+    assert r2.status_code == 200 and r2.json()["state"] == "WAITING_APPROVAL"
+    rid2 = r2.json()["id"]
+    jobs_before = len(audit_client.get(f"/api/v1/jobs?project_id={pid2}").json()["items"])
+    ap1 = audit_client.post(f"/api/v1/runs/{rid2}/approve", json={"step_id": "storyboard_review", "decision": "approve", "idempotency_key": "idem-ap-1"})
+    assert ap1.status_code == 200
+    jobs_after_1 = len(audit_client.get(f"/api/v1/jobs?project_id={pid2}").json()["items"])
+    ap2 = audit_client.post(f"/api/v1/runs/{rid2}/approve", json={"step_id": "storyboard_review", "decision": "approve", "idempotency_key": "idem-ap-2"})
+    assert ap2.status_code == 200
+    jobs_after_2 = len(audit_client.get(f"/api/v1/jobs?project_id={pid2}").json()["items"])
+    assert jobs_after_1 > jobs_before and jobs_after_2 == jobs_after_1
+
+
+def test_audit_v38_p1_minimax_default_strict_models_sqlite_505_and_cache_invalidation(audit_client: TestClient, tmp_path: Path):
+    """P1-05, P1-06, P1-08: MiniMax H3 default + strict 422 on disabled/unknown models + SQLite 505 monitors & honest analytics + disk cache invalidation."""
+    from datetime import datetime, timedelta, timezone
+    from adapters import capability_registry as cap_reg
+    from adapters import publish_monitor as pm
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import PublishMonitorModel
+
+    # 1. P1-05: Default video.generate resolves to minimax-h3-nvfp4; disabling or requesting unknown model returns 422
+    cap_reg.reset_capability_registry()
+    resolved = cap_reg.resolve_capability_engine("video.generate")
+    assert resolved["model_id"] == "minimax-h3-nvfp4"
+    proj = audit_client.post("/api/v1/projects", json={"title": "模型校验测试", "prompt": "test"}).json()
+    pid = proj["id"]
+    bad_unknown = audit_client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"engine": "nonexistent-fake-model-xyz"}})
+    assert bad_unknown.status_code == 422
+
+    tog_off = audit_client.patch("/api/v1/capabilities/engines/video.generate/ltx-2.3-nvfp4/enabled", json={"enabled": False})
+    assert tog_off.status_code == 200
+    bad_disabled = audit_client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate", "params": {"engine": "ltx-2.3-nvfp4"}})
+    assert bad_disabled.status_code == 422
+    assert audit_client.patch("/api/v1/capabilities/engines/video.generate/ltx-2.3-nvfp4/enabled", json={"enabled": True}).status_code == 200
+
+    # 2. P1-06: SQLite Publish Monitor holds >500 items with ZERO truncation + same-snapshot engagement + counter_adjusted + single-snapshot no false breakout
+    with SessionLocal() as db:
+        for i in range(505):
+            db.add(PublishMonitorModel(url=f"https://www.youtube.com/watch?v=scale505_{i:04d}", platform="YouTube", video_id=f"scale505_{i:04d}", market="US", title=f"Scale Video {i}"))
+        db.commit()
+    lst = audit_client.get("/api/v3/publish-monitors?limit=20&offset=0").json()
+    assert lst["total"] >= 505 and len(lst["items"]) == 20
+
+    t0 = datetime(2026, 12, 24, 10, 0, 0, tzinfo=timezone.utc)
+    # Single snapshot with 50,000 views MUST NOT trigger breakout (no velocity yet -> tracking)
+    an_single = pm.compute_monitor_analytics([{"observed_at": t0.isoformat(), "views": 50000, "likes": 4000, "source": "yt_dlp"}])
+    assert an_single["alert_level"] == "tracking" and an_single["views_per_hour"] is None
+    # Cross-snapshot engagement MUST NOT divide snap1 likes by snap2 views
+    an_mix = pm.compute_monitor_analytics([
+        {"observed_at": t0.isoformat(), "views": None, "likes": 100, "source": "manual"},
+        {"observed_at": (t0 + timedelta(hours=1)).isoformat(), "views": 2000, "likes": None, "source": "yt_dlp"},
+    ])
+    assert an_mix["engagement_rate_pct"] is None
+    # Negative delta (1000 -> 900) MUST be counter_adjusted, NEVER stalled
+    an_dec = pm.compute_monitor_analytics([
+        {"observed_at": t0.isoformat(), "views": 1000, "source": "yt_dlp"},
+        {"observed_at": (t0 + timedelta(hours=2)).isoformat(), "views": 900, "source": "yt_dlp"},
+    ])
+    assert an_dec["alert_level"] == "counter_adjusted" and an_dec["delta_views"] == -100
+
+
+def test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure(audit_client: TestClient, tmp_path: Path):
+    """A12-19, A12-20, X04-03: Real speech audio -> local faster-whisper ASR -> JSON + valid SRT -> merge_reference_aux_result COMPLETE."""
+    import importlib.util
+    import json as _json
+    import shutil
+    import sys
+    import types
+
+    worker_adapters = Path(__file__).resolve().parents[2] / "worker" / "adapters"
+    pkg_name = "_worker_adapters_asr_test"
+    if pkg_name not in sys.modules:
+        pkg = types.ModuleType(pkg_name)
+        pkg.__path__ = [str(worker_adapters)]
+        sys.modules[pkg_name] = pkg
+        for mod_stem in ("pluggable_executor", "aux_audio_vision"):
+            spec = importlib.util.spec_from_file_location(f"{pkg_name}.{mod_stem}", worker_adapters / f"{mod_stem}.py")
+            assert spec and spec.loader
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[f"{pkg_name}.{mod_stem}"] = mod
+            spec.loader.exec_module(mod)
+    execute_audio_vision_aux = sys.modules[f"{pkg_name}.aux_audio_vision"].execute_audio_vision_aux
+    from adapters.viral_breakdown import merge_reference_aux_result
+
+    speech_wav = tmp_path / "real_speech_sample.wav"
+    spoken_text = "The lighthouse shines across the dark harbor tonight."
+    if os.name == "nt":
+        ps_cmd = (
+            "Add-Type -AssemblyName System.Speech; "
+            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+            f"$s.SetOutputToWaveFile('{speech_wav.as_posix()}'); "
+            f"$s.Speak('{spoken_text}'); $s.Dispose()"
+        )
+        subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd], check=True, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    elif shutil.which("espeak-ng") or shutil.which("espeak"):
+        bin_es = shutil.which("espeak-ng") or shutil.which("espeak")
+        subprocess.run([bin_es, "-w", str(speech_wav), spoken_text], check=True, capture_output=True)
+    else:
+        pytest.skip("No OS speech synthesizer (Windows SAPI5 / espeak-ng) available to synthesize ASR input")
+
+    assert speech_wav.is_file() and speech_wav.stat().st_size > 2000
+    asr_work = tmp_path / "asr_work"
+    asr_work.mkdir(exist_ok=True)
+    outputs = execute_audio_vision_aux(
+        "asr.transcribe",
+        {"whisper_model": "base", "compute_type": "int8", "device": "cpu"},
+        [speech_wav],
+        asr_work,
+    )
+    assert len(outputs) == 2
+    asr_json_out = next(o for o in outputs if o["filename"].endswith("_asr.json"))
+    srt_out = next(o for o in outputs if o["filename"].endswith(".srt"))
+    parsed = _json.loads(asr_json_out["bytes"].decode("utf-8"))
+    srt_text = srt_out["bytes"].decode("utf-8")
+
+    assert len(parsed.get("segments") or []) >= 1, f"faster-whisper returned empty segments: {parsed}"
+    assert "-->" in srt_text and len(srt_text.strip()) > 10
+    combined = " ".join(s.get("text", "") for s in parsed["segments"]).lower()
+    assert any(w in combined for w in ("lighthouse", "harbor", "shines", "tonight", "dark")), f"Unexpected transcript: {combined}"
+
+    # Merge real ASR output into Reference breakdown analysis -> track_status['asr'] == 'COMPLETE'
+    merged = merge_reference_aux_result(
+        {"shots": [{"shot_id": "s1", "start_tick": 0, "end_tick": 120}], "track_status": {"asr": "PENDING_WORKER_ASR"}},
+        "asr.transcribe",
+        parsed,
+        "asset-asr-real-01",
+    )
+    assert merged["track_status"]["asr"] == "COMPLETE"
+    assert len(merged["asr_transcript"]["segments"]) >= 1
+    assert len(merged["shots"][0].get("asr_lines") or []) >= 1
+
+
+
+
 
 
 

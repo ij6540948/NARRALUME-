@@ -12,6 +12,7 @@ from adapters.ai_qc_triage import external_ai_batch_contact_sheet_qc, external_a
 from adapters.asset_vault import AssetVault
 from adapters.capability_registry import resolve_capability_engine
 from adapters.media_engine import render_timeline_headless, technical_qc
+from adapters.route_admission import allowed_pools_for_task
 from narralume_controller.config import settings
 from narralume_controller.helpers import canonical_sha256, default_timeline, emit_event
 from narralume_controller.models import AssetModel, JobModel, ProductionRunModel, ProjectModel, QualificationModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -61,14 +62,14 @@ def control_run_child_jobs(db: Session, job_ids: list[str], action: str, *, lock
                 j.params = {**(j.params or {}), "pause_requested": True}
                 j.state, j.wait_reason, j.fence, touched = "paused", "已请求算力机暂停当前镜头", int(j.fence or 0) + 1, touched + 1
         elif action == "resume" and j.state == "paused":
-            pool = "aux_cuda" if j.kind.startswith(("audio.", "asr.", "ocr.")) else "video"
-            ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all())
+            pools = allowed_pools_for_task(j.kind) or ["video"]
+            ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
             j.params = {k: v for k, v in (j.params or {}).items() if k != "pause_requested"}
-            j.state, j.wait_reason, touched = ("queued" if ready else "WAITING_DEVICE"), (None if ready else f"等待 {pool} 算力机恢复执行"), touched + 1
+            j.state, j.wait_reason, touched = ("queued" if ready else "WAITING_DEVICE"), (None if ready else f"等待 {pools} 算力机恢复执行"), touched + 1
         elif action == "retry" and j.state in {"failed", "cancelled", "paused"}:
-            pool = "aux_cuda" if j.kind.startswith(("audio.", "asr.", "ocr.")) else "video"
-            ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all())
-            j.state, j.wait_reason, j.attempt_id, j.worker_id, j.fence, touched = ("queued" if ready else "WAITING_DEVICE"), (None if ready else f"重试等待 {pool} 算力机"), None, None, int(j.fence or 0) + 1, touched + 1
+            pools = allowed_pools_for_task(j.kind) or ["video"]
+            ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
+            j.state, j.wait_reason, j.attempt_id, j.worker_id, j.fence, touched = ("queued" if ready else "WAITING_DEVICE"), (None if ready else f"重试等待 {pools} 算力机"), None, None, int(j.fence or 0) + 1, touched + 1
         elif action == "cancel":
             j.state, j.wait_reason, j.fence, touched = "cancelled", "流水线已取消", int(j.fence or 0) + 1, touched + 1
     return touched
@@ -81,8 +82,8 @@ def _queue_shot_regeneration(db: Session, run: WorkflowRunModel, failed_job: Job
         params["prompt"] = f"{params['prompt']}, {retune_prompt_hint}"
     params.update({"seed": new_seed, "qc_retry_attempt": attempt_no, "qc_retry_reason": reason, "triage_action": triage_action})
     is_audio = failed_job.kind.startswith("audio.")
-    pool = "aux_cuda" if is_audio else "video"
-    ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool, WorkerModel.health == "online")).all())
+    pools = allowed_pools_for_task(failed_job.kind) or (["aux_cuda"] if is_audio else ["video"])
+    ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
     j_state = "queued" if ready else "WAITING_DEVICE"
     next_kind, next_inputs = failed_job.kind, list(failed_job.input_assets or [])
     if triage_action == "LOCAL_RETAKE" and source_asset_id and not is_audio:
@@ -238,33 +239,38 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
 
             has_hard_fail = bool(fail_jobs) or any(f.get("status") == "FAIL" for f in qc_findings)
             has_warn = any(f.get("status") == "WARN" for f in qc_findings)
-            export_state, master_asset_id, master_qc = "BLOCKED_BY_QC", None, []
-            if not has_hard_fail and proj:
+            all_cancelled = bool(jobs) and all(j.state == "cancelled" for j in jobs)
+            export_state, master_asset_id, preview_asset_id, master_qc, export_degraded = "BLOCKED_BY_QC", None, None, [], False
+            if not has_hard_fail and not all_cancelled and proj:
                 resolver = {a.id: vault.object_path(a.sha256) for a in db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()}
                 out_mp4 = vault.exports_dir / f"auto_{run.id[:8]}.mp4"
                 export_q = str((proj.settings or {}).get("export_quality") or "1080p")
                 res = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver, preset=f"{(proj.settings or {}).get('aspect', '16:9').replace(':', 'x')}_{export_q}")
-                if res.get("status") == "SUCCEEDED" and out_mp4.is_file():
+                export_degraded = (res.get("status") == "DEGRADED_PREVIEW") or bool(res.get("degraded"))
+                if res.get("status") in {"SUCCEEDED", "DEGRADED_PREVIEW"} and out_mp4.is_file():
                     _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
                     tl_v1 = next((t.get("clips") or [] for t in ((proj.timeline_data or {}).get("tracks") or []) if t.get("id") == "V1"), [])
                     tl_fps_obj = (proj.timeline_data or {}).get("fps") or {"num": 24, "den": 1}
                     tl_fps = float(tl_fps_obj.get("num", 24)) / max(1.0, float(tl_fps_obj.get("den", 1))) if isinstance(tl_fps_obj, dict) else 24.0
                     exp_s = sum(int(c.get("timeline_duration_frames") or 0) for c in tl_v1 if str(c.get("asset_id", "")) in resolver) / max(1.0, tl_fps)
                     master_qc = technical_qc(out_mp4, expected_duration_s=exp_s if exp_s > 0.2 else None, strict_frame_tolerance=True)
-                    m_asset = AssetModel(project_id=proj.id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "auto_film_master", "workflow_run_id": run.id, "engine": res.get("engine")})
+                    m_asset = AssetModel(project_id=proj.id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "auto_film_degraded_preview" if export_degraded else "auto_film_master", "workflow_run_id": run.id, "engine": res.get("engine"), "degraded": export_degraded})
                     db.add(m_asset)
                     db.flush()
-                    master_asset_id, export_state = m_asset.id, "SUCCEEDED"
+                    if export_degraded:
+                        preview_asset_id, export_state = m_asset.id, "DEGRADED_PREVIEW"
+                    else:
+                        master_asset_id, export_state = m_asset.id, "SUCCEEDED"
                 else:
                     export_state = "WAITING_MEDIA"
 
             final_fail = has_hard_fail or any(f.get("status") == "FAIL" for f in master_qc)
             final_warn = has_warn or any(f.get("status") == "WARN" for f in master_qc)
-            run.outputs = {**(run.outputs or {}), "qc_findings": qc_findings, "master_qc_findings": master_qc, "qc_passed": not final_fail and not final_warn, "master_asset_id": master_asset_id, "download_url": f"/api/v1/assets/{master_asset_id}/content" if master_asset_id else None}
-            run.state = "FAILED" if final_fail else ("PARTIAL_COMPLETED" if not master_asset_id else ("NEEDS_REVIEW" if final_warn else "SUCCEEDED"))
+            run.outputs = {**(run.outputs or {}), "qc_findings": qc_findings, "master_qc_findings": master_qc, "qc_passed": not final_fail and not final_warn and not export_degraded, "degraded_export": export_degraded, "master_asset_id": master_asset_id, "preview_asset_id": preview_asset_id or master_asset_id, "download_url": f"/api/v1/assets/{master_asset_id}/content" if master_asset_id else None, "preview_url": f"/api/v1/assets/{preview_asset_id or master_asset_id}/content" if (preview_asset_id or master_asset_id) else None}
+            run.state = "CANCELLED" if all_cancelled else ("FAILED" if final_fail else ("DEGRADED_PREVIEW" if export_degraded else ("PARTIAL_COMPLETED" if not master_asset_id else ("NEEDS_REVIEW" if final_warn else "SUCCEEDED"))))
             qc_step = "FAILED" if final_fail else ("WARNING" if final_warn else "SUCCEEDED")
-            run.steps = [{**st, "state": "FAILED" if fail_jobs else "SUCCEEDED", "subtitle": f"{done_cnt}/{max(1, len(jobs))} 作业完成"} if st.get("step_id") == "video_gen" else ({**st, "state": "SUCCEEDED" if (run.outputs or {}).get("audio_jobs") else st.get("state", "SKIPPED")} if st.get("step_id") == "audio_post" else ({**st, "state": qc_step, "subtitle": f"{sum(1 for x in qc_findings if x.get('status')=='PASS')}/{len(qc_findings)} 项通过"} if st.get("step_id") == "qc" else ({**st, "state": export_state, "subtitle": "母版 MP4 已生成" if master_asset_id else ("质检未过已阻断导出" if has_hard_fail else "等待媒体")} if st.get("step_id") == "export" else st))) for st in (run.steps or [])]
-            run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "error" if final_fail else ("warn" if final_warn else "info"), "step": "export", "message": f"自动制片闭环结束（state={run.state}）：镜头QC {len(qc_findings)} 项，母版QC {len(master_qc)} 项，母版资产={master_asset_id}"}]
+            run.steps = [{**st, "state": "FAILED" if fail_jobs else ("CANCELLED" if all_cancelled else "SUCCEEDED"), "subtitle": f"{done_cnt}/{max(1, len(jobs))} 作业完成"} if st.get("step_id") == "video_gen" else ({**st, "state": "SUCCEEDED" if (run.outputs or {}).get("audio_jobs") else st.get("state", "SKIPPED")} if st.get("step_id") == "audio_post" else ({**st, "state": qc_step, "subtitle": f"{sum(1 for x in qc_findings if x.get('status')=='PASS')}/{len(qc_findings)} 项通过"} if st.get("step_id") == "qc" else ({**st, "state": export_state, "subtitle": "母版 MP4 已生成" if master_asset_id else ("MLT 降级预览（不可作正式母版）" if export_degraded else ("质检未过已阻断导出" if has_hard_fail else "等待媒体"))} if st.get("step_id") == "export" else st))) for st in (run.steps or [])]
+            run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "error" if final_fail else ("warn" if (final_warn or export_degraded) else "info"), "step": "export", "message": f"自动制片闭环结束（state={run.state}）：镜头QC {len(qc_findings)} 项，母版QC {len(master_qc)} 项，母版资产={master_asset_id}"}]
             emit_event(db, "workflow.run.completed", {"run_id": run.id, "state": run.state, "master_asset_id": master_asset_id, "qc_passed": run.outputs["qc_passed"]}, project_id=run.project_id)
 
     if (prod_run_id := (job.params or {}).get("production_run_id")) and (prun := db.get(ProductionRunModel, prod_run_id)):
@@ -280,10 +286,27 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
         prun.artifacts, prun.quality_findings = arts, findings
         all_jobs = [j for jid in (prun.job_ids or []) if (j := db.get(JobModel, jid)) is not None]
         if all_jobs and all(j.state in {"succeeded", "failed", "cancelled"} for j in all_jobs):
+            if all(j.state == "cancelled" for j in all_jobs):
+                prun.state = "CANCELLED"
+                return
+            comp_res: dict[str, Any] = {}
             if not any(j.state == "failed" for j in all_jobs):
                 from adapters.viral_master_compiler import compile_variant_masters_on_complete
 
-                compile_variant_masters_on_complete(db, prun, vault)
-            prun.state = "PARTIAL_FAILED" if (any(j.state == "failed" for j in all_jobs) or any(f.get("status") == "FAIL" for f in (prun.quality_findings or []))) else "SUCCEEDED"
+                comp_res = compile_variant_masters_on_complete(db, prun, vault)
+            has_fail = any(j.state in {"failed", "cancelled"} for j in all_jobs) or any(f.get("status") == "FAIL" for f in (prun.quality_findings or []))
+            expected_v = int(comp_res.get("expected_variants") or 0)
+            if has_fail:
+                prun.state = "PARTIAL_FAILED"
+            elif int(comp_res.get("localization_blocked_count") or 0) > 0:
+                prun.state = "WAITING_LOCALIZATION"
+            elif int(comp_res.get("degraded_count") or 0) > 0:
+                prun.state = "DEGRADED_PREVIEW"
+            elif int(comp_res.get("blocked_count") or 0) > 0 or (expected_v > 0 and int(comp_res.get("deliverable_count") or 0) < expected_v):
+                prun.state = "PARTIAL_FAILED"
+            elif int(comp_res.get("qc_warn_count") or 0) > 0 or any(f.get("status") == "WARN" for f in (prun.quality_findings or [])):
+                prun.state = "NEEDS_REVIEW"
+            else:
+                prun.state = "SUCCEEDED"
         else:
             prun.state = "RUNNING"
