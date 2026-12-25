@@ -1,16 +1,16 @@
-<testsuites id="" name="" tests="6" failures="0" skipped="0" errors="0" time="57.280589">
-<testsuite name="live_backend_e2e.spec.ts" timestamp="2026-12-25T23:28:52.360Z" hostname="chromium" tests="6" failures="0" skipped="0" time="56.358" errors="0">
-<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 1. Backend health, 30 specialist AI Agents, Home quick-start &amp; 4-mode consistency" classname="live_backend_e2e.spec.ts" time="5.732">
+<testsuites id="" name="" tests="6" failures="0" skipped="0" errors="0" time="58.855378">
+<testsuite name="live_backend_e2e.spec.ts" timestamp="2026-12-25T23:51:54.243Z" hostname="chromium" tests="6" failures="0" skipped="0" time="58.026" errors="0">
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 1. Backend health, 30 specialist AI Agents, Home quick-start &amp; 4-mode consistency" classname="live_backend_e2e.spec.ts" time="6.112">
 </testcase>
-<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 2. Asset library grid/list/search/quota, reference packs &amp; zero-fake viral breakdown" classname="live_backend_e2e.spec.ts" time="4.097">
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 2. Asset library grid/list/search/quota, reference packs &amp; zero-fake viral breakdown" classname="live_backend_e2e.spec.ts" time="4.215">
 </testcase>
-<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 3. Assisted director multi-take compare, diff preview/rollback &amp; media creation studio" classname="live_backend_e2e.spec.ts" time="3.903">
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 3. Assisted director multi-take compare, diff preview/rollback &amp; media creation studio" classname="live_backend_e2e.spec.ts" time="3.995">
 </testcase>
-<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 4. Manual NLE persistence (keyframes/reverse/ducking/proxy/markers/brand), standalone preview &amp; MLT export" classname="live_backend_e2e.spec.ts" time="5.46">
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 4. Manual NLE persistence (keyframes/reverse/ducking/proxy/markers/brand), standalone preview &amp; MLT export" classname="live_backend_e2e.spec.ts" time="5.694">
 </testcase>
-<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 5. Auto-Produce DAG/triggers/takeover, global i18n/shortcuts/ARIA/tasks, settings cluster/AI brain &amp; zero fake buttons" classname="live_backend_e2e.spec.ts" time="29.721">
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 5. Auto-Produce DAG/triggers/takeover, global i18n/shortcuts/ARIA/tasks, settings cluster/AI brain &amp; zero fake buttons" classname="live_backend_e2e.spec.ts" time="30.26">
 </testcase>
-<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 6. V5 Independent Viral Zone (/viral), legacy /media redirect &amp; Series Continuous Cockpit (/auto)" classname="live_backend_e2e.spec.ts" time="7.445">
+<testcase name="NARRALUME Real Live-Backend Full-Stack E2E › 6. V5 Independent Viral Zone (/viral), legacy /media redirect &amp; Series Continuous Cockpit (/auto)" classname="live_backend_e2e.spec.ts" time="7.75">
 </testcase>
 </testsuite>
 </testsuites>

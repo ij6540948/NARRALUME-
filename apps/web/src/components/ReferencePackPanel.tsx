@@ -53,8 +53,8 @@ const PACK_META: Array<{
 }> = [
   {
     id: 'character',
-    label: '人物参考库',
-    shortName: '人物',
+    label: '创建角色',
+    shortName: '角色',
     guide: '上传 1–4 张同角色正脸/侧脸/全身图，后续生成视频与分镜时输入 @ 即可锁脸不换人。',
     namePlaceholder: '给角色起个名字（如：林汐 / 侦探阿哲）',
     descPlaceholder: '一句话描述发型、衣着与气质（如：黑色微卷长发、深棕连帽大衣、神情克制）',
@@ -65,8 +65,8 @@ const PACK_META: Array<{
   },
   {
     id: 'product',
-    label: '商品道具库',
-    shortName: '商品道具',
+    label: '创建道具 / 商品',
+    shortName: '道具商品',
     guide: '上传商品多角度白底图或实拍图，广告镜头里自动保持瓶身、Logo 与外观一致。',
     namePlaceholder: '商品或道具名称（如：复古怀表 / 极光精华瓶）',
     descPlaceholder: '材质、颜色与核心卖点特征（如：磨砂银色金属外壳、琥珀色玻璃瓶身）',
@@ -77,7 +77,7 @@ const PACK_META: Array<{
   },
   {
     id: 'scene',
-    label: '场景参考库',
+    label: '创建场景',
     shortName: '场景',
     guide: '上传主场景参考图或空镜视频，多集连拍时保持建筑结构、光线和色调统一。',
     namePlaceholder: '场景名称（如：霓虹雨夜街角 / 海岸灯塔）',
@@ -89,7 +89,7 @@ const PACK_META: Array<{
   },
   {
     id: 'style',
-    label: '风格预设库',
+    label: '创建画面风格',
     shortName: '画面风格',
     guide: '上传最满意的样片截图或海报，锁定整部片子的胶片质感、调色与光影风格。',
     namePlaceholder: '风格名称（如：35mm 悬疑胶片 / 赛博国漫）',

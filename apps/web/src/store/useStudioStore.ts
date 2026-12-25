@@ -19,6 +19,40 @@ import type {
 } from '@/lib/types';
 
 const THEME_KEY = 'narralume-theme-v2';
+const UI_SCALE_KEY = 'narralume-ui-scale-v1';
+
+export type UiScaleMode = 'auto' | '85' | '90' | '100' | '110' | '125';
+
+export function resolveUiZoom(mode: UiScaleMode): number {
+  if (mode !== 'auto') {
+    const num = Number(mode);
+    if (!Number.isNaN(num) && num >= 75 && num <= 150) return num / 100;
+  }
+  if (typeof window === 'undefined') return 1;
+  const w = window.innerWidth;
+  if (w <= 1380) return 0.9;
+  if (w <= 1620) return 0.95;
+  if (w <= 2100) return 1;
+  if (w <= 2800) return 1.1;
+  return 1.25;
+}
+
+function loadInitialUiScale(): UiScaleMode {
+  if (typeof window === 'undefined') return 'auto';
+  const saved = window.localStorage.getItem(UI_SCALE_KEY);
+  if (saved === 'auto' || saved === '85' || saved === '90' || saved === '100' || saved === '110' || saved === '125') {
+    return saved;
+  }
+  return 'auto';
+}
+
+export function applyUiScaleToDom(mode: UiScaleMode): void {
+  if (typeof document === 'undefined') return;
+  const z = resolveUiZoom(mode);
+  const root = document.documentElement;
+  root.style.setProperty('--ui-zoom', String(z));
+  (root.style as CSSStyleDeclaration & { zoom?: string }).zoom = z === 1 ? '' : String(z);
+}
 
 export function isBackendProjectId(id?: string | null): boolean {
   return Boolean(id && id !== 'workspace-default' && id !== 'coast-light' && !id.startsWith('proj-'));
@@ -121,6 +155,7 @@ function hydrateProjectMedia(p: ProjectRecord, _idx = 0): ProjectRecord {
 
 interface StudioState {
   theme: ThemeMode;
+  uiScale: UiScaleMode;
   locale: UiLocale;
   bootstrapping: boolean;
   backendOnline: boolean;
@@ -168,6 +203,7 @@ interface StudioState {
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
+  setUiScale: (scale: UiScaleMode) => void;
   toggleLocale: () => void;
   setToast: (msg: string | null, level?: 'info' | 'success' | 'warning' | 'error', action?: { label: string; route?: string } | null) => void;
   bootstrap: () => Promise<void>;
@@ -254,6 +290,7 @@ const trackAppendSeq = new Map<string, number>();
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
+  uiScale: loadInitialUiScale(),
   locale: loadInitialLocale(),
   bootstrapping: true,
   backendOnline: false,
@@ -319,6 +356,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleTheme: () => {
     const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
     get().setTheme(next);
+  },
+
+  setUiScale: (uiScale) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(UI_SCALE_KEY, uiScale);
+    }
+    applyUiScaleToDom(uiScale);
+    set({ uiScale });
   },
 
   toggleLocale: () => {

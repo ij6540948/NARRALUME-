@@ -25,33 +25,33 @@ const VIRAL_ENTRIES: Array<{
 }> = [
   {
     id: 'radar',
-    label: '热点发现与选题',
-    desc: '定向抓取爆款榜 · 自动滤杂讯 · 一键立项',
+    label: '热点选题',
+    desc: '按赛道抓取爆款榜并立项',
     icon: TrendingUp,
   },
   {
     id: 'breakdown',
-    label: '单片与整剧逐镜拆解',
-    desc: '双片帧级拉片 · 画面节奏分析 · 整剧聚合',
+    label: '逐镜拆解',
+    desc: '参考视频拉片与节奏提取',
     icon: SplitSquareHorizontal,
   },
   {
     id: 'adapt',
-    label: '翻拍改编与多语变体',
-    desc: '六维原创重构 · 反洗稿查重 · 多语批量量产',
+    label: '原创改编',
+    desc: '保留节奏骨架重建新故事',
     icon: Globe2,
   },
   {
-    id: 'monitor',
-    label: '发布回流与配方迭代',
-    desc: '播放增速监测 · 完播回流 · 胜率因子学习',
-    icon: Activity,
+    id: 'shorts',
+    label: '长视频切竖屏',
+    desc: '自动挑高光切 9:16 短视频',
+    icon: Scissors,
   },
   {
-    id: 'shorts',
-    label: '长片智能切短',
-    desc: '长视频自动挑高光 · 不断句 · 跟人脸转 9:16',
-    icon: Scissors,
+    id: 'monitor',
+    label: '发布监测',
+    desc: '播放量与完播率回流追踪',
+    icon: Activity,
   },
 ];
 
@@ -86,29 +86,48 @@ export const ViralRemakeZonePage: React.FC = () => {
 
   return (
     <AppShell>
-      <div data-testid="viral-remake-zone-page" className="mx-auto max-w-[1380px] space-y-5 px-4 py-5 md:px-8">
-        {/* Crisp Goal-Direct Viral Remake Zone Header */}
-        <header className="space-y-3.5 border-b border-[var(--border-subtle)] pb-4">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="eyebrow-label">VIRAL REMAKE &amp; GLOBAL LOCALIZATION STUDIO</div>
-              <h1 className="mt-0.5 text-[24px] font-semibold tracking-tight text-[var(--text)]">爆款复刻专区</h1>
-              <p className="mt-1 text-[13px] text-[var(--muted)]">
-                从全球热点雷达、单片与整剧逐镜拆解到四维原创改编、多语变体量产与发布回流迭代的独立工作台。
-              </p>
+      <div data-testid="viral-remake-zone-page" className="mx-auto max-w-[1440px] space-y-4 px-4 py-4 md:px-8">
+        {/* Single Compact Studio Header + Slim 5-Tab Bar (Zero Bulky 5-Card Wall) */}
+        <header className="space-y-3 border-b border-[var(--border-subtle)] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">爆款复刻</h1>
+              <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[12px]">
+                {VIRAL_ENTRIES.map((entry) => {
+                  const Icon = entry.icon;
+                  const active = activeView === entry.id;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      data-testid={`media-tab-${entry.id}`}
+                      onClick={() => selectView(entry.id)}
+                      title={entry.desc}
+                      className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-medium transition-colors ${
+                        active
+                          ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-2xs'
+                          : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{entry.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <button
               type="button"
               data-testid="viral-guide-toggle-btn"
               onClick={() => setShowGuide((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors ${
                 showGuide
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
                   : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
-              <span>新手六步向导</span>
+              <span>使用流程</span>
               {showGuide ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
           </div>
@@ -135,41 +154,6 @@ export const ViralRemakeZonePage: React.FC = () => {
               ))}
             </div>
           )}
-
-          {/* 5-Entry Goal-Direct Navigation Bar */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-            {VIRAL_ENTRIES.map((entry) => {
-              const Icon = entry.icon;
-              const active = activeView === entry.id;
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  data-testid={`media-tab-${entry.id}`}
-                  onClick={() => selectView(entry.id)}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-3 text-left transition-all ${
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/55 text-[var(--text)] shadow-xs'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                        : 'bg-[var(--surface-raised)] text-[var(--muted)]'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[12.5px] font-semibold leading-snug text-[var(--text)]">{entry.label}</div>
-                    <div className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-[var(--muted)]">{entry.desc}</div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
         </header>
 
         {/* Zero-Duplication Embedded Viral Workspace */}

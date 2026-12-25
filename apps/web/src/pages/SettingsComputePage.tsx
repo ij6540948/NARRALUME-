@@ -43,7 +43,7 @@ import {
   type TemporalOpsActionResult,
   type TemporalOpsStatus,
 } from '@/lib/api';
-import { useStudioStore } from '@/store/useStudioStore';
+import { useStudioStore, type UiScaleMode } from '@/store/useStudioStore';
 
 const BUDGET_STORAGE_KEY = 'narralume.radar.budget';
 
@@ -125,7 +125,7 @@ function loadRadarBudget(): { enabled: boolean; capUsd: number; provider: string
 export const SettingsComputePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { theme, toggleTheme, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
+  const { theme, toggleTheme, uiScale, setUiScale, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
   const validTabs: SettingsSectionTab[] = ['general', 'ai', 'models', 'cluster', 'system'];
   const rawTab = searchParams.get('tab');
   const qTab = (
@@ -887,6 +887,42 @@ export const SettingsComputePage: React.FC = () => {
                   </div>
                   <div className="text-[12px] text-[var(--muted)]">沉浸式暗室碳灰环境，适合夜间精剪、色彩校对与 HDR 画面监看</div>
                 </button>
+              </div>
+
+              {/* Interface Display Scale / Zoom Control */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
+                <div>
+                  <div className="text-[14px] font-semibold text-[var(--text)]">界面显示比例（缩放）</div>
+                  <div className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    根据当前显示器分辨率（笔记本 / 1080p / 2K / 4K）自由调整整体界面大小，实时生效并按本机记住
+                  </div>
+                </div>
+                <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12px]">
+                  {(
+                    [
+                      { id: 'auto', label: '自动适配' },
+                      { id: '85', label: '85%' },
+                      { id: '90', label: '90%' },
+                      { id: '100', label: '100%' },
+                      { id: '110', label: '110%' },
+                      { id: '125', label: '125%' },
+                    ] as Array<{ id: UiScaleMode; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`settings-scale-${opt.id}`}
+                      onClick={() => setUiScale(opt.id)}
+                      className={`rounded-full px-3 py-1 font-medium tabular-nums transition-colors ${
+                        uiScale === opt.id
+                          ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </section>
 

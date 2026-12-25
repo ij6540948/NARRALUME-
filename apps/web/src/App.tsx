@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { HomePage } from './pages/HomePage';
-import { applyThemeToDom, useStudioStore } from './store/useStudioStore';
+import { applyThemeToDom, applyUiScaleToDom, useStudioStore } from './store/useStudioStore';
 
 // Route-level code splitting for heavy studio editors (Three.js, Konva, React Flow, WaveSurfer) (A29-14)
 const AssistedPage = lazy(() => import('./pages/AssistedPage').then((m) => ({ default: m.AssistedPage })));
@@ -28,10 +28,19 @@ const RouteFallback: React.FC = () => (
 const AppBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const bootstrap = useStudioStore((s) => s.bootstrap);
   const theme = useStudioStore((s) => s.theme);
+  const uiScale = useStudioStore((s) => s.uiScale);
 
   useEffect(() => {
     applyThemeToDom(theme);
   }, [theme]);
+
+  useEffect(() => {
+    applyUiScaleToDom(uiScale);
+    if (uiScale !== 'auto') return;
+    const onResize = () => applyUiScaleToDom('auto');
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [uiScale]);
 
   useEffect(() => {
     bootstrap();

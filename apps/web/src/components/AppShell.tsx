@@ -42,6 +42,7 @@ import {
   Sun,
   Undo2,
   Upload,
+  Users,
   Wand2,
   X,
   XCircle,
@@ -56,7 +57,7 @@ import { StudioCopilotPanel } from './StudioCopilotPanel';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatFriendlyJobError } from '@/lib/friendlyErrors';
 import { tUi } from '@/lib/i18n';
-import { useStudioStore } from '@/store/useStudioStore';
+import { useStudioStore, type UiScaleMode } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
 
 interface AppShellProps {
@@ -110,6 +111,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   const {
     theme,
     toggleTheme,
+    uiScale,
+    setUiScale,
     locale,
     toggleLocale,
     backendOnline,
@@ -141,6 +144,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [toolsPopoverOpen, setToolsPopoverOpen] = useState(false);
   const [atlasQuery, setAtlasQuery] = useState('');
   const [lanPopoverOpen, setLanPopoverOpen] = useState(false);
+  const [scalePopoverOpen, setScalePopoverOpen] = useState(false);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [lanEnabled, setLanEnabled] = useState<boolean>(false);
   const [lanSessionRequired, setLanSessionRequired] = useState<boolean>(true);
@@ -484,19 +488,26 @@ export const AppShell: React.FC<AppShellProps> = ({
   const isHomeRoute = location.pathname === '/';
   const heroOverlayMode = false;
 
-  // Kling × RunningHub Left Slim Studio Rail (6 unmistakable destinations, zero logo inside aside)
+  // Kling × RunningHub Left Slim Studio Rail (unmistakable 1-click destinations, zero logo inside aside)
   const leftRailNav = [
     { key: 'home', label: '首页', icon: Home, active: isHomeRoute, run: () => navigate('/') },
     {
       key: 'studio',
-      label: '拍片',
+      label: '工作台',
       icon: Clapperboard,
       active: isStudioRoute,
       run: () => navigate(`/projects/${currentProjectId}/${currentModeFromPath}`),
     },
     {
+      key: 'packs',
+      label: '角色场景',
+      icon: Users,
+      active: location.pathname === '/media' && searchTab === 'packs',
+      run: () => navigate('/media?tab=packs'),
+    },
+    {
       key: 'workshop',
-      label: '工坊',
+      label: 'AI 工具',
       icon: Wand2,
       active: studioDrawerOpen,
       run: () => openStudioTool('image'),
@@ -510,9 +521,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     },
     {
       key: 'media',
-      label: '资产',
+      label: '素材库',
       icon: FolderOpen,
-      active: location.pathname === '/media',
+      active: location.pathname === '/media' && searchTab !== 'packs',
       run: () => navigate('/media?tab=assets'),
     },
     {
@@ -618,7 +629,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const activeJobCount = liveJobs.filter((j) => ['queued', 'running', 'leased'].includes(String(j.state))).length;
 
   return (
-    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
       <a
         href="#narralume-main-content"
         data-testid="skip-to-main-link"
@@ -883,21 +894,63 @@ export const AppShell: React.FC<AppShellProps> = ({
               <HelpCircle className="h-3.5 w-3.5" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              title="工作室设置与算力管理"
-              aria-label="工作室设置"
-              className={`hidden h-7 w-7 items-center justify-center rounded-full transition-colors sm:flex ${
-                heroOverlayMode
-                  ? 'text-white/80 hover:bg-white/14 hover:text-white'
-                  : location.pathname === '/settings'
+            <div className="relative hidden sm:block">
+              <button
+                type="button"
+                data-testid="topbar-scale-btn"
+                onClick={() => {
+                  setScalePopoverOpen((v) => !v);
+                  setLanPopoverOpen(false);
+                  setToolsPopoverOpen(false);
+                  setTasksOpen(false);
+                  setHistoryOpen(false);
+                }}
+                title="界面显示比例 / 缩放设置"
+                aria-label="界面缩放比例"
+                className={`flex h-7 items-center justify-center rounded-full px-2 text-[11px] font-medium tabular-nums transition-colors ${
+                  scalePopoverOpen
                     ? 'bg-[var(--accent-soft)] text-[var(--text)]'
                     : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-              }`}
-            >
-              <Settings className="h-3.5 w-3.5" />
-            </button>
+                }`}
+              >
+                <span>{uiScale === 'auto' ? '自动' : `${uiScale}%`}</span>
+              </button>
+              {scalePopoverOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setScalePopoverOpen(false)} />
+                  <div className="absolute right-0 top-9 z-50 w-44 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 text-left text-[12px] text-[var(--text)] shadow-[var(--shadow-float)]">
+                    <div className="px-2 py-1 text-[11px] font-semibold text-[var(--muted)]">界面显示比例</div>
+                    {(
+                      [
+                        { id: 'auto', label: '自动适配屏幕' },
+                        { id: '85', label: '85% 紧凑' },
+                        { id: '90', label: '90% 精致' },
+                        { id: '100', label: '100% 标准' },
+                        { id: '110', label: '110% 舒适' },
+                        { id: '125', label: '125% 大屏' },
+                      ] as Array<{ id: UiScaleMode; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setUiScale(opt.id);
+                          setScalePopoverOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition ${
+                          uiScale === opt.id
+                            ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                            : 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {uiScale === opt.id && <span className="text-[10px]">当前</span>}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>

@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   SplitSquareHorizontal,
+  UserCheck,
   UserSquare2,
   X,
   Zap,
@@ -87,7 +88,7 @@ const INSPIRATION_CAPSULES: Array<{
 }> = [
   {
     id: 'coast-mystery',
-    title: '暮色海岸灯塔 · 电影感悬疑短片',
+    title: '剧情短片',
     badge: '16:9 · 60s',
     aspect: '16:9',
     duration: 60,
@@ -97,7 +98,7 @@ const INSPIRATION_CAPSULES: Array<{
   },
   {
     id: 'rain-drama',
-    title: '雨夜电车街角 · 3秒强钩子竖屏短剧',
+    title: '竖屏短剧',
     badge: '9:16 · 30s',
     aspect: '9:16',
     duration: 30,
@@ -107,7 +108,7 @@ const INSPIRATION_CAPSULES: Array<{
   },
   {
     id: 'gallery-brand',
-    title: '清水混凝土美术馆 · 高级商业品牌片',
+    title: '商业广告',
     badge: '16:9 · 30s',
     aspect: '16:9',
     duration: 30,
@@ -459,9 +460,9 @@ export const HomePage: React.FC = () => {
     {
       id: 'app-guided',
       category: 'studio',
-      title: '一步步引导拍片',
-      desc: '从一句话创意、分场剧本、分镜画面到成片导出，5 步手把手完成',
-      fitFor: '新手首选 · 引导制作',
+      title: '引导制作',
+      desc: '输入创意、生成剧本与分镜，按 5 步向导完成成片导出',
+      fitFor: '5 步引导',
       cover: '/studio-art/mode-guided.jpg',
       icon: Layers,
       run: () => void openModeWorkspace('guided'),
@@ -469,9 +470,9 @@ export const HomePage: React.FC = () => {
     {
       id: 'app-assisted',
       category: 'studio',
-      title: 'AI 导演边聊边拍',
-      desc: '像跟真实导演聊天一样微调每一镜，支持多版对比与一键回滚',
-      fitFor: '精细共创 · AI 辅助',
+      title: 'AI 辅助导演',
+      desc: '通过对话微调分镜画面与剧情，支持多版对比与一键回滚',
+      fitFor: '对话共创',
       cover: '/studio-art/mode-assisted.jpg',
       icon: Sparkles,
       run: () => void openModeWorkspace('assisted'),
@@ -479,9 +480,9 @@ export const HomePage: React.FC = () => {
     {
       id: 'app-auto',
       category: 'studio',
-      title: '全自动批量量产',
-      desc: '可视化流水线自动出片与多语种变体，执行过程随时暂停人工接管',
-      fitFor: '批量排产 · 自动成片',
+      title: '全自动成片',
+      desc: '按流水线自动完成出片与多语种变体，执行过程随时暂停接管',
+      fitFor: '自动流水线',
       cover: '/studio-art/mode-auto.jpg',
       icon: Zap,
       run: () => void openModeWorkspace('auto'),
@@ -489,20 +490,31 @@ export const HomePage: React.FC = () => {
     {
       id: 'app-manual',
       category: 'studio',
-      title: '多轨精剪与剪映导出',
-      desc: '视频/字幕/配音多轨剪辑、电影调色并导出高清成片或剪映草稿',
-      fitFor: '专业掌控 · 专业手动',
+      title: '专业多轨精剪',
+      desc: '视频、字幕、配音多轨时间线剪辑，支持调色与剪映草稿导出',
+      fitFor: '多轨剪辑',
       cover: '/studio-art/mode-manual.jpg',
       icon: SlidersHorizontal,
       run: () => openManualTool(),
     },
     {
+      id: 'app-ref-packs',
+      testId: 'home-quick-tool-ref-packs',
+      category: 'tool',
+      title: '创建角色 / 道具 / 场景',
+      desc: '建立角色形象、道具商品、场景与画风参考库，全片锁脸不跑偏',
+      fitFor: '一致性资产',
+      cover: '/studio-art/mode-guided.jpg',
+      icon: UserCheck,
+      run: () => navigate('/media?tab=packs'),
+    },
+    {
       id: 'app-digital-human',
       testId: 'home-quick-tool-digital-human',
       category: 'tool',
-      title: '单图数字人口播',
-      desc: '上传 1 张正面照片 + 口播文案或音频，自动生成自然对口型播报视频',
-      fitFor: '1 图驱动 · 口播视频',
+      title: '数字人口播',
+      desc: '上传 1 张正面照片 + 文案或音频，生成自然对口型播报视频',
+      fitFor: '照片口播',
       cover: '/studio-art/hero-cinema-stage.jpg',
       coverPos: 'object-center',
       icon: UserSquare2,
@@ -512,9 +524,9 @@ export const HomePage: React.FC = () => {
       id: 'app-layer-decompose',
       testId: 'home-quick-tool-layer-decompose',
       category: 'tool',
-      title: '图片一键拆透明图层',
-      desc: '把一张图片智能拆分为人物、主体、文字与背景独立透明 PNG 图层',
-      fitFor: '透明分层 · 自由拼装',
+      title: '图片拆图层',
+      desc: '将单张图片拆分为人物、主体、文字与背景等独立透明 PNG 图层',
+      fitFor: '透明分层',
       cover: '/studio-art/hero-cinema-stage-2.jpg',
       coverPos: 'object-center',
       icon: ImageIcon,
@@ -524,9 +536,9 @@ export const HomePage: React.FC = () => {
       id: 'app-long-shorts',
       testId: 'home-quick-tool-long-shorts',
       category: 'tool',
-      title: '长视频智能切竖屏',
-      desc: '自动识别长视频与直播高光片段，人物居中裁切生成多条 9:16 短视频',
-      fitFor: '高光切片 · 9:16 竖屏',
+      title: '长视频切竖屏',
+      desc: '自动识别长视频高光片段，人物居中裁切生成多条 9:16 竖屏短视频',
+      fitFor: '智能切片',
       cover: '/studio-art/hero-cinema-stage-3.jpg',
       coverPos: 'object-center',
       icon: SplitSquareHorizontal,
@@ -536,9 +548,9 @@ export const HomePage: React.FC = () => {
       id: 'app-transcript',
       testId: 'home-quick-tool-transcript',
       category: 'tool',
-      title: '按文字剪视频',
-      desc: '像改文档一样勾选删掉多余口播台词，对应视频片段与字幕同步剪好',
-      fitFor: '改字即剪 · 口播提效',
+      title: '按文字剪辑',
+      desc: '像改文档一样勾选删去多余口播台词，对应视频片段与字幕同步剪好',
+      fitFor: '文稿剪辑',
       cover: '/studio-art/mode-manual.jpg',
       coverPos: 'object-top',
       icon: FileText,
@@ -548,17 +560,15 @@ export const HomePage: React.FC = () => {
       id: 'app-rough-cut',
       testId: 'home-quick-tool-rough-cut',
       category: 'tool',
-      title: '四模式智能粗剪',
-      desc: '自动剔除静音停顿、口误气口与废镜头，一键拼出可精剪多轨时间线',
-      fitFor: '自动去气口 · 一键初剪',
+      title: '智能粗剪',
+      desc: '自动剔除静音停顿、口误气口与废镜头，一键生成可精剪多轨时间线',
+      fitFor: '自动初剪',
       cover: '/studio-art/mode-assisted.jpg',
       coverPos: 'object-bottom',
       icon: Scissors,
       run: () => openManualTool('rough_cut'),
     },
   ];
-
-  const visibleApps = workshopApps.filter((app) => appFilter === 'all' || app.category === appFilter);
 
   const filteredProjects = projects.filter((p) => {
     if (projectFilter === 'completed' && p.status !== 'completed') return false;
@@ -584,16 +594,16 @@ export const HomePage: React.FC = () => {
         {/* Seamless theme-adaptive ambient optical light & shadow (Gallery White in Light / Obsidian Darkroom in Dark) */}
         <AmbientCinemaBackdrop variant="hero" />
 
-        <div className="relative z-10 mx-auto max-w-[1320px] px-5 pb-20 pt-8 md:px-10 md:pt-11 2xl:max-w-[1480px]">
+        <div className="relative z-10 mx-auto w-full max-w-[1440px] px-5 pb-14 pt-5 md:px-8 md:pt-7 2xl:max-w-[1640px]">
           {/* ========================================================================
               SECTION 1 · SINGLE HERO FOCAL POINT — KLING × RUNNINGHUB CREATION POD
              ======================================================================== */}
-          <section className="mx-auto max-w-[900px]">
-            <div className="mb-6 text-center">
-              <h1 className="text-[30px] font-semibold tracking-tight text-[var(--text)] sm:text-[38px] md:text-[44px]">
+          <section className="mx-auto max-w-[860px]">
+            <div className="mb-4 text-center">
+              <h1 className="text-[26px] font-semibold tracking-tight text-[var(--text)] sm:text-[32px] md:text-[36px]">
                 {locale === 'en' ? 'What scene do you want to film?' : '你想拍出什么画面？'}
               </h1>
-              <p className="mt-2 text-[13.5px] text-[var(--muted)] sm:text-[14.5px]">
+              <p className="mt-1.5 text-[13px] text-[var(--muted)] sm:text-[13.5px]">
                 {locale === 'en'
                   ? 'Start from one prompt, adapt a viral hit, or drop local footage directly into the studio.'
                   : '选一种开始方式，一句话直出成片、改编爆款或直接剪辑本地素材'}
@@ -614,7 +624,7 @@ export const HomePage: React.FC = () => {
                 const dropped = e.dataTransfer.files?.[0];
                 if (dropped) handleUnifiedFile(dropped);
               }}
-              className={`relative z-30 rounded-[24px] border bg-[var(--surface)] p-4 shadow-[var(--shadow-float)] transition-all sm:p-5 ${
+              className={`relative z-30 rounded-[22px] border bg-[var(--surface)] p-3.5 shadow-[var(--shadow-float)] transition-all sm:p-4 ${
                 dragOver
                   ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/25'
                   : 'border-[var(--border)] focus-within:border-[var(--accent)]/60'
@@ -926,8 +936,8 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* 3 One-Click Story Inspiration Capsules */}
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <span className="text-[11.5px] text-[var(--muted-dim)]">零思考试拍：</span>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <span className="text-[11.5px] text-[var(--muted-dim)]">快速示例：</span>
               {INSPIRATION_CAPSULES.map((item) => {
                 const selected = activeInspirationId === item.id;
                 return (
@@ -963,82 +973,127 @@ export const HomePage: React.FC = () => {
           </section>
 
           {/* ========================================================================
-              SECTION 2 · RUNNINGHUB-STYLE INTERACTIVE AI VISUAL APPLICATION WORKSHOP
+              SECTION 2 · STUDIO WORKSPACES (4 MATCHING VISUAL CARDS) + STANDALONE TOOLS
              ======================================================================== */}
-          <section className="mt-12">
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <section className="mt-8 space-y-6">
+            <div>
+              <div className="mb-3.5 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-[18px] font-semibold tracking-tight text-[var(--text)]">创作工作台与单点工具</h2>
+                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    按需要选择完整拍片工作台，或直接打开单个 AI 工具使用
+                  </p>
+                </div>
+                <div className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 text-[12px]">
+                  {(
+                    [
+                      { id: 'all', label: `全部 (${workshopApps.length})` },
+                      { id: 'studio', label: '四种创作模式' },
+                      { id: 'tool', label: '常用单点工具' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setAppFilter(tab.id)}
+                      className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                        appFilter === tab.id
+                          ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(appFilter === 'all' || appFilter === 'studio') && (
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {workshopApps
+                    .filter((a) => a.category === 'studio')
+                    .map((app) => {
+                      const AppIcon = app.icon;
+                      return (
+                        <button
+                          key={app.id}
+                          type="button"
+                          data-testid={app.testId}
+                          onClick={app.run}
+                          className="surface-card surface-card-interactive group flex flex-col overflow-hidden text-left"
+                        >
+                          <div className="relative aspect-[16/8.2] w-full overflow-hidden bg-[var(--preview)]">
+                            <img
+                              src={app.cover}
+                              alt={app.title}
+                              className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.05] ${app.coverPos || 'object-center'}`}
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-0 bg-gradient-to-t from-black/72 via-black/15 to-transparent"
+                            />
+                            <div className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full border border-white/18 bg-black/52 px-2 py-0.5 text-[10px] font-medium text-white/95 backdrop-blur-md">
+                              <AppIcon className="h-3 w-3" />
+                              <span>{app.fitFor}</span>
+                            </div>
+                            <span className="absolute bottom-2.5 right-2.5 flex h-6.5 w-6.5 items-center justify-center rounded-full border border-white/25 bg-black/48 text-white backdrop-blur-md transition-all group-hover:border-white group-hover:bg-white group-hover:text-[#111110]">
+                              <ArrowUpRight className="h-3 w-3" />
+                            </span>
+                          </div>
+                          <div className="flex flex-1 flex-col justify-between p-3.5">
+                            <div>
+                              <div className="text-[14.5px] font-semibold tracking-tight text-[var(--text)]">{app.title}</div>
+                              <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--muted)]">
+                                {app.desc}
+                              </p>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+
+            {(appFilter === 'all' || appFilter === 'tool') && (
               <div>
-                <h2 className="text-[20px] font-semibold tracking-tight text-[var(--text)]">AI 视觉应用工坊</h2>
-                <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-                  直接点选场景应用开工，无需学习复杂参数与工程配置
-                </p>
+                {appFilter === 'all' && (
+                  <div className="mb-2.5 flex items-center justify-between text-[12px] text-[var(--muted)]">
+                    <span className="font-semibold text-[var(--text)]">常用单点工具</span>
+                    <span>不需建剧本，点开即用</span>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                  {workshopApps
+                    .filter((a) => a.category === 'tool')
+                    .map((app) => {
+                      const AppIcon = app.icon;
+                      return (
+                        <button
+                          key={app.id}
+                          type="button"
+                          data-testid={app.testId}
+                          onClick={app.run}
+                          className="surface-card surface-card-interactive group flex flex-col justify-between gap-2.5 p-3.5 text-left"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--surface-raised)] text-[var(--text)] transition-colors group-hover:bg-[var(--accent)] group-hover:text-[var(--on-accent)]">
+                              <AppIcon className="h-4 w-4" />
+                            </span>
+                            <ArrowUpRight className="h-3.5 w-3.5 text-[var(--muted-dim)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--text)]" />
+                          </div>
+                          <div>
+                            <div className="text-[13.5px] font-semibold text-[var(--text)]">{app.title}</div>
+                            <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--muted)]">
+                              {app.desc}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
               </div>
-              <div className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 text-[12px]">
-                {(
-                  [
-                    { id: 'all', label: `全部应用 (${workshopApps.length})` },
-                    { id: 'studio', label: '拍片工作台' },
-                    { id: 'tool', label: '单点快用工具' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setAppFilter(tab.id)}
-                    className={`rounded-full px-3 py-1 font-medium transition-colors ${
-                      appFilter === tab.id
-                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                        : 'text-[var(--muted)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleApps.map((app) => {
-                const AppIcon = app.icon;
-                return (
-                  <button
-                    key={app.id}
-                    type="button"
-                    data-testid={app.testId}
-                    onClick={app.run}
-                    className="surface-card surface-card-interactive group flex flex-col overflow-hidden text-left"
-                  >
-                    <div className="relative aspect-[16/7.6] w-full overflow-hidden bg-[var(--preview)]">
-                      <img
-                        src={app.cover}
-                        alt={app.title}
-                        className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.05] ${app.coverPos || 'object-center'}`}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent"
-                      />
-                      <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-white/18 bg-black/52 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-md">
-                        <AppIcon className="h-3 w-3" />
-                        <span>{app.fitFor}</span>
-                      </div>
-                      <span className="absolute bottom-3 right-3 flex h-7 w-7 items-center justify-center rounded-full border border-white/25 bg-black/48 text-white backdrop-blur-md transition-all group-hover:border-white group-hover:bg-white group-hover:text-[#111110]">
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-
-                    <div className="flex flex-1 flex-col justify-between p-4">
-                      <div>
-                        <div className="text-[15px] font-semibold tracking-tight text-[var(--text)]">{app.title}</div>
-                        <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-[var(--muted)]">
-                          {app.desc}
-                        </p>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            )}
           </section>
 
           {/* ========================================================================

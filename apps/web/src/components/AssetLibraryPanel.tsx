@@ -196,7 +196,16 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
 
   const visibleAssets = (() => {
     const filtered = assets.filter((a) => {
-      const matchMime = mimeFilter === 'all' || (a.mime || '').startsWith(mimeFilter);
+      const mimeLow = String(a.mime || '').toLowerCase();
+      const nameLow = String(a.original_name || '').toLowerCase();
+      // Hide raw internal text/json/zip/timeline sidecars from visual media library grid
+      const isNonVisualSidecar =
+        mimeLow.startsWith('text/') ||
+        mimeLow === 'application/json' ||
+        mimeLow === 'application/zip' ||
+        /\.(srt|vtt|json|zip|otio|mlt|fcpxml)$/i.test(nameLow);
+      if (isNonVisualSidecar) return false;
+      const matchMime = mimeFilter === 'all' || mimeLow.startsWith(mimeFilter);
       const matchCol = collectionFilter === 'all' || (a.collection || '未分类素材') === collectionFilter;
       const matchFav = !onlyFavorites || Boolean(a.favorite);
       if (!matchMime || !matchCol || !matchFav) return false;
