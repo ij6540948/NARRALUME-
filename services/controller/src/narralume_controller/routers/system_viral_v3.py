@@ -27,6 +27,7 @@ from ..models import (
     AdaptationModel,
     AssetModel,
     BrandKitModel,
+    CharacterBibleModel,
     ProjectModel,
     RecipeModel,
     ReferenceModel,
@@ -38,6 +39,12 @@ from ..models import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["v3-system-dag-viral"])
+
+
+def _is_worker_version_compatible(ver: Any) -> bool:
+    s = str(ver or "").strip().lstrip("vV")
+    head = s.split(".", 1)[0]
+    return head.isdigit() and int(head) >= 1
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -73,7 +80,7 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
             "gpu_name": w.gpu_name,
             "worker_version": w.version,
             "controller_version": "3.8.0",
-            "compatible": bool(w.version and int(str(w.version).split(".")[0]) >= 1),
+            "compatible": _is_worker_version_compatible(w.version),
             "health": w.health,
         }
         for w in workers
@@ -98,6 +105,7 @@ def get_system_diagnostics(db: Session = Depends(get_db)):
 def create_portable_library_backup(db: Session = Depends(get_db)):
     series = db.scalars(select(SeriesModel)).all()
     projects = db.scalars(select(ProjectModel)).all()
+    characters = db.scalars(select(CharacterBibleModel)).all()
     shots = db.scalars(select(ShotModel)).all()
     assets = db.scalars(select(AssetModel)).all()
     packs = db.scalars(select(ReferencePackModel)).all()
@@ -110,6 +118,7 @@ def create_portable_library_backup(db: Session = Depends(get_db)):
         "counts": {
             "series": len(series),
             "projects": len(projects),
+            "characters": len(characters),
             "shots": len(shots),
             "assets": len(assets),
             "reference_packs": len(packs),
@@ -117,11 +126,12 @@ def create_portable_library_backup(db: Session = Depends(get_db)):
             "workflows": len(wfs),
         },
         "series": [{"id": s.id, "title": s.title, "logline": s.logline, "genre": s.genre} for s in series],
-        "projects": [{"id": p.id, "title": p.title, "prompt": p.prompt, "active_mode": p.active_mode, "settings": p.settings, "timeline_data": p.timeline_data} for p in projects],
-        "shots": [{"id": sh.id, "project_id": sh.project_id, "order_index": sh.order_index, "title": sh.title, "prompt": sh.prompt, "duration_frames": sh.duration_frames} for sh in shots],
+        "projects": [{"id": p.id, "series_id": p.series_id, "title": p.title, "prompt": p.prompt, "active_mode": p.active_mode, "settings": p.settings, "script_data": p.script_data, "timeline_data": p.timeline_data} for p in projects],
+        "characters": [{"id": c.id, "project_id": c.project_id, "series_id": c.series_id, "name": c.name, "appearance": c.appearance, "costume": c.costume, "voice_profile": c.voice_profile, "ref_asset_ids": c.ref_asset_ids} for c in characters],
+        "shots": [{"id": sh.id, "project_id": sh.project_id, "order_index": sh.order_index, "title": sh.title, "prompt": sh.prompt, "duration_frames": sh.duration_frames, "camera": sh.camera, "ref_asset_ids": sh.ref_asset_ids} for sh in shots],
         "assets": [{"id": a.id, "project_id": a.project_id, "sha256": a.sha256, "mime": a.mime, "original_name": a.original_name, "size": a.size} for a in assets],
-        "reference_packs": [{"id": r.id, "pack_type": r.pack_type, "name": r.name, "ref_asset_ids": r.ref_asset_ids} for r in packs],
-        "brand_kits": [{"id": b.id, "name": b.name, "primary_color": b.primary_color, "logo_asset_id": b.logo_asset_id} for b in kits],
+        "reference_packs": [{"id": r.id, "project_id": r.project_id, "pack_type": r.pack_type, "name": r.name, "ref_asset_ids": r.ref_asset_ids} for r in packs],
+        "brand_kits": [{"id": b.id, "project_id": b.project_id, "name": b.name, "primary_color": b.primary_color, "logo_asset_id": b.logo_asset_id} for b in kits],
         "workflows": [{"id": w.id, "version": w.version, "digest": w.digest, "schema": w.schema_data} for w in wfs],
     }
     checksum = canonical_sha256(payload)
@@ -232,7 +242,10 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
             _insert_before_last(f"custom_{uuid.uuid4().hex[:4]}", "qc", f"自定义阶段：{ins[:14]}", {"note": ins})
 
     new_schema = {**schema, "nodes": nodes, "edges": edges, "last_nl_modification": ins, "ai_route_source": ai_route_source}
-    validate_and_toposort_dag(new_schema)
+    try:
+        validate_and_toposort_dag(new_schema)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "dag_invalid", "message": f"修改后的工作流 DAG 无效：{exc}"}) from exc
     wf.schema_data = new_schema
     wf.digest = canonical_sha256(new_schema)
     wf.version = f"{wf.version.split('-')[0]}-r{uuid.uuid4().hex[:4]}"

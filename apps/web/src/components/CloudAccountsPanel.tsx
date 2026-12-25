@@ -91,6 +91,7 @@ export const CloudAccountsPanel: React.FC = () => {
   const [roleRouting, setRoleRouting] = useState<Record<string, string>>({});
   const [showRoleRouting, setShowRoleRouting] = useState(false);
   const [agents, setAgents] = useState<Array<Record<string, unknown>>>([]);
+  const [agentsLoading, setAgentsLoading] = useState(true);
   const [departments, setDepartments] = useState<Record<string, string>>({});
   const [activeDept, setActiveDept] = useState<string>('all');
   const [editingRole, setEditingRole] = useState<string | null>(null);
@@ -129,6 +130,8 @@ export const CloudAccountsPanel: React.FC = () => {
       }
     } catch {
       // ignore
+    } finally {
+      setAgentsLoading(false);
     }
   };
 
@@ -660,7 +663,7 @@ export const CloudAccountsPanel: React.FC = () => {
                   onClick={() => setActiveDept('all')}
                   className={`rounded-full px-2.5 py-1 text-[11px] ${activeDept === 'all' ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'}`}
                 >
-                  全部 ({agents.length})
+                  全部 ({agentsLoading && agents.length === 0 ? '加载中…' : agents.length})
                 </button>
                 {Object.entries(departments).map(([dk, dl]) => (
                   <button

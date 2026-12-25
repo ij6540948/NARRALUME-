@@ -284,16 +284,18 @@ def search_asset_mentions(project_id: str | None = None, q: str = "", db: Sessio
             "token": f"@[{p.name}]({p.id})",
             "ref_count": len(p.ref_asset_ids or []),
         })
+    vault = _vault()
     for a in db.scalars(aq).all():
         if ql and ql not in (a.original_name or "").lower() and not any(ql in str(t).lower() for t in ((a.source or {}).get("tags") or [])):
             continue
+        has_file = bool(a.sha256 and vault.object_path(a.sha256).is_file())
         items.append({
             "kind": "asset",
             "mime": a.mime,
             "id": a.id,
             "label": a.original_name or a.id[:8],
             "token": f"@[{a.original_name or a.id[:8]}]({a.id})",
-            "thumb_url": f"/api/v1/assets/{a.id}/thumbnail" if a.mime.startswith(("image/", "video/")) else None,
+            "thumb_url": f"/api/v1/assets/{a.id}/thumbnail" if (has_file and a.mime.startswith(("image/", "video/"))) else None,
         })
     return {"items": items[:30], "total": len(items)}
 

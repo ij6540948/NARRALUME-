@@ -33,6 +33,7 @@ import {
 import { AmbientCinemaBackdrop } from '@/components/AmbientCinemaBackdrop';
 import { AppShell } from '@/components/AppShell';
 import { MediaPreview } from '@/components/MediaPreview';
+import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { narralumeApi } from '@/lib/api';
 import { tUi } from '@/lib/i18n';
@@ -140,6 +141,17 @@ const PACING_OPTIONS: Array<{ id: 'cinematic' | 'short_drama' | 'commercial'; la
 
 type StudioPillarId = 'workspaces' | 'creation' | 'global' | 'cluster';
 
+function formatShortUpdatedAt(raw?: string): string {
+  if (!raw) return '刚刚编辑';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw.slice(0, 16).replace('T', ' ');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}-${dd} ${hh}:${mi}`;
+}
+
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const {
@@ -182,6 +194,7 @@ export const HomePage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const scriptInputRef = useRef<HTMLInputElement | null>(null);
   const frameInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
 
   // Calibrated slow showreel crossfade across 3 bespoke anamorphic cinema stills
   useEffect(() => {
@@ -193,15 +206,23 @@ export const HomePage: React.FC = () => {
 
   useEffect(() => {
     if (!paramsOpen && !refsOpen && !assetsOpen) return;
+    const closeAll = () => {
+      setParamsOpen(false);
+      setRefsOpen(false);
+      setAssetsOpen(false);
+    };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setParamsOpen(false);
-        setRefsOpen(false);
-        setAssetsOpen(false);
-      }
+      if (e.key === 'Escape') closeAll();
+    };
+    const onDown = (e: MouseEvent) => {
+      if (composerRef.current && !composerRef.current.contains(e.target as Node)) closeAll();
     };
     window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
+    window.addEventListener('mousedown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onEsc);
+      window.removeEventListener('mousedown', onDown);
+    };
   }, [paramsOpen, refsOpen, assetsOpen]);
 
   useEffect(() => {
@@ -229,7 +250,7 @@ export const HomePage: React.FC = () => {
             .slice(0, 12)
             .map((a) => ({
               id: String(a.id || ''),
-              name: String(a.original_name || a.id || '素材'),
+              name: formatFriendlyAssetName({ original_name: String(a.original_name || ''), mime: String(a.mime || ''), id: String(a.id || '') }),
               mime: String(a.mime || ''),
               thumb: typeof a.thumb_url === 'string' ? a.thumb_url : typeof a.content_url === 'string' && String(a.mime || '').startsWith('image/') ? a.content_url : undefined,
             })),
@@ -501,8 +522,9 @@ export const HomePage: React.FC = () => {
             FULL-BLEED BLOCKBUSTER CINEMA OPENING STAGE (Edge-to-Edge Viewport Impact)
             Zero left sidebar wall · Zero top button clutter · Pure theater presence
            ======================================================================== */}
-        <section className="relative flex min-h-[78vh] w-full flex-col justify-between overflow-hidden bg-[#0A0A09] pt-[66px] sm:min-h-[82vh]">
-          {/* Crossfading 3-Reel Anamorphic Cinema Stills with Slow Ken Burns Breath */}
+        <section className="relative flex min-h-[78vh] w-full flex-col justify-between overflow-x-clip bg-[#0A0A09] pt-[66px] sm:min-h-[82vh]">
+          {/* Crossfading 3-Reel Anamorphic Cinema Stills with Slow Ken Burns Breath (clipped inside own wrapper so composer popovers NEVER clip!) */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
           {HERO_REELS.map((reel, idx) => (
             <img
               key={reel.id}
@@ -525,6 +547,7 @@ export const HomePage: React.FC = () => {
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.02)_0%,rgba(0,0,0,0.58)_100%)]"
           />
+          </div>
 
           {/* Top Quiet Cinema Telemetry Whisper Bar (Clickable to inspect live local capability readiness) */}
           <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 px-5 pt-3 md:px-10 2xl:max-w-[1720px]">
@@ -570,7 +593,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* Iconic Floating Darkroom Glass Director Composer */}
-            <div className="relative z-30 w-full rounded-[24px] border border-white/20 bg-[#0E0E0D]/80 p-3.5 text-white shadow-[0_32px_90px_-14px_rgba(0,0,0,0.92)] backdrop-blur-2xl transition-all focus-within:border-white/44 focus-within:bg-[#0E0E0D]/90">
+            <div ref={composerRef} className="relative z-30 w-full rounded-[24px] border border-white/20 bg-[#0E0E0D]/80 p-3.5 text-white shadow-[0_32px_90px_-14px_rgba(0,0,0,0.92)] backdrop-blur-2xl transition-all focus-within:border-white/44 focus-within:bg-[#0E0E0D]/90">
               {/* Top Mode Whisper Bar */}
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div className="flex flex-wrap items-center gap-1">
@@ -603,9 +626,18 @@ export const HomePage: React.FC = () => {
                   title="上传首帧参考图或气氛图"
                   className="group relative flex h-[70px] w-[96px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-white/24 bg-white/[0.045] text-white/68 transition hover:border-white/55 hover:bg-white/[0.1] hover:text-white"
                 >
-                  {attachedFramePreview ? (
+                  {attachedFramePreview || selectedVaultAssetId ? (
                     <>
-                      <img src={attachedFramePreview} alt={attachedFrameName} className="h-full w-full object-cover" />
+                      {attachedMediaKind === 'image' && attachedFramePreview ? (
+                        <img src={attachedFramePreview} alt={attachedFrameName} className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-1.5 text-center text-white/85">
+                          <Film className="h-4 w-4 text-white/90" />
+                          <span className="line-clamp-1 text-[10px]">
+                            {attachedMediaKind === 'audio' ? '已选音频' : '已选视频'}
+                          </span>
+                        </div>
+                      )}
                       <span
                         role="button"
                         tabIndex={0}
@@ -614,6 +646,7 @@ export const HomePage: React.FC = () => {
                           setAttachedFramePreview(null);
                           setAttachedFrameName('');
                           setAttachedFrameFile(null);
+                          setSelectedVaultAssetId(null);
                         }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
@@ -621,9 +654,10 @@ export const HomePage: React.FC = () => {
                             setAttachedFramePreview(null);
                             setAttachedFrameName('');
                             setAttachedFrameFile(null);
+                            setSelectedVaultAssetId(null);
                           }
                         }}
-                        title="移除参考图"
+                        title="移除参考素材"
                         className="absolute right-1 top-1 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
                       >
                         <X className="h-3 w-3" />
@@ -705,6 +739,7 @@ export const HomePage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setRefsOpen((v) => !v);
+                        setAssetsOpen(false);
                         setParamsOpen(false);
                       }}
                       className={`relative z-40 flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 transition ${
@@ -715,9 +750,7 @@ export const HomePage: React.FC = () => {
                       <span>锁定角色/场景</span>
                     </button>
                     {refsOpen && (
-                      <>
-                        <div className="fixed inset-0 z-30" onClick={() => setRefsOpen(false)} />
-                        <div className="absolute left-0 top-full mt-2 z-50 w-[264px] rounded-2xl border border-white/16 bg-[#171716]/96 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
+                      <div className="absolute bottom-full left-0 z-50 mb-2 w-[264px] rounded-2xl border border-white/16 bg-[#171716]/98 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
                           <div className="mb-2 flex items-center justify-between text-[11.5px] font-semibold text-white/85">
                             <span>插入 @ 参考资产包</span>
                             <button
@@ -761,7 +794,6 @@ export const HomePage: React.FC = () => {
                             </div>
                           )}
                         </div>
-                      </>
                     )}
                   </div>
 
@@ -781,9 +813,7 @@ export const HomePage: React.FC = () => {
                       <span>选用素材</span>
                     </button>
                     {assetsOpen && (
-                      <>
-                        <div className="fixed inset-0 z-30" onClick={() => setAssetsOpen(false)} />
-                        <div className="absolute left-0 top-full mt-2 z-50 w-[290px] rounded-2xl border border-white/16 bg-[#171716]/96 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
+                      <div className="absolute bottom-full left-0 z-50 mb-2 w-[290px] rounded-2xl border border-white/16 bg-[#171716]/98 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
                           <div className="mb-2 flex items-center justify-between text-[11.5px] font-semibold text-white/85">
                             <span>从素材库直接引用（不离开当前输入）</span>
                             <button
@@ -838,7 +868,6 @@ export const HomePage: React.FC = () => {
                             </div>
                           )}
                         </div>
-                      </>
                     )}
                   </div>
 
@@ -876,6 +905,7 @@ export const HomePage: React.FC = () => {
                       onClick={() => {
                         setParamsOpen((v) => !v);
                         setRefsOpen(false);
+                        setAssetsOpen(false);
                       }}
                       className={`relative z-40 flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[12px] font-medium transition ${
                         paramsOpen
@@ -893,12 +923,10 @@ export const HomePage: React.FC = () => {
                     </button>
 
                     {paramsOpen && (
-                      <>
-                        <div className="fixed inset-0 z-30" onClick={() => setParamsOpen(false)} />
-                        <div
-                          data-testid="home-params-popover"
-                          className="absolute right-0 top-full mt-2 z-50 w-[min(360px,calc(100vw-32px))] space-y-3.5 rounded-2xl border border-white/16 bg-[#161615]/96 p-4 text-left text-white shadow-2xl backdrop-blur-2xl"
-                        >
+                      <div
+                        data-testid="home-params-popover"
+                        className="absolute bottom-full right-0 z-50 mb-2 w-[min(360px,calc(100vw-32px))] space-y-3.5 rounded-2xl border border-white/16 bg-[#161615]/98 p-4 text-left text-white shadow-2xl backdrop-blur-2xl"
+                      >
                           <div className="space-y-1.5">
                             <div className="text-[11px] font-semibold tracking-wide text-white/60">成片画幅</div>
                             <div className="grid grid-cols-3 gap-1.5">
@@ -962,7 +990,6 @@ export const HomePage: React.FC = () => {
                             </div>
                           </div>
                         </div>
-                      </>
                     )}
                   </div>
 
@@ -1313,7 +1340,7 @@ export const HomePage: React.FC = () => {
                         { id: 'qt-video-retake', title: '视频生成 / 局部修改', subtitle: '首尾帧、去物换字、4K 超分补帧', action_type: 'drawer', drawer_tab: 'video' as const, availability_key: 'video_generation' },
                         { id: 'qt-voice-lipsync', title: '配音 / 声音克隆 / 口型', subtitle: '情绪配音、克隆音色、口型与字幕', action_type: 'drawer', drawer_tab: 'audio' as const, availability_key: 'audio_studio' },
                         { id: 'qt-camera-3d', title: '3D 导演运镜与景别', subtitle: '拖拽机位、推拉摇移环绕动态预演', action_type: 'drawer', drawer_tab: 'camera' as const, availability_key: 'always_ready' },
-                        { id: 'qt-character-pack', title: '虚拟演员锁脸参考包', subtitle: '跨作品保持人物、服装与场景一致', action_type: 'route', route: '/media?tab=refs', availability_key: 'lora_or_ref_pack' },
+                        { id: 'qt-character-pack', title: '虚拟演员锁脸参考包', subtitle: '跨作品保持人物、服装与场景一致', action_type: 'route', route: '/media?tab=packs', availability_key: 'lora_or_ref_pack' },
                         { id: 'qt-viral-localize', title: '爆款拆解与多语出海', subtitle: '逐镜拉片、本土化改编、批量变体', action_type: 'route', route: '/media?tab=breakdown', availability_key: 'always_ready' },
                       ]
                     )
@@ -1548,6 +1575,7 @@ export const HomePage: React.FC = () => {
                         <MediaPreview
                           src={proj.cover_url}
                           alt={proj.title}
+                          compact={!proj.cover_url}
                           className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.05]"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/18 to-black/14 transition-opacity group-hover:from-black/94" />
@@ -1597,7 +1625,7 @@ export const HomePage: React.FC = () => {
                               <span>·</span>
                               <span className="timecode">{String(proj.settings?.aspect || '16:9')}</span>
                               <span>·</span>
-                              <span>{proj.updated_at || '刚刚编辑'}</span>
+                              <span>{formatShortUpdatedAt(proj.updated_at)}</span>
                             </div>
                           </div>
                           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/18 bg-white/14 text-white backdrop-blur-md transition-all group-hover:border-white group-hover:bg-white group-hover:text-[#141413]">

@@ -190,3 +190,46 @@ def test_targeted_trend_filter_blocks_news_and_applies_thresholds():
         cln = client.post("/api/v3/trends/candidates/cleanup-noise", json={"market": "US", "remove_google_news": True})
         assert cln.status_code == 200
         assert cln.json()["cleaned_count"] >= 1
+
+
+def test_batch1_backend_p0_guards_and_persistence():
+    """Verify Batch 1 P0 fixes: single-capability reset via JSON body, safe filename sanitization,
+    brand overlay timeline persistence, safe Range 416, pause_run full payload, and portable backup completeness."""
+    with TestClient(create_app()) as client:
+        # 1. Single-capability reset accepts JSON body (doesn't wipe other slots)
+        r_rst = client.post("/api/v1/capabilities/engines/reset", json={"capability": "video.generate"})
+        assert r_rst.status_code == 200, r_rst.text
+
+        # 2. Create project with Windows-hostile title chars and verify brand overlay + batch export + portable backup
+        proj = client.post(
+            "/api/v1/projects",
+            json={"title": '雨夜:测试/片*?"<>|', "prompt": "测试剧情", "active_mode": "manual"},
+        ).json()
+        pid = proj["id"]
+        ov = client.post(
+            f"/api/v1/projects/{pid}/brand-overlays/render",
+            json={"kind": "lower_third", "title": "测试字幕条", "mount_to_timeline": True},
+        )
+        assert ov.status_code == 200, ov.text
+        reloaded = client.get(f"/api/v1/projects/{pid}").json()
+        v2 = next((t for t in (reloaded["timeline_data"].get("tracks") or []) if t.get("id") == "V2"), None)
+        assert v2 and len(v2.get("clips") or []) >= 1, "Brand overlay clip must persist via deepcopy + flag_modified"
+
+        # 3. Safe malformed Range header returns 416 (never 500)
+        aid = ov.json()["asset_id"]
+        bad_range = client.get(f"/api/v1/assets/{aid}/content", headers={"Range": "bytes=999999999-"})
+        assert bad_range.status_code == 416
+
+        # 4. Batch export with illegal Windows filename chars succeeds cleanly
+        bexp = client.post(
+            f"/api/v1/projects/{pid}/exports/batch",
+            json={"targets": [{"format": "srt", "preset": "sub:v1/2", "label": "字幕"}], "delivery_prefix": 'A:B/C*D?E'},
+        )
+        assert bexp.status_code == 200, bexp.text
+        assert bexp.json()["deliverables"][0]["status"] == "succeeded"
+
+        # 5. Portable backup preserves script_data & characters
+        bk = client.post("/api/v1/system/portable-backup")
+        assert bk.status_code == 200, bk.text
+        assert "characters" in bk.json()["counts"]
+        assert bk.json()["roundtrip_verified"] is True

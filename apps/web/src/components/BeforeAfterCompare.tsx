@@ -52,17 +52,17 @@ export const BeforeAfterCompare: React.FC<BeforeAfterCompareProps> = ({
   };
 
   return (
-    <div data-testid="before-after-compare" className={`space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3 ${className}`}>
-      <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+    <div data-testid="before-after-compare" className={`space-y-2.5 rounded-xl border border-white/12 bg-[#141518] p-3 text-white ${className}`}>
+      <div className="flex items-center justify-between text-[11.5px] text-white/75">
         <span>
           {beforeLabel} vs {afterLabel}
         </span>
-        <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5">
+        <div className="flex items-center gap-1 rounded-full bg-white/10 p-0.5">
           <button
             type="button"
             onClick={() => setMode('slider')}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] ${
-              mode === 'slider' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'
+            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] transition-colors ${
+              mode === 'slider' ? 'bg-white font-medium text-[#111318]' : 'text-white/70 hover:text-white'
             }`}
           >
             <SlidersHorizontal className="h-3 w-3" />
@@ -71,8 +71,8 @@ export const BeforeAfterCompare: React.FC<BeforeAfterCompareProps> = ({
           <button
             type="button"
             onClick={() => setMode('side')}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] ${
-              mode === 'side' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'
+            className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] transition-colors ${
+              mode === 'side' ? 'bg-white font-medium text-[#111318]' : 'text-white/70 hover:text-white'
             }`}
           >
             <Columns2 className="h-3 w-3" />
@@ -105,7 +105,7 @@ export const BeforeAfterCompare: React.FC<BeforeAfterCompareProps> = ({
               </div>
             </>
           )}
-          <div style={{ left: `${splitPct}%` }} className="pointer-events-none absolute inset-y-0 w-0.5 bg-[var(--accent)] shadow-lg" />
+          <div style={{ left: `${splitPct}%` }} className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#2DD4BF] shadow-lg" />
           <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-2 py-0.5 text-[10.5px] text-white">{beforeLabel}</span>
           <span className="pointer-events-none absolute right-2 top-2 rounded bg-black/65 px-2 py-0.5 text-[10.5px] text-white">{afterLabel}</span>
           <input
@@ -137,11 +137,11 @@ export const BeforeAfterCompare: React.FC<BeforeAfterCompareProps> = ({
       )}
 
       {mediaType === 'video' && (
-        <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+        <div className="flex items-center gap-2 text-[11px] text-white/75">
           <button
             type="button"
             onClick={togglePlay}
-            className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]"
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
           >
             {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
           </button>
@@ -152,9 +152,9 @@ export const BeforeAfterCompare: React.FC<BeforeAfterCompareProps> = ({
             step={0.04}
             value={timeS}
             onChange={(e) => seekBoth(Number(e.target.value))}
-            className="flex-1 accent-[var(--accent)]"
+            className="flex-1 accent-[#2DD4BF]"
           />
-          <span className="timecode">
+          <span className="timecode text-white/85">
             {timeS.toFixed(2)}s / {durationS.toFixed(2)}s
           </span>
         </div>

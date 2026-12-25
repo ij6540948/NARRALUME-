@@ -115,7 +115,7 @@
       "subtitle": "绑定人物多角度参考图、服装与场景包，跨作品锁脸",
       "keywords": ["角色", "人物", "演员", "锁脸", "一致性", "参考包", "服装", "lora", "数字分身"],
       "action_type": "route",
-      "route": "/media?tab=refs",
+      "route": "/media?tab=packs",
       "availability_key": "always_ready",
       "category": "角色与资产"
     },

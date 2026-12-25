@@ -65,7 +65,7 @@ export const ProjectsPage: React.FC = () => {
         await bootstrap();
         setToast(`已将工程重命名为《${next}》`);
       } catch (err) {
-        setToast(`重命名失败：${String(err)}`);
+        setToast(`重命名失败：${formatApiError(err)}`);
       }
     }
   };
@@ -147,7 +147,7 @@ export const ProjectsPage: React.FC = () => {
       setToast(`已保存《${instrProject.title}》项目长期创作指令，所有 AI 导演与剧本生成将自动遵守`);
       setInstrProject(null);
     } catch (err) {
-      setToast(`保存创作指令失败：${String(err)}`);
+      setToast(`保存创作指令失败：${formatApiError(err)}`);
     } finally {
       setSavingInstr(false);
     }
@@ -182,7 +182,7 @@ export const ProjectsPage: React.FC = () => {
                       await bootstrap();
                       setToast(`已校验并恢复项目《${res.title}》`);
                     } catch (err) {
-                      setToast(`备份校验失败：${String(err)}`);
+                      setToast(`备份校验失败：${formatApiError(err)}`);
                     }
                     e.target.value = '';
                   }}
@@ -266,7 +266,7 @@ export const ProjectsPage: React.FC = () => {
                     </span>
                   </div>
                   <div className="mt-1 text-[12px] text-[var(--muted)]">
-                    服装锁定：{String(c.costume || '')}
+                    服装锁定：{String(c.costume || '').trim() || '系列默认主服装'}
                   </div>
                 </div>
               ))}
@@ -289,7 +289,7 @@ export const ProjectsPage: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="筛选项目标题或创意..."
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] py-1.5 pl-8 pr-3 text-[12.5px]"
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] py-1.5 pl-8 pr-3 text-[12.5px] outline-none focus:border-[var(--accent)]"
                 />
               </div>
               <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 text-[12px]">
@@ -337,6 +337,24 @@ export const ProjectsPage: React.FC = () => {
             </div>
           </div>
 
+          {filteredProjects.length === 0 ? (
+            <div className="surface-card flex flex-col items-center justify-center gap-2.5 py-14 text-center">
+              <Film className="h-7 w-7 text-[var(--muted)]" />
+              <div className="text-[14.5px] font-semibold text-[var(--text)]">当前筛选条件下暂无匹配工程</div>
+              <p className="text-[12.5px] text-[var(--muted)]">可清空关键词或恢复全部模式与状态筛选。</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setModeFilter('all');
+                  setStatusFilter('all');
+                }}
+                className="mt-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+              >
+                重置全部筛选
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {filteredProjects.map((p) => (
               <div key={p.id} className="surface-card overflow-hidden">
@@ -469,7 +487,7 @@ export const ProjectsPage: React.FC = () => {
                               await bootstrap();
                               setToast(`已删除工程《${p.title}》`);
                             } catch (err) {
-                              setToast(`删除提示：${String(err)}`);
+                              setToast(`删除提示：${formatApiError(err)}`);
                             } finally {
                               setDeletingId(null);
                             }
@@ -486,6 +504,7 @@ export const ProjectsPage: React.FC = () => {
               </div>
             ))}
           </div>
+          )}
         </section>
 
         {/* Project-Level Persistent Creative Instructions Modal (A02-10, A14-12) */}

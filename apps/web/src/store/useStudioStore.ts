@@ -300,7 +300,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       .then(async (projPage) => {
         const items = (projPage.items ?? []).map((p, i) => hydrateProjectMedia(p, i));
         const curActive = get().activeProjectId;
-        const targetId = isBackendProjectId(curActive) ? curActive : items.length > 0 ? items[0].id : curActive;
+        const curStillExists = isBackendProjectId(curActive) && items.some((p) => p.id === curActive);
+        const targetId = curStillExists ? curActive : items.length > 0 ? items[0].id : curActive;
         set({
           bootstrapping: false,
           backendOnline: true,
@@ -358,7 +359,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   selectProject: async (projectId) => {
-    set({ activeProjectId: projectId });
+    const switching = get().activeProjectId !== projectId;
+    set(switching ? { activeProjectId: projectId, timelineUndoStack: [], timelineRedoStack: [] } : { activeProjectId: projectId });
     const local = get().projects.find((p) => p.id === projectId);
     if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
@@ -469,7 +471,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return created;
     } catch (err) {
       if (get().backendOnline) {
-        set({ toastMessage: `创建项目失败（主控端报错）：${String(err)}` });
+        set({ toastMessage: `创建项目失败：${formatApiError(err)}` });
         throw err;
       }
       const id = `proj-${Date.now().toString(36)}`;
@@ -773,8 +775,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (get().backendOnline && isBackendProjectId(projectId) && proj && (targetRevision || snap?.revision)) {
       try {
         await narralumeApi.restoreProject(projectId, targetRevision || snap!.revision, proj.current_revision);
-      } catch {
-        // continue local restore
+        await get().selectProject(projectId);
+        set((s) => ({
+          projectHistoryStack: snap
+            ? { ...s.projectHistoryStack, [projectId]: (s.projectHistoryStack[projectId] ?? []).filter((h) => h !== snap) }
+            : s.projectHistoryStack,
+          toastMessage: snap ? `已回滚至：${snap.label}` : '已恢复至所选服务端历史版本',
+        }));
+        return;
+      } catch (err) {
+        if (!snap) {
+          set({ toastMessage: `回滚历史版本失败：${formatApiError(err)}` });
+          return;
+        }
       }
     }
     if (snap) {
@@ -841,7 +854,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }));
         return;
       } catch (err) {
-        set({ toastMessage: `提交生成任务失败（主控端报错）：${String(err)}` });
+        set({ toastMessage: `提交生成任务失败：${formatApiError(err)}` });
         return;
       }
     }
@@ -888,6 +901,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
     const prevTl = proj.timeline_data;
+    const ownerTrack = prevTl.tracks.find((t) => t.clips.some((c) => c.id === clipId));
+    if (ownerTrack?.locked) {
+      set({ toastMessage: `轨道「${ownerTrack.name || ownerTrack.id}」已锁定，请先解锁后再分割` });
+      return;
+    }
     const nextTracks = splitTrackClipWithOpenReel(prevTl.tracks, clipId, playheadFrame);
     const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
     set((s) => ({
@@ -914,6 +932,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
     const prevTl = proj.timeline_data;
+    const ownerTrack = prevTl.tracks.find((t) => t.clips.some((c) => c.id === clipId));
+    if (ownerTrack?.locked) {
+      set({ toastMessage: `轨道「${ownerTrack.name || ownerTrack.id}」已锁定，请先解锁后再删除` });
+      return;
+    }
     const nextTracks = deleteTrackClipWithOpenReel(prevTl.tracks, clipId, ripple);
     const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
     set((s) => ({
@@ -1077,7 +1100,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         clips: [
           ...t.clips,
           {
-            id: `clip-${trackId}-${Date.now().toString(36)}`,
+            id: `clip-${trackId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
             asset_id: clipMeta.asset_id,
             label: clipMeta.label,
             ...(clipMeta.text !== undefined ? { text: clipMeta.text } : {}),
@@ -1251,7 +1274,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }));
         return;
       } catch (err) {
-        set({ toastMessage: `启动自动成片失败（主控端报错）：${String(err)}` });
+        set({ toastMessage: `启动自动成片失败：${formatApiError(err)}` });
         return;
       }
     }
@@ -1288,7 +1311,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: { ...cur, ...updated } } }));
         return;
       } catch (err) {
-        set({ toastMessage: `暂停/恢复自动成片失败：${String(err)}` });
+        set({ toastMessage: `暂停/恢复自动成片失败：${formatApiError(err)}` });
         return;
       }
     }
@@ -1312,7 +1335,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }));
         return;
       } catch (err) {
-        set({ toastMessage: `批准分镜失败（主控端报错）：${String(err)}` });
+        set({ toastMessage: `批准分镜失败：${formatApiError(err)}` });
         return;
       }
     }
@@ -1368,7 +1391,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         set({ toastMessage: '已导出标准专业时间线工程文件（可导入剪辑软件继续精剪）' });
         return 'otio_exported';
       } catch (err) {
-        set({ toastMessage: `导出工程文件失败：${String(err)}` });
+        set({ toastMessage: `导出工程文件失败：${formatApiError(err)}` });
         throw err;
       }
     }

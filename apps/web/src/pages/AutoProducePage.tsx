@@ -227,15 +227,41 @@ export const AutoProducePage: React.FC = () => {
   if (!project) return null;
 
   const lockedCount = shots.filter((s) => s.locked).length;
+  const generatedShotsCount = shots.filter(
+    (s) => Boolean(s.preview_url) || ['generated', 'ready', 'succeeded'].includes(String(s.status || '').toLowerCase()),
+  ).length;
+  const hasRunningShot = shots.some((s) => ['running', 'generating', 'leased', 'queued'].includes(String(s.status || '').toLowerCase()));
+  const hasScriptReady = Boolean(
+    (Array.isArray(project.script_data?.scenes) && project.script_data.scenes.length > 0) ||
+      (Array.isArray(project.script_data?.outline) && project.script_data.outline.length > 0) ||
+      shots.length > 0,
+  );
   const run = workflowRuns[project.id];
   const steps = run?.steps ?? (backendOnline
     ? [
-        { step_id: 'idea', title: '创意解析', subtitle: '待启动', state: 'QUEUED' },
-        { step_id: 'script', title: '剧本生成', subtitle: '待启动', state: 'QUEUED' },
-        { step_id: 'storyboard', title: '分镜设计', subtitle: '待启动', state: 'QUEUED' },
-        { step_id: 'video_gen', title: '视频生成', subtitle: videoWorkersOnline > 0 ? '算力机就绪' : '等待算力机', state: 'QUEUED' },
-        { step_id: 'qc', title: '自动质检', subtitle: '待执行', state: 'QUEUED' },
-        { step_id: 'export', title: '合成导出', subtitle: '待执行', state: 'QUEUED' },
+        { step_id: 'idea', title: '创意解析', subtitle: project.prompt?.trim() ? '已设定' : '待启动', state: project.prompt?.trim() ? 'SUCCEEDED' : 'QUEUED' },
+        { step_id: 'script', title: '剧本生成', subtitle: hasScriptReady ? '已生成剧本' : '待启动', state: hasScriptReady ? 'SUCCEEDED' : 'QUEUED' },
+        { step_id: 'storyboard', title: '分镜设计', subtitle: shots.length > 0 ? `共 ${shots.length} 镜` : '待启动', state: shots.length > 0 ? 'SUCCEEDED' : 'QUEUED' },
+        {
+          step_id: 'video_gen',
+          title: '视频生成',
+          subtitle:
+            shots.length > 0 && generatedShotsCount >= shots.length
+              ? `已生成 ${generatedShotsCount}/${shots.length} 镜`
+              : hasRunningShot
+                ? '生成中'
+                : videoWorkersOnline > 0
+                  ? '算力机就绪'
+                  : '等待算力机',
+          state:
+            shots.length > 0 && generatedShotsCount >= shots.length
+              ? 'SUCCEEDED'
+              : hasRunningShot
+                ? 'RUNNING'
+                : 'QUEUED',
+        },
+        { step_id: 'qc', title: '自动质检', subtitle: '待自动质检', state: 'QUEUED' },
+        { step_id: 'export', title: '合成导出', subtitle: project.status === 'completed' ? '已出片' : '待执行', state: project.status === 'completed' ? 'SUCCEEDED' : 'QUEUED' },
       ]
     : [
         { step_id: 'idea', title: '创意解析', subtitle: '离线预览', state: 'QUEUED' },
@@ -394,7 +420,7 @@ export const AutoProducePage: React.FC = () => {
         setToast(`已按「${hookDimension}」编译 ${mapped.length} 组多版本批量变体（预计共享镜头复用率 ${ratioPct}%）`);
         return nextPlan;
       } catch (err) {
-        setToast(`批量变体编译失败（主控端报错）：${String(err)}`);
+        setToast(`批量变体编译失败（主控端报错）：${formatApiError(err)}`);
         return null;
       }
     }
@@ -426,7 +452,7 @@ export const AutoProducePage: React.FC = () => {
         setToast(`已创建批量变体生产批次 ${res.run_id.slice(0, 8)}（共 ${res.job_ids.length} 个队列任务）`);
         return;
       } catch (err) {
-        setToast(`启动批量变体失败（主控端报错）：${String(err)}`);
+        setToast(`启动批量变体失败（主控端报错）：${formatApiError(err)}`);
         return;
       }
     }
@@ -584,8 +610,14 @@ export const AutoProducePage: React.FC = () => {
                 clusterWorkers.map((w, i) => {
                   const online = String(w.health || '').toLowerCase() === 'online';
                   const gpuName = String(w.gpu_name || w.hostname || `算力节点 ${i + 1}`);
+                  const vramBytes = Number(w.vram_bytes || 0);
                   const vramMb = Number(w.vram_total_mb || 0);
-                  const vramGb = vramMb > 0 ? `${Math.round(vramMb / 1024)}GB` : '';
+                  const vramGb =
+                    vramBytes > 0
+                      ? `${Math.round(vramBytes / (1024 ** 3))}GB`
+                      : vramMb > 0
+                        ? `${Math.round(vramMb / 1024)}GB`
+                        : '';
                   const poolLabel = String(w.pool || '') === 'aux' ? '辅助机' : '主力视频池';
                   return (
                     <span
@@ -967,10 +999,21 @@ export const AutoProducePage: React.FC = () => {
                           ? '进行中'
                           : '等待中';
 
+                const openStageWorkspace = (toggle: boolean) => {
+                  const nextId = toggle && selected ? null : st.step_id;
+                  setInspectedStageId(nextId);
+                  if (nextId) {
+                    window.setTimeout(() => {
+                      document.querySelector('[data-testid="auto-inline-stage-panel"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }, 60);
+                  }
+                };
+
                 return (
                   <div
                     key={st.step_id}
-                    className={`surface-card surface-card-interactive flex flex-col overflow-hidden p-3.5 transition-all ${
+                    onClick={() => openStageWorkspace(true)}
+                    className={`surface-card surface-card-interactive flex cursor-pointer flex-col overflow-hidden p-3.5 transition-all ${
                       selected || active ? 'mode-card-active bg-[var(--surface-raised)]' : ''
                     }`}
                   >
@@ -994,7 +1037,10 @@ export const AutoProducePage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => setInspectedStageId(selected ? null : st.step_id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openStageWorkspace(true);
+                      }}
                       className="cinema-monitor mb-3 aspect-[16/9.5] overflow-hidden rounded-xl"
                     >
                       <MediaPreview
@@ -1031,7 +1077,10 @@ export const AutoProducePage: React.FC = () => {
                     <button
                       type="button"
                       data-testid={`auto-stage-${st.step_id}`}
-                      onClick={() => setInspectedStageId(st.step_id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openStageWorkspace(false);
+                      }}
                       className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
                     >
                       <span className="flex items-center gap-1.5">
@@ -1069,7 +1118,7 @@ export const AutoProducePage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          updateProjectSettings(project.id, { brief_override: inlineBrief });
+                          updateProjectSettings(project.id, { prompt: inlineBrief, brief_override: inlineBrief });
                           setToast('已原地保存创意提要修改，下游受影响节点将按需更新');
                         }}
                         className="btn-iris rounded-full px-4 py-1.5 text-[12px]"
@@ -1092,9 +1141,13 @@ export const AutoProducePage: React.FC = () => {
                       <span className="text-[12px] text-[var(--muted)]">修改大纲后自动同步工程版本，已锁定镜头受保护</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          updateScriptOutline(project.id, inlineLogline, project.script_data?.outline || [])
-                        }
+                        onClick={() => {
+                          const existingScenes =
+                            project.script_data?.scenes && project.script_data.scenes.length > 0
+                              ? project.script_data.scenes
+                              : project.script_data?.outline || [];
+                          updateScriptOutline(project.id, inlineLogline, existingScenes);
+                        }}
                         className="btn-iris rounded-full px-4 py-1.5 text-[12px]"
                       >
                         原地保存剧本大纲

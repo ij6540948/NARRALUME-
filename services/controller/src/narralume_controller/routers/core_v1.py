@@ -57,6 +57,8 @@ from ..helpers import (
     default_timeline,
     emit_event,
     record_revision,
+    resolve_capability_engine_or_422,
+    safe_filename_part,
     save_idempotency,
 )
 from ..models import (
@@ -1256,9 +1258,26 @@ def get_asset_content(
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材文件尚未落盘"})
     size = path.stat().st_size
     if range_header and range_header.startswith("bytes="):
-        start_s, _, end_s = range_header[6:].partition("-")
-        start = int(start_s) if start_s else 0
-        end = int(end_s) if end_s else size - 1
+        if size <= 0:
+            raise HTTPException(status_code=416, detail={"code": "range_not_satisfiable", "message": "空文件无法按范围读取"})
+        first_range = range_header[6:].split(",", 1)[0].strip()
+        start_s, sep, end_s = first_range.partition("-")
+        if not sep:
+            raise HTTPException(status_code=416, detail={"code": "range_not_satisfiable", "message": "无效 Range 请求头"})
+        try:
+            if not start_s and end_s:
+                suffix = int(end_s)
+                if suffix <= 0:
+                    raise ValueError("suffix<=0")
+                start = max(0, size - suffix)
+                end = size - 1
+            else:
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else size - 1
+        except ValueError as exc:
+            raise HTTPException(status_code=416, detail={"code": "range_not_satisfiable", "message": "Range 数值格式无效"}) from exc
+        if start < 0 or start >= size or end < start:
+            raise HTTPException(status_code=416, detail={"code": "range_not_satisfiable", "message": "请求字节范围超出文件长度"}, headers={"Content-Range": f"bytes */{size}"})
         end = min(end, size - 1)
         with path.open("rb") as f:
             f.seek(start)
@@ -1290,7 +1309,8 @@ def create_asset_proxy(asset_id: str, req: ProxyReq, db: Session = Depends(get_d
     if not asset:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在"})
     src = _vault().object_path(asset.sha256)
-    dst = _vault().proxies_dir / f"{asset.id}_{req.preset}.mp4"
+    safe_preset = safe_filename_part(req.preset, fallback="720p_h264", max_len=32)
+    dst = _vault().proxies_dir / f"{asset.id}_{safe_preset}.mp4"
     job = JobModel(
         project_id=asset.project_id or "global",
         kind="media.proxy",
@@ -2263,7 +2283,8 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
         db.commit()
         return _serialize_job(job)
 
-    out_file = vault.exports_dir / f"{project_id}_{req.preset}.{ext}"
+    safe_preset = safe_filename_part(req.preset, fallback="1080p_rec709", max_len=32)
+    out_file = vault.exports_dir / f"{project_id}_{safe_preset}.{ext}"
     result = await asyncio.to_thread(
         render_timeline_headless,
         proj.timeline_data or {},
@@ -2624,7 +2645,7 @@ def apply_agent_plan(plan_id: str, req: PlanApplyReq, db: Session = Depends(get_
             sh = db.get(ShotModel, sid) if sid else None
             if sh:
                 fplan = plan_video_generation_frames(sh.duration_frames)
-                cap_res = resolve_capability_engine(
+                cap_res = resolve_capability_engine_or_422(
                     cap,
                     override_id=op.get("model_id") or op.get("engine_id"),
                     project_settings=proj.settings,
@@ -2850,8 +2871,19 @@ def pause_run(run_id: str, req: IdemOnlyReq, db: Session = Depends(get_db)):
     paused_cnt = control_run_child_jobs(db, list((run.outputs or {}).get("dispatched_job_ids") or []), "pause")
     run.state = "WAITING_MANUAL"
     run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"已由创作者手动暂停（同步暂停 {paused_cnt} 个排队作业）"}]
+    flag_modified(run, "logs")
     db.commit()
-    return {"id": run.id, "state": run.state, "steps": run.steps, "paused_jobs": paused_cnt}
+    return {
+        "id": run.id,
+        "workflow_id": run.workflow_id,
+        "project_id": run.project_id,
+        "state": run.state,
+        "steps": run.steps,
+        "logs": run.logs,
+        "outputs": run.outputs,
+        "orchestrator": run.orchestrator_meta,
+        "paused_jobs": paused_cnt,
+    }
 
 
 # 45. POST /api/v1/runs/{run_id}/resume
@@ -2872,12 +2904,33 @@ def resume_run(run_id: str, req: RunResumeReq, db: Session = Depends(get_db)):
         if wf_def and proj:
             execute_dag_frontier(db, proj, wf_def, run)
             db.commit()
-            return {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "resumed_jobs": resumed_cnt}
+            return {
+                "id": run.id,
+                "workflow_id": run.workflow_id,
+                "project_id": run.project_id,
+                "state": run.state,
+                "steps": run.steps,
+                "logs": run.logs,
+                "outputs": run.outputs,
+                "orchestrator": run.orchestrator_meta,
+                "resumed_jobs": resumed_cnt,
+            }
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     run.state = "RUNNING" if workers else "WAITING_DEVICE"
     run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"恢复执行（释放 {resumed_cnt} 个暂停作业）-> {run.state}"}]
+    flag_modified(run, "logs")
     db.commit()
-    return {"id": run.id, "state": run.state, "steps": run.steps, "resumed_jobs": resumed_cnt}
+    return {
+        "id": run.id,
+        "workflow_id": run.workflow_id,
+        "project_id": run.project_id,
+        "state": run.state,
+        "steps": run.steps,
+        "logs": run.logs,
+        "outputs": run.outputs,
+        "orchestrator": run.orchestrator_meta,
+        "resumed_jobs": resumed_cnt,
+    }
 
 
 # 46. POST /api/v1/runs/{run_id}/approve
@@ -2985,7 +3038,7 @@ def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get
                 continue
             j_state = "queued" if workers else "WAITING_DEVICE"
             fplan = plan_video_generation_frames(sh.duration_frames)
-            vid_res = resolve_capability_engine("video.generate", project_settings=proj.settings, run_inputs=run.inputs)
+            vid_res = resolve_capability_engine_or_422("video.generate", project_settings=proj.settings, run_inputs=run.inputs)
             new_job = JobModel(
                 project_id=proj.id,
                 kind="video.generate",

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, Cloud, RefreshCw, Sparkles } from 'lucide-react';
 
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -62,8 +62,15 @@ export const AccountSwitcherPopover: React.FC<AccountSwitcherPopoverProps> = ({
     const onDown = (e: MouseEvent) => {
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
   const activeGoogle = accounts.find((a) => a.vendor === 'google_gemini' && a.is_active);
@@ -76,7 +83,7 @@ export const AccountSwitcherPopover: React.FC<AccountSwitcherPopoverProps> = ({
       await loadAccounts();
       setToast(`已秒切至「${acct.label}」`);
     } catch (err) {
-      setToast(`切换失败：${String(err)}`);
+      setToast(`切换失败：${formatApiError(err)}`);
     } finally {
       setBusyId(null);
     }
@@ -89,7 +96,7 @@ export const AccountSwitcherPopover: React.FC<AccountSwitcherPopoverProps> = ({
       await loadAccounts();
       setToast(res.message || '已标记满额并切换至备用账号');
     } catch (err) {
-      setToast(`切换失败：${String(err)}`);
+      setToast(`切换失败：${formatApiError(err)}`);
     } finally {
       setBusyId(null);
     }

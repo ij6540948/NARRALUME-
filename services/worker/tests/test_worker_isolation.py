@@ -352,6 +352,45 @@ def test_pluggable_cli_template_and_http_api_engine_execution(tmp_path: Path, mo
     assert execute_pluggable_engine({"id": "musetalk-v1.5", "runner_kind": "builtin_runner"}, "audio.lip", {}, [], tmp_path) is None
 
 
+def test_worker_10gbe_lan_retry_and_persistent_config(tmp_path, monkeypatch):
+    """Prove Worker loads persistent worker_config.json (for 6-GPU LAN deployment) and retries transient LAN drops during chunked upload without discarding GPU renders."""
+    import hashlib
+    import json
+    import httpx
+    from narralume_worker.worker_entry import NarralumeWorkerAgent, load_worker_config
+
+    cfg_file = tmp_path / "worker_config.json"
+    cfg_file.write_text(json.dumps({"controller_url": "http://192.168.10.2:8000", "pairing_code": "STUDIO-10G", "chunk_size_mb": 16}), encoding="utf-8")
+    loaded = load_worker_config(cfg_file)
+    assert loaded["controller_url"] == "http://192.168.10.2:8000"
+    assert loaded["chunk_size_mb"] == 16
+
+    agent = NarralumeWorkerAgent("http://192.168.10.2:8000", worker_id="w-test", pairing_code="STUDIO-10G", chunk_size_mb=16)
+    assert agent.chunk_size_bytes == 16 * 1024 * 1024
+
+    calls = {"put_attempts": 0}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/assets/uploads":
+            return httpx.Response(200, json={"upload_id": "up-1"})
+        if "/chunks/" in request.url.path:
+            calls["put_attempts"] += 1
+            if calls["put_attempts"] <= 2:
+                raise httpx.ConnectError("transient 10GbE blip")
+            return httpx.Response(200, json={"ok": True})
+        if request.url.path.endswith("/commit"):
+            return httpx.Response(200, json={"id": "asset-lan-ok"})
+        return httpx.Response(404)
+
+    monkeypatch.setattr("narralume_worker.worker_entry.time.sleep", lambda _s: None)
+    raw = b"NARRALUME_TEST_FRAME" * 100
+    art = {"filename": "shot.mp4", "mime": "video/mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest()}
+    with httpx.Client(transport=httpx.MockTransport(_handler)) as cli:
+        saved = agent._upload_output_asset(cli, "proj-1", art)
+    assert saved["id"] == "asset-lan-ok"
+    assert calls["put_attempts"] == 3
+
+
 
 
 

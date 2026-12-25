@@ -219,10 +219,23 @@ export const ExportModal: React.FC<{
           execution_mode: executionMode,
         });
         const safeTitle = (project.title || project.id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
+        const extMap: Record<ExportFormatId, string> = {
+          mp4_1080p: 'mp4',
+          mp4_4k: 'mp4',
+          mp4_9x16: 'mp4',
+          mov_1080p: 'mov',
+          webm_alpha: 'webm',
+          audio_wav: 'wav',
+          batch_all: 'zip',
+          otio: 'otio',
+          mlt: 'mlt',
+          srt: 'srt',
+          vtt: 'vtt',
+        };
         const dlName =
           typeof res.download_filename === 'string' && !res.download_filename.startsWith(project.id)
             ? res.download_filename
-            : `${safeTitle}.${format === 'srt' ? 'srt' : format === 'otio' ? 'otio' : format === 'mlt' ? 'mlt' : 'mp4'}`;
+            : `${safeTitle}.${extMap[format] || 'mp4'}`;
         const dlContent = typeof res.download_content === 'string' ? res.download_content : undefined;
         const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
         const dlMime = typeof res.download_mime === 'string' ? res.download_mime : 'application/octet-stream';

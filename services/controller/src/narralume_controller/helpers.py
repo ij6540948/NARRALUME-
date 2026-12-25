@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +14,24 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from .models import EventLogModel, IdempotencyModel, ProjectModel, RevisionModel, ShotModel
+
+_UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
+
+
+def safe_filename_part(raw: Any, fallback: str = "item", max_len: int = 40) -> str:
+    txt = _UNSAFE_FILENAME_RE.sub("_", str(raw or "")).strip(" ._-")
+    txt = re.sub(r"\s+", "_", txt)
+    txt = re.sub(r"_+", "_", txt)[:max_len].strip(" ._-")
+    return txt or fallback
+
+
+def resolve_capability_engine_or_422(capability: str, **kwargs: Any) -> dict[str, Any]:
+    from adapters.capability_registry import resolve_capability_engine
+
+    try:
+        return resolve_capability_engine(capability, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "capability_engine_invalid", "message": str(exc)}) from exc
 
 
 def canonical_sha256(payload: Any) -> str:

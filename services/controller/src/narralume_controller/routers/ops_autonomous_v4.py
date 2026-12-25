@@ -5,6 +5,7 @@ Covers: A19-07/09/13, A20-06/11..15/17/19/20, A22-03, A26-07/08/11/18, A28-03/10
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import platform
@@ -19,17 +20,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.account_vault import is_encrypted_api_key
 from adapters.asset_vault import AssetVault
-from adapters.capability_registry import resolve_capability_engine
 from adapters.dpapi_vault import is_windows_dpapi_available, protect_secret, unprotect_secret
 from adapters.media_engine import find_ffmpeg_binary, render_timeline_headless
 from adapters.studio_config import load_studio_settings
 
 from .. import config as ctrl_config
 from ..db import get_db
-from ..helpers import canonical_sha256, emit_event, record_revision
+from ..helpers import canonical_sha256, emit_event, record_revision, resolve_capability_engine_or_422
 from ..models import AccountProfileModel, AssetModel, JobModel, ProjectModel, QualificationModel, SeriesModel, ShotModel, TakeModel, WorkerModel
 
 router = APIRouter(prefix="/api/v1", tags=["v4-ops-autonomous"])
@@ -698,6 +699,20 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
         shot.selected_take_id = winner["take_id"]
         if winner.get("asset_id"):
             shot.preview_url = f"/api/v1/assets/{winner['asset_id']}/content"
+            proj_row = db.get(ProjectModel, project_id)
+            if proj_row and proj_row.timeline_data:
+                tl = copy.deepcopy(proj_row.timeline_data)
+                changed = False
+                for trk in tl.get("tracks") or []:
+                    if trk.get("id") == "V1":
+                        for clip in trk.get("clips") or []:
+                            if clip.get("shot_id") == shot.id or clip.get("label") == shot.title:
+                                clip["asset_id"] = winner["asset_id"]
+                                clip["preview_url"] = shot.preview_url
+                                changed = True
+                if changed:
+                    proj_row.timeline_data = tl
+                    flag_modified(proj_row, "timeline_data")
         db.commit()
     return {
         "shot_id": shot_id,
@@ -734,7 +749,7 @@ def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, 
             skipped_human_locked.append(sid)
             continue
         new_seed = int(uuid.uuid4().int % 2_000_000_000)
-        remed_res = resolve_capability_engine("video.generate", project_settings=proj.settings)
+        remed_res = resolve_capability_engine_or_422("video.generate", project_settings=proj.settings)
         retuned_params = {
             **(remed_res["engine_spec"].get("default_params") or {}),
             "prompt": f"{sh.prompt}, strict character face and costume fidelity, steady camera",
@@ -819,7 +834,7 @@ def batch_produce_series_episodes(series_id: str, db: Session = Depends(get_db))
                 cap_reg = load_capability_registry()
                 v_list = (cap_reg.get("engines_by_capability") or {}).get("video.generate") or []
                 sync_engine_id = next((str(e.get("id")) for e in v_list if "sync" in str(e.get("id", "")).lower() or "minimax" in str(e.get("id", "")).lower()), None)
-            ep_vid_res = resolve_capability_engine(
+            ep_vid_res = resolve_capability_engine_or_422(
                 "video.generate",
                 override_id=sync_engine_id,
                 project_settings=ep.settings,
@@ -1246,7 +1261,14 @@ def submit_run_final_review(project_id: str, run_id: str, req: FinalReviewReq, d
             prev_job = next((cj for cj in cand_jobs if str((cj.params or {}).get("shot_id") or "") == sid), None)
         if not prev_job:
             continue
-        src_aid = prev_job.outputs[0] if prev_job.outputs else None
+        raw_outs = prev_job.outputs
+        if isinstance(raw_outs, list):
+            src_aid = str(raw_outs[0]) if raw_outs else None
+        elif isinstance(raw_outs, dict):
+            ids = raw_outs.get("output_asset_ids") or raw_outs.get("asset_ids") or []
+            src_aid = str(ids[0]) if isinstance(ids, list) and ids else None
+        else:
+            src_aid = None
         rw = _queue_shot_regeneration(
             db,
             run,

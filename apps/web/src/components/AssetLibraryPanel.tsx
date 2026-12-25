@@ -25,7 +25,7 @@ import { ContextualActionBar } from './ContextualActionBar';
 import { MediaLightboxModal, type LightboxAssetItem } from './MediaLightboxModal';
 import { MediaPreview } from './MediaPreview';
 import { formatFriendlyAssetName, getAssetMediaKindLabel } from './VisualAssetPicker';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export interface LibraryAsset extends LightboxAssetItem {
@@ -51,6 +51,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
 }) => {
   const { projects, backendOnline, setToast } = useStudioStore();
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
+  const [knownCollections, setKnownCollections] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchText, setSearchText] = useState('');
   const [mimeFilter, setMimeFilter] = useState<'all' | 'image/' | 'video/' | 'audio/'>('all');
@@ -84,6 +85,12 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
       });
       const items = (res.items || []) as unknown as LibraryAsset[];
       setAssets(items);
+      const nextCols = Array.from(new Set(items.map((a) => a.collection || '未分类素材'))).filter(Boolean);
+      if (collectionFilter === 'all' && !searchText.trim() && mimeFilter === 'all' && !onlyFavorites) {
+        setKnownCollections(nextCols);
+      } else if (nextCols.length > 0) {
+        setKnownCollections((prev) => Array.from(new Set([...prev, ...nextCols])));
+      }
       onAssetsLoaded?.(items);
     } catch {
       // keep existing
@@ -103,8 +110,10 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
 
   const visibleAssets = assets.filter((a) => {
     const q = searchText.trim().toLowerCase();
+    const friendly = formatFriendlyAssetName(a).toLowerCase();
     const matchText =
       !q ||
+      friendly.includes(q) ||
       (a.original_name || '').toLowerCase().includes(q) ||
       (a.tags || []).some((t) => t.toLowerCase().includes(q)) ||
       (a.collection || '').toLowerCase().includes(q);
@@ -114,7 +123,9 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     return matchText && matchMime && matchCol && matchFav;
   });
 
-  const collections = Array.from(new Set(assets.map((a) => a.collection || '未分类素材'))).filter(Boolean);
+  const collections = Array.from(
+    new Set([...knownCollections, ...assets.map((a) => a.collection || '未分类素材')]),
+  ).filter(Boolean);
 
   const uploadFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
@@ -131,7 +142,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
               : `已分片校验入库并生成缩略图：${file.name}`,
           );
         } catch (err) {
-          setToast(`上传失败：${String(err)}`);
+          setToast(`上传失败：${formatApiError(err)}`);
         } finally {
           setUploadPct(null);
         }
@@ -530,9 +541,11 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   type="button"
                   onClick={() => toggleSelect(a.id)}
                   aria-label={`选择 ${friendlyTitle}`}
-                  className="absolute left-2.5 top-2.5 z-10 rounded-md bg-black/60 p-1 text-white/90 hover:bg-black/80"
+                  className={`absolute left-2.5 top-2.5 z-10 rounded-md p-1 transition ${
+                    checked ? 'bg-white text-[#111318] shadow' : 'bg-black/60 text-white/90 hover:bg-black/80'
+                  }`}
                 >
-                  {checked ? <CheckSquare className="h-4 w-4 text-[var(--accent)]" /> : <Square className="h-4 w-4" />}
+                  {checked ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
                 </button>
                 <button
                   type="button"
@@ -599,8 +612,8 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
         )}
         </div>
       ) : (
-        <div data-testid="asset-list-view" className="surface-card overflow-hidden">
-          <table className="w-full text-left text-[12.5px]">
+        <div data-testid="asset-list-view" className="surface-card overflow-x-auto">
+          <table className="w-full min-w-[680px] text-left text-[12.5px]">
             <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg)]/60 text-[11.5px] text-[var(--muted)]">
               <tr>
                 <th className="w-10 px-3 py-2.5">选</th>
@@ -617,13 +630,14 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                 return (
                   <tr
                     key={a.id}
+                    onClick={() => setLightboxAsset(a)}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       setContextMenu({ x: e.clientX, y: e.clientY, asset: a });
                     }}
-                    className="hover:bg-[var(--surface-raised)]/40"
+                    className="cursor-pointer hover:bg-[var(--surface-raised)]/40"
                   >
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={checked} onChange={() => toggleSelect(a.id)} />
                     </td>
                     <td className="px-3 py-2.5 font-medium text-[var(--text)]">
@@ -649,7 +663,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                         ))}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-right">
+                    <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1.5">
                         <button type="button" onClick={() => setLightboxAsset(a)} className="rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]">
                           预览

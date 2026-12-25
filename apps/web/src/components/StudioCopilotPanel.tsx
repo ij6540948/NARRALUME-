@@ -42,7 +42,7 @@ const FALLBACK_TASKS: QuickTaskSpec[] = [
   { id: 'qt-video-retake', title: '视频生成 / 局部修改与延长', subtitle: '首尾帧生视频、去物换字、动作迁移与末帧续写', keywords: ['视频', '图生视频', '去物', '换字', '延长', '续写', '动作迁移'], action_type: 'drawer', drawer_tab: 'video', availability_key: 'video_generation', category: '视频创作' },
   { id: 'qt-voice-lipsync', title: '配音 / 声音克隆 / 口型同步 / 字幕', subtitle: '多角色情绪配音、授权音色克隆、口型同步、配乐音效与语音转字幕', keywords: ['声音', '配音', '克隆', '声音克隆', '口型', '口型同步', '字幕', '转字幕', '降噪', '人声分离', '配乐', '音效'], action_type: 'drawer', drawer_tab: 'audio', availability_key: 'audio_studio', category: '声音与口型' },
   { id: 'qt-camera-3d', title: '3D 导演运镜与景别构图', subtitle: '直观拖拽 3D 机位、推拉摇移环绕动态预演并写入镜头', keywords: ['运镜', '3d', '机位', '推镜', '拉镜', '环绕', '景别'], action_type: 'drawer', drawer_tab: 'camera', availability_key: 'always_ready', category: '导演摄影' },
-  { id: 'qt-character-pack', title: '虚拟演员与角色一致性定妆', subtitle: '绑定人物多角度参考图、服装与场景包，跨作品锁脸', keywords: ['角色', '人物', '演员', '锁脸', '一致性', '参考包', 'lora'], action_type: 'route', route: '/media?tab=refs', availability_key: 'always_ready', category: '角色与资产' },
+  { id: 'qt-character-pack', title: '虚拟演员与角色一致性定妆', subtitle: '绑定人物多角度参考图、服装与场景包，跨作品锁脸', keywords: ['角色', '人物', '演员', '锁脸', '一致性', '参考包', 'lora'], action_type: 'route', route: '/media?tab=packs', availability_key: 'always_ready', category: '角色与资产' },
   { id: 'qt-viral-localize', title: '爆款视频拆解与跨语出海量产', subtitle: '热点追踪、双片逐镜拉片、原创度复核与英/日/西批量变体', keywords: ['爆款', '拆解', '拉片', '出海', '多语言', '英语', '日语', '本土化', '批量'], action_type: 'route', route: '/media?tab=breakdown', availability_key: 'always_ready', category: '商业出海' },
   { id: 'qt-pro-timeline', title: '直接进专业多轨剪辑与导出', subtitle: '导入本地视频/音频立刻剪辑、调色、字幕、混音与 9:16/4K 导出', keywords: ['剪辑', '时间线', '多轨', '调色', 'lut', '转场', '导出', '竖屏'], action_type: 'mode', mode: 'manual', availability_key: 'always_ready', category: '多轨后期' },
   { id: 'qt-publish-monitor', title: '全网发布播放量与完播率监察', subtitle: '追踪 YouTube/TikTok/抖音等平台播放增速，爆款自动扩产', keywords: ['监测', '监察', '播放量', '观看率', '完播率', '大屏', '回流'], action_type: 'route', route: '/media?tab=monitor', availability_key: 'always_ready', category: '经营增长' },
@@ -475,7 +475,7 @@ export const StudioCopilotPanel: React.FC = () => {
 
                     {filteredModules.length > 0 && (
                       <div className="space-y-1.5 pt-2">
-                        <div className="text-[11px] font-semibold text-[var(--muted)]">584 项完整能力域索引匹配</div>
+                        <div className="text-[11px] font-semibold text-[var(--muted)]">更多相关专业能力</div>
                         {filteredModules.map((m) => (
                           <div
                             key={m.code}

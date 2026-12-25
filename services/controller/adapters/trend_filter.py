@@ -301,7 +301,23 @@ def filter_and_rank_trends(
         scored.append((rank_key, row))
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
-    accepted = [item for _, item in scored[:limit]]
+    # Round-robin across platforms so multi-platform pulls (e.g. Bilibili + YouTube on CN) aren't monopolized by 1 source
+    by_plat: dict[str, list[dict[str, Any]]] = {}
+    for _, item in scored:
+        pk = str(item.get("platform") or "other").split("/", 1)[0].strip().lower()
+        by_plat.setdefault(pk, []).append(item)
+    accepted: list[dict[str, Any]] = []
+    buckets = list(by_plat.values())
+    idx = 0
+    while len(accepted) < limit and buckets:
+        next_buckets: list[list[dict[str, Any]]] = []
+        for b in buckets:
+            if idx < len(b) and len(accepted) < limit:
+                accepted.append(b[idx])
+            if idx + 1 < len(b):
+                next_buckets.append(b)
+        buckets = next_buckets
+        idx += 1
     filtered_out = sum(v for k, v in dropped.items() if k != "duplicate")
     return {
         "rows": accepted,

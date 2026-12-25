@@ -422,17 +422,17 @@ export const ManualEditorPage: React.FC = () => {
       } else if ((e.metaKey || e.ctrlKey) && lower === 'y') {
         e.preventDefault();
         redoTimeline(project.id);
-      } else if (lower === 'c' || lower === 's') {
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (lower === 'c' || lower === 's')) {
         e.preventDefault();
         splitClip(project.id, selectedClipId, playheadFrame);
-      } else if (lower === 'j') {
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && lower === 'j') {
         e.preventDefault();
         setPlaying(false);
         setPlayheadFrame((f) => Math.max(0, f - 12));
-      } else if (lower === 'k') {
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && lower === 'k') {
         e.preventDefault();
         setPlaying(false);
-      } else if (lower === 'l') {
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && lower === 'l') {
         e.preventDefault();
         setPlaying(true);
       } else if (e.key === 'ArrowLeft') {
@@ -445,32 +445,26 @@ export const ManualEditorPage: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [project, selectedClipId, playheadFrame, totalFrames, splitClip, undoTimeline, redoTimeline]);
 
-  if (!project) return null;
-
-  const STANDARD_LANES: TimelineTrack[] = [
-    { id: 'V2', name: '叠加轨', kind: 'graphic', order: 0, locked: false, muted: false, clips: [] },
-    { id: 'V1', name: '视频轨', kind: 'video', order: 1, locked: false, muted: false, clips: [] },
-    { id: 'T1', name: '字幕轨', kind: 'subtitle', order: 2, locked: false, muted: false, clips: [] },
-    { id: 'A1', name: '对话轨', kind: 'audio', order: 3, locked: false, muted: false, clips: [] },
-    { id: 'A2', name: '音乐轨', kind: 'audio', order: 4, locked: false, muted: false, clips: [] },
-  ];
-  const existingById = new Map(safeTracks.map((trk) => [trk.id, trk]));
-  const displayTracks: TimelineTrack[] = [
-    ...STANDARD_LANES.map((std) => existingById.get(std.id) || std),
-    ...safeTracks.filter((trk) => !STANDARD_LANES.some((s) => s.id === trk.id)),
-  ];
-
-  const color = {
-    ocio_profile: 'ACEScg -> Rec.709',
-    exposure: 0,
-    contrast: 0,
-    highlights: 0,
-    shadows: 0,
-    saturation: 0,
-    ...(tl?.color_config ?? {}),
-  };
-  const pxPerFrame = zoomPps / 24;
-  const playheadLeftPx = Math.round(playheadFrame * pxPerFrame);
+  const [layoutPreset, setLayoutPreset] = useState<'standard' | 'review' | 'timeline' | 'color'>(() => {
+    try {
+      const saved = localStorage.getItem('narralume_nle_layout_v1');
+      if (saved === 'review' || saved === 'timeline' || saved === 'color') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'standard';
+  });
+  const [timelineHeightPx, setTimelineHeightPx] = useState<number>(() => {
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const cap = Math.max(180, Math.min(260, Math.round(vh * 0.27)));
+    try {
+      const n = Number(localStorage.getItem('narralume_nle_tl_h_v1'));
+      if (n >= 168 && n <= 460) return Math.min(n, Math.max(200, Math.round(vh * 0.32)));
+    } catch {
+      // ignore
+    }
+    return cap;
+  });
 
   // Sync preview monitor frame to V1 clip, V2 overlay & T1 subtitle track under playheadFrame
   const v1Track = safeTracks.find((t) => t.id === 'V1');
@@ -479,14 +473,7 @@ export const ManualEditorPage: React.FC = () => {
     v1Track?.clips.find(
       (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
     ) || v1Track?.clips[0];
-  const activeOverlayClip = !v2Track?.muted
-    ? v2Track?.clips.find(
-        (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
-      )
-    : undefined;
   const allClips = safeTracks.flatMap((t) => (t.clips ?? []).map((c) => ({ track: t, clip: c })));
-  const selectedEntry = allClips.find((e) => e.clip.id === selectedClipId) || (activeVideoClip && v1Track ? { track: v1Track, clip: activeVideoClip } : allClips[0]);
-  const selectedClip = selectedEntry?.clip;
 
   // Keep V1 inspector selection synced to the active V1 clip under playhead when scrubbing/playing
   useEffect(() => {
@@ -499,16 +486,6 @@ export const ManualEditorPage: React.FC = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVideoClip?.id]);
-  const activeAudioClip =
-    selectedEntry?.track.kind === 'audio'
-      ? selectedEntry.clip
-      : safeTracks.find((t) => t.kind === 'audio' && t.clips.length > 0)?.clips[0];
-  const subtitleTrack = safeTracks.find((t) => t.kind === 'subtitle');
-  const activeSubtitle = !subtitleTrack?.muted
-    ? subtitleTrack?.clips.find(
-        (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
-      )
-    : undefined;
 
   useEffect(() => {
     const onFsChange = () => {
@@ -537,7 +514,52 @@ export const ManualEditorPage: React.FC = () => {
       window.removeEventListener('resize', rafSync);
       document.removeEventListener('fullscreenchange', rafSync);
     };
-  }, [previsOpen, nativeOpenReelMode, isMonitorFullscreen]);
+  }, [previsOpen, nativeOpenReelMode, isMonitorFullscreen, project?.id]);
+
+  if (!project) return null;
+
+  const STANDARD_LANES: TimelineTrack[] = [
+    { id: 'V2', name: '叠加轨', kind: 'graphic', order: 0, locked: false, muted: false, clips: [] },
+    { id: 'V1', name: '视频轨', kind: 'video', order: 1, locked: false, muted: false, clips: [] },
+    { id: 'T1', name: '字幕轨', kind: 'subtitle', order: 2, locked: false, muted: false, clips: [] },
+    { id: 'A1', name: '对话轨', kind: 'audio', order: 3, locked: false, muted: false, clips: [] },
+    { id: 'A2', name: '音乐轨', kind: 'audio', order: 4, locked: false, muted: false, clips: [] },
+  ];
+  const existingById = new Map(safeTracks.map((trk) => [trk.id, trk]));
+  const displayTracks: TimelineTrack[] = [
+    ...STANDARD_LANES.map((std) => existingById.get(std.id) || std),
+    ...safeTracks.filter((trk) => !STANDARD_LANES.some((s) => s.id === trk.id)),
+  ];
+
+  const color = {
+    ocio_profile: 'ACEScg -> Rec.709',
+    exposure: 0,
+    contrast: 0,
+    highlights: 0,
+    shadows: 0,
+    saturation: 0,
+    ...(tl?.color_config ?? {}),
+  };
+  const pxPerFrame = zoomPps / 24;
+  const playheadLeftPx = Math.round(playheadFrame * pxPerFrame);
+
+  const activeOverlayClip = !v2Track?.muted
+    ? v2Track?.clips.find(
+        (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+      )
+    : undefined;
+  const selectedEntry = allClips.find((e) => e.clip.id === selectedClipId) || (activeVideoClip && v1Track ? { track: v1Track, clip: activeVideoClip } : allClips[0]);
+  const selectedClip = selectedEntry?.clip;
+  const activeAudioClip =
+    selectedEntry?.track.kind === 'audio'
+      ? selectedEntry.clip
+      : safeTracks.find((t) => t.kind === 'audio' && t.clips.length > 0)?.clips[0];
+  const subtitleTrack = safeTracks.find((t) => t.kind === 'subtitle');
+  const activeSubtitle = !subtitleTrack?.muted
+    ? subtitleTrack?.clips.find(
+        (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+      )
+    : undefined;
 
   const toggleMonitorFullscreen = () => {
     const el = previewMonitorRef.current;
@@ -686,7 +708,7 @@ export const ManualEditorPage: React.FC = () => {
         setToast(`已载入本地素材「${file.name}」，可双击或拖拽插入轨道`);
       }
     } catch (err) {
-      setToast(`上传提示：${String(err)}`);
+      setToast(`上传提示：${formatApiError(err)}`);
     } finally {
       setUploading(false);
       e.target.value = '';
@@ -749,29 +771,11 @@ export const ManualEditorPage: React.FC = () => {
     return best;
   };
 
-  const [layoutPreset, setLayoutPreset] = useState<'standard' | 'review' | 'timeline' | 'color'>(() => {
-    try {
-      const saved = localStorage.getItem('narralume_nle_layout_v1');
-      if (saved === 'review' || saved === 'timeline' || saved === 'color') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return 'standard';
-  });
-  const [timelineHeightPx, setTimelineHeightPx] = useState<number>(() => {
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-    const cap = Math.max(180, Math.min(280, Math.round(vh * 0.28)));
-    try {
-      const n = Number(localStorage.getItem('narralume_nle_tl_h_v1'));
-      if (n >= 168 && n <= 460) return Math.min(n, Math.max(210, Math.round(vh * 0.34)));
-    } catch {
-      // ignore
-    }
-    return cap;
-  });
-
   const applyLayoutPreset = (preset: 'standard' | 'review' | 'timeline' | 'color') => {
     setLayoutPreset(preset);
+    if (preset === 'color' && (inspectorTab === 'subtitle' || inspectorTab === 'brand')) {
+      setInspectorTab('video');
+    }
     const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
     const maxSafeTl = Math.max(200, Math.min(280, Math.floor(vh * 0.31)));
     const nextH =
@@ -780,8 +784,8 @@ export const ManualEditorPage: React.FC = () => {
         : preset === 'review'
           ? 168
           : preset === 'color'
-            ? Math.min(210, Math.floor(vh * 0.24))
-            : Math.min(220, Math.floor(vh * 0.26));
+            ? Math.min(200, Math.floor(vh * 0.24))
+            : Math.min(215, Math.floor(vh * 0.26));
     setTimelineHeightPx(nextH);
     try {
       localStorage.setItem('narralume_nle_layout_v1', preset);
@@ -822,7 +826,7 @@ export const ManualEditorPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="flex min-h-[calc(100vh-92px)] flex-col gap-1.5 px-3 py-1.5 lg:h-[calc(100vh-88px)] lg:overflow-hidden lg:px-3.5">
+      <div className="flex min-h-[calc(100vh-98px)] flex-col gap-1.5 px-3 py-1.5 lg:h-[calc(100vh-98px)] lg:overflow-hidden lg:px-3.5">
         {/* Commercial NLE Workspace Layout Presets Bar (Audit §3.4: DaVinci / Premiere adaptable workspace) */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11.5px]">
           <div className="flex items-center gap-1.5">
@@ -911,7 +915,14 @@ export const ManualEditorPage: React.FC = () => {
         <div className={`grid min-h-0 flex-1 grid-cols-1 gap-2.5 ${gridColsClass}`}>
           {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
-            <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
+            <input
+              ref={uploadInputRef}
+              type="file"
+              accept="video/*,audio/*,image/*"
+              onChange={handleUploadLocalFile}
+              className="hidden"
+            />
+            <div role="tablist" aria-label="媒体库分类" className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
               {[
                 { id: 'media', label: '素材' },
                 { id: 'shots', label: '镜头' },
@@ -920,6 +931,8 @@ export const ManualEditorPage: React.FC = () => {
                 <button
                   key={t.id}
                   type="button"
+                  role="tab"
+                  aria-selected={binTab === t.id}
                   data-testid={`manual-bin-tab-${t.id}`}
                   onClick={() => setBinTab(t.id as 'media' | 'shots' | 'music')}
                   className={`flex-1 rounded-md py-1 font-medium transition-colors ${
@@ -942,27 +955,18 @@ export const ManualEditorPage: React.FC = () => {
                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-2.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
                 />
               </div>
-              {binTab === 'media' && (
-                <>
-                  <input
-                    ref={uploadInputRef}
-                    type="file"
-                    accept="video/*,audio/*,image/*"
-                    onChange={handleUploadLocalFile}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    data-testid="manual-upload-btn"
-                    disabled={uploading}
-                    onClick={() => uploadInputRef.current?.click()}
-                    title="上传本地视频/音频/图片素材"
-                    className="flex h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{uploading ? '上传中' : '导入'}</span>
-                  </button>
-                </>
+              {(binTab === 'media' || binTab === 'music') && (
+                <button
+                  type="button"
+                  data-testid="manual-upload-btn"
+                  disabled={uploading}
+                  onClick={() => uploadInputRef.current?.click()}
+                  title="上传本地视频/音频/图片素材"
+                  className="flex h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{uploading ? '上传中' : '导入'}</span>
+                </button>
               )}
             </div>
 
@@ -1442,7 +1446,7 @@ export const ManualEditorPage: React.FC = () => {
                         await selectProject(project.id);
                         setToast(`已导入 .otio 专业时间线工程：${file.name}`);
                       } catch (err) {
-                        setToast(`OTIO 导入失败：${String(err)}`);
+                        setToast(`OTIO 导入失败：${formatApiError(err)}`);
                       }
                     }}
                   />
@@ -1490,7 +1494,7 @@ export const ManualEditorPage: React.FC = () => {
 
           {/* Right Inspector Panel (画面 / 声音 / 字幕 — all 3 real and live!) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-y-auto p-3">
-            <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
+            <div role="tablist" aria-label="属性面板分类" className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'video', label: '画面' },
                 { id: 'audio', label: '声音' },
@@ -1500,6 +1504,8 @@ export const ManualEditorPage: React.FC = () => {
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  aria-selected={inspectorTab === tab.id}
                   data-testid={`manual-inspector-tab-${tab.id}`}
                   onClick={() => setInspectorTab(tab.id as 'video' | 'audio' | 'subtitle' | 'brand')}
                   className={`flex-1 rounded-md py-1 font-medium ${
@@ -2420,16 +2426,21 @@ export const ManualEditorPage: React.FC = () => {
               </div>
               <div
                 className="relative flex h-full flex-1 cursor-pointer items-center"
+                style={{ minWidth: `${Math.max(600, Math.ceil((totalFrames / 24 + 6) * zoomPps))}px` }}
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const x = Math.max(0, e.clientX - rect.left);
                   setPlayheadFrame(snapFrameIfEnabled(x / pxPerFrame));
                 }}
               >
-                {Array.from({ length: 10 }).map((_, i) => {
+                {Array.from({ length: Math.max(10, Math.ceil(totalFrames / 24 / 5) + 1) }).map((_, i) => {
                   const sec = i * 5;
                   return (
-                    <span key={i} style={{ left: `${sec * zoomPps}px` }} className="timecode absolute top-1.5 text-[10px] text-[var(--muted-dim)]">
+                    <span
+                      key={i}
+                      style={{ left: i === 0 ? '8px' : `${sec * zoomPps}px` }}
+                      className="timecode pointer-events-none absolute bottom-0.5 text-[10px] text-[var(--muted-dim)]"
+                    >
                       {formatTimecode(sec * 24)}
                     </span>
                   );
@@ -2450,7 +2461,7 @@ export const ManualEditorPage: React.FC = () => {
                   </button>
                 ))}
                 <div style={{ left: `${playheadLeftPx}px` }} className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[var(--accent)]">
-                  <span className="absolute -left-1.5 top-0 h-3 w-3 rounded-b-sm bg-[var(--accent)]" />
+                  <span className="absolute -left-1.5 top-0 h-2.5 w-3 rounded-b-sm bg-[var(--accent)]" />
                 </div>
               </div>
             </div>

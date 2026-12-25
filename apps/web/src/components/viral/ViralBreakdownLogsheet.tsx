@@ -146,15 +146,15 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
           </div>
 
           {/* Top Primary URL Ingest + Rights Permission + Analyze CTA (Always immediately visible!) */}
-          <div className="space-y-2.5 rounded-xl border border-[var(--accent)]/35 bg-[var(--bg)]/65 p-3">
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                value={refUrl}
-                onChange={(e) => onRefUrlChange(e.target.value)}
-                placeholder="粘贴爆款视频链接（B站 / YouTube / Vimeo / 抖音 / TikTok），或下方选择本地视频…"
-                className="min-w-[200px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12.5px]"
-              />
+          <div className="space-y-2 rounded-xl border border-[var(--accent)]/35 bg-[var(--bg)]/65 p-3">
+            <input
+              type="text"
+              value={refUrl}
+              onChange={(e) => onRefUrlChange(e.target.value)}
+              placeholder="粘贴爆款视频链接（B站 / YouTube / Vimeo / 抖音 / TikTok），或下方直接点选本地视频…"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12.5px] outline-none focus:border-[var(--accent)]"
+            />
+            <div className="flex flex-wrap items-center gap-2">
               <select
                 value={refPermission}
                 onChange={(e) => onPermissionChange(e.target.value as 'owned' | 'licensed' | 'public_reference_abstract_only')}

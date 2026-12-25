@@ -52,6 +52,21 @@ def _vault() -> AssetVault:
     return AssetVault(settings.resolved_data_dir() / "vault")
 
 
+def _safe_float(val: Any, default: float | None = None) -> float | None:
+    if val in (None, ""):
+        return default
+    try:
+        cleaned = str(val).strip().replace(",", "").replace("%", "")
+        return float(cleaned)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(val: Any, default: int | None = None) -> int | None:
+    f = _safe_float(val, None)
+    return int(f) if f is not None else default
+
+
 def _trend_budget_path():
     p = settings.resolved_data_dir() / "trend_budget.json"
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -325,21 +340,50 @@ def commit_trend_import(import_id: str, req: TrendCommitReq, db: Session = Depen
     if req.expected_revision is not None and req.expected_revision != imp.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "导入映射版本冲突"})
     created_ids = []
+    now_dt = datetime.now(timezone.utc)
     for row in imp.rows or []:
-        cand = TrendCandidateModel(
-            import_id=imp.id,
-            platform=row.get("platform", "YouTube/Shorts"),
-            source_id=str(row.get("source_id", uuid.uuid4())),
-            title=row.get("title", "未命名趋势样本"),
-            market=row.get("market", imp.market),
-            language=row.get("language", "en"),
-            category=row.get("category", "short_drama"),
-            metrics=row.get("metrics", {}),
-            provenance={"source_receipt": row.get("source_receipt"), "collection_scope": row.get("collection_scope", "authorized_import")},
-        )
-        db.add(cand)
-        db.flush()
-        created_ids.append(cand.id)
+        plat = str(row.get("platform", "YouTube/Shorts"))
+        sid = str(row.get("source_id", uuid.uuid4()))
+        prov = {
+            "source_receipt": row.get("source_receipt"),
+            "collection_scope": row.get("collection_scope", "authorized_import"),
+            "thumbnail_url": row.get("thumbnail_url"),
+            "summary": row.get("summary"),
+            "author": row.get("author"),
+            "duration_s": row.get("duration_s"),
+            "published_at": row.get("published_at"),
+            "hot_tag": row.get("hot_tag"),
+        }
+        existing = db.scalars(
+            select(TrendCandidateModel)
+            .where(TrendCandidateModel.platform == plat, TrendCandidateModel.source_id == sid)
+            .limit(1)
+        ).first()
+        if existing:
+            existing.title = row.get("title", existing.title)
+            existing.market = row.get("market", imp.market)
+            existing.category = row.get("category", existing.category)
+            existing.metrics = row.get("metrics", existing.metrics)
+            existing.provenance = {**(existing.provenance or {}), **{k: v for k, v in prov.items() if v is not None}}
+            existing.observed_at = now_dt
+            if existing.disposition == "excluded":
+                existing.disposition = "new"
+            created_ids.append(existing.id)
+        else:
+            cand = TrendCandidateModel(
+                import_id=imp.id,
+                platform=plat,
+                source_id=sid,
+                title=row.get("title", "未命名趋势样本"),
+                market=row.get("market", imp.market),
+                language=row.get("language", "en"),
+                category=row.get("category", "short_drama"),
+                metrics=row.get("metrics", {}),
+                provenance=prov,
+            )
+            db.add(cand)
+            db.flush()
+            created_ids.append(cand.id)
     imp.status = "committed"
     imp.revision += 1
     resp = {"import_id": imp.id, "status": imp.status, "revision": imp.revision, "candidate_ids": created_ids, "invalid_lines": imp.rejected_rows}
@@ -377,9 +421,9 @@ def list_trend_candidates(
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         rows = [c for c in rows if c.observed_at and (c.observed_at.replace(tzinfo=timezone.utc) if c.observed_at.tzinfo is None else c.observed_at) >= cutoff]
     if sort == "views_desc":
-        rows = sorted(rows, key=lambda c: float((c.metrics or {}).get("views") or 0), reverse=True)
+        rows = sorted(rows, key=lambda c: _safe_float((c.metrics or {}).get("views"), 0.0) or 0.0, reverse=True)
     elif sort == "likes_desc":
-        rows = sorted(rows, key=lambda c: float((c.metrics or {}).get("likes") or 0), reverse=True)
+        rows = sorted(rows, key=lambda c: _safe_float((c.metrics or {}).get("likes"), 0.0) or 0.0, reverse=True)
     items = [
         {
             "id": c.id,
@@ -674,7 +718,7 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
         "source_sha256": ref.immutable_source_hash,
         "timebase": decomposed["timebase"],
         "origin_tick": 0,
-        "end_tick": schema_shots[-1]["end_tick"],
+        "end_tick": schema_shots[-1]["end_tick"] if schema_shots else 0,
         "shots": schema_shots,
         "evidence": schema_evidence,
         "track_status": track_status,
@@ -734,12 +778,16 @@ def reference_analysis_commands(reference_id: str, req: AnalysisCmdReq, db: Sess
                 target_idx = idx
                 break
     elif req.payload.get("shot_index") is not None and shots:
-        target_idx = max(0, min(len(shots) - 1, int(req.payload["shot_index"])))
+        try:
+            target_idx = max(0, min(len(shots) - 1, int(req.payload["shot_index"])))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail={"code": "invalid_shot_index", "message": "shot_index 必须为整数"}) from exc
     if req.command == "split" and shots:
         s0 = shots[target_idx]
         st, en = int(s0["start_tick"]), int(s0["end_tick"])
         req_split = req.payload.get("split_tick")
-        mid = int(req_split) if (req_split is not None and st < int(req_split) < en) else (st + en) // 2
+        parsed_split = _safe_int(req_split, None) if req_split is not None else None
+        mid = parsed_split if (parsed_split is not None and st < parsed_split < en) else (st + en) // 2
         if mid <= st:
             mid = st + 1
         shots = [
@@ -752,7 +800,10 @@ def reference_analysis_commands(reference_id: str, req: AnalysisCmdReq, db: Sess
         m_idx = min(target_idx, len(shots) - 2)
         shots = [*shots[:m_idx], {**shots[m_idx], "end_tick": shots[m_idx + 1]["end_tick"]}, *shots[m_idx + 2 :]]
     elif req.command == "retime" and shots and "end_tick" in req.payload:
-        shots[target_idx] = {**shots[target_idx], "end_tick": max(int(shots[target_idx]["start_tick"]) + 1, int(req.payload["end_tick"]))}
+        parsed_end = _safe_int(req.payload["end_tick"], None)
+        if parsed_end is None:
+            raise HTTPException(status_code=422, detail={"code": "invalid_end_tick", "message": "end_tick 必须为整数"})
+        shots[target_idx] = {**shots[target_idx], "end_tick": max(int(shots[target_idx]["start_tick"]) + 1, parsed_end)}
     elif req.command == "annotate" and shots:
         shots[target_idx] = {**shots[target_idx], **{k: v for k, v in req.payload.items() if k in {"role", "hook_type", "camera_note", "emotion", "note"}}}
     ref.analysis_revision += 1
@@ -1554,7 +1605,7 @@ def poll_all_publish_monitors_api(limit: int = 50, offset: int = 0, db: Session 
             continue
         try:
             snap = probe_published_video_metrics(str(mon.url), platform_hint=mon.platform)
-        except ValueError:
+        except Exception:
             continue
         append_snapshot_db(db, mon, snap)
         mon.last_polled_at = datetime.now(timezone.utc)
@@ -1624,12 +1675,12 @@ def import_publish_monitors_csv_api(req: PublishMonitorImportReq, db: Session = 
             "video_id": vid,
             "source": "creator_studio_csv_import",
             "metric_status": "CREATOR_REPORTED",
-            "views": int(float(row["views"])) if row.get("views") not in (None, "") else None,
-            "likes": int(float(row["likes"])) if row.get("likes") not in (None, "") else None,
-            "comments": int(float(row["comments"])) if row.get("comments") not in (None, "") else None,
-            "shares": int(float(row["shares"])) if row.get("shares") not in (None, "") else None,
-            "retention_3s_pct": float(row["retention_3s_pct"]) if row.get("retention_3s_pct") not in (None, "") else None,
-            "completion_rate_pct": float(row["completion_rate_pct"]) if row.get("completion_rate_pct") not in (None, "") else None,
+            "views": _safe_int(row.get("views")),
+            "likes": _safe_int(row.get("likes")),
+            "comments": _safe_int(row.get("comments")),
+            "shares": _safe_int(row.get("shares")),
+            "retention_3s_pct": _safe_float(row.get("retention_3s_pct")),
+            "completion_rate_pct": _safe_float(row.get("completion_rate_pct")),
             "note": "创作者中心 CSV/JSON 报表批量导入",
         }
         mon = db.scalar(select(PublishMonitorModel).where(PublishMonitorModel.url == url)) if url else None

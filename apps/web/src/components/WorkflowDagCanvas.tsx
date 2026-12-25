@@ -77,10 +77,29 @@ function formatNodeStateLabel(st?: string): string {
   return map[st || 'QUEUED'] || st || '等待执行';
 }
 
+function buildDagNodeStyle(themeMode: string, st?: string): React.CSSProperties {
+  const isDark = themeMode === 'dark';
+  const hasActiveBorder = Boolean(st && st !== 'QUEUED');
+  const borderColor = hasActiveBorder ? stateBorder(st) : isDark ? '#3B4252' : '#CBD5E1';
+  return {
+    border: `${hasActiveBorder ? '2px' : '1.5px'} solid ${borderColor}`,
+    borderRadius: 12,
+    background: isDark ? '#1B1F27' : '#FFFFFF',
+    color: isDark ? '#ECEEF2' : '#111827',
+    fontSize: 12,
+  };
+}
+
 export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }) => {
   const { backendOnline, theme, setToast } = useStudioStore();
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node<DagNodeData>>(INITIAL_NODES);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<DagNodeData>>(
+    INITIAL_NODES.map((n) => ({ ...n, style: buildDagNodeStyle(theme, n.data.state) })),
+  );
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(INITIAL_EDGES);
+
+  useEffect(() => {
+    setNodes((prev) => prev.map((n) => ({ ...n, style: buildDagNodeStyle(theme, n.data.state) })));
+  }, [theme, setNodes]);
 
   const [workflowId, setWorkflowId] = useState<string | null>(null);
   const [workflowName, setWorkflowName] = useState('短剧工业化编排图');
@@ -153,10 +172,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       };
     });
 
-    const nodeStyle =
-      theme === 'dark'
-        ? { border: '1.5px solid #3B4252', borderRadius: 12, background: '#1B1F27', color: '#ECEEF2', fontSize: 12 }
-        : { border: '1.5px solid #CBD5E1', borderRadius: 12, background: '#FFFFFF', color: '#111827', fontSize: 12 };
+    const nodeStyle = buildDagNodeStyle(theme, 'QUEUED');
 
     setNodes(
       normalizedNodes.map((n, idx) => {
@@ -233,7 +249,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
           setNodes((prev) =>
             prev.map((n) => ({
               ...n,
-              style: { border: `2px solid ${stateBorder(ns[n.id])}`, borderRadius: 12, background: '#1F232B', color: '#ECEEF2', fontSize: 12 },
+              style: buildDagNodeStyle(theme, ns[n.id] || n.data.state),
               data: { ...n.data, state: ns[n.id] || n.data.state },
             })),
           );
@@ -247,7 +263,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       alive = false;
       window.clearInterval(timer);
     };
-  }, [activeDagRun?.id, activeDagRun?.state, backendOnline, setNodes]);
+  }, [activeDagRun?.id, activeDagRun?.state, backendOnline, setNodes, theme]);
 
   const handleCompileNl = async () => {
     if (!nlPrompt.trim()) return;
@@ -313,7 +329,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       setNodes((prev) =>
         prev.map((n) => ({
           ...n,
-          style: { border: `2px solid ${stateBorder(ns[n.id])}`, borderRadius: 12, background: '#1F232B', color: '#ECEEF2', fontSize: 12 },
+          style: buildDagNodeStyle(theme, ns[n.id] || n.data.state),
           data: { ...n.data, state: ns[n.id] || n.data.state },
         })),
       );
@@ -331,7 +347,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       const res = await narralumeApi.invalidateRun(activeDagRun.id, [selectedNodeId]);
       setToast(`已触发局部重算：仅失效受影响的 ${res.affected_nodes.length} 个下游步骤`);
     } catch (err) {
-      setToast(`局部重算失败：${String(err)}`);
+      setToast(`局部重算失败：${formatApiError(err)}`);
     }
   };
 
@@ -345,7 +361,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       setTriggers(list.items || []);
       setToast(`已注册${triggerType === 'cron' ? '定时计划' : '目录监听'}触发器（后台守护自动巡检）`);
     } catch (err) {
-      setToast(`创建触发器失败：${String(err)}`);
+      setToast(`创建触发器失败：${formatApiError(err)}`);
     }
   };
 
@@ -357,6 +373,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       {
         id: nid,
         position: { x: 140 + (prev.length % 4) * 210, y: 240 + Math.floor(prev.length / 4) * 90 },
+        style: buildDagNodeStyle(theme, 'QUEUED'),
         data: { label: title, kind, state: 'QUEUED', config: { ...defaultCfg } },
       },
     ]);
@@ -393,7 +410,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                     applySchemaToCanvas(res.schema);
                     setToast(`已用自然语言增量修改当前编排：${(res.changes || []).join('、')}`);
                   } catch (err) {
-                    setToast(`增量修改失败：${String(err)}`);
+                    setToast(`增量修改失败：${formatApiError(err)}`);
                   }
                 }}
                 className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -418,7 +435,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                     URL.revokeObjectURL(url);
                     setToast('已导出带完整校验摘要的可移植工作流包');
                   } catch (err) {
-                    setToast(`导出失败：${String(err)}`);
+                    setToast(`导出失败：${formatApiError(err)}`);
                   }
                 }}
                 className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -556,7 +573,13 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
               })}
           </div>
         )}
-        {activeDagRun && activeDagRun.state === 'WAITING_APPROVAL' && (
+        {activeDagRun && activeDagRun.state === 'WAITING_APPROVAL' && (() => {
+          const nsMap = ((activeDagRun.outputs || {}).node_states || {}) as Record<string, string>;
+          const pendingApprovalNodeId =
+            Object.entries(nsMap).find(([, st]) => st === 'WAITING_APPROVAL')?.[0] ||
+            nodes.find((n) => n.data.kind === 'approval')?.id ||
+            'approval';
+          return (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/60 bg-[var(--warning)]/10 px-3.5 py-2.5 text-[12px]">
             <span className="font-medium text-[var(--text)]">
               当前工作流运行（{activeDagRun.id.slice(0, 8)}）已暂停在人工审批门禁，确认后将继续执行下游节点。
@@ -568,11 +591,11 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                 onClick={async () => {
                   setBusy(true);
                   try {
-                    const updated = await narralumeApi.approveRun(activeDagRun.id, 'approval', 'approve');
+                    const updated = await narralumeApi.approveRun(activeDagRun.id, pendingApprovalNodeId, 'approve');
                     setActiveDagRun(updated);
                     setToast('已批准放行，工作流继续执行');
                   } catch (err) {
-                    setToast(`放行失败：${String(err)}`);
+                    setToast(`放行失败：${formatApiError(err)}`);
                   } finally {
                     setBusy(false);
                   }
@@ -587,11 +610,11 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                 onClick={async () => {
                   setBusy(true);
                   try {
-                    const updated = await narralumeApi.approveRun(activeDagRun.id, 'approval', 'reject');
+                    const updated = await narralumeApi.approveRun(activeDagRun.id, pendingApprovalNodeId, 'reject');
                     setActiveDagRun(updated);
                     setToast('已驳回并中止本次工作流运行');
                   } catch (err) {
-                    setToast(`驳回失败：${String(err)}`);
+                    setToast(`驳回失败：${formatApiError(err)}`);
                   } finally {
                     setBusy(false);
                   }
@@ -602,7 +625,8 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
               </button>
             </div>
           </div>
-        )}
+          );
+        })()}
       </section>
 
       {/* Interactive React Flow Canvas + Right Inspector & Triggers */}

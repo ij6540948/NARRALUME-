@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
@@ -115,6 +115,23 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [analysisNote, setAnalysisNote] = useState<string | null>(null);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
 
   const pid = projectId || activeProjectId;
 
@@ -185,7 +202,7 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
           });
           setToast('已存入角色参考包，后续生成镜头时可直接锁定保持一致');
         } else {
-          navigate('/media?tab=refs');
+          navigate('/media?tab=packs');
         }
         return;
       }
@@ -311,7 +328,7 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
         })}
 
         {moreActions.length > 0 && (
-          <div className="relative">
+          <div ref={moreRef} className="relative">
             <button
               type="button"
               onClick={() => setMoreOpen((v) => !v)}
@@ -321,7 +338,7 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
               <ChevronDown className="h-3 w-3" />
             </button>
             {moreOpen && (
-              <div className="absolute left-0 top-full z-40 mt-1.5 w-[270px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
+              <div className="absolute right-0 top-full z-40 mt-1.5 w-[264px] max-w-[calc(100vw-24px)] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
                 {moreActions.map((item) => {
                   const av = liveAvailability[item.availability_key];
                   const isReady = av ? av.ready : true;

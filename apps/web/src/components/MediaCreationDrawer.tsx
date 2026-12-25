@@ -23,7 +23,7 @@ import { ContextualActionBar } from './ContextualActionBar';
 import { StudioPrevisTools, type Camera3DConfig } from './StudioPrevisTools';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { VoiceDictationButton } from './VoiceDictationButton';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
 
@@ -90,12 +90,17 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [cloneVoiceAssetId, setCloneVoiceAssetId] = useState('');
   const [lipAudioAssetId, setLipAudioAssetId] = useState('');
   const [recentOutputs, setRecentOutputs] = useState<Array<{ id: string; kind: 'image' | 'video' | 'audio'; label: string; previewUrl?: string; assetId?: string }>>([]);
+  const [cameraSubView, setCameraSubView] = useState<'3d' | 'track'>('3d');
   useEffect(() => {
-    if (open) {
-      setAspect(projectAspect || '16:9');
+    if (!open) {
+      setCompareAfterUrl(null);
+      setMaskAssetId(null);
+      setMotionRanking([]);
+      return;
     }
-    if (open && initialTab) setStudioTab(initialTab);
-    if (open && studioDrawerContext) {
+    setAspect(projectAspect || '16:9');
+    if (initialTab) setStudioTab(initialTab);
+    if (studioDrawerContext) {
       if (studioDrawerContext.subMode === 'image_edit') {
         setStudioTab('image');
         setImageMode('edit');
@@ -117,6 +122,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       if (studioDrawerContext.assetId) {
         if (studioDrawerContext.subMode?.startsWith('image') || initialTab === 'image') {
           setSourceImageAssetId(studioDrawerContext.assetId);
+        } else if (studioDrawerContext.subMode === 'audio_lipsync' || studioDrawerContext.subMode === 'audio_clean' || initialTab === 'audio') {
+          setLipAudioAssetId(studioDrawerContext.assetId);
         } else if (initialTab === 'video' && studioDrawerContext.subMode !== 'video_edit') {
           setFirstFrameId(studioDrawerContext.assetId);
         } else {
@@ -125,7 +132,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       }
       if (studioDrawerContext.prompt) setPrompt(studioDrawerContext.prompt);
     }
-  }, [open, initialTab, studioDrawerContext]);
+  }, [open, initialTab, studioDrawerContext, projectAspect]);
   const [imageMode, setImageMode] = useState<'generate' | 'edit'>('generate');
   const [videoMode, setVideoMode] = useState<'generate' | 'edit'>('generate');
   const [prompt, setPrompt] = useState('');
@@ -187,7 +194,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setPrompt(activeShot?.prompt || '');
+    if (!studioDrawerContext?.prompt) {
+      setPrompt(activeShot?.prompt || '');
+    }
+    setEditSessionId(null);
+    setEditTurnHistory([]);
     if (!backendOnline) return;
     Promise.all([
       narralumeApi.listReferencePacks(projectId).catch(() => ({ items: [] })),
@@ -281,7 +292,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         setToast('已提交本机语音自动转字幕任务（支持精准时间码回流至 T1 字幕轨）');
       }
     } catch (err) {
-      setToast(`声音工坊提示：${String(err)}`);
+      setToast(`声音工坊提示：${formatApiError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -303,7 +314,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'video', label: 'SeedVR2 4K 超分 + RIFE 60fps 补帧', assetId: sourceVideoAssetId || undefined }, ...prev.slice(0, 5)]);
       setToast('已提交 4K 时序超分与 60fps 丝滑补帧任务');
     } catch (err) {
-      setToast(`画质增强提示：${String(err)}`);
+      setToast(`画质增强提示：${formatApiError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -1058,23 +1069,46 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             {/* TAB 3: 3D DIRECTOR CAMERA & MOTION TRACK PREVIS (A08 & A06-12) */}
             {studioTab === 'camera' && (
               <div className="space-y-3">
-                <StudioPrevisTools
-                  activeTool="3d"
-                  onCameraPresetChange={(_p, cfg) => {
-                    if (cfg) {
-                      setCameraConfig(cfg);
-                      onCameraApplied?.(cfg);
-                    }
-                  }}
-                />
-                <StudioPrevisTools
-                  activeTool="2d"
-                  sourceImageUrl={selectedSourceImgUrl}
-                  onMotionTrackChange={(pts) => {
-                    setMotionTrackPts(pts);
-                    setToast(`已绘制 ${pts.length} 个主体动作轨迹控制点`);
-                  }}
-                />
+                <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px] w-fit">
+                  <button
+                    type="button"
+                    onClick={() => setCameraSubView('3d')}
+                    className={`rounded-full px-3 py-1 transition ${
+                      cameraSubView === '3d' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    3D 导演运镜与景别
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCameraSubView('track')}
+                    className={`rounded-full px-3 py-1 transition ${
+                      cameraSubView === 'track' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    2D 主体动作轨迹绘制 {motionTrackPts.length > 0 ? `(${motionTrackPts.length}点)` : ''}
+                  </button>
+                </div>
+                {cameraSubView === '3d' ? (
+                  <StudioPrevisTools
+                    activeTool="3d"
+                    onCameraPresetChange={(_p, cfg) => {
+                      if (cfg) {
+                        setCameraConfig(cfg);
+                        onCameraApplied?.(cfg);
+                      }
+                    }}
+                  />
+                ) : (
+                  <StudioPrevisTools
+                    activeTool="2d"
+                    sourceImageUrl={selectedSourceImgUrl}
+                    onMotionTrackChange={(pts) => {
+                      setMotionTrackPts(pts);
+                      setToast(`已绘制 ${pts.length} 个主体动作轨迹控制点`);
+                    }}
+                  />
+                )}
               </div>
             )}
 

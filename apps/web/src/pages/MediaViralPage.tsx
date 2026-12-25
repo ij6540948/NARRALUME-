@@ -40,7 +40,8 @@ export const MediaViralPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { projects, backendOnline, viralCampaign, setViralCampaign, createProjectFromPrompt, setToast } = useStudioStore();
   const validTabs = ['assets', 'packs', 'radar', 'breakdown', 'adapt', 'monitor'] as const;
-  const qTab = searchParams.get('tab') as (typeof validTabs)[number] | null;
+  const rawTab = searchParams.get('tab');
+  const qTab = (rawTab === 'refs' ? 'packs' : rawTab) as (typeof validTabs)[number] | null;
   const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor' =
     qTab && validTabs.includes(qTab) ? qTab : 'assets';
   const setTab = (next: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor') => {
@@ -142,6 +143,17 @@ export const MediaViralPage: React.FC = () => {
 
   const pid = selectedSourceProjectId || projects[0]?.id || 'coast-light';
   const sourceProject = projects.find((p) => p.id === pid) || projects[0];
+
+  // Sync incoming cross-tab / PublishMonitor jumps into local campaign selectors before persisting back
+  useEffect(() => {
+    if (viralCampaign.projectId && viralCampaign.projectId !== selectedSourceProjectId) {
+      setSelectedSourceProjectId(viralCampaign.projectId);
+    }
+    if (viralCampaign.targetMarket && viralCampaign.targetMarket !== targetMarket) {
+      setTargetMarket(viralCampaign.targetMarket);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, viralCampaign.projectId, viralCampaign.targetMarket]);
 
   // Persist active viral campaign across tab switches & cross-page jumps
   useEffect(() => {
@@ -260,7 +272,7 @@ export const MediaViralPage: React.FC = () => {
         setPreviewSelectedIdx(rows.map((_, i) => i));
         setToast(
           rows.length > 0
-            ? `已筛出 ${rows.length} 条精准视频候选（自动拦截 ${droppedTotal} 条无关新闻/不达标项），请勾选后收录`
+            ? `已筛出 ${rows.length} 条精准视频候选（已过滤 ${droppedTotal} 条），请勾选收录`
             : `按当前严格条件暂未匹配到视频（已过滤 ${droppedTotal} 条），可放宽播放量或时长门槛重试`,
         );
         return;
@@ -281,7 +293,7 @@ export const MediaViralPage: React.FC = () => {
           (droppedTotal > 0 ? `（已自动屏蔽 ${droppedTotal} 条无关新闻与不达标项）` : ''),
       );
     } catch (err) {
-      setToast(`定向采集提示：${String(err)}`);
+      setToast(`定向采集提示：${formatApiError(err)}`);
     } finally {
       setRadarBusy(false);
     }
@@ -341,7 +353,7 @@ export const MediaViralPage: React.FC = () => {
           : '当前地区雷达库已非常干净，未发现无关新闻噪声',
       );
     } catch (err) {
-      setToast(`清理无关条目失败：${String(err)}`);
+      setToast(`清理无关条目失败：${formatApiError(err)}`);
     } finally {
       setRadarBusy(false);
     }
@@ -362,7 +374,11 @@ export const MediaViralPage: React.FC = () => {
   const handleSendTrendToBreakdown = (cand: Record<string, unknown>) => {
     const prov = (cand.provenance as Record<string, unknown> | undefined) || {};
     const url = String(prov.source_receipt || '').trim();
-    if (url) setRefUrl(url);
+    if (url) {
+      setRefUrl(url);
+      setSelectedRefAssetId('');
+      setRefKeyframeUrl(null);
+    }
     setTab('breakdown');
     setToast('已将热点原片链接带入逐镜拆解工作台');
   };
@@ -737,7 +753,7 @@ export const MediaViralPage: React.FC = () => {
         const run = await narralumeApi.startProductionRun(prev.plan_id);
         setProdRunId(run.run_id);
         setProdRunState(String(run.state || 'RUNNING'));
-        setToast(`已批准剧本并展开 ${prev.variants.length} 组 Hypit 批量变体计划（批次 ${run.run_id.slice(0, 8)}）`);
+        setToast(`已批准剧本并展开 ${prev.variants.length} 组批量变体生产计划（批次 ${run.run_id.slice(0, 8)}）`);
         return;
       } catch (err) {
         setToast(`批量变体投产提示：${String(err)}`);
@@ -1459,7 +1475,7 @@ export const MediaViralPage: React.FC = () => {
                   <BarChart3 className="h-8 w-8 text-[var(--muted)]" />
                   <div className="text-[15px] font-semibold text-[var(--text)]">当前地区暂无热点样本</div>
                   <p className="max-w-md text-[12.5px] text-[var(--muted)]">
-                    点击右上角「一键拉取今日热点」，系统将自动抓取公开视频热门榜与图文趋势，并支持一键立项拍片或带入逐镜拆解。
+                    点击上方「先预览挑选」或「按条件精准采集」，按赛道与播放量门槛抓取公开热门视频，并支持一键立项拍片或带入逐镜拆解。
                   </p>
                   <button
                     type="button"

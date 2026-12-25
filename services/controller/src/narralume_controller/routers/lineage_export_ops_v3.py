@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
@@ -24,7 +24,7 @@ from adapters.timeline_exchange import export_otio_file
 
 from ..config import settings
 from ..db import get_db
-from ..helpers import canonical_sha256, emit_event, record_revision
+from ..helpers import canonical_sha256, emit_event, record_revision, safe_filename_part
 from ..models import (
     AssetModel,
     BenchmarkRecordModel,
@@ -295,14 +295,16 @@ def export_batch_multi_format(project_id: str, req: BatchExportReq, db: Session 
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     vault = _vault()
-    prefix = (req.delivery_prefix or proj.title or project_id).replace(" ", "_")[:32]
+    prefix = safe_filename_part(req.delivery_prefix or proj.title or project_id, fallback=f"proj_{project_id[:8]}", max_len=32)
+    safe_ver = safe_filename_part(req.version_tag, fallback="v1", max_len=16)
     all_assets = db.scalars(select(AssetModel)).all()
     resolver = {a.id: vault.object_path(a.sha256) for a in all_assets if vault.object_path(a.sha256).is_file()}
     deliverables: list[dict[str, Any]] = []
     for idx, tgt in enumerate(req.targets, start=1):
-        fmt = str(tgt.get("format") or "mp4").lower()
+        fmt = safe_filename_part(str(tgt.get("format") or "mp4").lower(), fallback="mp4", max_len=10)
         preset = str(tgt.get("preset") or "1080p_rec709")
-        fname = f"{prefix}_{req.version_tag}_{idx:02d}_{preset}.{fmt}"
+        safe_preset = safe_filename_part(preset, fallback="1080p_rec709", max_len=32)
+        fname = f"{prefix}_{safe_ver}_{idx:02d}_{safe_preset}.{fmt}"
         if fmt == "srt":
             srt_raw = build_subtitle_text(proj.timeline_data or {}, fmt="srt")
             srt_txt = srt_raw[0] if isinstance(srt_raw, tuple) else str(srt_raw)
@@ -560,12 +562,21 @@ def apply_pipeline_preset_route(preset_id: str, db: Session = Depends(get_db)):
     return res
 
 
+class ResetCapabilityReq(BaseModel):
+    capability: str | None = None
+
+
 @router.post("/capabilities/engines/reset")
-def reset_capability_engines_route(capability: str | None = None, db: Session = Depends(get_db)):
+def reset_capability_engines_route(
+    capability: str | None = None,
+    body: ResetCapabilityReq | None = Body(default=None),
+    db: Session = Depends(get_db),
+):
     from adapters.capability_registry import reset_capability_registry
 
-    res = reset_capability_registry(capability=capability)
-    emit_event(db, "capability.registry_reset", {"capability": capability or "ALL"})
+    target_cap = capability or (body.capability if body else None)
+    res = reset_capability_registry(capability=target_cap)
+    emit_event(db, "capability.registry_reset", {"capability": target_cap or "ALL"})
     db.commit()
     return res
 

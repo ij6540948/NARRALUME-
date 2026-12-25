@@ -60,6 +60,38 @@ interface AppShellProps {
   onSearchChange?: (v: string) => void;
 }
 
+const JOB_KIND_ZH: Record<string, string> = {
+  'video.generate': '视频镜头生成',
+  'video.extend': '末帧续写延长',
+  'video.retake': '视频局部重拍',
+  'image.generate': '图像生成 / 改图',
+  'image.keyframe': '首帧关键帧生成',
+  'enhance.video': '超分 / 补帧增强',
+  'audio.tts': '角色情绪配音',
+  'audio.music': '背景配乐生成',
+  'audio.sfx': '画面同步音效',
+  'audio.lip': '人物口型同步',
+  'audio.mix': '多轨音频混音',
+  'asr.transcribe': '离线语音转字幕',
+  'ocr.extract': '画面文字识别',
+  'media.proxy': '流畅代理转码',
+  'render.final': '高清成片渲染导出',
+  'lora.train': '专属角色外观训练',
+};
+
+const JOB_STATE_ZH: Record<string, string> = {
+  queued: '排队中',
+  leased: '已派发',
+  running: '执行中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+  retry_wait: '等待重试',
+  WAITING_DEVICE: '等待算力机',
+  WAITING_MANUAL: '等待确认',
+  paused: '已暂停',
+};
+
 export const AppShell: React.FC<AppShellProps> = ({
   children,
   inWorkspace = false,
@@ -97,7 +129,6 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [exportOpen, setExportOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [toolsPopoverOpen, setToolsPopoverOpen] = useState(false);
   const [atlasQuery, setAtlasQuery] = useState('');
   const [lanPopoverOpen, setLanPopoverOpen] = useState(false);
@@ -261,6 +292,8 @@ export const AppShell: React.FC<AppShellProps> = ({
       if (e.key === 'Escape') {
         setToolsPopoverOpen(false);
         setLanPopoverOpen(false);
+        setTasksOpen(false);
+        setHistoryOpen(false);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -396,7 +429,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         { label: 'AI 视频生成与局部精修', desc: '首尾帧 · 音画同出 · 4K 超分 · 60fps 补帧', keywords: '视频 图生视频 续写 延长 换字 动作迁移 超分 补帧', availKey: 'video_generation', icon: Film, run: () => openStudioTool('video') },
         { label: '配音 · 声音克隆 · 口型同步', desc: '多角色情绪配音 · 口型对齐 · 降噪转字幕', keywords: '声音 配音 声音克隆 克隆 口型 口型同步 字幕 转字幕 降噪 人声分离 配乐 音效 tts asr', availKey: 'audio_studio', icon: Mic, run: () => openStudioTool('audio') },
         { label: '3D 导演运镜与景别', desc: '推拉摇移环绕动态预演与焦距控制', keywords: '运镜 3d 机位 镜头 推镜 拉镜 环绕 构图', availKey: 'always_ready', icon: Camera, run: () => openStudioTool('camera') },
-        { label: '虚拟演员与参考资产包', desc: '跨镜头锁脸、服装、商品与场景一致', keywords: '角色 人物 演员 锁脸 一致性 参考包 lora', availKey: 'lora_or_ref_pack', icon: Wand2, run: () => navigate('/media?tab=refs') },
+        { label: '虚拟演员与参考资产包', desc: '跨镜头锁脸、服装、商品与场景一致', keywords: '角色 人物 演员 锁脸 一致性 参考包 lora', availKey: 'lora_or_ref_pack', icon: Wand2, run: () => navigate('/media?tab=packs') },
         { label: '本地素材库与去重', desc: '统一管理图片/视频/音频，右键直达精修', keywords: '素材 上传 去重 资产库', availKey: 'always_ready', icon: FolderOpen, run: () => navigate('/media?tab=assets') },
       ],
     },
@@ -616,7 +649,12 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 data-testid="topbar-history-btn"
-                onClick={() => setHistoryOpen(!historyOpen)}
+                onClick={() => {
+                  setHistoryOpen((v) => !v);
+                  setTasksOpen(false);
+                  setToolsPopoverOpen(false);
+                  setLanPopoverOpen(false);
+                }}
                 title="查看版本历史与一键回滚"
                 aria-label="版本历史"
                 className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text)]/80 transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
@@ -643,6 +681,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={() => {
                 setToolsPopoverOpen((v) => !v);
                 setLanPopoverOpen(false);
+                setTasksOpen(false);
+                setHistoryOpen(false);
               }}
               title="展开全部 20 项专业工坊与设置全景"
               aria-label="全部功能全景"
@@ -659,133 +699,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Grip className="h-3.5 w-3.5" />
               <span className="hidden whitespace-nowrap sm:inline">全部功能</span>
             </button>
-
-            {toolsPopoverOpen && (
-              <>
-                <div className="fixed inset-x-0 bottom-0 top-[54px] z-40 bg-black/45 backdrop-blur-xs" onClick={() => setToolsPopoverOpen(false)} />
-                <div
-                  data-testid="tools-launcher-popover"
-                  className="fixed left-1/2 top-[62px] z-50 w-[min(980px,calc(100vw-28px))] -translate-x-1/2 overflow-hidden rounded-[22px] border border-[var(--border)] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-float)]"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="h-2 w-2 rounded-full bg-[var(--cinema-mark)]" />
-                      <span className="text-[13px] font-semibold tracking-wide text-[var(--text)]">
-                        叙光全功能交互图谱
-                      </span>
-                      <span className="hidden text-[11.5px] text-[var(--muted)] sm:inline">
-                        全部制片工坊、爆款出海、浏览量监察、AI 团队与算力均在此一键直达
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="relative">
-                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-dim)]" />
-                        <input
-                          type="search"
-                          value={atlasQuery}
-                          onChange={(e) => setAtlasQuery(e.target.value)}
-                          placeholder="快速筛选任意功能…"
-                          className="w-[180px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] py-1 pl-8 pr-3 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:border-[var(--accent)] sm:w-[220px]"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setToolsPopoverOpen(false)}
-                        className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid max-h-[72vh] grid-cols-1 gap-5 overflow-y-auto p-5 sm:grid-cols-2 lg:grid-cols-4">
-                    {filteredAtlasGroups.map((grp) => (
-                      <div key={grp.group} className="space-y-1.5">
-                        <div className="eyebrow-label px-2 pb-1">{grp.group}</div>
-                        {grp.items.map((tool) => {
-                          const TIcon = tool.icon;
-                          return (
-                            <button
-                              key={tool.label}
-                              type="button"
-                              onClick={() => {
-                                setToolsPopoverOpen(false);
-                                setAtlasQuery('');
-                                tool.run();
-                              }}
-                              className="group flex w-full items-start gap-2.5 rounded-xl border border-transparent px-2.5 py-2 text-left transition-all hover:border-[var(--border-subtle)] hover:bg-[var(--surface-raised)]"
-                            >
-                              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg)] text-[var(--muted)] ring-1 ring-[var(--border-subtle)] transition-colors group-hover:bg-[var(--accent)] group-hover:text-[var(--on-accent)] group-hover:ring-transparent">
-                                <TIcon className="h-3.5 w-3.5" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="truncate text-[12.5px] font-semibold text-[var(--text)]">{tool.label}</span>
-                                  {tool.availKey && liveAvailability[tool.availKey] && (
-                                    <span
-                                      title={liveAvailability[tool.availKey].detail}
-                                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                        liveAvailability[tool.availKey].ready ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
-                                      }`}
-                                    />
-                                  )}
-                                </div>
-                                <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{tool.desc}</div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Quick Footer Strip: LAN Multi-Device Address & Quick Command Hint */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg)]/70 px-5 py-2.5 text-[11.5px] text-[var(--muted)]">
-                    <div className="flex items-center gap-2">
-                      <Smartphone className="h-3.5 w-3.5 text-[var(--success)]" />
-                      <span>局域网 iPad / 手机遥控地址：</span>
-                      <span className="timecode font-semibold text-[var(--text)]">
-                        {lanUrls[0] || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const u = lanUrls[0] || window.location.origin;
-                          navigator.clipboard?.writeText(u).catch(() => {});
-                          setToast(`已复制局域网地址：${u}`);
-                        }}
-                        className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--text)] hover:border-[var(--accent)]"
-                      >
-                        复制
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setToolsPopoverOpen(false);
-                          setCmdOpen(true);
-                        }}
-                        className="hover:text-[var(--text)]"
-                      >
-                        快捷命令 ⌘K
-                      </button>
-                      <span>·</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setToolsPopoverOpen(false);
-                          navigate('/projects');
-                        }}
-                        className="hover:text-[var(--text)]"
-                      >
-                        管理全部工程 ({projects.length})
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
           </div>
 
           {/* Single Quiet Unified Studio Utility Capsule (replaces 9 separate noisy topbar buttons) */}
@@ -804,6 +717,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => {
                   setLanPopoverOpen((v) => !v);
                   setToolsPopoverOpen(false);
+                  setTasksOpen(false);
+                  setHistoryOpen(false);
                 }}
                 title="局域网手机 / iPad / 电脑多端控制地址"
                 aria-label="局域网多端访问"
@@ -819,117 +734,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               >
                 <Smartphone className="h-3.5 w-3.5" />
               </button>
-              {lanPopoverOpen && (
-                <>
-                  <div className="fixed inset-x-0 bottom-0 top-[54px] z-40" onClick={() => setLanPopoverOpen(false)} />
-                  <div
-                    data-testid="lan-access-popover"
-                    className="absolute right-0 top-10 z-50 w-[320px] space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left text-[var(--text)] shadow-2xl"
-                  >
-                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-[var(--success)]" />
-                        <span className="text-[12.5px] font-semibold text-[var(--text)]">局域网多端遥控（iPad / 手机 / 电脑）</span>
-                      </div>
-                      <button type="button" onClick={() => setLanPopoverOpen(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2 text-[11.5px]">
-                      <div>
-                        <div className="font-medium text-[var(--text)]">
-                          监听状态：{lanBoundHost === '0.0.0.0' ? '已开放局域网 (0.0.0.0)' : '仅本机回环 (127.0.0.1)'}
-                        </div>
-                        <div className="text-[10.5px] text-[var(--muted)]">
-                          远端设备需凭下方签发的一次性授权链接登录，防止未授权操控
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={lanBusy}
-                        onClick={handleToggleLanEnabled}
-                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-                          lanEnabled
-                            ? 'border-[var(--success)]/50 bg-[var(--success)]/10 text-[var(--success)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                        }`}
-                      >
-                        {lanEnabled ? '已启用' : '启用局域网'}
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="lan-issue-owner-btn"
-                        disabled={lanBusy}
-                        onClick={() => handleIssueLanLink('owner')}
-                        className="btn-iris rounded-xl px-2.5 py-1.5 text-[11px] font-medium"
-                      >
-                        复制所有者遥控链接
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="lan-issue-viewer-btn"
-                        disabled={lanBusy}
-                        onClick={() => handleIssueLanLink('viewer')}
-                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-                      >
-                        复制只读监看链接
-                      </button>
-                    </div>
-                    <div className="space-y-1.5">
-                      {(lanUrls.length > 0 ? lanUrls : [typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000']).map((url) => (
-                        <div key={url} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2">
-                          <span className="timecode truncate text-[12px] font-semibold text-[var(--text)]">{url}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(url).catch(() => {});
-                              setToast(`已复制局域网访问地址：${url}`);
-                            }}
-                            className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] ring-1 ring-[var(--border)] hover:ring-[var(--accent)]"
-                          >
-                            <Copy className="h-3 w-3" />
-                            <span>复制</span>
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    {lanSessions.length > 0 && (
-                      <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                        <div className="text-[11px] font-medium text-[var(--muted)]">已授权远端会话 ({lanSessions.length})</div>
-                        <div className="max-h-[110px] space-y-1 overflow-y-auto">
-                          {lanSessions.map((sess) => (
-                            <div key={sess.id} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/80 px-2.5 py-1 text-[11px]">
-                              <span className="truncate text-[var(--text)]">
-                                {sess.label} · {sess.role === 'owner' ? '所有者' : '只读'}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  try {
-                                    await narralumeApi.revokeLanSession(sess.id);
-                                    setLanSessions((prev) => prev.filter((x) => x.id !== sess.id));
-                                    setToast('已吊销该局域网设备会话');
-                                  } catch (err) {
-                                    setToast(`吊销失败：${String(err)}`);
-                                  }
-                                }}
-                                className="shrink-0 text-[var(--error)] hover:underline"
-                              >
-                                吊销
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <div className="rounded-xl bg-[var(--surface-raised)]/80 px-3 py-2 text-[11px] text-[var(--muted)]">
-                      若手机/iPad 首次无法打开，请在本机 Windows 防火墙放行 TCP 8000 端口（或将网络设为「专用网络」）。
-                    </div>
-                  </div>
-                </>
-              )}
             </div>
 
             <div className="hidden sm:block">
@@ -984,7 +788,12 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               data-testid="topbar-tasks-btn"
-              onClick={() => setTasksOpen((v) => !v)}
+              onClick={() => {
+                setTasksOpen((v) => !v);
+                setHistoryOpen(false);
+                setToolsPopoverOpen(false);
+                setLanPopoverOpen(false);
+              }}
               title={tUi(locale, 'task_center')}
               aria-label="任务中心"
               className={`relative flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
@@ -1038,6 +847,245 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </div>
       </header>
+
+      {/* Top-Level Popovers rendered OUTSIDE <header> so header backdrop-blur NEVER traps fixed click-outside backdrops */}
+      {toolsPopoverOpen && (
+        <>
+          <div className="fixed inset-x-0 bottom-0 top-[54px] z-40 bg-black/45 backdrop-blur-xs" onClick={() => setToolsPopoverOpen(false)} />
+          <div
+            data-testid="tools-launcher-popover"
+            className="fixed left-1/2 top-[62px] z-50 w-[min(980px,calc(100vw-28px))] -translate-x-1/2 overflow-hidden rounded-[22px] border border-[var(--border)] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-float)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="h-2 w-2 rounded-full bg-[var(--cinema-mark)]" />
+                <span className="text-[13px] font-semibold tracking-wide text-[var(--text)]">
+                  叙光全功能交互图谱
+                </span>
+                <span className="hidden text-[11.5px] text-[var(--muted)] sm:inline">
+                  全部制片工坊、爆款出海、浏览量监察、AI 团队与算力均在此一键直达
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-dim)]" />
+                  <input
+                    type="search"
+                    value={atlasQuery}
+                    onChange={(e) => setAtlasQuery(e.target.value)}
+                    placeholder="快速筛选任意功能…"
+                    className="w-[180px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] py-1 pl-8 pr-3 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:border-[var(--accent)] sm:w-[220px]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToolsPopoverOpen(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid max-h-[72vh] grid-cols-1 gap-5 overflow-y-auto p-5 sm:grid-cols-2 lg:grid-cols-4">
+              {filteredAtlasGroups.map((grp) => (
+                <div key={grp.group} className="space-y-1.5">
+                  <div className="eyebrow-label px-2 pb-1">{grp.group}</div>
+                  {grp.items.map((tool) => {
+                    const TIcon = tool.icon;
+                    return (
+                      <button
+                        key={tool.label}
+                        type="button"
+                        onClick={() => {
+                          setToolsPopoverOpen(false);
+                          setAtlasQuery('');
+                          tool.run();
+                        }}
+                        className="group flex w-full items-start gap-2.5 rounded-xl border border-transparent px-2.5 py-2 text-left transition-all hover:border-[var(--border-subtle)] hover:bg-[var(--surface-raised)]"
+                      >
+                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg)] text-[var(--muted)] ring-1 ring-[var(--border-subtle)] transition-colors group-hover:bg-[var(--accent)] group-hover:text-[var(--on-accent)] group-hover:ring-transparent">
+                          <TIcon className="h-3.5 w-3.5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate text-[12.5px] font-semibold text-[var(--text)]">{tool.label}</span>
+                            {tool.availKey && liveAvailability[tool.availKey] && (
+                              <span
+                                title={liveAvailability[tool.availKey].detail}
+                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                  liveAvailability[tool.availKey].ready ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                                }`}
+                              />
+                            )}
+                          </div>
+                          <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{tool.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg)]/70 px-5 py-2.5 text-[11.5px] text-[var(--muted)]">
+              <div className="flex items-center gap-2">
+                <Smartphone className="h-3.5 w-3.5 text-[var(--success)]" />
+                <span>局域网 iPad / 手机遥控地址：</span>
+                <span className="timecode font-semibold text-[var(--text)]">
+                  {lanUrls[0] || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const u = lanUrls[0] || window.location.origin;
+                    navigator.clipboard?.writeText(u).catch(() => {});
+                    setToast(`已复制局域网地址：${u}`);
+                  }}
+                  className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  复制
+                </button>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsPopoverOpen(false);
+                    setCmdOpen(true);
+                  }}
+                  className="hover:text-[var(--text)]"
+                >
+                  快捷命令 ⌘K
+                </button>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsPopoverOpen(false);
+                    navigate('/projects');
+                  }}
+                  className="hover:text-[var(--text)]"
+                >
+                  管理全部工程 ({projects.length})
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {lanPopoverOpen && (
+        <>
+          <div className="fixed inset-x-0 bottom-0 top-[54px] z-40" onClick={() => setLanPopoverOpen(false)} />
+          <div
+            data-testid="lan-access-popover"
+            className="fixed right-4 top-[62px] z-50 w-[332px] max-w-[calc(100vw-24px)] space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left text-[var(--text)] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-[var(--success)]" />
+                <span className="text-[12.5px] font-semibold text-[var(--text)]">局域网多端遥控（iPad / 手机 / 电脑）</span>
+              </div>
+              <button type="button" onClick={() => setLanPopoverOpen(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2 text-[11.5px]">
+              <div>
+                <div className="font-medium text-[var(--text)]">
+                  监听状态：{lanBoundHost === '0.0.0.0' ? '已开放局域网 (0.0.0.0)' : '仅本机回环 (127.0.0.1)'}
+                </div>
+                <div className="text-[10.5px] text-[var(--muted)]">
+                  远端设备需凭下方签发的一次性授权链接登录，防止未授权操控
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={lanBusy}
+                onClick={handleToggleLanEnabled}
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                  lanEnabled
+                    ? 'border-[var(--success)]/50 bg-[var(--success)]/10 text-[var(--success)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                }`}
+              >
+                {lanEnabled ? '已启用' : '启用局域网'}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-testid="lan-issue-owner-btn"
+                disabled={lanBusy}
+                onClick={() => handleIssueLanLink('owner')}
+                className="btn-iris rounded-xl px-2.5 py-1.5 text-[11px] font-medium"
+              >
+                复制所有者遥控链接
+              </button>
+              <button
+                type="button"
+                data-testid="lan-issue-viewer-btn"
+                disabled={lanBusy}
+                onClick={() => handleIssueLanLink('viewer')}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+              >
+                复制只读监看链接
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {(lanUrls.length > 0 ? lanUrls : [typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000']).map((url) => (
+                <div key={url} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2">
+                  <span className="timecode truncate text-[12px] font-semibold text-[var(--text)]">{url}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(url).catch(() => {});
+                      setToast(`已复制局域网访问地址：${url}`);
+                    }}
+                    className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] ring-1 ring-[var(--border)] hover:ring-[var(--accent)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>复制</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+            {lanSessions.length > 0 && (
+              <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                <div className="text-[11px] font-medium text-[var(--muted)]">已授权远端会话 ({lanSessions.length})</div>
+                <div className="max-h-[110px] space-y-1 overflow-y-auto">
+                  {lanSessions.map((sess) => (
+                    <div key={sess.id} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/80 px-2.5 py-1 text-[11px]">
+                      <span className="truncate text-[var(--text)]">
+                        {sess.label} · {sess.role === 'owner' ? '所有者' : '只读'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await narralumeApi.revokeLanSession(sess.id);
+                            setLanSessions((prev) => prev.filter((x) => x.id !== sess.id));
+                            setToast('已吊销该局域网设备会话');
+                          } catch (err) {
+                            setToast(`吊销失败：${formatApiError(err)}`);
+                          }
+                        }}
+                        className="shrink-0 text-[var(--error)] hover:underline"
+                      >
+                        吊销
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="rounded-xl bg-[var(--surface-raised)]/80 px-3 py-2 text-[11px] text-[var(--muted)]">
+              若手机/iPad 首次无法打开，请在本机 Windows 防火墙放行 TCP 8000 端口（或将网络设为「专用网络」）。
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Edge-to-Edge Full-Width Viewport (Zero Left Sidebar Wall!) */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -1180,9 +1228,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                     return (
                       <div key={jid} className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-medium text-[var(--text)]">{String(job.kind)}</span>
+                          <span className="truncate font-medium text-[var(--text)]">
+                            {JOB_KIND_ZH[String(job.kind)] || String(job.kind)}
+                          </span>
                           <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--accent)]">
-                            {state}{pct !== null ? ` · ${pct}%` : ''}
+                            {JOB_STATE_ZH[state] || state}
+                            {pct !== null ? ` · ${pct}%` : ''}
                           </span>
                         </div>
                         {job.wait_reason ? (
@@ -1306,7 +1357,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                               setToast(`已将该历史版本另存为独立新项目《${np.title}》`);
                               navigate(`/projects/${np.id}/assisted`);
                             } catch (err) {
-                              setToast(`另存失败：${String(err)}`);
+                              setToast(`另存失败：${formatApiError(err)}`);
                             }
                           }}
                           className="hover:text-[var(--accent)]"
@@ -1375,7 +1426,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
               <Dialog.Content
                 data-testid="command-palette-modal"
-                className="fixed left-1/2 top-[16%] z-50 w-[92vw] max-w-[540px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+                className="fixed left-1/2 top-[16%] z-50 w-[92vw] max-w-[540px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl outline-none focus:outline-none"
               >
                 <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
                   <Search className="h-4 w-4 text-[var(--muted)]" />
@@ -1408,51 +1459,6 @@ export const AppShell: React.FC<AppShellProps> = ({
                       <span className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">{act.hint}</span>
                     </button>
                   ))}
-                </div>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
-
-          {/* Keyboard Shortcuts & Creator Quick Guide (?) (A01-10, A21-21, A29-10) */}
-          <Dialog.Root open={helpOpen} onOpenChange={setHelpOpen}>
-            <Dialog.Portal>
-              <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
-              <Dialog.Content
-                data-testid="shortcuts-help-modal"
-                className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-[560px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl"
-              >
-                <div className="mb-4 flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-                  <Dialog.Title className="text-[16px] font-semibold text-[var(--text)]">
-                    {tUi(locale, 'shortcuts_help')}
-                  </Dialog.Title>
-                  <button type="button" onClick={() => setHelpOpen(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="space-y-4 text-[12.5px]">
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      ['Ctrl / ⌘ + K', '全局快捷命令与工程跳转'],
-                      ['Alt + 1 / 2 / 3 / 4', '一键切换 引导 / 辅助 / 手动 / 自动 模式'],
-                      ['?', '打开/关闭本快捷键与指南'],
-                      ['Space', '时间线 / 预览播放与暂停'],
-                      ['S', '专业剪辑：在播放头精准分割片段'],
-                      ['J / K / L', '快退 / 暂停 / 播放'],
-                      ['Ctrl + Z / Y', '时间线撤销 / 重做'],
-                      ['@素材名', '在提示词或导演对话中引用素材/参考包'],
-                    ].map(([k, desc]) => (
-                      <div key={k} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-2">
-                        <span className="text-[var(--muted)]">{desc}</span>
-                        <kbd className="rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--text)]">{k}</kbd>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)]/50 p-3 text-[12px] text-[var(--text)]">
-                    <div className="font-semibold">四模式无缝协同流程</div>
-                    <p className="mt-1 text-[var(--muted)]">
-                      1. 首页一句话、教学样板或爆款雷达立项 → 2.「引导制作 / AI 辅助导演」完成剧本分镜与角色/场景锁定 → 3.「专业多轨精剪」完成调色、配音、口型与字幕 → 4.「全自动生产」批量变体排产并导出 1080p/9:16 成片与全网监测。
-                    </p>
-                  </div>
                 </div>
               </Dialog.Content>
             </Dialog.Portal>

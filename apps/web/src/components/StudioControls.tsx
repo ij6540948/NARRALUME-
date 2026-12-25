@@ -63,8 +63,8 @@ export const StudioSwitch: React.FC<{
     aria-label={ariaLabel}
     checked={checked}
     onCheckedChange={onCheckedChange}
-    className="relative h-[22px] w-[40px] shrink-0 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--bg)] transition-colors data-[state=checked]:border-[var(--accent)] data-[state=checked]:bg-[var(--accent)]"
+    className="relative h-[22px] w-[40px] shrink-0 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--surface-raised)] transition-colors data-[state=checked]:border-[var(--accent)] data-[state=checked]:bg-[var(--accent)]"
   >
-    <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-[19px]" />
+    <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-[var(--muted)] shadow-sm transition-transform data-[state=checked]:translate-x-[19px] data-[state=checked]:bg-[var(--on-accent)]" />
   </Switch.Root>
 );

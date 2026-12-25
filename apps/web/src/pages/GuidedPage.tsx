@@ -359,14 +359,21 @@ export const GuidedPage: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [previewPlaying, totalFrames]);
 
-  if (!project) return null;
+  const step = project?.guided_step || 1;
+  const hasActiveGuidedJobs = shots.some((s) =>
+    ['running', 'generating', 'leased', 'queued'].includes(String(s.status || '').toLowerCase()),
+  );
+  const livePreview = useLiveJobPreview(project?.id, backendOnline, hasActiveGuidedJobs);
 
-  const step = project.guided_step || 1;
   useEffect(() => {
+    if (!project) return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     const mainEl = document.querySelector('main');
     if (mainEl) mainEl.scrollTop = 0;
-  }, [step]);
+  }, [step, project?.id]);
+
+  if (!project) return null;
+
   const isCoastProject = project.id === 'coast-light' || project.title.includes('海岸');
   const aspect = String(project.settings.aspect || '16:9');
   const durationSec = String(project.settings.duration_seconds || 60);
@@ -407,7 +414,7 @@ export const GuidedPage: React.FC = () => {
         setToast('启动主控端后即可一键由 AI 构思多组创意方案');
       }
     } catch (err) {
-      setToast(`创意构思提示：${String(err)}`);
+      setToast(`创意构思提示：${formatApiError(err)}`);
     } finally {
       setAiBusy(false);
     }
@@ -431,7 +438,7 @@ export const GuidedPage: React.FC = () => {
         setToast('已保留当前本地可编辑分场剧本');
       }
     } catch (err) {
-      setToast(`AI 编剧提示：${String(err)}`);
+      setToast(`AI 编剧提示：${formatApiError(err)}`);
     } finally {
       setAiBusy(false);
     }
@@ -456,7 +463,7 @@ export const GuidedPage: React.FC = () => {
         setToast('离线预览模式下可直接拖拽或编辑分镜卡片');
       }
     } catch (err) {
-      setToast(`AI 分镜提示：${String(err)}`);
+      setToast(`AI 分镜提示：${formatApiError(err)}`);
     } finally {
       setAiBusy(false);
     }
@@ -574,11 +581,6 @@ export const GuidedPage: React.FC = () => {
     }
     navigate(`/projects/${project.id}/manual`);
   };
-
-  const hasActiveGuidedJobs = shots.some((s) =>
-    ['running', 'generating', 'leased', 'queued'].includes(String(s.status || '').toLowerCase()),
-  );
-  const livePreview = useLiveJobPreview(project?.id, backendOnline, step === 4 || hasActiveGuidedJobs);
 
   return (
     <AppShell inWorkspace>
@@ -989,15 +991,16 @@ export const GuidedPage: React.FC = () => {
                       <span>场次对白 / 旁白</span>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          scenesDirtyRef.current = true;
                           setScenes((prev) =>
                             prev.map((it, i) =>
                               i === idx
                                 ? { ...it, dialogues: [...it.dialogues, { speaker: '主角', line: '' }] }
                                 : it,
                             ),
-                          )
-                        }
+                          );
+                        }}
                         className="flex items-center gap-1 text-[var(--accent)] hover:underline"
                       >
                         <MessageSquarePlus className="h-3.5 w-3.5" />
@@ -1009,7 +1012,8 @@ export const GuidedPage: React.FC = () => {
                         <input
                           type="text"
                           value={dlg.speaker}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            scenesDirtyRef.current = true;
                             setScenes((prev) =>
                               prev.map((it, i) =>
                                 i === idx
@@ -1019,14 +1023,15 @@ export const GuidedPage: React.FC = () => {
                                     }
                                   : it,
                               ),
-                            )
-                          }
+                            );
+                          }}
                           className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text)]"
                         />
                         <input
                           type="text"
                           value={dlg.line}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            scenesDirtyRef.current = true;
                             setScenes((prev) =>
                               prev.map((it, i) =>
                                 i === idx
@@ -1036,8 +1041,8 @@ export const GuidedPage: React.FC = () => {
                                     }
                                   : it,
                               ),
-                            )
-                          }
+                            );
+                          }}
                           className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] text-[var(--text)]"
                         />
                       </div>
@@ -1047,7 +1052,8 @@ export const GuidedPage: React.FC = () => {
               ))}
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  scenesDirtyRef.current = true;
                   setScenes((prev) => [
                     ...prev,
                     {
@@ -1057,8 +1063,8 @@ export const GuidedPage: React.FC = () => {
                       summary: '延续前场因果逻辑与角色造型，推进核心冲突。',
                       dialogues: [{ speaker: '主角', line: '' }],
                     },
-                  ])
-                }
+                  ]);
+                }}
                 className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--text)] hover:border-[var(--accent)]"
               >
                 <Plus className="h-4 w-4" />
@@ -1114,9 +1120,9 @@ export const GuidedPage: React.FC = () => {
         {/* Step 3: 1:1 Storyboard matching reference 02_引导制作.png + Per-Shot Lock */}
         {step === 3 && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_270px]">
-            {/* T10 Real-Time Sampling Broadcast Monitor for Step 4 Generation */}
+            {/* T10 Real-Time Sampling Broadcast Monitor for Step 3 Active Generation */}
             {livePreview.activeJobId && (
-              <div className="surface-card grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
+              <div className="surface-card col-span-full grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
                 <div className="cinema-monitor relative aspect-[16/9] overflow-hidden rounded-xl bg-[#0D0D0C]">
                   <MediaPreview
                     src={shots.find((s) => s.id === livePreview.shotId)?.preview_url || shots[0]?.preview_url}
@@ -1182,7 +1188,7 @@ export const GuidedPage: React.FC = () => {
                       await updateShot(project.id, shot.id, { prompt: opt.optimized_prompt });
                       setToast(`AI 导演已优化第 ${idx + 1} 镜画面描述`);
                     } catch (err) {
-                      setToast(`提示词优化提示：${String(err)}`);
+                      setToast(`提示词优化提示：${formatApiError(err)}`);
                     }
                   }}
                   onOpenCamera={() => {
@@ -1277,9 +1283,9 @@ export const GuidedPage: React.FC = () => {
                 </button>
               </div>
             </div>
-            {/* T10 Real-Time Sampling Broadcast Monitor for Step 4 Generation */}
+            {/* T10 Real-Time Sampling Broadcast Monitor for Step 3 Active Generation */}
             {livePreview.activeJobId && (
-              <div className="surface-card grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
+              <div className="surface-card col-span-full grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
                 <div className="cinema-monitor relative aspect-[16/9] overflow-hidden rounded-xl bg-[#0D0D0C]">
                   <MediaPreview
                     src={shots.find((s) => s.id === livePreview.shotId)?.preview_url || shots[0]?.preview_url}

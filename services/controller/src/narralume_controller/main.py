@@ -331,9 +331,6 @@ def create_app() -> FastAPI:
         assets_dir = static_path / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
-        media_dir = static_path / "media"
-        if media_dir.is_dir():
-            app.mount("/media", StaticFiles(directory=str(media_dir)), name="web-media")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def serve_spa(full_path: str):

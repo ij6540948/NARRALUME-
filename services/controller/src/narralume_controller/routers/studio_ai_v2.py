@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import plan_video_generation_frames, sync_shots_to_timeline
-from adapters.capability_registry import resolve_capability_engine
 from adapters.character_consistency import dispatch_character_lora_training, run_cross_shot_consistency_check
 from adapters.dag_engine import execute_dag_frontier
 from adapters.dag_triggers import compile_nl_to_dag, evaluate_due_triggers, list_workflow_triggers, register_workflow_trigger
@@ -32,7 +31,7 @@ from adapters.timeline_compositor import extract_frame_png
 
 from ..config import settings
 from ..db import get_db
-from ..helpers import canonical_sha256, emit_event, record_revision
+from ..helpers import canonical_sha256, emit_event, record_revision, resolve_capability_engine_or_422
 from ..models import (
     AgentSessionModel,
     AssetModel,
@@ -324,7 +323,7 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
             full_prompt = f"{sh.prompt}" + (f" | 角色锁：{char_ctx}" if char_ctx and char_ctx not in sh.prompt else "")
             state = "queued" if workers or not is_gpu_only_task(req.capability) else "WAITING_DEVICE"
             fplan = plan_video_generation_frames(sh.duration_frames)
-            cap_res = resolve_capability_engine(
+            cap_res = resolve_capability_engine_or_422(
                 req.capability,
                 override_id=None if req.engine in {"", "auto", "comfyui"} else req.engine,
                 project_settings=proj.settings,
@@ -463,11 +462,13 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     from ..models import (
         AdaptationModel,
         AgentPlanModel,
+        BrandKitModel,
         CognitionTaskModel,
         ProductionPlanModel,
         ProductionRunModel,
         RecipeModel,
         ReferenceModel,
+        ReferencePackModel,
         RevisionModel,
         WorkflowRunModel,
     )
@@ -486,6 +487,8 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     for model_cls in (
         RevisionModel,
         CharacterBibleModel,
+        BrandKitModel,
+        ReferencePackModel,
         AgentPlanModel,
         AgentSessionModel,
         WorkflowRunModel,

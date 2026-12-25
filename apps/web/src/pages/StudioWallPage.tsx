@@ -77,6 +77,7 @@ export const StudioWallPage: React.FC = () => {
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('zh-CN', { hour12: false }));
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [workers, setWorkers] = useState<Array<Record<string, unknown>>>([]);
   const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
   const [monitors, setMonitors] = useState<PublishMonitorRecord[]>([]);
@@ -112,6 +113,7 @@ export const StudioWallPage: React.FC = () => {
       if (failed.length === 0) setLastOkAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
     } finally {
       setRefreshing(false);
+      setLoadedOnce(true);
     }
   };
 
@@ -154,23 +156,23 @@ export const StudioWallPage: React.FC = () => {
       data-testid="studio-ops-wall"
       className="flex min-h-screen w-full flex-col bg-[#0A0A09] text-[#F4F3EF] selection:bg-white selection:text-black"
     >
-      {/* Broadcast Control Room Minimal Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#111110]/90 px-5 py-3 backdrop-blur-xl">
-        <div className="flex items-center gap-3.5">
+      {/* Broadcast Control Room Minimal Single-Row Top Header */}
+      <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 bg-[#111110]/90 px-4 py-2.5 backdrop-blur-xl xl:flex-nowrap xl:px-5">
+        <div className="flex shrink-0 items-center gap-3">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3 py-1 text-[12px] text-white/80 transition hover:border-white/35 hover:text-white"
+            className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/14 bg-white/[0.06] px-3 py-1 text-[12px] text-white/80 transition hover:border-white/35 hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>返回工作台</span>
           </button>
           <BrandLogo inverted />
-          <span className="hidden h-4 w-px bg-white/14 sm:inline-block" />
-          <div className="hidden items-center gap-2 sm:flex">
+          <span className="hidden h-4 w-px bg-white/14 2xl:inline-block" />
+          <div className="hidden items-center gap-2 2xl:flex">
             <span className="h-2 w-2 animate-pulse rounded-full bg-[#E05A3F]" />
-            <span className="text-[12px] font-semibold tracking-[0.14em] text-white/85 uppercase">
-              STUDIO OPERATIONS WALL · 专业副屏监看
+            <span className="whitespace-nowrap text-[11.5px] font-semibold tracking-[0.12em] text-white/85 uppercase">
+              专业副屏监看
             </span>
           </div>
         </div>
@@ -205,7 +207,7 @@ export const StudioWallPage: React.FC = () => {
         {/* Right Broadcast Clock + Auto-Refresh + Fullscreen */}
         <div className="flex items-center gap-2.5 text-[12px]">
           {lanUrl && (
-            <span className="timecode hidden rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] text-white/65 xl:inline">
+            <span className="timecode hidden rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-white/65 2xl:inline">
               LAN: {lanUrl}/wall
             </span>
           )}
@@ -268,11 +270,17 @@ export const StudioWallPage: React.FC = () => {
               <Cpu className="h-4 w-4 text-emerald-400" />
             </div>
             <div className="timecode mt-2 text-[34px] font-semibold leading-none text-white">
-              {onlineWorkers.length}
-              <span className="ml-2 text-[14px] font-normal text-white/45">/ {Math.max(1, workers.length)} 节点</span>
+              {!loadedOnce ? '—' : onlineWorkers.length}
+              <span className="ml-2 text-[14px] font-normal text-white/45">
+                {!loadedOnce ? '读取中…' : `/ ${Math.max(1, workers.length)} 节点`}
+              </span>
             </div>
             <div className="mt-2 truncate text-[12px] text-emerald-300/90">
-              {onlineWorkers[0] ? String(onlineWorkers[0].gpu_name || 'GPU 在线') : '等待算力节点注册'}
+              {!loadedOnce
+                ? '正在同步本机与局域网算力状态…'
+                : onlineWorkers[0]
+                  ? String(onlineWorkers[0].gpu_name || 'GPU 在线')
+                  : '等待算力节点注册'}
             </div>
           </div>
 
@@ -476,18 +484,26 @@ export const StudioWallPage: React.FC = () => {
                   {jobs.slice(0, 12).map((jb) => {
                     const st = String(jb.state || '').toLowerCase();
                     const kindRaw = String(jb.kind || jb.id);
-                    const kindLabel =
-                      kindRaw === 'video.generate'
-                        ? '视频镜头生成'
-                        : kindRaw === 'render.final'
-                          ? '成片渲染导出'
-                          : kindRaw === 'image.generate'
-                            ? '关键帧画面生成'
-                            : kindRaw === 'audio.tts'
-                              ? '角色配音合成'
-                              : kindRaw === 'video.upscale'
-                                ? '画面超分增强'
-                                : kindRaw;
+                    const kindMap: Record<string, string> = {
+                      'video.generate': '视频镜头生成',
+                      'video.retake': '视频局部重拍',
+                      'video.extend': '末帧续写延长',
+                      'enhance.video': '超分 / 补帧增强',
+                      'video.upscale': '画面超分增强',
+                      'image.generate': '图像画面生成',
+                      'image.keyframe': '首帧关键帧生成',
+                      'render.final': '成片渲染导出',
+                      'audio.tts': '角色配音合成',
+                      'audio.music': '背景配乐生成',
+                      'audio.sfx': '画面同步音效',
+                      'audio.lip': '人物口型同步',
+                      'asr.transcribe': '语音自动转字幕',
+                      'media.proxy': '代理视频转码',
+                      'lora.train': '角色外观定制训练',
+                    };
+                    const kindLabel = kindMap[kindRaw] || kindRaw;
+                    const pObj = (jb.params as Record<string, unknown> | undefined) || {};
+                    const promptHint = String(pObj.prompt || pObj.text || '').trim().slice(0, 32);
                     const stLabel =
                       st === 'succeeded'
                         ? '已完成'
@@ -502,7 +518,10 @@ export const StudioWallPage: React.FC = () => {
                                 : '调度中';
                     return (
                       <div key={String(jb.id)} className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-white/[0.025] px-3.5 py-2.5">
-                        <span className="truncate font-medium text-white/90">{kindLabel}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium text-white/90">{kindLabel}</div>
+                          {promptHint && <div className="truncate text-[11px] text-white/45">{promptHint}</div>}
+                        </div>
                         <span
                           className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${
                             st === 'succeeded'

@@ -4,6 +4,7 @@ Directly consumes Wave 1 ReferencePacks and `@asset`/`@pack` mention resolution!
 """
 from __future__ import annotations
 
+import copy
 import uuid
 from typing import Any
 
@@ -11,15 +12,15 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.asset_vault import AssetVault
-from adapters.capability_registry import resolve_capability_engine
 from adapters.route_admission import is_gpu_only_task
 from adapters.workbench_library import resolve_mentions_in_prompt
 
 from ..config import settings
 from ..db import get_db
-from ..helpers import canonical_sha256, emit_event, record_revision
+from ..helpers import canonical_sha256, emit_event, record_revision, resolve_capability_engine_or_422
 from ..models import AssetModel, JobModel, ProjectModel, ReferencePackModel, ShotModel, TakeModel, WorkerModel
 
 router = APIRouter(prefix="/api/v1", tags=["v3-studio-media"])
@@ -121,7 +122,7 @@ def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session 
     jobs_out: list[dict[str, Any]] = []
     for i in range(count):
         s_i = base_seed + i
-        img_res = resolve_capability_engine("image.generate", project_settings=proj.settings)
+        img_res = resolve_capability_engine_or_422("image.generate", project_settings=proj.settings)
         params = {
             **(img_res["engine_spec"].get("default_params") or {}),
             "prompt": full_prompt,
@@ -252,7 +253,7 @@ def studio_edit_image(project_id: str, req: ImageStudioEditReq, db: Session = De
         if req.mask_asset_id:
             in_assets.append(req.mask_asset_id)
         edit_cap = "enhance.video" if req.operation == "upscale" else "image.edit"
-        edit_res = resolve_capability_engine(edit_cap, project_settings=proj.settings)
+        edit_res = resolve_capability_engine_or_422(edit_cap, project_settings=proj.settings)
         params = {
             **(edit_res["engine_spec"].get("default_params") or {}),
             "edit_mode": req.operation,
@@ -338,10 +339,7 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
         override_vid = "wangp-wan2.2-i2v"
     elif req.engine not in {"", "auto", "wan2.2"}:
         override_vid = req.engine
-    try:
-        vid_res = resolve_capability_engine("video.generate", override_id=override_vid, project_settings=proj.settings)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail={"code": "invalid_or_disabled_model", "message": str(exc)}) from exc
+    vid_res = resolve_capability_engine_or_422("video.generate", override_id=override_vid, project_settings=proj.settings)
     effective_engine = (
         "minimax_h3"
         if (req.sync_audio or req.engine == "minimax_h3" or vid_res["model_id"] == "minimax-h3-nvfp4")
@@ -446,7 +444,7 @@ def studio_edit_video(project_id: str, req: VideoStudioEditReq, db: Session = De
         for extra in (req.mask_asset_id, req.drive_video_asset_id, req.ref_image_asset_id):
             if extra and extra not in in_assets:
                 in_assets.append(extra)
-        retake_res = resolve_capability_engine("video.retake", project_settings=proj.settings)
+        retake_res = resolve_capability_engine_or_422("video.retake", project_settings=proj.settings)
         params = {
             **(retake_res["engine_spec"].get("default_params") or {}),
             "edit_mode": req.edit_mode,
@@ -548,7 +546,7 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    s = dict(proj.settings or {})
+    s = copy.deepcopy(proj.settings or {})
     sessions: list[dict[str, Any]] = list(s.get("media_edit_sessions") or [])
     sid = req.session_id or f"msess-{uuid.uuid4().hex[:8]}"
     sess = next((x for x in sessions if x.get("id") == sid), None)
@@ -563,10 +561,12 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
     if not req.reset_to_root and sess["turns"] and (not req.source_asset_id or req.source_asset_id == sess.get("root_asset_id")):
         for prev in reversed(sess["turns"]):
             pjid = prev.get("job_id")
-            if pjid and (pjob := db.get(JobModel, str(pjid))) is not None and pjob.state == "succeeded" and (pjob.outputs or []):
-                effective_source = str(pjob.outputs[0])
-                chained_from_turn = int(prev.get("turn") or 0)
-                break
+            if pjid and (pjob := db.get(JobModel, str(pjid))) is not None and pjob.state == "succeeded" and pjob.outputs:
+                p_outs = pjob.outputs if isinstance(pjob.outputs, list) else (pjob.outputs.get("output_asset_ids") if isinstance(pjob.outputs, dict) else [])
+                if p_outs:
+                    effective_source = str(p_outs[0])
+                    chained_from_turn = int(prev.get("turn") or 0)
+                    break
     if not effective_source:
         raise HTTPException(status_code=422, detail={"code": "missing_source", "message": "未解析到有效编辑源素材"})
     history_prompt = " -> ".join([str(t.get("instruction", "")) for t in sess["turns"][-3:]] + [req.instruction])
@@ -611,6 +611,7 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
     sess["turns"] = [*sess["turns"], turn_rec]
     s["media_edit_sessions"] = sessions[:30]
     proj.settings = s
+    flag_modified(proj, "settings")
     db.commit()
     return {"session": sess, "turn": turn_rec, "dispatch": res}
 

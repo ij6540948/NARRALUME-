@@ -284,7 +284,19 @@ export const SettingsComputePage: React.FC = () => {
     setPolicyCheckMsg(`算力安全隔离生效中：已自动拦截 ${res.violations.length} 项越池分配风险，保障主力显卡满速出片。`);
   };
 
-  const workerJoinCommand = `NarralumeWorker.exe --controller-url http://<主控电脑IP>:${typeof window !== 'undefined' && window.location.port ? window.location.port : '8000'} --pairing-code ${pairingCode}`;
+  const primaryLanCtrlUrl =
+    lanUrls[0] || `http://<主控电脑IP>:${typeof window !== 'undefined' && window.location.port ? window.location.port : '8000'}`;
+  const workerJoinCommand = `NarralumeWorker.exe --controller-url ${primaryLanCtrlUrl} --pairing-code ${pairingCode}`;
+  const workerConfigSnippet = JSON.stringify(
+    {
+      controller_url: primaryLanCtrlUrl,
+      pairing_code: pairingCode,
+      chunk_size_mb: 16,
+      interval_s: 3.0,
+    },
+    null,
+    2,
+  );
 
   return (
     <AppShell>
@@ -617,7 +629,12 @@ export const SettingsComputePage: React.FC = () => {
                           if (lo.includes('nvfp4') && lo.includes('fp8')) return '50系高速低显存量化 / 均衡精度 · 硬件并行渲染';
                           if (lo.includes('nvfp4') || lo.includes('blackwell')) return '50系显卡原生高速低显存量化';
                           if (lo.includes('gguf')) return '轻量化低显存高兼容模式';
-                          return raw.replace(/KJNodes\s*/gi, '').replace(/SageAttention/gi, '硬件加速渲染');
+                          if (lo.includes('fp8')) return '均衡高速低显存精度';
+                          if (lo.includes('int8') || lo.includes('fp16') || lo.includes('bf16')) return '标准高清低显存推理精度';
+                          return raw
+                            .replace(/KJNodes\s*/gi, '')
+                            .replace(/SageAttention/gi, '硬件加速渲染')
+                            .replace(/\bVRAM\b/gi, '显存');
                         })()}
                       </div>
                       {Boolean(m.license_warning) && <p className="mt-1.5 text-[12px] text-[var(--error)]">{String(m.license_warning)}</p>}
@@ -811,18 +828,33 @@ export const SettingsComputePage: React.FC = () => {
                 </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface)] px-3 py-2 text-[12px] text-[var(--muted)]">
-                <span className="truncate">在另一台显卡电脑运行算力客户端并填入配对码，或一键复制连接命令</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(workerJoinCommand).catch(() => {});
-                    setToast('已复制算力机接入命令');
-                  }}
-                  className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
-                >
-                  <Copy className="h-3 w-3" />
-                  <span>复制接入命令</span>
-                </button>
+                <span className="min-w-0 flex-1 truncate">
+                  在 6 台显卡电脑运行算力端即可自动发现主控；支持 10G 内网 16MB 分片续传与断网自动重试
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(workerConfigSnippet).catch(() => {});
+                      setToast('已复制 worker_config.json（放到算力机 %LOCALAPPDATA%\\Narralume\\Worker\\ 即可开机自动连主控）');
+                    }}
+                    className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>复制永久配置</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(workerJoinCommand).catch(() => {});
+                      setToast('已复制算力机接入命令');
+                    }}
+                    className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>复制接入命令</span>
+                  </button>
+                </div>
               </div>
               {pairingResult && (
                 <div data-testid="settings-pairing-result" className="flex items-center gap-2 rounded-lg border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[12px] text-[var(--text)]">

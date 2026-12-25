@@ -316,8 +316,6 @@ export const AssistedPage: React.FC = () => {
     }
   }, [playheadFrame, shots]);
 
-  if (!project) return null;
-
   const safeIdx = Math.min(selectedShotIdx, Math.max(0, shots.length - 1));
   const activeShot = shots[safeIdx] || shots[0];
 
@@ -332,6 +330,13 @@ export const AssistedPage: React.FC = () => {
       .then((res) => setRealTakes(res.items || []))
       .catch(() => setRealTakes([]));
   }, [backendOnline, project?.id, activeShot?.id, activeShot?.status, takesOpen]);
+
+  const hasActiveAssistedJobs =
+    liveJobs.some((j) => ['running', 'leased', 'queued'].includes(String(j.state || '').toLowerCase())) ||
+    shots.some((s) => ['running', 'generating', 'leased', 'queued'].includes(String(s.status || '').toLowerCase()));
+  const livePreview = useLiveJobPreview(project?.id, backendOnline, hasActiveAssistedJobs);
+
+  if (!project) return null;
 
   const messages =
     directorMessages[project.id] ||
@@ -351,11 +356,28 @@ export const AssistedPage: React.FC = () => {
   const historyItems = projectHistoryStack[project.id] ?? [];
   const canRollback = historyItems.length > 0 || serverRevisions.length > 0;
 
+  const formatTakeStateLabel = (raw?: string): string => {
+    const low = String(raw || '').toLowerCase();
+    const map: Record<string, string> = {
+      succeeded: '已出片',
+      generated: '已出片',
+      ready: '已出片',
+      running: '生成中',
+      leased: '渲染中',
+      queued: '排队中',
+      paused: '已暂停',
+      waiting_device: '等待算力机',
+      failed: '生成失败',
+      canceled: '已取消',
+      cancelled: '已取消',
+    };
+    return map[low] || raw || '待执行';
+  };
   const shotTakes: TakeCandidate[] =
     realTakes.length > 0
       ? realTakes.map((t) => ({
           id: t.id,
-          label: `${t.label} · ${t.job_state === 'succeeded' ? '已出片' : t.job_state}`,
+          label: `${t.label} · ${formatTakeStateLabel(t.job_state)}`,
           note: t.wait_reason || (t.model_lock_ids?.length ? `引擎：${t.model_lock_ids[0]}` : '实测候选版本'),
           preview_url: t.preview_url || activeShot?.preview_url || '',
         }))
@@ -477,14 +499,9 @@ export const AssistedPage: React.FC = () => {
     setContinuityLocks((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
 
-  const hasActiveAssistedJobs =
-    liveJobs.some((j) => ['running', 'leased', 'queued'].includes(String(j.state || '').toLowerCase())) ||
-    shots.some((s) => ['running', 'generating', 'leased', 'queued'].includes(String(s.status || '').toLowerCase()));
-  const livePreview = useLiveJobPreview(project?.id, backendOnline, hasActiveAssistedJobs);
-
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1840px] flex-col gap-3.5 px-5 pb-24 pt-4 md:px-7">
+      <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1840px] flex-col gap-3.5 px-5 pb-32 pt-4 md:px-7">
         {/* Header Bar with Continuity Locks + One-Click Rollback + Manual Handoff */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -538,7 +555,7 @@ export const AssistedPage: React.FC = () => {
         </div>
 
         {/* 3-Column Cinema Director Cockpit (Full-Height Responsive Studio Canvas) */}
-        <div className="grid min-h-[510px] flex-1 grid-cols-1 gap-4 lg:grid-cols-[188px_1fr_410px] xl:min-h-[540px] 2xl:min-h-[620px]">
+        <div className="grid min-h-[440px] flex-1 grid-cols-1 gap-4 lg:grid-cols-[188px_1fr_410px]">
           {/* Left Shot Filmstrip with Per-Shot Status & Lock */}
           <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
             <div className="hidden items-center justify-between text-[12px] font-semibold text-[var(--muted)] lg:flex">
@@ -683,8 +700,9 @@ export const AssistedPage: React.FC = () => {
                   <button
                     type="button"
                     disabled={activeShot.locked}
+                    title={activeShot.locked ? '当前镜头已锁定，解锁后可末帧续写' : '从本镜头末帧无缝延续生成下一段画面'}
                     onClick={() => submitShotGenerate(project.id, activeShot.id, 'video.extend')}
-                    className="flex items-center gap-1 rounded-full border border-white/16 bg-black/62 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-md transition hover:border-white hover:bg-white hover:text-[#111110] disabled:opacity-40"
+                    className="flex items-center gap-1 rounded-full border border-white/16 bg-black/62 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-md transition hover:border-white hover:bg-white hover:text-[#111110] disabled:cursor-not-allowed disabled:opacity-65"
                   >
                     <Sparkles className="h-3 w-3" />
                     <span>末帧续写</span>
@@ -723,7 +741,7 @@ export const AssistedPage: React.FC = () => {
                       } catch (err) {
                         const ho = await narralumeApi.googleFlowHandoff(project.id, activeShot.id, project.settings?.aspect || '16:9').catch(() => null);
                         if (ho) setFlowHandoff(ho);
-                        setToast(`云端直连提示：${String(err)}`);
+                        setToast(`云端直连提示：${formatApiError(err)}`);
                       } finally {
                         setCloudFlowBusy(false);
                       }

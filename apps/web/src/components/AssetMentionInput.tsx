@@ -45,6 +45,7 @@ export const AssetMentionInput: React.FC<AssetMentionInputProps> = ({
   testId,
 }) => {
   const [open, setOpen] = useState(false);
+  const [openDownward, setOpenDownward] = useState(false);
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<MentionCandidate[]>([]);
   const [highlightIdx, setHighlightIdx] = useState(0);
@@ -56,6 +57,8 @@ export const AssetMentionInput: React.FC<AssetMentionInputProps> = ({
       setOpen(false);
       return;
     }
+    const rect = inputRef.current?.getBoundingClientRect();
+    setOpenDownward(Boolean(rect && rect.top < 260));
     const q = match[1] ?? '';
     setQuery(q);
     setOpen(true);
@@ -142,7 +145,9 @@ export const AssetMentionInput: React.FC<AssetMentionInputProps> = ({
       {open && (
         <div
           data-testid="asset-mention-popover"
-          className="absolute bottom-full left-0 z-50 mb-1.5 max-h-[240px] w-full min-w-[260px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-2xl"
+          className={`absolute left-0 z-50 max-h-[240px] w-full min-w-[260px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-2xl ${
+            openDownward ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+          }`}
         >
           <div className="flex items-center justify-between px-2 py-1 text-[11px] text-[var(--muted)]">
             <span className="flex items-center gap-1">

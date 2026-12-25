@@ -61,6 +61,27 @@ from adapters.visual_enhance import execute_visual_enhance, run_lora_train_job
 from adapters.wangp_runner import discover_wangp, execute_wangp_video
 
 
+def default_worker_config_path() -> Path:
+    env_cfg = os.getenv("NARRALUME_WORKER_CONFIG")
+    if env_cfg:
+        return Path(env_cfg)
+    if os.name == "nt":
+        base = Path(os.getenv("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        return base / "Narralume" / "Worker" / "worker_config.json"
+    return Path.home() / ".config" / "narralume" / "worker_config.json"
+
+
+def load_worker_config(config_path: Path | None = None) -> dict[str, Any]:
+    path = config_path or default_worker_config_path()
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def is_task_permitted_on_hardware(hardware: dict[str, Any], task_kind: str) -> bool:
     for pat in hardware.get("deny_tasks", []):
         if fnmatch.fnmatchcase(task_kind, pat):
@@ -75,6 +96,8 @@ class NarralumeWorkerAgent:
         worker_id: str | None = None,
         pairing_code: str | None = None,
         comfy_url: str | None = None,
+        chunk_size_mb: int = 16,
+        http_retry_attempts: int = 5,
     ) -> None:
         self.controller_url = controller_url.rstrip("/")
         self.hardware = probe_local_hardware()
@@ -82,6 +105,51 @@ class NarralumeWorkerAgent:
         self.worker_id = worker_id or f"worker-{self.hardware['pool']}-{self.hardware['hostname']}"
         self.pairing_code = pairing_code or os.getenv("NARRALUME_PAIRING_CODE", "NARRALUME-LOCAL-PAIR")
         self.worker_token: str | None = None
+        self.chunk_size_bytes = max(1, min(64, int(chunk_size_mb))) * 1024 * 1024
+        self.http_retry_attempts = max(1, int(http_retry_attempts))
+
+    def _request_with_retry(
+        self,
+        client: httpx.Client,
+        method: str,
+        url: str,
+        *,
+        attempts: int | None = None,
+        backoff_s: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 12.0),
+        reauth_on_401: bool = True,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        max_tries = max(1, attempts if attempts is not None else self.http_retry_attempts)
+        last_exc: Exception | None = None
+        for attempt in range(max_tries):
+            try:
+                resp = client.request(method, url, **kwargs)
+                if resp.status_code in (401, 403) and reauth_on_401 and attempt + 1 < max_tries:
+                    try:
+                        self.pair_and_register(client)
+                    except Exception:
+                        pass
+                    time.sleep(backoff_s[min(attempt, len(backoff_s) - 1)])
+                    continue
+                if resp.status_code >= 500 and attempt + 1 < max_tries:
+                    time.sleep(backoff_s[min(attempt, len(backoff_s) - 1)])
+                    continue
+                resp.raise_for_status()
+                return resp
+            except (httpx.TransportError, httpx.TimeoutException) as exc:
+                last_exc = exc
+                if attempt + 1 >= max_tries:
+                    raise
+                time.sleep(backoff_s[min(attempt, len(backoff_s) - 1)])
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                if exc.response.status_code >= 500 and attempt + 1 < max_tries:
+                    time.sleep(backoff_s[min(attempt, len(backoff_s) - 1)])
+                    continue
+                raise
+        if last_exc:
+            raise last_exc
+        raise RuntimeError(f"HTTP 请求重试耗尽：{method} {url}")
 
     def probe_live_engines(self) -> dict[str, Any]:
         if self.hardware["pool"] == "video":
@@ -195,47 +263,67 @@ class NarralumeWorkerAgent:
     def _upload_output_asset(self, client: httpx.Client, project_id: str, artifact: dict[str, Any]) -> dict[str, Any]:
         raw: bytes = artifact["bytes"]
         sha = artifact["sha256"]
-        init = client.post(
+        init = self._request_with_retry(
+            client,
+            "POST",
             f"{self.controller_url}/api/v1/assets/uploads",
             json={"sha256": sha, "size": len(raw), "media_type": artifact["mime"], "filename": artifact["filename"]},
+            timeout=60.0,
         )
-        init.raise_for_status()
         upload_id = init.json()["upload_id"]
-        # 4MB chunked upload with per-chunk SHA-256 verification (safe for large 1080p/4K videos over LAN!)
-        chunk_size = 4 * 1024 * 1024
+        # 16MB default chunked upload (10GbE LAN tuned) with per-chunk SHA-256 + 5x exponential backoff retry!
+        chunk_size = self.chunk_size_bytes
         if not raw:
-            put = client.put(f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/chunks/0", content=b"", headers={"x-chunk-sha256": sha}, timeout=60.0)
-            put.raise_for_status()
+            self._request_with_retry(
+                client,
+                "PUT",
+                f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/chunks/0",
+                content=b"",
+                headers={"x-chunk-sha256": sha},
+                timeout=60.0,
+            )
         else:
             for c_idx, offset in enumerate(range(0, len(raw), chunk_size)):
                 part = raw[offset : offset + chunk_size]
                 part_sha = hashlib.sha256(part).hexdigest()
-                put = client.put(
+                self._request_with_retry(
+                    client,
+                    "PUT",
                     f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/chunks/{c_idx}",
                     content=part,
                     headers={"x-chunk-sha256": part_sha},
-                    timeout=120.0,
+                    timeout=180.0,
                 )
-                put.raise_for_status()
-        commit = client.post(
+        commit = self._request_with_retry(
+            client,
+            "POST",
             f"{self.controller_url}/api/v1/assets/uploads/{upload_id}/commit",
             json={"sha256": sha, "project_id": project_id},
+            timeout=120.0,
         )
-        commit.raise_for_status()
         return commit.json()
 
     def _emit_event(self, client: httpx.Client, lease: dict[str, Any], seq: int, state: str, progress: float | None, log_delta: str) -> None:
-        client.post(
-            f"{self.controller_url}/api/v1/workers/{self.worker_id}/jobs/{lease['job_id']}/events",
-            json={
-                "attempt_id": lease["attempt_id"],
-                "fence": lease["fence"],
-                "seq": seq,
-                "state": state,
-                "progress": progress,
-                "log_delta": log_delta,
-            },
-        )
+        try:
+            self._request_with_retry(
+                client,
+                "POST",
+                f"{self.controller_url}/api/v1/workers/{self.worker_id}/jobs/{lease['job_id']}/events",
+                attempts=3,
+                backoff_s=(0.5, 1.5, 3.0),
+                json={
+                    "attempt_id": lease["attempt_id"],
+                    "fence": lease["fence"],
+                    "seq": seq,
+                    "state": state,
+                    "progress": progress,
+                    "log_delta": log_delta,
+                },
+                timeout=15.0,
+            )
+        except Exception:
+            # Progress/log event blip must NEVER abort an active GPU render!
+            pass
 
     def _send_heartbeat(self, client: httpx.Client, active_attempt: str | None = None, attempt_fence: int | None = None) -> list[dict[str, Any]]:
         telem = probe_live_gpu_telemetry()
@@ -306,9 +394,12 @@ class NarralumeWorkerAgent:
                 asset_files_by_id: dict[str, Path] = {}
                 input_asset_ids = list(job.get("input_assets") or [])
                 for idx, ref in enumerate(lease.get("download_refs") or []):
-                    dr = client.get(f"{self.controller_url}{ref}", timeout=120.0)
-                    if dr.status_code != 200 or not dr.content:
-                        raise RuntimeError(f"输入素材下载失败 (idx={idx}, status={dr.status_code}, bytes={len(dr.content)}): {ref}")
+                    try:
+                        dr = self._request_with_retry(client, "GET", f"{self.controller_url}{ref}", timeout=180.0)
+                    except httpx.HTTPStatusError as dl_exc:
+                        raise RuntimeError(f"输入素材下载失败 (idx={idx}, status={dl_exc.response.status_code}): {ref}") from dl_exc
+                    if not dr.content:
+                        raise RuntimeError(f"输入素材下载失败 (idx={idx}, status={dr.status_code}, bytes=0): {ref}")
                     ctype = (dr.headers.get("content-type") or "").split(";")[0].strip().lower()
                     ext = mime_ext_map.get(ctype) or (".mp4" if ctype.startswith("video/") else (".png" if ctype.startswith("image/") else (".wav" if ctype.startswith("audio/") else ".bin")))
                     p = work_dir / f"input_{idx}{ext}"
@@ -758,7 +849,9 @@ class NarralumeWorkerAgent:
                     self._emit_event(client, lease, seq, "cancelled", None, "任务已收到主控端取消指令并释放显存")
                     return {"lease": lease, "cancelled": True}
 
-                commit = client.post(
+                commit = self._request_with_retry(
+                    client,
+                    "POST",
                     f"{self.controller_url}/api/v1/workers/{self.worker_id}/jobs/{lease['job_id']}/commit",
                     json={
                         "attempt_id": lease["attempt_id"],
@@ -767,8 +860,8 @@ class NarralumeWorkerAgent:
                         "output_hashes": uploaded_hashes,
                         "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "oom_resolution_downscale": oom_downscale or None, "capability_notices": capability_notices or None, "telemetry": probe_live_gpu_telemetry()},
                     },
+                    timeout=90.0,
                 )
-                commit.raise_for_status()
                 return {"lease": lease, "committed": commit.json(), "output_asset_ids": uploaded_ids, "model_used": model_used}
         except Exception as exc:
             seq += 1
@@ -786,16 +879,34 @@ def main() -> None:
                 _stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
+    cfg = load_worker_config()
     ap = argparse.ArgumentParser(description="NARRALUME GPU/Aux Worker")
-    ap.add_argument("--controller-url", default=os.getenv("NARRALUME_CONTROLLER_URL", "http://127.0.0.1:8000"))
-    ap.add_argument("--worker-id", default=None)
-    ap.add_argument("--pairing-code", default=os.getenv("NARRALUME_PAIRING_CODE", "NARRALUME-LOCAL-PAIR"))
-    ap.add_argument("--comfy-url", default=os.getenv("NARRALUME_COMFYUI_URL"))
-    ap.add_argument("--temporal-address", default=os.getenv("TEMPORAL_ADDRESS", ""))
+    ap.add_argument("--config", default=None, help="Path to persistent worker_config.json (defaults to %%LOCALAPPDATA%%\\Narralume\\Worker\\worker_config.json)")
+    ap.add_argument("--controller-url", default=os.getenv("NARRALUME_CONTROLLER_URL") or str(cfg.get("controller_url") or "http://127.0.0.1:8000"))
+    ap.add_argument("--worker-id", default=os.getenv("NARRALUME_WORKER_ID") or cfg.get("worker_id"))
+    ap.add_argument("--pairing-code", default=os.getenv("NARRALUME_PAIRING_CODE") or str(cfg.get("pairing_code") or "NARRALUME-LOCAL-PAIR"))
+    ap.add_argument("--comfy-url", default=os.getenv("NARRALUME_COMFYUI_URL") or cfg.get("comfy_url"))
+    ap.add_argument("--chunk-size-mb", type=int, default=int(os.getenv("NARRALUME_UPLOAD_CHUNK_MB") or cfg.get("chunk_size_mb") or 16))
+    ap.add_argument("--temporal-address", default=os.getenv("TEMPORAL_ADDRESS") or str(cfg.get("temporal_address") or ""))
     ap.add_argument("--probe-only", action="store_true", help="Print detected GPU/pool/engines and exit")
     ap.add_argument("--once", action="store_true", help="Register, execute at most one job, and exit")
-    ap.add_argument("--interval", type=float, default=3.0)
+    ap.add_argument("--interval", type=float, default=float(cfg.get("interval_s") or 3.0))
     args = ap.parse_args()
+    if args.config:
+        file_cfg = load_worker_config(Path(args.config))
+        if file_cfg:
+            if "--controller-url" not in sys.argv and file_cfg.get("controller_url"):
+                args.controller_url = str(file_cfg["controller_url"])
+            if "--pairing-code" not in sys.argv and file_cfg.get("pairing_code"):
+                args.pairing_code = str(file_cfg["pairing_code"])
+            if "--comfy-url" not in sys.argv and file_cfg.get("comfy_url"):
+                args.comfy_url = str(file_cfg["comfy_url"])
+            if "--worker-id" not in sys.argv and file_cfg.get("worker_id"):
+                args.worker_id = str(file_cfg["worker_id"])
+            if "--chunk-size-mb" not in sys.argv and file_cfg.get("chunk_size_mb"):
+                args.chunk_size_mb = int(file_cfg["chunk_size_mb"])
+            if "--interval" not in sys.argv and file_cfg.get("interval_s"):
+                args.interval = float(file_cfg["interval_s"])
 
     if not args.probe_only and not args.once:
         try:
@@ -805,7 +916,13 @@ def main() -> None:
         except Exception:
             pass
 
-    agent = NarralumeWorkerAgent(args.controller_url, worker_id=args.worker_id, pairing_code=args.pairing_code, comfy_url=args.comfy_url)
+    agent = NarralumeWorkerAgent(
+        args.controller_url,
+        worker_id=args.worker_id,
+        pairing_code=args.pairing_code,
+        comfy_url=args.comfy_url,
+        chunk_size_mb=args.chunk_size_mb,
+    )
     engines = agent.probe_live_engines()
     print(json.dumps({"narralume_worker_hardware": agent.hardware, "live_engines": engines}, ensure_ascii=False, indent=2))
     if args.probe_only:

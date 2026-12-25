@@ -23,12 +23,11 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
-from adapters.capability_registry import resolve_capability_engine
 from adapters.workbench_library import auto_tag_asset_media
 
 from .. import config as ctrl_config
 from ..db import get_db
-from ..helpers import canonical_sha256, emit_event, record_revision
+from ..helpers import canonical_sha256, emit_event, record_revision, resolve_capability_engine_or_422
 from ..models import AssetModel, JobModel, ProjectModel, ShotModel, WorkerModel
 
 router = APIRouter(prefix="/api/v1", tags=["v4-nle-models-ops"])
@@ -246,7 +245,9 @@ async def push_job_preview_frame(job_id: str, request: Request, step: int = 0, t
     prev_dir = ctrl_config.settings.resolved_data_dir() / "live_previews"
     prev_dir.mkdir(parents=True, exist_ok=True)
     out_p = prev_dir / f"{job_id}.png"
-    out_p.write_bytes(raw)
+    tmp_p = prev_dir / f"{job_id}.{uuid.uuid4().hex[:6]}.png.tmp"
+    tmp_p.write_bytes(raw)
+    os.replace(tmp_p, out_p)
     ts_iso = datetime.now(timezone.utc).isoformat()
     meta = {
         "job_id": job_id,
@@ -258,7 +259,9 @@ async def push_job_preview_frame(job_id: str, request: Request, step: int = 0, t
         "bytes": len(raw),
         "updated_at": ts_iso,
     }
-    (prev_dir / f"{job_id}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    meta_tmp = prev_dir / f"{job_id}.{uuid.uuid4().hex[:6]}.meta.tmp"
+    meta_tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    os.replace(meta_tmp, prev_dir / f"{job_id}.meta.json")
     if total_steps > 0:
         job.progress = max(float(job.progress or 0.0), min(0.95, step / total_steps))
     db.commit()
@@ -272,7 +275,12 @@ def get_job_preview_frame(job_id: str):
     if not p.is_file():
         raise HTTPException(status_code=404, detail={"code": "no_preview", "message": "该任务暂无实时推理预览帧"})
     meta_p = prev_dir / f"{job_id}.meta.json"
-    meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+    meta: dict[str, Any] = {}
+    if meta_p.is_file():
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            meta = {}
     raw = p.read_bytes()
     mime = str(meta.get("mime") or _detect_preview_image_mime(raw) or "image/png")
     headers = {
@@ -296,7 +304,12 @@ def get_project_live_preview(project_id: str, db: Session = Depends(get_db)):
         p = prev_dir / f"{jb.id}.png"
         if p.is_file():
             meta_p = prev_dir / f"{jb.id}.meta.json"
-            meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+            meta: dict[str, Any] = {}
+            if meta_p.is_file():
+                try:
+                    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    meta = {}
             upd = str(meta.get("updated_at") or (jb.updated_at.isoformat() if jb.updated_at else ""))
             return {
                 "has_live_preview": True,
@@ -477,7 +490,7 @@ def director_batch_create(project_id: str, req: DirectorBatchCreateReq, db: Sess
     created_jobs: list[dict[str, Any]] = []
     for idx, pr in enumerate([p.strip() for p in req.prompts if p.strip()][:12], start=1):
         cap = req.kind if req.kind in {"image.generate", "video.generate"} else "image.generate"
-        cap_res = resolve_capability_engine(cap, project_settings=proj.settings)
+        cap_res = resolve_capability_engine_or_422(cap, project_settings=proj.settings)
         params = {
             **(cap_res["engine_spec"].get("default_params") or {}),
             "prompt": pr,

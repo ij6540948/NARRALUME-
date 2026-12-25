@@ -1,12 +1,44 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUpDown, BarChart3, ChevronDown, ChevronRight, Cpu, Plus, RotateCcw, Sliders, Trash2 } from 'lucide-react';
 
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 interface ModelsQueueOpsPanelProps {
   section?: 'all' | 'models' | 'ops';
 }
+
+const JOB_KIND_ZH: Record<string, string> = {
+  'video.generate': '视频镜头生成',
+  'video.extend': '末帧续写延长',
+  'video.retake': '视频局部重拍',
+  'image.generate': '图像画面生成',
+  'image.keyframe': '首帧关键帧生成',
+  'enhance.video': '超分 / 补帧增强',
+  'audio.tts': '多角色情绪配音',
+  'audio.music': '背景音乐生成',
+  'audio.sfx': '画面同步音效',
+  'audio.lip': '人物口型同步',
+  'audio.mix': '人声降噪混音',
+  'asr.transcribe': '语音自动转字幕',
+  'ocr.extract': '画面文字提取',
+  'media.proxy': '流畅代理转码',
+  'render.final': '高清成片渲染导出',
+  'lora.train': '角色专属外观训练',
+};
+
+const JOB_STATE_ZH: Record<string, string> = {
+  queued: '排队中',
+  leased: '已派发',
+  running: '执行中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+  retry_wait: '等待重试',
+  WAITING_DEVICE: '等待算力机',
+  WAITING_MANUAL: '等待确认',
+  paused: '已暂停',
+};
 
 const RUNNER_LABELS: Record<string, string> = {
   builtin_runner: '内置引擎',
@@ -285,9 +317,9 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                 onChange={(e) => setNewEngRunner(e.target.value as 'cli_template' | 'http_api' | 'comfyui_workflow' | 'builtin_runner')}
                 className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
               >
-                <option value="cli_template">本地 CLI 命令行模板</option>
-                <option value="http_api">本地/远程 HTTP API</option>
-                <option value="comfyui_workflow">自定义 ComfyUI 工作流 JSON</option>
+                <option value="cli_template">本地命令行工具</option>
+                <option value="http_api">本地 / 远程 HTTP 服务</option>
+                <option value="comfyui_workflow">自定义可视化工作流</option>
                 <option value="builtin_runner">内置引擎适配器</option>
               </select>
             </div>
@@ -460,10 +492,10 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
           />
           <select value={family} onChange={(e) => setFamily(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
             <option value="video_gen">视频生成模型</option>
-            <option value="image_gen">图像生成/编辑模型</option>
-            <option value="lora">角色 / 风格 LoRA</option>
+            <option value="image_gen">图像生成 / 编辑模型</option>
+            <option value="lora">角色 / 风格定制权重</option>
             <option value="enhance">超分 / 补帧模型</option>
-            <option value="audio">配音 / 音乐 / ASR</option>
+            <option value="audio">配音 / 音乐 / 字幕识别</option>
           </select>
           <select value={pool} onChange={(e) => setPool(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
             <option value="video">主力 50 系视频池</option>
@@ -615,7 +647,8 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                 <div key={String(j.id)} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-3 py-2">
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[var(--text)]">
-                      {String(j.kind)} <span className="text-[11px] text-[var(--muted)]">· {String(j.state)}</span>
+                      {JOB_KIND_ZH[String(j.kind)] || String(j.kind)}{' '}
+                      <span className="text-[11px] text-[var(--muted)]">· {JOB_STATE_ZH[String(j.state)] || String(j.state)}</span>
                     </div>
                     <div className="text-[10.5px] text-[var(--muted-dim)]">优先级：{String(j.priority ?? 0)}</div>
                   </div>
@@ -658,7 +691,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <div className="grid grid-cols-2 gap-2 text-[11.5px]">
               {Object.entries(durationSummary).map(([k, st]) => (
                 <div key={k} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
-                  <div className="font-medium text-[var(--text)]">{k}</div>
+                  <div className="font-medium text-[var(--text)]">{JOB_KIND_ZH[k] || k}</div>
                   <div className="mt-0.5 text-[var(--muted)]">
                     均耗 {st.avg_s}s · 最快 {st.min_s}s · 共 {st.count} 次
                   </div>
@@ -673,7 +706,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               {benchmarks.map((b) => (
                 <div key={String(b.id)} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/50 px-3 py-1.5">
                   <span className="truncate font-medium text-[var(--text)]">
-                    {String(b.gpu_name)} · {String(b.task_type)}
+                    {String(b.gpu_name)} · {JOB_KIND_ZH[String(b.task_type)] || String(b.task_type)}
                   </span>
                   <span className="timecode text-[var(--accent)]">
                     {String(b.duration_s)}s · {String(b.width)}×{String(b.height)}

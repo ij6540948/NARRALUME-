@@ -1,6 +1,7 @@
 """V2 Multi-Account Subscription Switcher + Google Veo/Flow Cloud Studio & Colab/GCP GPU Bridge."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import secrets
@@ -13,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.account_vault import (
     SUPPORTED_VENDORS,
@@ -124,7 +126,7 @@ def _attach_cloud_asset_to_shot(
     if not project.cover_url:
         project.cover_url = shot.preview_url
 
-    tl = dict(project.timeline_data or {})
+    tl = copy.deepcopy(project.timeline_data or {})
     tracks = list(tl.get("tracks") or [])
     for trk in tracks:
         if trk.get("id") == "V1":
@@ -134,6 +136,7 @@ def _attach_cloud_asset_to_shot(
                     clip["preview_url"] = shot.preview_url
     tl["tracks"] = tracks
     project.timeline_data = tl
+    flag_modified(project, "timeline_data")
     record_revision(db, project, f"cloud_attach:{engine}", {"shot_id": shot.id, "asset_id": asset.id, "account": account_label})
     return take
 
@@ -512,6 +515,8 @@ def import_google_flow_asset(req: GoogleFlowImportReq, db: Session = Depends(get
     asset = db.get(AssetModel, req.asset_id)
     if not project or not shot or not asset:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目、镜头或素材不存在"})
+    if shot.project_id != project.id:
+        raise HTTPException(status_code=422, detail={"code": "shot_project_mismatch", "message": "目标镜头不属于当前项目"})
     take = _attach_cloud_asset_to_shot(
         db,
         project,

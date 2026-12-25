@@ -173,7 +173,7 @@ export const PublishMonitorPanel: React.FC = () => {
           : '已加入播放监察清单（若该平台未公开播放量，可随时点击「补录完播/留存」或导入后台 CSV）',
       );
     } catch (err) {
-      setToast(`添加监控失败：${String(err)}`);
+      setToast(`添加监控失败：${formatApiError(err)}`);
     } finally {
       setBusyAdd(false);
     }

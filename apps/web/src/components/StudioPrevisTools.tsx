@@ -409,7 +409,7 @@ export const StudioPrevisTools: React.FC<{
       const cw = Math.max(240, Math.floor(el.clientWidth || 640));
       const ch = fillHeight
         ? Math.max(140, Math.floor(el.clientHeight || Math.round(cw / Math.max(0.5, aspectRatio))))
-        : Math.max(220, Math.min(480, Math.round(cw / Math.max(0.5, aspectRatio))));
+        : Math.max(200, Math.min(280, Math.round(cw / Math.max(0.5, aspectRatio))));
       setStageSize((prev) => (prev.w === cw && prev.h === ch ? prev : { w: cw, h: ch }));
     };
     const rafUpdate = () => requestAnimationFrame(updateSize);
@@ -636,12 +636,12 @@ export const StudioPrevisTools: React.FC<{
         data-testid="konva-mask-studio"
         className={
           fillHeight
-            ? 'flex h-full min-h-0 w-full flex-col gap-2 bg-[#141518] p-2.5'
-            : 'space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3'
+            ? 'flex h-full min-h-0 w-full flex-col gap-2 bg-[#141518] p-2.5 text-white'
+            : 'space-y-2.5 rounded-xl border border-white/12 bg-[#141518] p-3 text-white'
         }
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
-          <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px] text-white/75">
+          <div className="flex items-center gap-1 rounded-full bg-white/10 p-0.5">
             {(
               [
                 ['brush', '画笔遮罩'],
@@ -656,8 +656,8 @@ export const StudioPrevisTools: React.FC<{
                 type="button"
                 data-testid={`konva-mode-${m}`}
                 onClick={() => setDrawMode(m)}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] ${
-                  drawMode === m ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                className={`rounded-full px-2.5 py-0.5 text-[11px] transition-colors ${
+                  drawMode === m ? 'bg-white font-semibold text-[#111318]' : 'text-white/75 hover:text-white'
                 }`}
               >
                 {lbl}
@@ -666,7 +666,7 @@ export const StudioPrevisTools: React.FC<{
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(drawMode === 'brush' || drawMode === 'eraser') && (
-              <label className="flex items-center gap-1 text-[11px]">
+              <label className="flex items-center gap-1 text-[11px] text-white/80">
                 <span>{drawMode === 'eraser' ? '擦除' : '笔刷'}</span>
                 <input
                   type="range"
@@ -674,11 +674,11 @@ export const StudioPrevisTools: React.FC<{
                   max={64}
                   value={brushSize}
                   onChange={(e) => setBrushSize(Number(e.target.value))}
-                  className="w-16 accent-[var(--accent)]"
+                  className="w-16 accent-[#2DD4BF]"
                 />
               </label>
             )}
-            <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-1.5 py-0.5 text-[10.5px]">
+            <div className="flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-1.5 py-0.5 text-[10.5px] text-white/85">
               <button
                 type="button"
                 onClick={() => {
@@ -688,7 +688,7 @@ export const StudioPrevisTools: React.FC<{
                     return next;
                   });
                 }}
-                className="px-1 hover:text-[var(--text)]"
+                className="px-1 text-white/75 hover:text-white"
                 title="缩小画布"
               >
                 −
@@ -699,7 +699,7 @@ export const StudioPrevisTools: React.FC<{
                   setZoom2d(1);
                   setPan2d({ x: 0, y: 0 });
                 }}
-                className="timecode px-1 text-[var(--text)] hover:text-[var(--accent)]"
+                className="timecode px-1 text-white hover:text-[#2DD4BF]"
                 title="复位至适应窗口"
               >
                 {zoom2d === 1 ? '适应' : `${Math.round(zoom2d * 100)}%`}
@@ -707,7 +707,7 @@ export const StudioPrevisTools: React.FC<{
               <button
                 type="button"
                 onClick={() => setZoom2d((z) => Math.min(3.5, Number((z + 0.25).toFixed(2))))}
-                className="px-1 hover:text-[var(--text)]"
+                className="px-1 text-white/75 hover:text-white"
                 title="放大画布"
               >
                 +
@@ -719,7 +719,7 @@ export const StudioPrevisTools: React.FC<{
                 setStrokes((prev) => prev.slice(0, -1));
                 setTrackPts((prev) => prev.slice(0, -1));
               }}
-              className="rounded border border-[var(--border)] px-2 py-0.5 text-[11px] hover:border-[var(--accent)]"
+              className="rounded border border-white/20 bg-white/6 px-2 py-0.5 text-[11px] text-white/85 hover:border-white/45 hover:text-white"
             >
               撤销
             </button>
@@ -729,7 +729,7 @@ export const StudioPrevisTools: React.FC<{
                 setStrokes([]);
                 setTrackPts([]);
               }}
-              className="rounded border border-[var(--border)] px-2 py-0.5 text-[11px] hover:border-[var(--accent)]"
+              className="rounded border border-white/20 bg-white/6 px-2 py-0.5 text-[11px] text-white/85 hover:border-white/45 hover:text-white"
             >
               清空
             </button>
@@ -738,7 +738,7 @@ export const StudioPrevisTools: React.FC<{
                 type="button"
                 data-testid="konva-export-mask-btn"
                 onClick={handleExportMask}
-                className="btn-iris rounded-full px-3 py-0.5 text-[11px] font-medium"
+                className="rounded-full bg-white px-3 py-0.5 text-[11px] font-semibold text-[#111318] transition hover:bg-white/90"
               >
                 生成遮罩资产
               </button>
@@ -748,7 +748,7 @@ export const StudioPrevisTools: React.FC<{
                 type="button"
                 data-testid="konva-apply-crop-btn"
                 onClick={() => onCropBoxChange(rectBox)}
-                className="btn-iris rounded-full px-3 py-0.5 text-[11px] font-medium"
+                className="rounded-full bg-white px-3 py-0.5 text-[11px] font-semibold text-[#111318] transition hover:bg-white/90"
               >
                 确认裁剪区域
               </button>
@@ -912,14 +912,14 @@ export const StudioPrevisTools: React.FC<{
         data-testid="three-camera-previs"
         className={
           fillHeight
-            ? 'flex h-full min-h-0 w-full flex-col gap-1.5 bg-[#141518] p-2.5'
-            : 'space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3'
+            ? 'flex h-full min-h-0 w-full flex-col gap-1.5 bg-[#141518] p-2.5 text-white'
+            : 'space-y-2.5 rounded-xl border border-white/12 bg-[#141518] p-3 text-white'
         }
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--muted)]">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px] text-white/75">
           <div className="flex flex-wrap items-center gap-2">
-            <span>3D 影视导演走位预演 · {active.label} · {lensMm}mm</span>
-            <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
+            <span className="text-white/90">3D 影视导演走位预演 · {active.label} · {lensMm}mm</span>
+            <span className="rounded-full bg-[#2DD4BF]/18 px-2 py-0.5 text-[10px] font-medium text-[#5EEAD4]">
               {mvObj?.structural ? '精确机位驱动' : '语义运镜引导'}
             </span>
             <button
@@ -927,20 +927,20 @@ export const StudioPrevisTools: React.FC<{
               onClick={() => setMotionPreviewOn((v) => !v)}
               className={`rounded-full border px-2 py-0.5 text-[10.5px] transition-colors ${
                 motionPreviewOn
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
+                  ? 'border-[#2DD4BF]/60 bg-[#2DD4BF]/20 text-[#5EEAD4]'
+                  : 'border-white/20 bg-white/8 text-white/85 hover:border-white/40 hover:text-white'
               }`}
             >
               {motionPreviewOn ? '动态预演中 · 暂停' : '▶ 动态预演运镜'}
             </button>
-            <div className="flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[10.5px]">
+            <div className="flex items-center gap-0.5 rounded-full border border-white/18 bg-white/8 px-1.5 py-0.5 text-[10.5px]">
               <button
                 type="button"
                 onClick={() => {
                   setMotionPreviewOn(false);
                   setZoom3dSignal((s) => ({ seq: s.seq + 1, factor: 1.2 }));
                 }}
-                className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+                className="px-1 text-white/75 hover:text-white"
                 title="拉远机位"
               >
                 −
@@ -954,7 +954,7 @@ export const StudioPrevisTools: React.FC<{
                   setReset3dTick((t) => t + 1);
                   emitCamera('medium', movement, 35, dof, camSpeed);
                 }}
-                className="px-1 text-[var(--text)] hover:text-[var(--accent)]"
+                className="px-1 text-white hover:text-[#2DD4BF]"
                 title="复位 3D 视角"
               >
                 复位
@@ -965,7 +965,7 @@ export const StudioPrevisTools: React.FC<{
                   setMotionPreviewOn(false);
                   setZoom3dSignal((s) => ({ seq: s.seq + 1, factor: 0.82 }));
                 }}
-                className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+                className="px-1 text-white/75 hover:text-white"
                 title="拉近机位"
               >
                 +
@@ -982,8 +982,8 @@ export const StudioPrevisTools: React.FC<{
                   setLensMm(p.lens_mm);
                   emitCamera(id, movement, p.lens_mm, dof, camSpeed);
                 }}
-                className={`rounded-md px-2 py-0.5 text-[11px] ${
-                  camPreset === id ? 'bg-[var(--accent)] font-semibold text-[#17181B]' : 'bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]'
+                className={`rounded-md px-2 py-0.5 text-[11px] transition-colors ${
+                  camPreset === id ? 'bg-white font-semibold text-[#111318]' : 'bg-white/10 text-white/75 hover:bg-white/18 hover:text-white'
                 }`}
               >
                 {p.label}
@@ -1000,7 +1000,7 @@ export const StudioPrevisTools: React.FC<{
               setMovement(e.target.value);
               emitCamera(camPreset, e.target.value, lensMm, dof, camSpeed);
             }}
-            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+            className="rounded-lg border border-white/18 bg-[#1E2128] px-2.5 py-1 text-white"
           >
             {MOVEMENT_PRESETS.map((m) => (
               <option key={m.id} value={m.id}>
@@ -1016,7 +1016,7 @@ export const StudioPrevisTools: React.FC<{
               setLensMm(v);
               emitCamera(camPreset, movement, v, dof, camSpeed);
             }}
-            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+            className="rounded-lg border border-white/18 bg-[#1E2128] px-2.5 py-1 text-white"
           >
             {[24, 35, 50, 85].map((mm) => (
               <option key={mm} value={mm}>
@@ -1032,7 +1032,7 @@ export const StudioPrevisTools: React.FC<{
               setDof(v);
               emitCamera(camPreset, movement, lensMm, v, camSpeed);
             }}
-            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+            className="rounded-lg border border-white/18 bg-[#1E2128] px-2.5 py-1 text-white"
           >
             <option value="shallow">浅景深虚化</option>
             <option value="medium">电影标准景深</option>
@@ -1046,7 +1046,7 @@ export const StudioPrevisTools: React.FC<{
               setActorPose(v);
               emitCamera(camPreset, movement, lensMm, dof, camSpeed, { actor_pose: v });
             }}
-            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+            className="rounded-lg border border-white/18 bg-[#1E2128] px-2.5 py-1 text-white"
           >
             <option value="confrontation">双人对峙姿态</option>
             <option value="walking">行进走位姿态</option>
@@ -1061,7 +1061,7 @@ export const StudioPrevisTools: React.FC<{
               setLightPreset(v);
               emitCamera(camPreset, movement, lensMm, dof, camSpeed, { lighting: v });
             }}
-            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+            className="rounded-lg border border-white/18 bg-[#1E2128] px-2.5 py-1 text-white"
           >
             {Object.entries(LIGHTING_PRESETS).map(([k, lp]) => (
               <option key={k} value={k}>
@@ -1069,7 +1069,7 @@ export const StudioPrevisTools: React.FC<{
               </option>
             ))}
           </select>
-          <label className="flex items-center gap-1.5 text-[var(--muted)]">
+          <label className="flex items-center gap-1.5 text-white/80">
             <span>朝向</span>
             <input
               type="range"
@@ -1082,10 +1082,10 @@ export const StudioPrevisTools: React.FC<{
                 setActorYaw(v);
                 emitCamera(camPreset, movement, lensMm, dof, camSpeed, { actor_yaw: v });
               }}
-              className="w-16 accent-[var(--accent)]"
+              className="w-16 accent-[#2DD4BF]"
             />
           </label>
-          <label className="flex items-center gap-1.5 text-[var(--muted)]">
+          <label className="flex items-center gap-1.5 text-white/80">
             <span>速度 {camSpeed.toFixed(1)}×</span>
             <input
               type="range"
@@ -1098,7 +1098,7 @@ export const StudioPrevisTools: React.FC<{
                 setCamSpeed(v);
                 emitCamera(camPreset, movement, lensMm, dof, v);
               }}
-              className="w-16 accent-[var(--accent)]"
+              className="w-16 accent-[#2DD4BF]"
             />
           </label>
         </div>
@@ -1174,30 +1174,30 @@ export const StudioPrevisTools: React.FC<{
       data-testid="maplibre-location-scout"
       className={
         fillHeight
-          ? 'flex h-full min-h-0 w-full flex-col gap-1.5 bg-[#141518] p-2.5'
-          : 'space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[#141518] p-3'
+          ? 'flex h-full min-h-0 w-full flex-col gap-1.5 bg-[#141518] p-2.5 text-white'
+          : 'space-y-2 rounded-xl border border-white/12 bg-[#141518] p-3 text-white'
       }
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-white/75">
         <span>离线世界观与外景动线地图（支持拖拽/滚轮缩放/点击落点 · {mapLabel}）</span>
         <div className="flex items-center gap-2">
-          <span className="timecode text-[var(--accent)]">
+          <span className="timecode text-[#5EEAD4]">
             LNG:{mapCoord.lng} LAT:{mapCoord.lat}
           </span>
-          <div className="flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[10.5px]">
+          <div className="flex items-center gap-0.5 rounded-full border border-white/18 bg-white/8 px-1.5 py-0.5 text-[10.5px]">
             <button
               type="button"
               onClick={() => mapInstanceRef.current?.zoomOut({ duration: 250 })}
-              className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+              className="px-1 text-white/75 hover:text-white"
               title="缩小地图"
             >
               −
             </button>
-            <span className="timecode px-1 text-[var(--text)]">{mapZoomVal.toFixed(1)}×</span>
+            <span className="timecode px-1 text-white">{mapZoomVal.toFixed(1)}×</span>
             <button
               type="button"
               onClick={() => mapInstanceRef.current?.zoomIn({ duration: 250 })}
-              className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+              className="px-1 text-white/75 hover:text-white"
               title="放大地图"
             >
               +
@@ -1208,7 +1208,7 @@ export const StudioPrevisTools: React.FC<{
             onClick={() => {
               mapInstanceRef.current?.flyTo({ center: [105, 28], zoom: 1.5, duration: 500 });
             }}
-            className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+            className="rounded-full border border-white/18 bg-white/8 px-2 py-0.5 text-[10.5px] text-white/85 hover:border-white/40 hover:text-white"
           >
             复位全球
           </button>
@@ -1227,8 +1227,8 @@ export const StudioPrevisTools: React.FC<{
             }}
             className={`rounded-full border px-2.5 py-0.5 transition-colors ${
               mapLabel === loc.label
-                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                ? 'border-white bg-white font-semibold text-[#111318]'
+                : 'border-white/15 bg-white/8 text-white/75 hover:border-white/35 hover:text-white'
             }`}
           >
             {loc.label}

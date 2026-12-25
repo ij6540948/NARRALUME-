@@ -59,7 +59,7 @@ export function useLiveJobPreview(projectId: string | undefined, backendOnline: 
   useEffect(() => {
     const isLocalPlaceholder =
       !projectId || projectId === 'workspace-default' || projectId === 'coast-light' || projectId.startsWith('proj-');
-    if (isLocalPlaceholder || !backendOnline || !livePreviewEnabled || !hasActiveWork) {
+    if (isLocalPlaceholder || !backendOnline || !hasActiveWork) {
       setState((prev) =>
         prev.hasLivePreview || prev.activeJobId
           ? {
@@ -72,10 +72,20 @@ export function useLiveJobPreview(projectId: string | undefined, backendOnline: 
               step: 0,
               totalSteps: 0,
               progress: 0,
-              engineNote: livePreviewEnabled ? '当前无运行中推理任务' : '已手动关闭实时采样画面（节能省流）',
+              engineNote: '当前无运行中推理任务',
             }
           : prev,
       );
+      return;
+    }
+    if (!livePreviewEnabled) {
+      setState((prev) => ({
+        ...prev,
+        hasLivePreview: false,
+        previewUrl: null,
+        activeJobId: prev.activeJobId || 'preview-paused',
+        engineNote: '已手动关闭实时采样画面（节能省流）',
+      }));
       return;
     }
 

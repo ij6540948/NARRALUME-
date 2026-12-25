@@ -46,7 +46,9 @@ export const StandalonePreviewPage: React.FC = () => {
           setMatchedProjectId(proj.id);
           setTitle(proj.title || assetId);
           const shots = proj.shots || [];
+          const matchedShot = shots.find((s) => s.selected_take_id === assetId || s.id === assetId);
           const firstMedia =
+            matchedShot?.preview_url ||
             proj.cover_url ||
             shots.find((s) => Boolean(s.preview_url))?.preview_url ||
             (proj.timeline_data?.tracks || []).flatMap((t) => t.clips || []).find((c) => Boolean(c.preview_url))?.preview_url ||
@@ -166,6 +168,7 @@ export const StandalonePreviewPage: React.FC = () => {
             src={mediaUrl}
             controls
             autoPlay
+            onError={() => setMediaUrl(null)}
             className={`max-h-full max-w-full rounded-xl ${fitMode === 'cover' ? 'h-full w-full object-cover' : 'object-contain'}`}
           />
         ) : mime.startsWith('audio/') ? (

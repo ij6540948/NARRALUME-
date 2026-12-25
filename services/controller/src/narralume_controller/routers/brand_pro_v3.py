@@ -1,6 +1,7 @@
 """Wave 3 Brand Kit, Deterministic Motion Overlays & Extensible Motion Template Library APIs (A13-01..12)."""
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from pathlib import Path
@@ -10,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.asset_vault import AssetVault
 from adapters.brand_motion import load_default_motion_templates, render_brand_graphic_png
@@ -232,7 +234,7 @@ def render_brand_overlay(project_id: str, req: RenderBrandOverlayReq, db: Sessio
 
     mounted_clip = None
     if req.mount_to_timeline:
-        tl = dict(proj.timeline_data or {})
+        tl = copy.deepcopy(proj.timeline_data or {})
         tracks = list(tl.get("tracks") or [])
         v2 = next((t for t in tracks if t.get("id") == "V2" or t.get("kind") == "graphic"), None)
         if v2 is None:
@@ -260,6 +262,7 @@ def render_brand_overlay(project_id: str, req: RenderBrandOverlayReq, db: Sessio
         v2["clips"] = [*(v2.get("clips") or []), mounted_clip]
         tl["tracks"] = tracks
         proj.timeline_data = tl
+        flag_modified(proj, "timeline_data")
         record_revision(db, proj, "brand.mount_overlay", {"kind": req.kind, "asset_id": asset_id})
 
     emit_event(db, "brand_overlay.rendered", {"kind": req.kind, "asset_id": asset_id, "mounted": req.mount_to_timeline}, project_id=project_id)
